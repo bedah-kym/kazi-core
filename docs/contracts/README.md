@@ -8,8 +8,9 @@ exposes — the shapes that:
 - Future versions of Kazi promise to keep working without breaking
   changes inside a minor version.
 
-Treat each contract as a small API. If you change one, you bump its
-**`Version`** and add an entry under **`Breaking changes`**.
+Treat each contract as a small API. If you change a stable one, you bump
+its **`Version`** and add an entry under **`Breaking changes`**. Draft
+contracts are the exception; see below.
 
 ## Index
 

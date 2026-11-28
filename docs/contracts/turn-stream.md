@@ -58,15 +58,16 @@ Frames about a turn (*turn frames*) also carry:
   A client must never drop a terminal frame as a duplicate or hold it back for
   a gap.
 - A turn that ends before it ever runs (for example, a queued turn that
-  expires) may have only its terminal frame.
+  expires or is cancelled) may have only its terminal frame, at `seq` 0.
 
 Frames of different turns can interleave on one socket. A client keys its
 state on `turn_id` and orders it by `seq`.
 
 **A gap in `seq`** means a frame was lost (the server could not deliver it,
-or the socket dropped). 2.0 has no replay, so the client should treat the
-turn's live text as incomplete and show the saved message that the terminal
-frame names. 217a-3 adds `turn.resume`.
+or the socket dropped). 2.0 has no replay, so the client still applies the
+terminal frame when it arrives. If the terminal names a `final_message_id`,
+show that saved message in place of the live text; otherwise mark the live
+text incomplete. 217a-3 adds `turn.resume`.
 
 ## Who receives turn frames
 
@@ -178,14 +179,19 @@ left to tell, so it gets none.
 Something the client sent was refused, or the server has a problem it can
 report. It has no `seq`. `turn_id` is present when the error is about a turn.
 `message` is fixed server text. It never repeats client input or an
-exception's text. This replaces v1's system frames that carry no `command`.
+exception's text. In 2.0 it replaces v1's command-less system frame for the
+refusals listed here; an unexpected server error can still arrive as that v1
+system frame until 217a-2b.
 
 ### Frames this version does not define
 
 In 2.0, other frames still reach a v2 socket in their v1 shape: presence,
 typing, quota and saved-message announcements, among others. They have
-`command`, not `v`, so a client tells them apart by the `v` field. 217a-2b
-wraps them as v2 frames and adds tool calls, approvals, `turn.queued` and
+`command`, not `v`, so a client tells them apart by the `v` field. Two v1
+frames are never sent to a v2 socket: `ai_stream` (its text arrives as parts)
+and `orchestration_step` (progress and tool steps return as v2 frames in
+217a-2b). 217a-2b
+wraps the rest as v2 frames and adds tool calls, approvals, `turn.queued` and
 `message.created`.
 
 ## Client commands

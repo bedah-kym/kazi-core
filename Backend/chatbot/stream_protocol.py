@@ -15,6 +15,7 @@ event and each socket reads only its own protocol.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -358,6 +359,10 @@ class V2Adapter:
             return []
         state = self._state(turn_id)
         kind = event.kind
+        if state["ended"] and kind not in ("started", "resumed"):
+            # Nothing renders under a turn's id after its terminal until a
+            # resume (set_turn) reopens it.
+            return []
         if kind == "terminal":
             # A terminal for another turn must not re-point the adapter: later
             # events (which carry no turn_id) still belong to the running turn.
@@ -497,20 +502,38 @@ class TurnEventSink:
     def last_seq(self, turn_id: Any = None) -> int:
         return self._v2.last_seq(turn_id) if self._v2 is not None else 0
 
-    def render_paused(self, event: TurnEvent) -> Tuple[List[Dict], Optional[int]]:
-        """Render ``turn.paused`` without sending, and report its number.
+    def active_turn_id(self) -> str:
+        return self._v2._current if self._v2 is not None else ""
+
+    def render_paused(
+        self, event: TurnEvent,
+    ) -> Tuple[List[Dict], Optional[int], Callable[[], None]]:
+        """Render ``turn.paused`` without sending, report its number and a rollback.
 
         The coordinator writes that number before the frame reaches any socket
-        (one write per pause), then calls :meth:`send_v2_frames`.
+        (one write per pause), then calls :meth:`send_v2_frames`. If the write
+        fails, the rollback restores the adapter so the fail-closed frames stay
+        contiguous.
         """
         if self._v2 is None:
-            return [], None
+            return [], None, (lambda: None)
+        turn_id = str((event.data or {}).get("turn_id") or self._v2._current or "")
+        had_state = turn_id in self._v2._turns
+        saved_state = copy.deepcopy(self._v2._turns.get(turn_id))
         frames = self._v2.render(event)
         paused_seq = None
         for frame in frames:
             if frame.get("type") == "turn.paused":
                 paused_seq = frame.get("seq")
-        return frames, paused_seq
+
+        def rollback() -> None:
+            if had_state:
+                self._v2._turns[turn_id] = saved_state
+            else:
+                self._v2._turns.pop(turn_id, None)
+            clear_run_seq(turn_id)
+
+        return frames, paused_seq, rollback
 
     async def send_v2_frames(self, frames: List[Dict]) -> None:
         if not frames or self._transport is None:

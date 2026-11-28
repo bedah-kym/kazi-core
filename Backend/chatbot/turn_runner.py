@@ -279,78 +279,95 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
     "yes" (or the reaper) owns the pause, so this writer changes nothing.
     """
     from orchestration.agent_loop import cancel_pending_action, load_pending_state
+    from orchestration.memory_state import update_memory_state_batch
     from orchestration.stream_seq import emit_terminal
     from orchestration.turns import USER_CANCEL, atransition, get_paused_turn
 
-    paused = await sync_to_async(get_paused_turn)(room_id, user_id)
-    if paused is None:
-        # A legacy cache-only pause has no Turn row to win.
+    try:
+        paused = await sync_to_async(get_paused_turn)(room_id, user_id)
+        if paused is None:
+            # A legacy cache-only pause has no Turn row to win.
+            try:
+                await cancel_pending_action(room_id, user_id)
+            except Exception as exc:
+                logger.warning(
+                    "Waiting pause not ended after a stop: %s",
+                    type(exc).__name__,
+                )
+            return
+        held_state = await load_pending_state(
+            room_id, user_id, turn_id=str(paused.pk),
+        )
+        won = await atransition(
+            str(paused.pk), paused.version, "cancelled",
+            from_state="paused", end_reason=USER_CANCEL,
+        )
+        if not won:
+            return
         try:
             await cancel_pending_action(room_id, user_id)
-        except Exception as exc:
-            logger.warning(
-                "Waiting pause not ended after a stop: %s",
-                type(exc).__name__,
-            )
-        return
-    held_state = await load_pending_state(room_id, user_id)
-    won = await atransition(
-        str(paused.pk), paused.version, "cancelled",
-        from_state="paused", end_reason=USER_CANCEL,
-    )
-    if not won:
-        return
-    try:
-        await cancel_pending_action(room_id, user_id)
-    except Exception:
-        logger.warning("Stopped pause cleanup failed", exc_info=True)
-    held = list(
-        getattr(held_state, "pending_tools", None)
-        or (
-            [held_state.pending_tool]
-            if held_state and held_state.pending_tool else []
-        )
-    )
-    if held:
-        def _record_skipped():
-            from orchestration.tool_calls import (
-                did_not_run_reason,
-                record_tool_calls,
-            )
-            from .models import Chatroom
-
-            room = Chatroom.objects.filter(pk=room_id).first()
-            if room is None:
-                return
-            records = [
-                {
-                    "call_id": call.get("id"),
-                    "name": call.get("name"),
-                    "input": call.get("input") or {},
-                    "result": {
-                        "status": "skipped",
-                        "message": "you stopped the turn",
-                    },
-                    "shown": did_not_run_reason("skipped"),
-                    "iteration": int(
-                        getattr(held_state, "iteration", 0) or 0
-                    ),
-                    "provenance": "main",
-                    "not_run": True,
-                }
-                for call in held if isinstance(call, dict)
-            ]
-            if records:
-                record_tool_calls(str(paused.pk), room, records)
-
-        try:
-            await sync_to_async(_record_skipped)()
         except Exception:
-            logger.warning("Stopped pause rows not recorded", exc_info=True)
-    await sync_to_async(emit_terminal)(
-        paused.pk, room_id, "turn.cancelled",
-        reason=USER_CANCEL, partial=False,
-    )
+            logger.warning("Stopped pause cleanup failed", exc_info=True)
+        held = list(
+            getattr(held_state, "pending_tools", None)
+            or (
+                [held_state.pending_tool]
+                if held_state and held_state.pending_tool else []
+            )
+        )
+        if held:
+            def _record_skipped():
+                from orchestration.tool_calls import (
+                    did_not_run_reason,
+                    record_tool_calls,
+                )
+                from .models import Chatroom
+
+                room = Chatroom.objects.filter(pk=room_id).first()
+                if room is None:
+                    return
+                records = [
+                    {
+                        "call_id": call.get("id"),
+                        "name": call.get("name"),
+                        "input": call.get("input") or {},
+                        "result": {
+                            "status": "skipped",
+                            "message": "you stopped the turn",
+                        },
+                        "shown": did_not_run_reason("skipped"),
+                        "iteration": int(
+                            getattr(held_state, "iteration", 0) or 0
+                        ),
+                        "provenance": "main",
+                        "not_run": True,
+                    }
+                    for call in held if isinstance(call, dict)
+                ]
+                if records:
+                    record_tool_calls(str(paused.pk), room, records)
+
+            try:
+                await sync_to_async(_record_skipped)()
+            except Exception:
+                logger.warning("Stopped pause rows not recorded", exc_info=True)
+        # Keep the turn's memory in step, as the coordinator's stop paths do.
+        try:
+            await update_memory_state_batch(
+                {"user_id": user_id, "room_id": room_id, "turn_id": str(paused.pk)},
+                [],
+            )
+        except Exception:
+            logger.debug("Stopped pause memory refresh skipped")
+        await sync_to_async(emit_terminal)(
+            paused.pk, room_id, "turn.cancelled",
+            reason=USER_CANCEL, partial=False,
+        )
+    except Exception:
+        # The stop already flagged the running turn; an error here must not
+        # escape and lose the stop's own notice. The pause is left alone if the
+        # failure was before its CAS.
+        logger.warning("Waiting pause stop failed", exc_info=True)
 
 
 async def run_immediate_directives(

@@ -560,10 +560,16 @@ def claim_next_queued(room_id: Any, user_id: Any) -> Optional[Turn]:
                         return None
                     continue
                 if _is_stale(active):
-                    transition(
+                    moved = transition(
                         str(active.pk), active.version, "failed",
                         from_state=active.state, end_reason="abandoned",
                     )
+                    if moved:
+                        emit_terminal(
+                            active.pk, active.room_id, "turn.failed",
+                            reason_code="abandoned",
+                            partial=bool(active.partial),
+                        )
                     continue
             return None
         older = _queued().filter(request_id__lt=oldest.request_id)
@@ -1530,38 +1536,34 @@ def reap_boot_rows() -> Dict[str, int]:
         owner_id=None,
         lease_expires_at=None,
     )
-    with transaction.atomic():
-        restart_rows = list(
-            Turn.objects.filter(state="queued")
-            .exclude(owner_id=PROCESS_OWNER_ID)
-            .select_for_update()
+    restart_ids = _update_queued_returning(
+        "room_id IS NOT NULL AND (owner_id IS NULL OR owner_id != %s)",
+        [PROCESS_OWNER_ID],
+        state="expired", reason="restart",
+    )
+    expired = len(restart_ids)
+    if restart_ids:
+        # Only rows this UPDATE changed get a frame; fetch their rooms for the
+        # broadcast, outside the write.
+        rooms = {
+            str(pk): room_id
+            for pk, room_id in Turn.objects.filter(pk__in=restart_ids)
+            .values_list("pk", "room_id")
+        }
+        from orchestration.stream_seq import (
+            broadcast_terminal,
+            build_terminal_frame,
         )
-        restart_ids = [row.pk for row in restart_rows]
-        expired = 0
-        if restart_ids:
-            expired = Turn.objects.filter(
-                pk__in=restart_ids, state="queued",
-            ).update(
-                state="expired",
-                end_reason="restart",
-                version=F("version") + 1,
-                ended_at=Now(),
-                owner_id=None,
-                lease_expires_at=None,
-            )
-    for row in restart_rows:
-        if row.room_id is not None:
-            from orchestration.stream_seq import (
-                broadcast_terminal,
-                build_terminal_frame,
-            )
 
-            broadcast_terminal(
-                row.room_id,
-                build_terminal_frame(
-                    row.pk, "turn.expired", 0, reason="restart",
-                ),
-            )
+        for turn_pk in restart_ids:
+            room_id = rooms.get(str(turn_pk))
+            if room_id is not None:
+                broadcast_terminal(
+                    room_id,
+                    build_terminal_frame(
+                        turn_pk, "turn.expired", 0, reason="restart",
+                    ),
+                )
     return {"reaped": reaped, "queued": expired, "room_gone": room_gone}
 
 

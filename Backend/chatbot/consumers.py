@@ -190,12 +190,23 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if chosen_subprotocol is not None:
             await self.accept(subprotocol=chosen_subprotocol)
             await self._send_session_ready()
+        elif any(candidate.startswith("kazi.") for candidate in offered):
+            # The client offered an unsupported subprotocol only. Answering
+            # with none would fail the browser handshake too, so refuse it
+            # honestly: close before accept, count it, send no frame.
+            try:
+                from orchestration.telemetry import record_event
+
+                record_event("stream_subprotocol_refused", {
+                    "offered": offered[:10],
+                    "room_id": self.room_name,
+                })
+            except Exception:
+                logger.debug("Subprotocol refusal not recorded")
+            await self.close(code=4004)
+            return
         else:
             await self.accept()
-            if any(p.startswith("kazi.") for p in offered):
-                # The client tried to negotiate but no offered protocol is
-                # supported; it still learns the chosen protocol.
-                await self._send_session_ready()
 
         # 7. Announce online once, on the user's first connection.
         if first_connection:

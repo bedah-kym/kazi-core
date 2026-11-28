@@ -18,8 +18,11 @@ A socket starts on v1. It moves to v2 in one of two ways:
 - **`hello`, the default.** The client sends
   `{"type": "hello", "protocols": [2, 1]}`, in order of preference.
 - **Subprotocol.** The client offers `["kazi.v2", "kazi.v1"]` in the WebSocket
-  handshake. The server always accepts with one of them, because a browser
-  fails a handshake that offered a subprotocol and got none back.
+  handshake, in order of preference. The server accepts with the first one it
+  supports, because a browser fails a handshake that offered a subprotocol and
+  got none back. It never answers with one the client did not offer. Offer
+  both: if v2 is switched off and only `kazi.v2` was offered, no answer is
+  valid, so the server refuses the handshake.
 
 The server answers once per socket:
 
@@ -32,8 +35,8 @@ The server answers once per socket:
   (217a-3).
 - Frames sent before `hello` is handled are v1. A second `hello` is ignored.
 - **Kill switch:** `KAZI_STREAM_V2=false` makes the server choose v1 for every
-  new socket: `hello` gets `protocol: 1`, and a subprotocol offer gets
-  `kazi.v1`. The setting is read on startup. Open v2 sockets stay on v2 until
+  new socket: `hello` gets `protocol: 1`, and a subprotocol offer that
+  includes `kazi.v1` gets it. The setting is read on startup. Open v2 sockets stay on v2 until
   they reconnect.
 
 ## Envelope

@@ -240,7 +240,6 @@ async def _stop_active_turn(
     write is beside the state, so the owner still writes the honest
     ``cancelled(user_cancel)`` ending with its own version.
     """
-    from orchestration.agent_loop import cancel_pending_action
     from orchestration.turn_leases import request_cancel
     from orchestration.turns import request_stop_for_key
 
@@ -268,8 +267,24 @@ async def _stop_active_turn(
         # Same process: the loop's next turn_live() call sees this with no wait.
         request_cancel(result.running_turn_id)
     if result.paused:
-        # A pause waiting beside the running turn ends too, through the same
-        # cancel path a bare stop already uses (#216b-3, item 4).
+        await _end_waiting_pause_on_stop(room_id, user_id)
+    return _stop_notice(result, autopilot_off=autopilot_off)
+
+
+async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
+    """End a pause waiting beside a stopped turn, with its own terminal.
+
+    The paused->cancelled CAS is this writer's; only a win resolves the
+    approval, records the held calls and emits the frame. A lost CAS means a
+    "yes" (or the reaper) owns the pause, so this writer changes nothing.
+    """
+    from orchestration.agent_loop import cancel_pending_action, load_pending_state
+    from orchestration.stream_seq import emit_terminal
+    from orchestration.turns import USER_CANCEL, atransition, get_paused_turn
+
+    paused = await sync_to_async(get_paused_turn)(room_id, user_id)
+    if paused is None:
+        # A legacy cache-only pause has no Turn row to win.
         try:
             await cancel_pending_action(room_id, user_id)
         except Exception as exc:
@@ -277,7 +292,65 @@ async def _stop_active_turn(
                 "Waiting pause not ended after a stop: %s",
                 type(exc).__name__,
             )
-    return _stop_notice(result, autopilot_off=autopilot_off)
+        return
+    held_state = await load_pending_state(room_id, user_id)
+    won = await atransition(
+        str(paused.pk), paused.version, "cancelled",
+        from_state="paused", end_reason=USER_CANCEL,
+    )
+    if not won:
+        return
+    try:
+        await cancel_pending_action(room_id, user_id)
+    except Exception:
+        logger.warning("Stopped pause cleanup failed", exc_info=True)
+    held = list(
+        getattr(held_state, "pending_tools", None)
+        or (
+            [held_state.pending_tool]
+            if held_state and held_state.pending_tool else []
+        )
+    )
+    if held:
+        def _record_skipped():
+            from orchestration.tool_calls import (
+                did_not_run_reason,
+                record_tool_calls,
+            )
+            from .models import Chatroom
+
+            room = Chatroom.objects.filter(pk=room_id).first()
+            if room is None:
+                return
+            records = [
+                {
+                    "call_id": call.get("id"),
+                    "name": call.get("name"),
+                    "input": call.get("input") or {},
+                    "result": {
+                        "status": "skipped",
+                        "message": "you stopped the turn",
+                    },
+                    "shown": did_not_run_reason("skipped"),
+                    "iteration": int(
+                        getattr(held_state, "iteration", 0) or 0
+                    ),
+                    "provenance": "main",
+                    "not_run": True,
+                }
+                for call in held if isinstance(call, dict)
+            ]
+            if records:
+                record_tool_calls(str(paused.pk), room, records)
+
+        try:
+            await sync_to_async(_record_skipped)()
+        except Exception:
+            logger.warning("Stopped pause rows not recorded", exc_info=True)
+    await sync_to_async(emit_terminal)(
+        paused.pk, room_id, "turn.cancelled",
+        reason=USER_CANCEL, partial=False,
+    )
 
 
 async def run_immediate_directives(
@@ -1045,6 +1118,8 @@ class TurnRunner:
             step_id=f"turn_{request.id}",
             send_saved=transport.send_saved,
             v2_transport=transport,
+            room_id=room.id,
+            user_id=turn.user_id,
         )
         # The claimed turn is the one this run answers with. A paused turn it
         # later adopts switches the sink to that turn and its stored seq.

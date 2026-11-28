@@ -238,6 +238,13 @@ class V2Adapter:
         state["started"] = bool(state["started"] or started)
         state["ended"] = False
         state["part"] = None
+        if started and next_seq > 0:
+            # A resumed run must not reuse a part id from before the pause.
+            # Part ids only need to be unique, and the seq is already past
+            # every pre-pause part, so start the counter there.
+            state["part_count"] = max(
+                int(state.get("part_count", 0)), int(next_seq),
+            )
         if request_message_id is not None:
             state["request_message_id"] = request_message_id
         if model:
@@ -252,18 +259,22 @@ class V2Adapter:
             return 0
         return max(0, int(state["seq"]) - 1)
 
-    def _frame(self, state: Dict[str, Any], frame_type: str, **fields) -> Dict:
-        tid = self._current
+    def _frame_for(
+        self, state: Dict[str, Any], turn_id: str, frame_type: str, **fields,
+    ) -> Dict:
         frame = {
             "v": 2,
             "type": frame_type,
-            "turn_id": tid,
+            "turn_id": turn_id,
             "seq": int(state["seq"]),
         }
         state["seq"] += 1
         frame.update(fields)
-        set_run_seq(tid, state["seq"] - 1)
+        set_run_seq(turn_id, state["seq"] - 1)
         return frame
+
+    def _frame(self, state: Dict[str, Any], frame_type: str, **fields) -> Dict:
+        return self._frame_for(state, self._current, frame_type, **fields)
 
     def _ensure_started(self, state: Dict[str, Any]) -> List[Dict]:
         if state["started"] or state["ended"]:
@@ -276,12 +287,16 @@ class V2Adapter:
             model=state["model"] or "",
         )]
 
-    def _close_part(self, state: Dict[str, Any]) -> List[Dict]:
+    def _close_part(
+        self, state: Dict[str, Any], turn_id: Optional[str] = None,
+    ) -> List[Dict]:
         part = state["part"]
         if part is None:
             return []
         state["part"] = None
-        return [self._frame(state, "part.ended", part_id=part["id"])]
+        return [self._frame_for(
+            state, turn_id or self._current, "part.ended", part_id=part["id"],
+        )]
 
     @staticmethod
     def _segments(event: TurnEvent) -> List[TextSegment]:
@@ -323,15 +338,17 @@ class V2Adapter:
             frames.extend(self._close_part(state))
         return frames
 
-    def _terminal(self, state: Dict[str, Any], data: Dict[str, Any]) -> List[Dict]:
+    def _terminal(
+        self, state: Dict[str, Any], data: Dict[str, Any], turn_id: str,
+    ) -> List[Dict]:
         frame_type = data.get("frame") or data.get("type") or ""
         fields = dict(data.get("fields") or {})
-        frames = self._close_part(state)
+        frames = self._close_part(state, turn_id)
         state["ended"] = True
         if frame_type:
             state["started"] = True
-            frames.append(self._frame(state, frame_type, **fields))
-        clear_run_seq(self._current)
+            frames.append(self._frame_for(state, turn_id, frame_type, **fields))
+        clear_run_seq(turn_id)
         return frames
 
     def render(self, event: TurnEvent) -> List[Dict]:
@@ -340,8 +357,12 @@ class V2Adapter:
         if not turn_id:
             return []
         state = self._state(turn_id)
-        self._current = turn_id
         kind = event.kind
+        if kind == "terminal":
+            # A terminal for another turn must not re-point the adapter: later
+            # events (which carry no turn_id) still belong to the running turn.
+            return self._terminal(state, data, turn_id)
+        self._current = turn_id
         if kind == "started":
             state["started"] = False
             if data.get("request_message_id") is not None:
@@ -357,8 +378,6 @@ class V2Adapter:
                 state, "turn.resumed",
                 request_message_id=state["request_message_id"],
             )]
-        if kind == "terminal":
-            return self._terminal(state, data)
         if kind in ("text", "harness"):
             frames = self._ensure_started(state)
             frames.extend(self._text_frames(state, event))
@@ -378,8 +397,10 @@ class V2Adapter:
             if event.expires_at:
                 state["expires_at"] = event.expires_at
             return []
-        # progress, tool facts, done and saved have no v2-core frame. The
-        # transport passes their v1 frame through to a v2 socket unchanged.
+        if kind in ("tool_dispatch", "tool_start", "tool_result"):
+            # A tool call between two text pieces starts a new part (contract).
+            return self._close_part(state)
+        # progress, done and saved have no v2-core frame.
         return []
 
 
@@ -456,10 +477,14 @@ class TurnEventSink:
         *,
         v2: Optional[V2Adapter] = None,
         transport: Optional[GroupStreamTransport] = None,
+        room_id: Any = None,
+        user_id: Any = None,
     ) -> None:
         self._adapter = adapter
         self._v2 = v2
         self._transport = transport
+        self._room_id = room_id
+        self._user_id = user_id
 
     @property
     def correlation_id(self) -> str:
@@ -504,6 +529,8 @@ class TurnEventSink:
                 record_event("stream_send_failed", {
                     "kind": "paused",
                     "turn_id": str(frames[0].get("turn_id") or ""),
+                    "room_id": self._room_id,
+                    "user_id": self._user_id,
                     "error_class": exc.__class__.__name__,
                 })
             except Exception:  # pragma: no cover - telemetry is best effort
@@ -535,6 +562,8 @@ class TurnEventSink:
                 record_event("stream_send_failed", {
                     "kind": event.kind,
                     "turn_id": str((event.data or {}).get("turn_id") or ""),
+                    "room_id": self._room_id,
+                    "user_id": self._user_id,
                     "error_class": exc.__class__.__name__,
                     "is_final": bool(event.is_final),
                 })
@@ -551,6 +580,8 @@ def build_stream_sink(
     correlation_id: Optional[str] = None,
     send_saved: Optional[SendSaved] = None,
     v2_transport: Optional[GroupStreamTransport] = None,
+    room_id: Any = None,
+    user_id: Any = None,
 ) -> TurnEventSink:
     """Build the sink the coordinator and runner share for one turn.
 
@@ -566,4 +597,7 @@ def build_stream_sink(
         send_saved=send_saved,
     )
     v2 = V2Adapter() if v2_transport is not None else None
-    return TurnEventSink(adapter, v2=v2, transport=v2_transport)
+    return TurnEventSink(
+        adapter, v2=v2, transport=v2_transport,
+        room_id=room_id, user_id=user_id,
+    )

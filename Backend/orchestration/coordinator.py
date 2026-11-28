@@ -452,6 +452,74 @@ async def _end_unexpected_turn(
         await _bounded_write(task, deadline)
     except asyncio.TimeoutError:
         logger.warning("Shutdown ending write timed out; the reaper will end the turn.")
+    # The write may have landed; then this writer owns the one terminal. The
+    # emit is bounded by the grace left, like the write it follows.
+    if task.done() and not task.cancelled():
+        try:
+            won = bool(task.result())
+        except Exception:
+            won = False
+        if won:
+            loop = asyncio.get_running_loop()
+            emit_timeout = max(0.01, deadline - loop.time())
+            if to_state == "completed":
+                reply_id = None
+                try:
+                    from orchestration.turns import _saved_reply_message_id
+
+                    reply_id = await asyncio.wait_for(
+                        sync_to_async(_saved_reply_message_id)(ref.id),
+                        timeout=emit_timeout,
+                    )
+                except (asyncio.TimeoutError, Exception):
+                    reply_id = None
+                frame_type = "turn.completed"
+                fields = {
+                    "end_reason": "finished",
+                    "final_message_id": reply_id,
+                }
+            else:
+                frame_type = "turn.failed"
+                fields = {
+                    "reason_code": updates.get("end_reason") or "shutdown",
+                    "partial": bool(updates.get("partial")),
+                }
+            if sink is not None:
+                try:
+                    await asyncio.wait_for(
+                        sink.emit(TurnEvent(kind="terminal", data={
+                            "turn_id": ref.id,
+                            "frame": frame_type,
+                            "fields": fields,
+                        })),
+                        timeout=max(
+                            0.01, deadline - asyncio.get_running_loop().time(),
+                        ),
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except (asyncio.TimeoutError, Exception):
+                    logger.warning(
+                        "Shutdown terminal frame not sent within the grace",
+                    )
+            elif room_id is not None:
+                from orchestration.stream_seq import emit_terminal
+
+                try:
+                    await asyncio.wait_for(
+                        sync_to_async(emit_terminal)(
+                            ref.id, room_id, frame_type, **fields,
+                        ),
+                        timeout=max(
+                            0.01, deadline - asyncio.get_running_loop().time(),
+                        ),
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except (asyncio.TimeoutError, Exception):
+                    logger.warning(
+                        "Shutdown terminal frame not sent within the grace",
+                    )
     return False
 
 
@@ -818,6 +886,7 @@ class OrchestrationCoordinator:
         if sink is None:
             sink = build_stream_sink(
                 send_chunk, send_step_event, step_id=f"turn_{message_id}",
+                room_id=room_id, user_id=user_id,
             )
 
         async def _save_deferred_notice(*, shielded: bool = False) -> None:
@@ -938,6 +1007,7 @@ class OrchestrationCoordinator:
         if sink is None:
             sink = build_stream_sink(
                 send_chunk, send_step_event, step_id=f"turn_{message_id}",
+                room_id=room_id, user_id=user_id,
             )
 
         def _turn_id() -> str:
@@ -1268,15 +1338,50 @@ class OrchestrationCoordinator:
                         partial=stopped_partial,
                     )
             else:
-                try:
-                    # The stop path normally did this. It is idempotent and
-                    # keeps the invariant when the swap lost before the stop
-                    # handler ran.
-                    await cancel_pending_action(room_id, user_id)
-                except Exception:
-                    logger.warning(
-                        "Stopped resume pause not cancelled", exc_info=True,
+                # The ref is gone or already terminal, but a pause may still
+                # wait. End it with its own CAS and terminal, not silently.
+                waiting = await aget_paused_turn(room_id, user_id)
+                if waiting is None:
+                    try:
+                        await cancel_pending_action(room_id, user_id)
+                    except Exception:
+                        logger.warning(
+                            "Stopped resume pause not cancelled", exc_info=True,
+                        )
+                else:
+                    waiting_state = await load_pending_state(
+                        room_id, user_id, turn_id=str(waiting.pk),
                     )
+                    moved_waiting = await atransition(
+                        str(waiting.pk), waiting.version, "cancelled",
+                        from_state="paused", end_reason=USER_CANCEL,
+                    )
+                    if moved_waiting:
+                        try:
+                            await cancel_pending_action(room_id, user_id)
+                        except Exception:
+                            logger.warning(
+                                "Stopped waiting pause cleanup failed",
+                                exc_info=True,
+                            )
+                        waiting_held = list(
+                            getattr(waiting_state, "pending_tools", None)
+                            or (
+                                [waiting_state.pending_tool]
+                                if waiting_state and waiting_state.pending_tool
+                                else []
+                            )
+                        )
+                        await _record_not_run(
+                            waiting_held, "skipped", "you stopped the turn",
+                            int(getattr(waiting_state, "iteration", 0) or 0),
+                            turn_id=str(waiting.pk),
+                        )
+                        await _refresh_turn_memory(str(waiting.pk))
+                        await _emit_terminal_for(
+                            str(waiting.pk), "turn.cancelled",
+                            reason=USER_CANCEL, partial=False,
+                        )
 
         async def _resume_lost() -> None:
             """The 'elsewhere' line, unless the person's stop was the reason."""
@@ -1970,19 +2075,56 @@ class OrchestrationCoordinator:
                         # to be. Store it before any socket sees the frame, then
                         # send (one write per pause).
                         frames, paused_seq = render_paused(paused_event)
-                        if paused_seq is not None:
+                        if paused_seq is None:
+                            # A v1-only sink has no v2 paused frame to number.
+                            await sink.emit(paused_event)
+                            await _advance_turn("paused", **pause_updates)
+                        else:
                             from orchestration.stream_seq import persist_run_seq
 
                             try:
-                                await sync_to_async(persist_run_seq)(
-                                    _turn_id(), paused_seq,
-                                )
+                                stored = bool(await sync_to_async(
+                                    persist_run_seq,
+                                )(_turn_id(), paused_seq))
                             except Exception:
-                                logger.warning(
-                                    "Pause seq not stored; a resume may repeat",
+                                stored = False
+                            if not stored:
+                                # Fail closed: never pause with a number a
+                                # resume could repeat. The pause already landed
+                                # in the row, so end it as cancelled (a paused
+                                # row cannot go straight to failed) with a
+                                # distinct reason and send no turn.paused.
+                                pause_partial = bool(
+                                    stream_state["tools"]
+                                    or stream_state["model"]
                                 )
-                        await _advance_turn("paused", **pause_updates)
-                        await sink.send_v2_frames(frames)
+                                adopted = await _advance_turn(
+                                    "paused", **pause_updates,
+                                )
+                                if adopted:
+                                    # Adoption settles the box, so this second
+                                    # edge is a direct CAS on the paused ref.
+                                    ref = turn_box.get("ref")
+                                    moved = await atransition(
+                                        ref.id, ref.version, "cancelled",
+                                        from_state=ref.state,
+                                        end_reason="pause_not_recorded",
+                                        partial=pause_partial,
+                                    )
+                                    if moved:
+                                        await _emit_terminal_for(
+                                            ref.id, "turn.cancelled",
+                                            reason="pause_not_recorded",
+                                            partial=pause_partial,
+                                        )
+                                continue
+                            moved = await _advance_turn(
+                                "paused", **pause_updates,
+                            )
+                            if moved:
+                                # Only this run's pause sends the frame; a
+                                # concurrent cancel already sent its terminal.
+                                await sink.send_v2_frames(frames)
                     else:
                         await sink.emit(paused_event)
                         await _advance_turn("paused", **pause_updates)
@@ -2606,6 +2748,7 @@ class OrchestrationCoordinator:
                         was_paused = bool(
                             ref is not None and ref.state == "paused"
                         )
+                        cancel_msg = None
                         if was_paused:
                             # This decline owns the pause -> cancelled write; its
                             # win, not a later cleanup, decides the frame.
@@ -2621,30 +2764,41 @@ class OrchestrationCoordinator:
                                 )
                                 turn_box["settled"] = True
                                 unregister_live_turn(ref.id)
-                                cancel_msg = await cancel_pending_action(
-                                    room_id, user_id,
-                                )
-                            else:
-                                cancel_msg = None
                         else:
-                            cancel_msg = await cancel_pending_action(
-                                room_id, user_id,
-                            )
+                            # The swap already made it running; its own CAS
+                            # must decide before any cleanup runs.
                             won = await _advance_turn(
                                 "cancelled", end_reason="cancelled",
                                 allow_adopt=False,
                             )
                             target_id = _turn_id()
                         if won:
-                            await _record_not_run(
-                                held, "declined", "you declined", iteration,
-                                turn_id=target_id,
-                            )
-                            await _refresh_turn_memory(target_id)
+                            try:
+                                cancel_msg = await cancel_pending_action(
+                                    room_id, user_id,
+                                )
+                            except Exception:
+                                logger.warning(
+                                    "Declined pause cleanup failed", exc_info=True,
+                                )
+                        if won:
+                            try:
+                                await _record_not_run(
+                                    held, "declined", "you declined", iteration,
+                                    turn_id=target_id,
+                                )
+                                await _refresh_turn_memory(target_id)
+                            except Exception:
+                                logger.warning(
+                                    "Declined call rows not recorded",
+                                    exc_info=True,
+                                )
                         await emit_text(
                             cancel_msg or "Okay, cancelled.", harness=True,
                         )
                         if won:
+                            # A won CAS always earns its terminal, even if the
+                            # cleanup above failed.
                             await _emit_terminal_for(
                                 target_id, "turn.cancelled",
                                 reason="cancelled", partial=partial,
@@ -2710,7 +2864,13 @@ class OrchestrationCoordinator:
                             # A legacy cache-only pause has no Turn row to win.
                             won = True
                         if won:
-                            await cancel_pending_action(room_id, user_id)
+                            try:
+                                await cancel_pending_action(room_id, user_id)
+                            except Exception:
+                                logger.warning(
+                                    "No-record pause cleanup failed",
+                                    exc_info=True,
+                                )
                             held = list(
                                 getattr(held_state, "pending_tools", None)
                                 or ([held_state.pending_tool] if held_state and held_state.pending_tool else [])
@@ -2718,14 +2878,21 @@ class OrchestrationCoordinator:
                             # Record on the current Turn, like the expiry paths:
                             # the old paused Turn has no later reply to link to,
                             # so rows there would never replay.
-                            await _record_not_run(
-                                held, "skipped",
-                                "no approval record could be loaded",
-                                int(getattr(held_state, "iteration", 0) or 0),
-                                turn_id=current_id,
-                            )
-                            await _refresh_turn_memory(current_id)
+                            try:
+                                await _record_not_run(
+                                    held, "skipped",
+                                    "no approval record could be loaded",
+                                    int(getattr(held_state, "iteration", 0) or 0),
+                                    turn_id=current_id,
+                                )
+                                await _refresh_turn_memory(current_id)
+                            except Exception:
+                                logger.warning(
+                                    "No-record skipped rows not saved",
+                                    exc_info=True,
+                                )
                             if paused_row is not None:
+                                # A won CAS always earns its terminal.
                                 await _emit_terminal_for(
                                     str(paused_row.pk), "turn.cancelled",
                                     reason="cancelled", partial=False,
@@ -2779,13 +2946,38 @@ class OrchestrationCoordinator:
                         harness=True,
                     )
                 else:
-                    clear_loop_state(room_id, user_id)
-                    await _advance_turn("cancelled", end_reason="cancelled")
-                    await _refresh_turn_memory(_turn_id())
+                    # This decline's own CAS decides before any cleanup.
+                    moved = await _advance_turn(
+                        "cancelled", end_reason="cancelled",
+                        allow_adopt=False,
+                    )
+                    if moved:
+                        try:
+                            clear_loop_state(room_id, user_id)
+                        except Exception:
+                            logger.warning(
+                                "Declined budget pause state not cleared",
+                                exc_info=True,
+                            )
+                        try:
+                            await _refresh_turn_memory(_turn_id())
+                        except Exception:
+                            logger.warning(
+                                "Declined budget turn memory not refreshed",
+                                exc_info=True,
+                            )
                     await emit_text(
                         "Okay, I've stopped there and dropped the paused work.\n\n",
                         harness=True,
                     )
+                    if moved:
+                        await _emit_terminal(
+                            "turn.cancelled", reason="cancelled",
+                            partial=bool(
+                                stream_state["tools"]
+                                or stream_state["model"]
+                            ),
+                        )
                 pending_handled = True
             else:
                 # D8 also applies to a budget/quota pause: the work stays paused

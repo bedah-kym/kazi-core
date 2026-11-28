@@ -8,6 +8,7 @@ reads typed frames with a turn id and a contiguous seq.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
@@ -139,6 +140,7 @@ class _ForceUser:
     TURN_QUEUE_MAX=3,
     TURN_CANCEL_POLL_SECONDS=1,
     CONSENT_SKEW_SECONDS=0,
+    KAZI_STREAM_V2=True,
 )
 class StreamV2TestCase(TransactionTestCase):
     def setUp(self):
@@ -312,6 +314,24 @@ class StreamV2TestCase(TransactionTestCase):
                     return frames
         return frames
 
+    async def _wait_for_socket(self, comm, predicate, timeout=3.0):
+        """Wait for a queued socket frame matching ``predicate``, unread."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while loop.time() < deadline:
+            for item in list(comm.output_queue._queue):
+                text = item.get("text") if isinstance(item, dict) else None
+                if not text:
+                    continue
+                try:
+                    frame = json.loads(text)
+                except (TypeError, ValueError):
+                    continue
+                if predicate(frame):
+                    return True
+            await asyncio.sleep(0.01)
+        return False
+
     @staticmethod
     def _turn_frames(frames, *, turn_id=None, types=None):
         selected = []
@@ -482,6 +502,10 @@ class StreamV2TestCase(TransactionTestCase):
         superseded = self._turn_frames(frames, types={"turn.superseded"})
         self.assertEqual(len(superseded), 1)
         self.assertEqual(superseded[0]["by_turn_id"], str(paused.pk))
+        part_ids = [
+            f["part_id"] for f in turn_frames if f["type"] == "part.started"
+        ]
+        self.assertEqual(len(part_ids), len(set(part_ids)), part_ids)
 
     # --- terminal writers ------------------------------------------------
 
@@ -786,7 +810,12 @@ class StreamV2TestCase(TransactionTestCase):
                 ).exists(),
             ))
             await self.runner.drain(timeout=15)
-            return paused, await self._drain(comm)
+            return paused, await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=paused.pk, types={"turn.cancelled"},
+                )),
+            )
 
         paused, frames = self._run(scenario())
         cancelled = self._turn_frames(
@@ -1218,29 +1247,50 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertIn("final_message_id", completed[0])
         self.assertEqual(completed[0]["final_message_id"], reply.id)
 
-    def test_a_lost_race_does_not_send_a_second_terminal(self):
+    def test_a_real_lost_race_sends_only_the_winners_terminal(self):
+        """Guard: another writer wins between the consumer's read and CAS."""
+        from orchestration import turns as turns_mod
         from orchestration.stream_seq import emit_terminal
-        from orchestration.turns import atransition
 
         async def scenario():
             comm, _ = await self._connect(hello=True)
             paused = await sync_to_async(self._create_turn)(
                 "paused", pause_kind="approval",
             )
-            # Another writer (the reaper) ends the pause first and emits.
-            won = await atransition(
-                str(paused.pk), paused.version, "cancelled",
-                from_state="paused", end_reason="lease_lost",
-            )
-            self.assertTrue(won)
-            await sync_to_async(emit_terminal)(
-                paused.pk, self.room.id, "turn.cancelled",
-                reason="lease_lost", partial=False,
-            )
-            await comm.send_json_to({
-                "type": "turn.cancel", "turn_id": str(paused.pk),
-            })
-            return paused, await self._drain(comm)
+            real_atransition = turns_mod.atransition
+            triggered = {"n": 0}
+
+            async def racing(turn_id, version, to_state, **kwargs):
+                if (
+                    triggered["n"] == 0
+                    and str(turn_id) == str(paused.pk)
+                    and to_state == "cancelled"
+                ):
+                    triggered["n"] += 1
+                    won = await real_atransition(
+                        str(paused.pk), version, "cancelled",
+                        from_state="paused", end_reason="lease_lost",
+                    )
+                    if won:
+                        await sync_to_async(emit_terminal)(
+                            paused.pk, self.room.id, "turn.cancelled",
+                            reason="lease_lost", partial=False,
+                        )
+                return await real_atransition(
+                    turn_id, version, to_state, **kwargs,
+                )
+
+            with patch.object(turns_mod, "atransition", new=racing):
+                await comm.send_json_to({
+                    "type": "turn.cancel", "turn_id": str(paused.pk),
+                })
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, turn_id=paused.pk, types=TERMINAL_TYPES,
+                    )),
+                )
+            return paused, frames
 
         paused, frames = self._run(scenario())
         terminals = self._turn_frames(
@@ -1742,6 +1792,605 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertEqual(
             [f["type"] for f in terminals], ["turn.cancelled"],
         )
+        # The loser records nothing, on any turn (the D8 branch records on the
+        # current turn, never on the paused one).
+        self.assertFalse(TurnToolCall.objects.filter(
+            status__in=("declined", "skipped"),
+        ).exists())
+
+    # --- round 4: every ending, every turn id ---------------------------
+
+    def test_stop_ends_a_waiting_pause_with_one_terminal(self):
+        from chatbot.turn_runner import _stop_active_turn
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            paused = await sync_to_async(self._create_turn)(
+                "paused", pause_kind="approval",
+            )
+            running = await sync_to_async(self._create_turn)(
+                "running", started_at=timezone.now(),
+            )
+            await _stop_active_turn(self.room.id, self.user.id)
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=paused.pk, types={"turn.cancelled"},
+                )),
+            )
+            return paused, running, frames
+
+        paused, running, frames = self._run(scenario())
+        paused.refresh_from_db()
+        running.refresh_from_db()
+        self.assertEqual(paused.state, "cancelled")
+        cancelled = self._turn_frames(
+            frames, turn_id=paused.pk, types={"turn.cancelled"},
+        )
+        self.assertEqual(len(cancelled), 1)
+        self.assertEqual(cancelled[0]["reason"], "user_cancel")
+        self.assertIsNotNone(running.cancel_requested_at)
+
+    def test_a_yes_winning_while_a_stop_is_between_read_and_cas_changes_nothing(self):
+        from orchestration import turns as turns_mod
+        from orchestration.models import TurnToolCall
+        from workflows.models import WorkflowApprovalRecord
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            paused = await sync_to_async(self._create_turn)(
+                "paused", pause_kind="approval",
+            )
+            await sync_to_async(WorkflowApprovalRecord.objects.create)(
+                requested_by=self.user, kind="agent_loop",
+                room_id=self.room.id, step_id="step", action="send_email",
+                approval_message="Approve?", status="pending", turn=paused,
+                expires_at=timezone.now() + timedelta(minutes=5),
+            )
+            placeholder = await sync_to_async(self._create_turn)(
+                "running", started_at=timezone.now(),
+            )
+
+            real_atransition = turns_mod.atransition
+            triggered = {"n": 0}
+
+            async def racing(turn_id, version, to_state, **kwargs):
+                # A "yes" resumes the pause between the stop's read and CAS.
+                if (
+                    triggered["n"] == 0
+                    and str(turn_id) == str(paused.pk)
+                    and to_state == "cancelled"
+                ):
+                    triggered["n"] += 1
+                    await sync_to_async(turns_mod.continue_pause)(
+                        placeholder, paused, message_id=None,
+                    )
+                return await real_atransition(
+                    turn_id, version, to_state, **kwargs,
+                )
+
+            with patch.object(turns_mod, "atransition", new=racing):
+                from chatbot.turn_runner import _stop_active_turn
+
+                await _stop_active_turn(self.room.id, self.user.id)
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="running",
+                    ).exists(),
+                ))
+                frames = await self._drain(comm)
+            return paused, frames
+
+        paused, frames = self._run(scenario())
+        paused.refresh_from_db()
+        self.assertEqual(paused.state, "running")
+        self.assertEqual(
+            self._turn_frames(
+                frames, turn_id=paused.pk, types=TERMINAL_TYPES,
+            ),
+            [],
+        )
         self.assertFalse(TurnToolCall.objects.filter(
             turn_id=paused.pk, status__in=("declined", "skipped"),
         ).exists())
+        self.assertEqual(
+            WorkflowApprovalRecord.objects.get(turn=paused).status,
+            "pending",
+        )
+
+    def test_a_terminal_for_another_turn_does_not_retarget_later_frames(self):
+        from chatbot.stream_protocol import TurnEvent, V2Adapter
+        from orchestration.stream_seq import _RUN_SEQ, get_run_seq
+
+        adapter = V2Adapter()
+        adapter.set_turn("placeholder", next_seq=0, started=False)
+        adapter.render(TurnEvent(kind="text", text="hi", segments=[]))
+        adapter.render(TurnEvent(kind="terminal", data={
+            "turn_id": "paused",
+            "frame": "turn.cancelled",
+            "fields": {"reason": "user_cancel", "partial": False},
+        }))
+        frames = adapter.render(TurnEvent(kind="harness", text="after"))
+        self.assertTrue(frames)
+        self.assertTrue(all(f["turn_id"] == "placeholder" for f in frames))
+        self.assertIsNone(get_run_seq("paused"))
+        self.assertNotIn("paused", _RUN_SEQ)
+        _RUN_SEQ.clear()
+
+    def test_a_lost_pause_does_not_send_turn_paused(self):
+        from orchestration import coordinator as coordinator_mod
+        from orchestration.stream_seq import emit_terminal
+
+        self.llm.queue(_response(
+            [_tool("lp1", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            real_atransition = coordinator_mod.atransition
+            triggered = {"n": 0}
+
+            async def racing(turn_id, version, to_state, **kwargs):
+                # At the coordinator's pause seam, another writer cancels the
+                # row first; this run's pause CAS then loses.
+                if triggered["n"] == 0 and to_state == "paused":
+                    current = await coordinator_mod.aget_turn(turn_id)
+                    if current is not None and current.state == "paused":
+                        triggered["n"] = 1
+                        won = await real_atransition(
+                            str(current.pk), current.version, "cancelled",
+                            from_state="paused", end_reason="user_cancel",
+                        )
+                        if won:
+                            await sync_to_async(emit_terminal)(
+                                current.pk, self.room.id, "turn.cancelled",
+                                reason="user_cancel", partial=False,
+                            )
+                return await real_atransition(
+                    turn_id, version, to_state, **kwargs,
+                )
+
+            with patch.object(coordinator_mod, "atransition", new=racing):
+                await self._send(comm, "@kazi send it")
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(
+                        self._turn_frames(seen, types=TERMINAL_TYPES)
+                    ),
+                )
+                # Pick up anything a lost pause sent after the terminal.
+                frames += await self._drain(comm)
+            return frames
+
+        frames = self._run(scenario())
+        self.assertEqual(
+            self._turn_frames(frames, types={"turn.paused"}), [],
+        )
+        terminals = self._turn_frames(frames, types=TERMINAL_TYPES)
+        self.assertEqual(
+            [f["type"] for f in terminals], ["turn.cancelled"],
+        )
+
+    def test_cleanup_failure_after_a_won_cas_still_sends_the_terminal(self):
+        self.llm.queue(
+            _response(
+                [_tool("cf1", "send_email", {"to": "a@b.c", "body": "hi"})],
+                stop_reason="tool_use",
+            ),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            paused = await sync_to_async(
+                lambda: Turn.objects.get(state="paused")
+            )()
+            await self._drain(comm)
+            with patch(
+                "orchestration.coordinator.cancel_pending_action",
+                new=AsyncMock(side_effect=RuntimeError("cleanup down")),
+            ):
+                await self._send(comm, "@kazi no")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="cancelled",
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, turn_id=paused.pk, types={"turn.cancelled"},
+                    )),
+                )
+            return paused, frames
+
+        paused, frames = self._run(scenario())
+        cancelled = self._turn_frames(
+            frames, turn_id=paused.pk, types={"turn.cancelled"},
+        )
+        self.assertEqual(len(cancelled), 1)
+
+    def test_the_d8_winner_streams_the_new_turn_under_its_own_id(self):
+        from orchestration.models import TurnToolCall
+        from orchestration.stream_seq import _RUN_SEQ
+
+        self.llm.queue(
+            _response(
+                [_tool("d8", "send_email", {"to": "a@b.c", "body": "hi"})],
+                stop_reason="tool_use",
+            ),
+            _response([_text("Here is the answer.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            paused = await sync_to_async(
+                lambda: Turn.objects.get(state="paused")
+            )()
+            await self._drain(comm)
+            with patch(
+                "orchestration.coordinator.pending_approval_prompt",
+                new=AsyncMock(return_value={}),
+            ):
+                await self._send(comm, "@kazi what is happening")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="cancelled",
+                    ).exists()
+                    and Turn.objects.filter(state="completed").exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, turn_id=paused.pk, types=TERMINAL_TYPES,
+                    )),
+                )
+            return paused, frames
+
+        paused, frames = self._run(scenario())
+        old_terminals = self._turn_frames(
+            frames, turn_id=paused.pk, types=TERMINAL_TYPES,
+        )
+        self.assertEqual(
+            [f["type"] for f in old_terminals], ["turn.cancelled"],
+        )
+        new_turn = Turn.objects.filter(state="completed").order_by(
+            "-created_at",
+        ).first()
+        self.assertIsNotNone(new_turn)
+        self.assertNotEqual(str(new_turn.pk), str(paused.pk))
+        new_frames = self._turn_frames(frames, turn_id=new_turn.pk)
+        self.assertTrue(new_frames, "new turn had no frames")
+        self.assertEqual(new_frames[0]["type"], "turn.started")
+        self._assert_contiguous(self, new_frames)
+        self.assertEqual(new_frames[-1]["type"], "turn.completed")
+        self.assertTrue(TurnToolCall.objects.filter(
+            turn_id=new_turn.pk, status="skipped",
+        ).exists())
+        self.assertTrue(any(
+            "approval record could not be loaded" in str(call.get("messages"))
+            for call in self.llm.calls
+        ))
+        self.assertEqual(dict(_RUN_SEQ), {})
+
+    def test_the_abandoned_claim_emits_one_failed_terminal(self):
+        from orchestration.turns import claim_turn
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            stale = await sync_to_async(self._create_turn)(
+                "running",
+                started_at=timezone.now() - timedelta(hours=2),
+                created_at=timezone.now() - timedelta(hours=2),
+                lease_expires_at=None,
+            )
+            await sync_to_async(claim_turn)(
+                room_id=self.room.id,
+                user_id=self.user.id,
+                request_message_id=None,
+            )
+            return stale, await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=stale.pk, types=TERMINAL_TYPES,
+                )),
+            )
+
+        stale, frames = self._run(scenario())
+        failed = self._turn_frames(
+            frames, turn_id=stale.pk, types={"turn.failed"},
+        )
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["reason_code"], "abandoned")
+
+    def test_the_orphan_sweep_emits_expired_for_restart(self):
+        from orchestration.turns import reap_lapsed_turns
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            orphan = await sync_to_async(self._create_turn)("queued")
+            await sync_to_async(Turn.objects.filter(pk=orphan.pk).update)(
+                created_at=timezone.now() - timedelta(hours=2),
+            )
+            await sync_to_async(reap_lapsed_turns)()
+            return orphan, await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=orphan.pk, types=TERMINAL_TYPES,
+                )),
+            )
+
+        orphan, frames = self._run(scenario())
+        expired = self._turn_frames(
+            frames, turn_id=orphan.pk, types={"turn.expired"},
+        )
+        self.assertEqual(len(expired), 1)
+        self.assertEqual(expired[0]["reason"], "restart")
+
+    def test_the_boot_sweep_emits_expired_for_restart_rows(self):
+        from orchestration.turns import reap_boot_rows
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            row = await sync_to_async(self._create_turn)("queued")
+            await sync_to_async(reap_boot_rows)()
+            return row, await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=row.pk, types=TERMINAL_TYPES,
+                )),
+            )
+
+        row, frames = self._run(scenario())
+        expired = self._turn_frames(
+            frames, turn_id=row.pk, types={"turn.expired"},
+        )
+        self.assertEqual(len(expired), 1)
+        self.assertEqual(expired[0]["reason"], "restart")
+
+    def test_a_budget_decline_emits_one_cancelled_terminal(self):
+        self.llm.queue(_response(
+            [_tool("bd", "request_more_budget", {"reason": "need more"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with override_settings(
+                AGENT_TURN_TOKEN_BUDGET=10,
+                AGENT_TURN_TOKEN_BUDGET_MAX=100000,
+            ):
+                await self._send(comm, "@kazi keep going")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(state="paused").exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                paused = await sync_to_async(
+                    lambda: Turn.objects.get(state="paused")
+                )()
+                await self._drain(comm)
+                await self._send(comm, "@kazi no")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="cancelled",
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, turn_id=paused.pk, types={"turn.cancelled"},
+                    )),
+                )
+            return paused, frames
+
+        paused, frames = self._run(scenario())
+        cancelled = self._turn_frames(
+            frames, turn_id=paused.pk, types={"turn.cancelled"},
+        )
+        self.assertEqual(len(cancelled), 1)
+        self.assertEqual(cancelled[0]["reason"], "cancelled")
+
+    def test_the_shutdown_unexpected_branch_emits_one_failed_terminal(self):
+        from orchestration.coordinator import _end_unexpected_turn
+        from orchestration.turns import TurnRef
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("running")
+            ref = TurnRef(
+                id=str(turn.pk), version=turn.version, state="running",
+            )
+            await _end_unexpected_turn(
+                {"ref": ref, "settled": False}, {}, "cancelled",
+                room_id=self.room.id,
+            )
+            return turn, await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=turn.pk, types={"turn.failed"},
+                )),
+            )
+
+        turn, frames = self._run(scenario())
+        failed = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.failed"},
+        )
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["reason_code"], "shutdown")
+
+    def test_a_queued_turn_cancel_uses_seq_zero(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            queued = await sync_to_async(self._create_turn)("queued")
+            await comm.send_json_to({
+                "type": "turn.cancel", "turn_id": str(queued.pk),
+            })
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(
+                    pk=queued.pk, state="cancelled",
+                ).exists(),
+            ))
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=queued.pk, types={"turn.cancelled"},
+                )),
+            )
+            return queued, frames
+
+        queued, frames = self._run(scenario())
+        cancelled = self._turn_frames(
+            frames, turn_id=queued.pk, types={"turn.cancelled"},
+        )
+        self.assertEqual(len(cancelled), 1)
+        self.assertEqual(cancelled[0]["seq"], 0)
+        queued.refresh_from_db()
+        self.assertEqual(queued.stream_seq, 0)
+
+    def test_part_ids_are_unique_across_a_resume_and_a_tool(self):
+        from chatbot.stream_protocol import (
+            TextSegment,
+            TurnEvent,
+            V2Adapter,
+        )
+
+        adapter = V2Adapter()
+        adapter.set_turn("t", next_seq=0, started=False)
+        adapter.render(TurnEvent(
+            kind="text", text="before",
+            segments=[TextSegment("text", "narration", "before")],
+        ))
+        adapter.render(TurnEvent(kind="tool_dispatch", data={}))
+        after = adapter.render(TurnEvent(
+            kind="text", text="after",
+            segments=[TextSegment("text", "narration", "after")],
+        ))
+        started = [f for f in after if f["type"] == "part.started"]
+        self.assertEqual(len(started), 1)
+        self.assertNotEqual(started[0]["part_id"], "p0")
+
+        resumed = V2Adapter()
+        resumed.set_turn("t2", next_seq=7, started=True)
+        frames = resumed.render(TurnEvent(
+            kind="text", text="back",
+            segments=[TextSegment("text", "answer", "back")],
+        ))
+        started = [f for f in frames if f["type"] == "part.started"]
+        self.assertEqual(started[0]["part_id"], "p7")
+
+    def test_a_failed_pause_write_fails_closed(self):
+        self.llm.queue(_response(
+            [_tool("fp", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with patch(
+                "orchestration.stream_seq.persist_run_seq",
+                new=lambda *args, **kwargs: False,
+            ):
+                await self._send(comm, "@kazi send it")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        state__in=("cancelled", "failed"),
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(
+                        self._turn_frames(seen, types=TERMINAL_TYPES)
+                    ),
+                )
+            return frames
+
+        frames = self._run(scenario())
+        paused = self._turn_frames(frames, types={"turn.paused"})
+        self.assertEqual(paused, [])
+        terminals = self._turn_frames(frames, types=TERMINAL_TYPES)
+        self.assertEqual(
+            [f["type"] for f in terminals], ["turn.cancelled"],
+        )
+        self.assertEqual(terminals[0]["reason"], "pause_not_recorded")
+
+    def test_hello_keeps_the_client_preference_order(self):
+        async def scenario():
+            results = []
+            for offer in ([1, 2], [2, 1]):
+                comm, _ = await self._connect(hello=False)
+                await comm.send_json_to({
+                    "type": "hello", "protocols": offer,
+                })
+                frames = await self._drain(comm)
+                ready = [f for f in frames if f.get("type") == "session.ready"]
+                results.append(ready[0]["protocol"] if ready else None)
+            return results
+
+        results = self._run(scenario())
+        self.assertEqual(results, [1, 2])
+
+    @override_settings(KAZI_STREAM_V2=False)
+    def test_v2_off_hello_on_a_fresh_socket_answers_v1(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=False)
+            await comm.send_json_to({"type": "hello", "protocols": [2, 1]})
+            frames = await self._drain(comm)
+            ready = [f for f in frames if f.get("type") == "session.ready"]
+            return ready
+
+        ready = self._run(scenario())
+        self.assertEqual([f["protocol"] for f in ready], [1])
+
+    @override_settings(KAZI_STREAM_V2=False)
+    def test_v2_off_never_returns_an_unoffered_subprotocol(self):
+        async def scenario():
+            comm, chosen = await self._connect(subprotocols=["kazi.v2"])
+            frames = getattr(comm, "_v2_initial", []) + await self._drain(comm)
+            return chosen, frames
+
+        chosen, frames = self._run(scenario())
+        self.assertIsNone(chosen)
+        ready = [f for f in frames if f.get("type") == "session.ready"]
+        self.assertEqual([f["protocol"] for f in ready], [1])
+
+    def test_turn_cancel_with_a_valid_uuid_and_injected_lookup_error_is_refused(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("queued")
+            # The lookup itself fails; the contract says that denies.
+            with patch(
+                "chatbot.consumers.sync_to_async",
+                side_effect=RuntimeError("db down"),
+            ):
+                await comm.send_json_to({
+                    "type": "turn.cancel", "turn_id": str(turn.pk),
+                })
+                self.assertTrue(await self._wait_for_socket(
+                    comm, lambda frame: frame.get("type") == "error",
+                ))
+            return turn, await self._drain(comm)
+
+        turn, frames = self._run(scenario())
+        errors = [f for f in frames if f.get("type") == "error"]
+        self.assertTrue(errors, "no refusal frame")
+        self.assertEqual(errors[0]["code"], "cancel_denied")
+        self.assertEqual(
+            errors[0]["message"], "That turn cannot be cancelled.",
+        )
+        turn.refresh_from_db()
+        self.assertEqual(turn.state, "queued")

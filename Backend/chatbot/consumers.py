@@ -170,24 +170,32 @@ class ChatConsumer(AsyncWebsocketConsumer):
         self._presence_ids = set(online_ids)
 
         # 6. Accept connection, negotiating the stream protocol (#217a-2a).
+        # Pick the first subprotocol the client offered that the server
+        # supports; never answer with one it did not offer. With v2 off, a
+        # client that offered only kazi.v2 gets a v1 socket and no subprotocol.
         self._v2_enabled = bool(getattr(settings, "KAZI_STREAM_V2", True))
         offered = list(self.scope.get("subprotocols") or [])
         self.stream_protocol = 1
         chosen_subprotocol = None
-        if "kazi.v2" in offered:
-            if self._v2_enabled:
+        for candidate in offered:
+            if candidate == "kazi.v2" and self._v2_enabled:
                 self.stream_protocol = 2
                 chosen_subprotocol = "kazi.v2"
-            else:
+                break
+            if candidate == "kazi.v1":
+                self.stream_protocol = 1
                 chosen_subprotocol = "kazi.v1"
-        elif "kazi.v1" in offered:
-            chosen_subprotocol = "kazi.v1"
+                break
         self._ready_sent = False
         if chosen_subprotocol is not None:
             await self.accept(subprotocol=chosen_subprotocol)
             await self._send_session_ready()
         else:
             await self.accept()
+            if any(p.startswith("kazi.") for p in offered):
+                # The client tried to negotiate but no offered protocol is
+                # supported; it still learns the chosen protocol.
+                await self._send_session_ready()
 
         # 7. Announce online once, on the user's first connection.
         if first_connection:
@@ -593,10 +601,16 @@ class ChatConsumer(AsyncWebsocketConsumer):
             # A malformed offer is v1, never a crash.
             protocols = [1]
         protocols = protocols[:10]
-        if self._v2_enabled and 2 in protocols:
-            self.stream_protocol = 2
-        else:
-            self.stream_protocol = 1
+        # ``protocols`` is an ordered preference: take the first entry the
+        # server supports. v1 is always supported; v2 only when enabled.
+        self.stream_protocol = 1
+        for candidate in protocols:
+            if candidate == 2 and self._v2_enabled:
+                self.stream_protocol = 2
+                break
+            if candidate == 1:
+                self.stream_protocol = 1
+                break
         await self._send_session_ready()
 
     async def _handle_turn_cancel(self, data) -> None:
@@ -719,14 +733,24 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 record_tool_calls(str(turn_id), room, records)
 
             if held and paused is not None:
-                await sync_to_async(_record_declined)()
+                try:
+                    await sync_to_async(_record_declined)()
+                except Exception:
+                    # A failed cleanup must never skip the terminal a won CAS
+                    # earned.
+                    logger.warning(
+                        "Declined call rows not recorded", exc_info=True,
+                    )
             await sync_to_async(emit_terminal)(
                 turn_id, room_id, "turn.cancelled",
                 reason="cancelled", partial=False,
             )
             return
         if state == "queued":
-            from orchestration.stream_seq import emit_terminal
+            from orchestration.stream_seq import (
+                broadcast_terminal,
+                build_terminal_frame,
+            )
             from orchestration.turns import transition
 
             won = await sync_to_async(transition)(
@@ -734,9 +758,14 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 from_state="queued", end_reason="user_cancel",
             )
             if won:
-                await sync_to_async(emit_terminal)(
-                    turn_id, room_id, "turn.cancelled",
-                    reason="user_cancel", partial=False,
+                # A queued turn ends before it runs: only its terminal, at
+                # seq 0, and no increment write (like the key-wide stop).
+                await sync_to_async(broadcast_terminal)(
+                    room_id,
+                    build_terminal_frame(
+                        turn_id, "turn.cancelled", 0,
+                        reason="user_cancel", partial=False,
+                    ),
                 )
             return
         # Any other resting state has already ended for this command's purpose.

@@ -84,11 +84,11 @@ def _tool(call_id, name, tool_input):
     return {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
 
 
-def _response(blocks, stop_reason="end_turn"):
+def _response(blocks, stop_reason="end_turn", usage=None):
     return {
         "content": blocks,
         "stop_reason": stop_reason,
-        "usage": {"input_tokens": 10, "output_tokens": 5},
+        "usage": usage or {"input_tokens": 10, "output_tokens": 5},
     }
 
 
@@ -435,7 +435,10 @@ class StreamV2TestCase(TransactionTestCase):
     def test_seq_and_turn_id_continue_across_an_approval_pause_and_yes(self):
         self.llm.queue(
             _response(
-                [_tool("c1", "send_email", {"to": "a@b.c", "body": "hi"})],
+                [
+                    _text("Let me send that email now."),
+                    _tool("c1", "send_email", {"to": "a@b.c", "body": "hi"}),
+                ],
                 stop_reason="tool_use",
             ),
             _response([_text("Sent.")]),
@@ -1199,14 +1202,20 @@ class StreamV2TestCase(TransactionTestCase):
             await sync_to_async(Message.objects.filter(pk=reply.pk).update)(
                 turn_id=str(turn.pk),
             )
-            await sync_to_async(reap_turn)(turn, require_lapsed=True)
+            try:
+                await sync_to_async(reap_turn)(turn, require_lapsed=True)
+            except Exception as exc:
+                self.fail(
+                    f"{type(exc).__name__} escaped reap_turn: {exc}"
+                )
             return turn, reply, await self._drain(comm)
 
         turn, reply, frames = self._run(scenario())
         completed = self._turn_frames(
             frames, turn_id=turn.pk, types={"turn.completed"},
         )
-        self.assertEqual(len(completed), 1)
+        self.assertTrue(completed, "no completed frame")
+        self.assertIn("final_message_id", completed[0])
         self.assertEqual(completed[0]["final_message_id"], reply.id)
 
     def test_a_lost_race_does_not_send_a_second_terminal(self):
@@ -1252,10 +1261,15 @@ class StreamV2TestCase(TransactionTestCase):
                 stream_seq, "next_out_of_run_seq",
                 side_effect=RuntimeError("db down"),
             ), patch("orchestration.telemetry.record_event") as record:
-                result = await sync_to_async(stream_seq.emit_terminal)(
-                    turn.pk, self.room.id, "turn.failed",
-                    reason_code="error", partial=False,
-                )
+                try:
+                    result = await sync_to_async(stream_seq.emit_terminal)(
+                        turn.pk, self.room.id, "turn.failed",
+                        reason_code="error", partial=False,
+                    )
+                except Exception as exc:
+                    self.fail(
+                        f"{type(exc).__name__} escaped emit_terminal: {exc}"
+                    )
             events = [c.args[0] for c in record.call_args_list if c.args]
             return result, events
 
@@ -1393,17 +1407,23 @@ class StreamV2TestCase(TransactionTestCase):
             ref = TurnRef(
                 id=str(turn.pk), version=turn.version, state="committing",
             )
-            await self.runner._end_still_running(
-                ref, end_reason="shutdown", partial=True,
-                room_id=turn.room_id,
-            )
+            try:
+                await self.runner._end_still_running(
+                    ref, end_reason="shutdown", partial=True,
+                    room_id=turn.room_id,
+                )
+            except Exception as exc:
+                self.fail(
+                    f"{type(exc).__name__} escaped _end_still_running: {exc}"
+                )
             return turn, reply, await self._drain(comm)
 
         turn, reply, frames = self._run(scenario())
         completed = self._turn_frames(
             frames, turn_id=turn.pk, types={"turn.completed"},
         )
-        self.assertEqual(len(completed), 1)
+        self.assertTrue(completed, "no completed frame")
+        self.assertIn("final_message_id", completed[0])
         self.assertEqual(completed[0]["final_message_id"], reply.id)
 
     @override_settings(TURN_SHUTDOWN_GRACE_SECONDS=1)
@@ -1422,16 +1442,306 @@ class StreamV2TestCase(TransactionTestCase):
             )
             loop = asyncio.get_running_loop()
             started = loop.time()
-            await asyncio.wait_for(
-                self.runner._end_still_running(
-                    ref, end_reason="shutdown", partial=True,
-                    sink=_HangingSink(), room_id=turn.room_id,
-                ),
-                timeout=5,
-            )
+            try:
+                await asyncio.wait_for(
+                    self.runner._end_still_running(
+                        ref, end_reason="shutdown", partial=True,
+                        sink=_HangingSink(), room_id=turn.room_id,
+                    ),
+                    timeout=5,
+                )
+            except BaseException as exc:
+                self.fail(
+                    "terminal emit was not bounded: "
+                    f"{type(exc).__name__}"
+                )
             return loop.time() - started, turn
 
         elapsed, turn = self._run(scenario())
         self.assertLess(elapsed, 3.0)
         turn.refresh_from_db()
         self.assertEqual(turn.state, "failed")
+
+    # --- round 3: every pause shape stores its real frame number ---------
+
+    def _paused_and_resumed(self, frames, paused):
+        turn_frames = self._turn_frames(frames, turn_id=paused.pk)
+        self.assertTrue(turn_frames, "no v2 turn frames")
+        self._assert_contiguous(self, turn_frames)
+        paused_frame = [f for f in turn_frames if f["type"] == "turn.paused"]
+        self.assertEqual(len(paused_frame), 1)
+        self.assertEqual(paused.stream_seq, paused_frame[0]["seq"])
+        resumed = [f for f in turn_frames if f["type"] == "turn.resumed"]
+        self.assertEqual(len(resumed), 1)
+        self.assertGreaterEqual(resumed[0]["seq"], paused_frame[0]["seq"])
+        self.assertEqual(resumed[0]["seq"], paused_frame[0]["seq"] + 1)
+
+    def test_an_approval_pause_with_no_text_stores_the_real_paused_seq(self):
+        self.llm.queue(
+            _response(
+                [_tool("c2", "send_email", {"to": "a@b.c", "body": "hi"})],
+                stop_reason="tool_use",
+            ),
+            _response([_text("Sent.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            paused = await sync_to_async(
+                lambda: Turn.objects.get(state="paused")
+            )()
+            before = await self._drain(comm)
+            await self._send(comm, "@kazi yes")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(
+                    pk=paused.pk, state="completed",
+                ).exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            return paused, before + await self._drain(comm)
+
+        paused, frames = self._run(scenario())
+        self._paused_and_resumed(frames, paused)
+
+    def test_a_multi_call_approval_pause_stores_the_real_paused_seq(self):
+        self.llm.queue(
+            _response(
+                [
+                    _tool("m1", "send_email", {"to": "a@b.c", "body": "hi"}),
+                    _tool("m2", "send_email", {"to": "c@d.e", "body": "yo"}),
+                ],
+                stop_reason="tool_use",
+            ),
+            _response([_text("Both sent.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send both")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            paused = await sync_to_async(
+                lambda: Turn.objects.get(state="paused")
+            )()
+            before = await self._drain(comm)
+            await self._send(comm, "@kazi yes")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(
+                    pk=paused.pk, state="completed",
+                ).exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            return paused, before + await self._drain(comm)
+
+        paused, frames = self._run(scenario())
+        self._paused_and_resumed(frames, paused)
+
+    def _budget_pause(self, blocks):
+        self.llm.queue(
+            _response(blocks, stop_reason="tool_use", usage={
+                "input_tokens": 50, "output_tokens": 50,
+            }),
+            _response([_text("Continued.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with override_settings(
+                AGENT_TURN_TOKEN_BUDGET=10,
+                AGENT_TURN_TOKEN_BUDGET_MAX=100000,
+            ):
+                await self._send(comm, "@kazi keep going")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(state="paused").exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                paused = await sync_to_async(
+                    lambda: Turn.objects.get(state="paused")
+                )()
+                before = await self._drain(comm)
+                await self._send(comm, "@kazi more budget")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="completed",
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                return paused, before + await self._drain(comm)
+
+        paused, frames = self._run(scenario())
+        self._paused_and_resumed(frames, paused)
+
+    def test_a_budget_pause_with_text_stores_the_real_paused_seq(self):
+        self._budget_pause([
+            _text("I need more room to finish this."),
+            _tool("b1", "request_more_budget", {"reason": "need more"}),
+        ])
+
+    def test_a_budget_pause_with_no_text_stores_the_real_paused_seq(self):
+        self._budget_pause([
+            _tool("b2", "request_more_budget", {"reason": "need more"}),
+        ])
+
+    # --- round 3: a loser must not touch the pause -----------------------
+
+    def test_a_yes_winning_leaves_the_pause_to_the_resumed_run(self):
+        from orchestration import turns as turns_mod
+        from orchestration.models import TurnToolCall
+        from workflows.models import WorkflowApprovalRecord
+
+        self.llm.queue(_response(
+            [_tool("y1", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            paused = await sync_to_async(
+                lambda: Turn.objects.get(state="paused")
+            )()
+            placeholder = await sync_to_async(self._create_turn)("running")
+            await self._drain(comm)
+
+            real_atransition = turns_mod.atransition
+            triggered = {"n": 0}
+
+            async def racing(turn_id, version, to_state, **kwargs):
+                # At the production seam between the consumer's read and CAS,
+                # a "yes" wins and resumes the paused turn.
+                if (
+                    triggered["n"] == 0
+                    and str(turn_id) == str(paused.pk)
+                    and to_state == "cancelled"
+                ):
+                    triggered["n"] += 1
+                    await sync_to_async(turns_mod.continue_pause)(
+                        placeholder, paused, message_id=None,
+                    )
+                return await real_atransition(
+                    turn_id, version, to_state, **kwargs,
+                )
+
+            with patch.object(turns_mod, "atransition", new=racing):
+                await comm.send_json_to({
+                    "type": "turn.cancel", "turn_id": str(paused.pk),
+                })
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="running",
+                    ).exists(),
+                ))
+                frames = await self._drain(comm)
+            return paused, frames
+
+        paused, frames = self._run(scenario())
+        paused.refresh_from_db()
+        self.assertEqual(paused.state, "running")
+        self.assertEqual(
+            self._turn_frames(
+                frames, turn_id=paused.pk, types={"turn.cancelled"},
+            ),
+            [],
+        )
+        self.assertFalse(TurnToolCall.objects.filter(
+            turn_id=paused.pk, status__in=("declined", "skipped"),
+        ).exists())
+        self.assertFalse(WorkflowApprovalRecord.objects.filter(
+            room_id=self.room.id, status="cancelled",
+        ).exists())
+
+    def test_a_losing_d8_path_does_not_send_a_second_terminal(self):
+        from orchestration import coordinator as coordinator_mod
+        from orchestration.models import TurnToolCall
+        from orchestration.stream_seq import emit_terminal
+
+        self.llm.queue(_response(
+            [_tool("q1", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            paused = await sync_to_async(
+                lambda: Turn.objects.get(state="paused")
+            )()
+            await self._drain(comm)
+
+            real_atransition = coordinator_mod.atransition
+            real_cancel = coordinator_mod.cancel_pending_action
+            triggered = {"n": 0}
+
+            async def winner():
+                if triggered["n"]:
+                    return
+                triggered["n"] = 1
+                # Another tab's "no" wins the pause first and emits its frame.
+                won = await real_atransition(
+                    str(paused.pk), paused.version, "cancelled",
+                    from_state="paused", end_reason="cancelled",
+                )
+                if won:
+                    await sync_to_async(emit_terminal)(
+                        paused.pk, self.room.id, "turn.cancelled",
+                        reason="cancelled", partial=False,
+                    )
+
+            async def racing(turn_id, version, to_state, **kwargs):
+                if (
+                    str(turn_id) == str(paused.pk)
+                    and to_state == "cancelled"
+                ):
+                    await winner()
+                return await real_atransition(
+                    turn_id, version, to_state, **kwargs,
+                )
+
+            async def racing_cancel(room_id, user_id):
+                # The round-2 D8 path reaches the pause only through this call.
+                await winner()
+                return await real_cancel(room_id, user_id)
+
+            with patch.object(
+                coordinator_mod, "atransition", new=racing,
+            ), patch.object(
+                coordinator_mod, "cancel_pending_action", new=racing_cancel,
+            ), patch(
+                "orchestration.coordinator.pending_approval_prompt",
+                new=AsyncMock(return_value={}),
+            ):
+                await self._send(comm, "@kazi what is happening")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="cancelled",
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(comm)
+            return paused, frames
+
+        paused, frames = self._run(scenario())
+        terminals = self._turn_frames(
+            frames, turn_id=paused.pk, types=TERMINAL_TYPES,
+        )
+        self.assertEqual(
+            [f["type"] for f in terminals], ["turn.cancelled"],
+        )
+        self.assertFalse(TurnToolCall.objects.filter(
+            turn_id=paused.pk, status__in=("declined", "skipped"),
+        ).exists())

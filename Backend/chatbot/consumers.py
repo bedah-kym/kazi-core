@@ -675,14 +675,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 turn_id, row["version"], "cancelled",
                 from_state="paused", end_reason="cancelled",
             )
-            # Resolve the approval row and loop state even when this lost the
-            # race: the pause is over either way. Only this writer's win emits.
+            if not won:
+                # A loser changes nothing about the pause: a "yes" may now own
+                # the approval and its loop state.
+                return
+            # This writer won, so it resolves the approval row and loop state.
             try:
                 await cancel_pending_action(room_id, user_id)
             except Exception:
                 logger.warning("Cancelled pause cleanup failed", exc_info=True)
-            if not won:
-                return
             held = list(
                 getattr(held_state, "pending_tools", None)
                 or (

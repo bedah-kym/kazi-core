@@ -472,6 +472,43 @@ class TurnEventSink:
     def last_seq(self, turn_id: Any = None) -> int:
         return self._v2.last_seq(turn_id) if self._v2 is not None else 0
 
+    def render_paused(self, event: TurnEvent) -> Tuple[List[Dict], Optional[int]]:
+        """Render ``turn.paused`` without sending, and report its number.
+
+        The coordinator writes that number before the frame reaches any socket
+        (one write per pause), then calls :meth:`send_v2_frames`.
+        """
+        if self._v2 is None:
+            return [], None
+        frames = self._v2.render(event)
+        paused_seq = None
+        for frame in frames:
+            if frame.get("type") == "turn.paused":
+                paused_seq = frame.get("seq")
+        return frames, paused_seq
+
+    async def send_v2_frames(self, frames: List[Dict]) -> None:
+        if not frames or self._transport is None:
+            return
+        try:
+            await self._transport.send_v2(frames)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
+            logger.warning(
+                "Stream frame send failed: %s", exc.__class__.__name__,
+            )
+            try:
+                from orchestration.telemetry import record_event
+
+                record_event("stream_send_failed", {
+                    "kind": "paused",
+                    "turn_id": str(frames[0].get("turn_id") or ""),
+                    "error_class": exc.__class__.__name__,
+                })
+            except Exception:  # pragma: no cover - telemetry is best effort
+                pass
+
     async def emit(self, event: TurnEvent) -> bool:
         v2_frames: List[Dict] = []
         try:

@@ -265,6 +265,53 @@ class TurnToolCallCoordinatorTests(TestCase):
             self.assertIn("declined", result["content"])
             self.assertTrue(result["is_error"])
 
+    def test_a_yes_winning_while_a_decline_is_between_read_and_cas_changes_nothing(self):
+        first = self._run("@kazi run it", [
+            _response([
+                _tool("r1", "send_email", {"to": "a@b.c", "body": "hi"}),
+            ], stop_reason="tool_use"),
+        ])
+        self.assertEqual(first.turn_state, "paused")
+        paused = Turn.objects.get(pk=first.turn_id)
+        placeholder = self._placeholder()
+
+        from orchestration import coordinator as coordinator_mod
+
+        real_atransition = coordinator_mod.atransition
+        triggered = {"n": 0}
+
+        async def racing(turn_id, version, to_state, **kwargs):
+            # Between the decline's read and its CAS, a "yes" resumes the
+            # paused turn. The decline's own CAS then loses.
+            if (
+                triggered["n"] == 0
+                and str(turn_id) == str(paused.pk)
+                and to_state == "cancelled"
+            ):
+                triggered["n"] += 1
+                await sync_to_async(turns_mod.continue_pause)(
+                    placeholder, paused, message_id=None,
+                )
+            return await real_atransition(
+                turn_id, version, to_state, **kwargs,
+            )
+
+        cancel_cleanup = AsyncMock(return_value=None)
+        with patch.object(
+            coordinator_mod, "atransition", new=racing,
+        ), patch(
+            "orchestration.coordinator.cancel_pending_action",
+            new=cancel_cleanup,
+        ):
+            self._run("no", [], claimed=None)
+
+        paused.refresh_from_db()
+        self.assertEqual(paused.state, "running")
+        self.assertEqual(cancel_cleanup.await_count, 0)
+        self.assertFalse(TurnToolCall.objects.filter(
+            turn=paused, status__in=("declined", "skipped"),
+        ).exists())
+
     def test_a_safe_call_before_a_cancelled_pause_is_in_last_actions_once(self):
         first = self._run("@kazi check and run", [
             _response([

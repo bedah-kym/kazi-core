@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from contextlib import ExitStack
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync, sync_to_async
@@ -1223,15 +1224,30 @@ class StreamEndingFramesTests(TransactionTestCase):
 
         async def scenario():
             comm = await self._connect()
-            with patch.object(
-                layer, "group_send", new=flaky_group_send,
-            ), patch("orchestration.telemetry.record_event") as record:
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch.object(layer, "group_send", new=flaky_group_send)
+                )
+                # The coordinator binds record_event at import, so patch that
+                # name too; the sink imports telemetry lazily.
+                coord_record = stack.enter_context(
+                    patch("orchestration.coordinator.record_event")
+                )
+                tel_record = stack.enter_context(
+                    patch("orchestration.telemetry.record_event")
+                )
                 await self._send(comm, "@kazi hello")
                 self.assertTrue(await self._wait_for(
                     lambda: Turn.objects.filter(state="completed").exists(),
                 ))
                 await self.runner.drain(timeout=15)
-            events = [call.args[0] for call in record.call_args_list if call.args]
+            events = [
+                call.args[0]
+                for call in (
+                    coord_record.call_args_list + tel_record.call_args_list
+                )
+                if call.args
+            ]
             return await self._drain_frames(comm), events
 
         frames, events = self._run(scenario())

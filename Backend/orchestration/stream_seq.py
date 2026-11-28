@@ -45,6 +45,23 @@ def clear_run_seq(turn_id: Any) -> None:
         _RUN_SEQ.pop(str(turn_id), None)
 
 
+def persist_run_seq(turn_id: Any, seq: int) -> bool:
+    """Save the exact number of a pause's ``turn.paused`` frame.
+
+    A pause is rare, so it gets this one write; plain and tool turns never call
+    it. The coordinator writes it before the frame reaches any socket, so a
+    fast resume reads the real number instead of guessing.
+    """
+    if not turn_id:
+        return False
+    try:
+        return bool(
+            Turn.objects.filter(pk=turn_id).update(stream_seq=int(seq))
+        )
+    except (ValueError, TypeError):
+        return False
+
+
 def reset_run_seqs() -> None:
     """Test helper: drop every in-memory counter."""
     _RUN_SEQ.clear()

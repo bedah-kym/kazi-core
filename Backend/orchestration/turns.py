@@ -1057,16 +1057,14 @@ def transition(
         if value is not _UNSET:
             updates[field] = value
 
-    # The run's in-memory high-water mark rides the pause or commit CAS rather
-    # than a second write. A pause always sends exactly one notice and then
-    # ``turn.paused`` immediately after its CAS, so the frame's number is the
-    # counter plus those two. A writer outside the run has no counter here and
-    # takes its own number with an atomic increment when it emits.
+    # The run's in-memory high-water mark rides the commit CAS rather than a
+    # second write. A pause is different: its ``turn.paused`` number is only
+    # known after the frame is rendered, so the coordinator writes it before
+    # sending (one write per pause). A writer outside the run has no counter
+    # here and takes its own number with an atomic increment when it emits.
     if "stream_seq" not in updates:
         run_seq = get_run_seq(turn_id)
-        if run_seq is not None and to_state == "paused":
-            updates["stream_seq"] = int(run_seq) + 2
-        elif run_seq is not None and to_state in ("committing", "completed"):
+        if run_seq is not None and to_state in ("committing", "completed"):
             updates["stream_seq"] = int(run_seq)
 
     # Every pause edge stamps when it happened, and a resume clears the stamp.

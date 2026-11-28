@@ -45,23 +45,6 @@ def clear_run_seq(turn_id: Any) -> None:
         _RUN_SEQ.pop(str(turn_id), None)
 
 
-def persist_run_seq(turn_id: Any, seq: int) -> bool:
-    """Save the run's high-water mark for a later resume.
-
-    A pause writes this after its ``turn.paused`` frame: the loop's pause CAS
-    runs before that frame exists, so the frame's number is the only one the
-    CAS cannot carry. The write never happens on a plain or tool turn.
-    """
-    if not turn_id:
-        return False
-    try:
-        return bool(
-            Turn.objects.filter(pk=turn_id).update(stream_seq=int(seq))
-        )
-    except (ValueError, TypeError):
-        return False
-
-
 def reset_run_seqs() -> None:
     """Test helper: drop every in-memory counter."""
     _RUN_SEQ.clear()
@@ -134,14 +117,34 @@ def emit_terminal(
 ) -> Optional[int]:
     """Allocate the next out-of-run ``seq`` and broadcast a terminal frame.
 
-    A turn whose room is gone gets no frame.
+    The caller has already won its CAS, so nothing here may raise: a failed
+    allocation or send is logged and counted, never propagated into the sweep
+    or the read path. A turn whose room is gone gets no frame.
     """
-    if room_id is None:
+    try:
+        if room_id is None:
+            return None
+        seq = next_out_of_run_seq(turn_id)
+        if seq is None:
+            return None
+        broadcast_terminal(
+            room_id, build_terminal_frame(turn_id, frame_type, seq, **fields),
+        )
+        return seq
+    except Exception as exc:  # noqa: BLE001 - a won CAS must never be undone
+        logger.warning(
+            "v2 terminal frame not allocated: %s", type(exc).__name__,
+        )
+        try:
+            from orchestration.telemetry import record_event
+
+            record_event("stream_send_failed", {
+                "kind": frame_type,
+                "turn_id": str(turn_id),
+                "error_class": exc.__class__.__name__,
+            })
+        except Exception:  # pragma: no cover - telemetry is best effort
+            pass
         return None
-    seq = next_out_of_run_seq(turn_id)
-    if seq is None:
-        return None
-    broadcast_terminal(
-        room_id, build_terminal_frame(turn_id, frame_type, seq, **fields),
-    )
-    return seq
+    finally:
+        clear_run_seq(turn_id)

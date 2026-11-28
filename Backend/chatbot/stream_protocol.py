@@ -23,7 +23,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from asgiref.sync import sync_to_async
 
 from orchestration.contracts import build_step_event
-from orchestration.stream_seq import set_run_seq
+from orchestration.stream_seq import clear_run_seq, set_run_seq
 
 logger = logging.getLogger(__name__)
 
@@ -331,6 +331,7 @@ class V2Adapter:
         if frame_type:
             state["started"] = True
             frames.append(self._frame(state, frame_type, **fields))
+        clear_run_seq(self._current)
         return frames
 
     def render(self, event: TurnEvent) -> List[Dict]:
@@ -371,6 +372,7 @@ class V2Adapter:
                 pause_kind=event.pause_kind or "approval",
                 expires_at=expires_at,
             ))
+            clear_run_seq(turn_id)
             return frames
         if kind == "confirmation":
             if event.expires_at:

@@ -865,23 +865,30 @@ class TurnRunner:
         self, ref: TurnRef, *, end_reason: str = "error",
         partial: Optional[bool] = None, sink=None, room_id=None,
     ) -> bool:
-        from orchestration.turns import _saved_reply_exists, afinalize_turn, atransition
+        from orchestration.turns import (
+            _saved_reply_message_id,
+            afinalize_turn,
+            atransition,
+        )
 
         timeout = max(0.01, self._remaining_timeout())
-        reply_saved = False
+        reply_id = None
         if ref.state == "committing":
             try:
-                reply_saved = bool(await asyncio.wait_for(
+                reply_id = await asyncio.wait_for(
                     asyncio.shield(
-                        sync_to_async(_saved_reply_exists)(ref.id),
+                        sync_to_async(_saved_reply_message_id)(ref.id),
                     ),
                     timeout=timeout,
-                ))
+                )
             except (asyncio.TimeoutError, Exception):
-                reply_saved = False
-            if reply_saved:
+                reply_id = None
+            if reply_id is not None:
                 frame_type = "turn.completed"
-                fields = {"end_reason": "finished"}
+                fields = {
+                    "end_reason": "finished",
+                    "final_message_id": reply_id,
+                }
                 write = asyncio.ensure_future(
                     afinalize_turn(ref.id, ref.version, reply_saved=True)
                 )
@@ -933,18 +940,32 @@ class TurnRunner:
             return False
         if not result:
             return False
-        if sink is not None:
-            await sink.emit(TurnEvent(kind="terminal", data={
-                "turn_id": ref.id,
-                "frame": frame_type,
-                "fields": fields,
-            }))
-        elif room_id is not None:
-            from orchestration.stream_seq import emit_terminal
+        # A shutdown ending must stay inside its grace: a hung group_send is
+        # given only the time that is left, never the right to extend shutdown.
+        emit_timeout = max(0.01, self._remaining_timeout())
+        try:
+            if sink is not None:
+                await asyncio.wait_for(
+                    sink.emit(TurnEvent(kind="terminal", data={
+                        "turn_id": ref.id,
+                        "frame": frame_type,
+                        "fields": fields,
+                    })),
+                    timeout=emit_timeout,
+                )
+            elif room_id is not None:
+                from orchestration.stream_seq import emit_terminal
 
-            await sync_to_async(emit_terminal)(
-                ref.id, room_id, frame_type, **fields,
-            )
+                await asyncio.wait_for(
+                    sync_to_async(emit_terminal)(
+                        ref.id, room_id, frame_type, **fields,
+                    ),
+                    timeout=emit_timeout,
+                )
+        except asyncio.CancelledError:
+            raise
+        except (asyncio.TimeoutError, Exception):
+            logger.warning("Terminal frame not delivered within the ending bound")
         return True
 
     async def _execute(self, turn: Turn, box: Dict[str, Any]) -> Any:
@@ -1165,6 +1186,10 @@ class TurnRunner:
                 ),
                 sink=sink,
             )
+        from orchestration.stream_seq import clear_run_seq
+
+        clear_run_seq(turn.pk)
+        clear_run_seq(result.turn_id)
         return result
 
     async def _maybe_voice(self, ai_message, user_id: int) -> None:

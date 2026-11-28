@@ -15,13 +15,14 @@ import base64
 import json
 import logging
 import os
+import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Dict, Iterable, Optional
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Exists, F, Q
 from django.db.models.functions import Now
 from django.utils import timezone
@@ -337,6 +338,29 @@ def has_paused(room_id: Any, user_id: Any) -> bool:
     ).exists()
 
 
+def _update_queued_returning(
+    where: str, params: list, *, state: str, reason: str,
+) -> list:
+    """End queued rows in one statement and return exactly the rows changed.
+
+    ``where`` is a constant SQL fragment, never client input. Using RETURNING
+    means a row claimed between a caller's read and this write is not counted,
+    so no false terminal is emitted, and it works on SQLite and Postgres.
+    """
+    table = Turn._meta.db_table
+    sql = (
+        f"UPDATE {table} "  # nosec B608 - table name is model metadata
+        "SET state=%s, end_reason=%s, version=version+1, ended_at=%s, "
+        "owner_id=NULL, lease_expires_at=NULL "
+        f"WHERE state='queued' AND {where} RETURNING id"
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [state, reason, timezone.now(), *params])
+        return [
+            str(uuid.UUID(str(row[0]))) for row in cursor.fetchall()
+        ]
+
+
 def request_stop_for_key(room_id: Any, user_id: Any) -> StopResult:
     """Flag a running Turn and drop everything waiting for one key.
 
@@ -358,9 +382,6 @@ def request_stop_for_key(room_id: Any, user_id: Any) -> StopResult:
         committing = Turn.objects.filter(
             room_id=room_id, user_id=user_id, state="committing",
         ).exists()
-        queued = Turn.objects.filter(
-            room_id=room_id, user_id=user_id, state="queued",
-        )
         paused = Turn.objects.filter(
             room_id=room_id, user_id=user_id, state="paused",
         ).exists()
@@ -406,15 +427,12 @@ def request_stop_for_key(room_id: Any, user_id: Any) -> StopResult:
                         pk=running.pk, state="committing",
                     ).exists()
 
-        cancelled_ids = list(queued.values_list("pk", flat=True))
-        cancelled = queued.update(
-            state="cancelled",
-            end_reason=USER_CANCEL,
-            version=F("version") + 1,
-            ended_at=Now(),
-            owner_id=None,
-            lease_expires_at=None,
+        cancelled_ids = _update_queued_returning(
+            "room_id=%s AND user_id=%s",
+            [room_id, user_id],
+            state="cancelled", reason=USER_CANCEL,
         )
+        cancelled = len(cancelled_ids)
     for turn_pk in cancelled_ids:
         # A queued turn never ran, so it has no frames to collide with: its
         # terminal uses seq 0 and costs no write.
@@ -692,6 +710,7 @@ def continue_pause(
         from orchestration.stream_seq import (
             broadcast_terminal,
             build_terminal_frame,
+            clear_run_seq,
             get_run_seq,
         )
 
@@ -703,6 +722,7 @@ def continue_pause(
                 by_turn_id=str(paused_turn.pk),
             ),
         )
+        clear_run_seq(placeholder.pk)
     return TurnRef(
         id=str(paused_turn.pk),
         version=paused_turn.version + 1,
@@ -1038,11 +1058,15 @@ def transition(
             updates[field] = value
 
     # The run's in-memory high-water mark rides the pause or commit CAS rather
-    # than a second write. A writer outside the run has no counter here and
+    # than a second write. A pause always sends exactly one notice and then
+    # ``turn.paused`` immediately after its CAS, so the frame's number is the
+    # counter plus those two. A writer outside the run has no counter here and
     # takes its own number with an atomic increment when it emits.
     if "stream_seq" not in updates:
         run_seq = get_run_seq(turn_id)
-        if run_seq is not None and to_state in ("paused", "committing", "completed"):
+        if run_seq is not None and to_state == "paused":
+            updates["stream_seq"] = int(run_seq) + 2
+        elif run_seq is not None and to_state in ("committing", "completed"):
             updates["stream_seq"] = int(run_seq)
 
     # Every pause edge stamps when it happened, and a resume clears the stamp.
@@ -1149,8 +1173,8 @@ def _notice_text(expired_queued: int, *, completed: bool = False) -> str:
     return REAP_NOTICE
 
 
-def _saved_reply_exists(turn_id: Any) -> bool:
-    """A Kazi-authored reply saved *after* the turn's latest human message (R8).
+def _saved_reply_message_id(turn_id: Any) -> Optional[int]:
+    """The Kazi-authored reply saved *after* the turn's latest human message.
 
     A ``turn_notice`` may now be linked to a Turn, but only after its
     ``failed(error)`` transition returned True. A reaper that read the row as
@@ -1174,7 +1198,11 @@ def _saved_reply_exists(turn_id: Any) -> bool:
     replies = messages.filter(member__User__username="kazi")
     if latest_human is not None:
         replies = replies.filter(timestamp__gt=latest_human)
-    return replies.exists()
+    return replies.order_by("-timestamp").values_list("pk", flat=True).first()
+
+
+def _saved_reply_exists(turn_id: Any) -> bool:
+    return _saved_reply_message_id(turn_id) is not None
 
 
 def expire_queued_for_key(
@@ -1183,20 +1211,10 @@ def expire_queued_for_key(
     """Expire one key's queued rows created before ``cutoff`` (one UPDATE)."""
     if room_id is None:
         return 0
-    query = Turn.objects.filter(
-        room_id=room_id,
-        user_id=user_id,
-        state="queued",
-        created_at__lt=cutoff,
-    )
-    expired_ids = list(query.values_list("pk", flat=True))
-    count = query.update(
-        state="expired",
-        end_reason=reason,
-        version=F("version") + 1,
-        ended_at=Now(),
-        owner_id=None,
-        lease_expires_at=None,
+    expired_ids = _update_queued_returning(
+        "room_id=%s AND user_id=%s AND created_at < %s",
+        [room_id, user_id, cutoff],
+        state="expired", reason=reason,
     )
     for turn_pk in expired_ids:
         from orchestration.stream_seq import broadcast_terminal, build_terminal_frame
@@ -1205,7 +1223,7 @@ def expire_queued_for_key(
             room_id,
             build_terminal_frame(turn_pk, "turn.expired", 0, reason=reason),
         )
-    return count
+    return len(expired_ids)
 
 
 def expire_all_queued_for_key(
@@ -1220,23 +1238,16 @@ def expire_all_queued_for_key(
     """
     if room_id is None:
         return 0
-    queued = Turn.objects.filter(
-        room_id=room_id, user_id=user_id, state="queued",
+    queued_ids = _update_queued_returning(
+        "room_id=%s AND user_id=%s",
+        [room_id, user_id],
+        state="expired", reason=reason,
     )
-    queued_ids = list(queued.values_list("pk", flat=True))
     count = len(queued_ids)
     if count == 0:
         return 0
-    representative = queued.first()
-    queued.update(
-        state="expired",
-        end_reason=reason,
-        version=F("version") + 1,
-        ended_at=Now(),
-        owner_id=None,
-        lease_expires_at=None,
-    )
-    if notify:
+    representative = get_turn(queued_ids[0])
+    if notify and representative is not None:
         _save_reap_notice(representative, count)
     for turn_pk in queued_ids:
         from orchestration.stream_seq import broadcast_terminal, build_terminal_frame
@@ -1337,7 +1348,11 @@ def reap_turn(
     """
     if turn.state not in ("running", "committing"):
         return False
-    if turn.state == "committing" and _saved_reply_exists(turn.pk):
+    reply_id = (
+        _saved_reply_message_id(turn.pk)
+        if turn.state == "committing" else None
+    )
+    if turn.state == "committing" and reply_id is not None:
         target = "completed"
         updates: Dict[str, Any] = {}
     else:
@@ -1391,12 +1406,13 @@ def reap_turn(
         if target == "completed":
             emit_terminal(
                 turn.pk, turn.room_id, "turn.completed",
-                end_reason="finished",
+                end_reason="finished", final_message_id=reply_id,
             )
         else:
             emit_terminal(
                 turn.pk, turn.room_id, "turn.failed",
-                reason_code="lease_lost", partial=bool(updates.get("partial")),
+                reason_code=updates.get("end_reason") or "lease_lost",
+                partial=bool(updates.get("partial")),
             )
     return True
 

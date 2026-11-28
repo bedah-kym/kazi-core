@@ -8,6 +8,7 @@ reads typed frames with a turn id and a contiguous seq.
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -20,7 +21,7 @@ from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
 import chatbot.routing
-from chatbot.models import Chatroom, Member
+from chatbot.models import Chatroom, Member, Message
 from chatbot.turn_runner import TurnRunner
 from orchestration import agent_loop, turn_leases
 from orchestration.models import Turn
@@ -46,6 +47,33 @@ TERMINAL_TYPES = {
     "turn.expired",
 }
 _DEFAULT_ROOM = object()
+
+_ID_KEYS = {"id", "parent_id", "turn_id", "step_id", "approval_id", "short_id"}
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}T[0-9:.]+")
+_UUID = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+)
+_TURN_STEP = re.compile(r"turn_\d+")
+_APPROVAL = re.compile(r"\(approval id [0-9a-f]{8}\)")
+
+
+def normalise(value, key=None):
+    """Replace volatile ids and timestamps, keeping order and every key."""
+    if key in _ID_KEYS:
+        return None if value is None else "<id>"
+    if key == "timestamp":
+        return "<timestamp>"
+    if isinstance(value, dict):
+        return {k: normalise(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [normalise(item) for item in value]
+    if isinstance(value, str):
+        text = _APPROVAL.sub("(approval id <id>)", value)
+        text = _TURN_STEP.sub("turn_<id>", text)
+        text = _UUID.sub("<uuid>", text)
+        text = _ISO.sub("<timestamp>", text)
+        return text
+    return value
 
 
 def _text(text):
@@ -211,12 +239,12 @@ class StreamV2TestCase(TransactionTestCase):
         self.communicators.append(comm)
         if hello:
             await comm.send_json_to({"type": "hello", "protocols": [2, 1]})
-        initial = await self._wait_for_ready(comm)
+        initial = await self._wait_for_ready(comm, want_ready=hello)
         setattr(comm, "_v2_initial", initial)
         setattr(comm, "_room_id", room.id)
         return comm, chosen
 
-    async def _wait_for_ready(self, comm):
+    async def _wait_for_ready(self, comm, *, want_ready=False):
         """Read the connect-time frames so later drains start clean.
 
         ``receive_json_from`` cancels the application task when it times out,
@@ -230,7 +258,7 @@ class StreamV2TestCase(TransactionTestCase):
             while not comm.output_queue.empty():
                 frame = await comm.receive_json_from(timeout=1)
                 if frame.get("command") in {"presence", "presence_snapshot"}:
-                    if frame.get("command") == "presence_snapshot":
+                    if not want_ready:
                         return frames
                     continue
                 frames.append(frame)
@@ -257,19 +285,31 @@ class StreamV2TestCase(TransactionTestCase):
             await asyncio.sleep(0.02)
         return False
 
-    async def _drain(self, comm, quiet=0.2):
+    async def _drain(self, comm, *, done=None, quiet=0.05, timeout=8.0):
+        """Read queued frames until ``done`` holds or the queue settles.
+
+        Tests call this after ``runner.drain``; a writer outside the run can
+        land a frame a tick later, so the default waits for the queue to stay
+        empty while the optional ``done`` predicate waits on the real
+        condition with a timeout.
+        """
         frames = []
-        for _ in range(3):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while loop.time() < deadline:
             await comm.receive_nothing(timeout=quiet)
             while not comm.output_queue.empty():
                 frame = await comm.receive_json_from(timeout=1)
                 if frame.get("command") in {"presence", "presence_snapshot"}:
                     continue
                 frames.append(frame)
-            if comm.output_queue.empty():
-                await asyncio.sleep(0.02)
+            if done is not None:
+                if done(frames):
+                    return frames
+            elif comm.output_queue.empty():
+                await asyncio.sleep(quiet)
                 if comm.output_queue.empty():
-                    break
+                    return frames
         return frames
 
     @staticmethod
@@ -299,6 +339,26 @@ class StreamV2TestCase(TransactionTestCase):
             state=state,
             **extra,
         )
+
+    def _turn_reply_texts(self, turn_id):
+        from chatbot.history import decrypt_stored
+
+        texts = []
+        for message in Message.objects.filter(
+            turn_id=turn_id, member__User__username="kazi",
+        ):
+            content, _payload = decrypt_stored(self.room, message)
+            texts.append(content)
+        return texts
+
+    def _kazi_texts(self):
+        from chatbot.history import decrypt_stored
+
+        texts = []
+        for message in Message.objects.filter(member__User__username="kazi"):
+            content, _payload = decrypt_stored(self.room, message)
+            texts.append(content)
+        return texts
 
     # --- negotiation -----------------------------------------------------
 
@@ -366,6 +426,11 @@ class StreamV2TestCase(TransactionTestCase):
         terminals = [f for f in turn_frames if f["type"] in TERMINAL_TYPES]
         self.assertEqual([f["type"] for f in terminals], ["turn.completed"])
         self.assertEqual(turn_frames[-1]["type"], "turn.completed")
+        saved = Message.objects.filter(
+            turn_id=turn.pk, member__User__username="kazi",
+        ).order_by("-timestamp").first()
+        self.assertIsNotNone(saved)
+        self.assertEqual(terminals[0]["final_message_id"], saved.id)
 
     def test_seq_and_turn_id_continue_across_an_approval_pause_and_yes(self):
         self.llm.queue(
@@ -407,6 +472,7 @@ class StreamV2TestCase(TransactionTestCase):
         resumed = [f for f in turn_frames if f["type"] == "turn.resumed"]
         self.assertEqual(len(resumed), 1)
         self.assertEqual(resumed[0]["seq"], paused_frame[0]["seq"] + 1)
+        self.assertEqual(paused.stream_seq, paused_frame[0]["seq"])
         terminals = [f for f in turn_frames if f["type"] in TERMINAL_TYPES]
         self.assertEqual([f["type"] for f in terminals], ["turn.completed"])
         # The "yes" placeholder is superseded exactly once.
@@ -567,6 +633,7 @@ class StreamV2TestCase(TransactionTestCase):
             frames, turn_id=paused.pk, types={"turn.cancelled"},
         )
         self.assertEqual(len(cancelled), 1)
+        self.assertEqual(cancelled[0]["reason"], "reset")
 
     def test_a_forced_group_send_failure_never_hangs_the_turn(self):
         from channels.layers import get_channel_layer
@@ -576,15 +643,12 @@ class StreamV2TestCase(TransactionTestCase):
         async def failing_group_send(channel, message):
             raise RuntimeError("stream down")
 
-        async def failing_loop(**kwargs):
-            raise RuntimeError("boom")
-            yield  # noqa: unreachable
+        self.llm.queue(_response([_text("Still saved.")]))
 
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            with patch.object(
-                layer, "group_send", new=failing_group_send,
-            ), patch("orchestration.coordinator.run_agent_loop", new=failing_loop):
+            # Only the frames fail; the loop and the turn do not.
+            with patch.object(layer, "group_send", new=failing_group_send):
                 await self._send(comm, "@kazi hello")
                 ended = await self._wait_for(
                     lambda: Turn.objects.filter(
@@ -600,7 +664,8 @@ class StreamV2TestCase(TransactionTestCase):
 
         ended, turn = self._run(scenario())
         self.assertTrue(ended)
-        self.assertEqual(turn.state, "failed")
+        self.assertEqual(turn.state, "completed")
+        self.assertEqual(self._turn_reply_texts(turn.pk), ["Still saved."])
 
     # --- turn.cancel -----------------------------------------------------
 
@@ -616,12 +681,14 @@ class StreamV2TestCase(TransactionTestCase):
             await comm.send_json_to({
                 "type": "turn.cancel", "turn_id": str(foreign.pk),
             })
-            return await self._drain(comm)
+            return foreign, await self._drain(comm)
 
-        frames = self._run(scenario())
+        foreign, frames = self._run(scenario())
         errors = [f for f in frames if f.get("type") == "error"]
         self.assertTrue(errors, "no refusal frame")
         self.assertEqual(errors[0]["code"], "cancel_denied")
+        self.assertEqual(errors[0]["message"], "That turn cannot be cancelled.")
+        self.assertEqual(errors[0]["turn_id"], str(foreign.pk))
         self.assertTrue(Turn.objects.filter(state="queued").exists())
 
     def test_turn_cancel_is_refused_for_a_non_owner(self):
@@ -633,13 +700,43 @@ class StreamV2TestCase(TransactionTestCase):
             await comm.send_json_to({
                 "type": "turn.cancel", "turn_id": str(foreign.pk),
             })
-            return await self._drain(comm)
+            return foreign, await self._drain(comm)
 
-        frames = self._run(scenario())
+        foreign, frames = self._run(scenario())
         errors = [f for f in frames if f.get("type") == "error"]
         self.assertTrue(errors, "no refusal frame")
         self.assertEqual(errors[0]["code"], "cancel_denied")
+        self.assertEqual(errors[0]["message"], "That turn cannot be cancelled.")
+        self.assertEqual(errors[0]["turn_id"], str(foreign.pk))
         self.assertTrue(Turn.objects.filter(state="queued").exists())
+
+    def test_a_missing_turn_is_denied_exactly_like_a_foreign_one(self):
+        other_room = Chatroom.objects.create()
+        other_room.participants.add(self.member)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            foreign = await sync_to_async(self._create_turn)(
+                "queued", room=other_room,
+            )
+            await comm.send_json_to({
+                "type": "turn.cancel", "turn_id": str(foreign.pk),
+            })
+            foreign_frame = (await self._drain(comm))[0]
+            missing_id = "00000000-0000-4000-8000-000000000000"
+            await comm.send_json_to({
+                "type": "turn.cancel", "turn_id": missing_id,
+            })
+            missing_frame = (await self._drain(comm))[0]
+            return foreign_frame, missing_frame
+
+        foreign_frame, missing_frame = self._run(scenario())
+        self.assertEqual(foreign_frame["code"], missing_frame["code"])
+        self.assertEqual(foreign_frame["message"], missing_frame["message"])
+        self.assertEqual(
+            set(foreign_frame) - {"turn_id"},
+            set(missing_frame) - {"turn_id"},
+        )
 
     def test_turn_cancel_is_refused_when_the_check_errors(self):
         async def scenario():
@@ -655,6 +752,8 @@ class StreamV2TestCase(TransactionTestCase):
         errors = [f for f in frames if f.get("type") == "error"]
         self.assertTrue(errors, "no refusal frame")
         self.assertEqual(errors[0]["code"], "cancel_denied")
+        self.assertEqual(errors[0]["message"], "That turn cannot be cancelled.")
+        self.assertNotIn("turn_id", errors[0])
 
     def test_turn_cancel_cancels_a_paused_turn(self):
         self.llm.queue(
@@ -691,6 +790,11 @@ class StreamV2TestCase(TransactionTestCase):
             frames, turn_id=paused.pk, types={"turn.cancelled"},
         )
         self.assertEqual(len(cancelled), 1)
+        from orchestration.models import TurnToolCall
+
+        self.assertTrue(TurnToolCall.objects.filter(
+            turn_id=paused.pk, status="declined",
+        ).exists())
 
     def test_turn_cancel_cancels_a_queued_turn(self):
         async def scenario():
@@ -754,8 +858,43 @@ class StreamV2TestCase(TransactionTestCase):
             frames, turn_id=turn.pk, types={"turn.cancelled"},
         )
         self.assertEqual(len(cancelled), 1)
+        from chatbot.turn_runner import STOP_NOTICE
+
+        self.assertTrue(
+            any(STOP_NOTICE in text for text in self._kazi_texts()),
+            "turn.cancel on a running turn did not keep the stop notice",
+        )
 
     # --- mixed room and guard -------------------------------------------
+
+    def _expected_v1_plain(self, username, request_text, reply_text):
+        return [
+            normalise({
+                "command": "new_message",
+                "message": {
+                    "id": 1, "member": username, "content": request_text,
+                    "timestamp": "x", "parent_id": None,
+                },
+            }),
+            normalise({"command": "orchestration_step", "event": {
+                "step_id": "turn_1", "phase": "planning", "state": "started",
+                "message": "Thinking\u2026", "timestamp": "x",
+            }}),
+            normalise({"command": "orchestration_step", "event": {
+                "step_id": "turn_1", "phase": "thinking", "state": "started",
+                "message": "Reasoning\u2026", "timestamp": "x",
+            }}),
+            {"command": "ai_stream", "chunk": reply_text, "is_final": False},
+            normalise({"command": "orchestration_step", "event": {
+                "step_id": "turn_1", "phase": "done", "state": "completed",
+                "message": "Request complete.", "timestamp": "x",
+            }}),
+            {"command": "ai_stream", "chunk": "", "is_final": True},
+            normalise({"command": "ai_message_saved", "message": {
+                "id": 2, "member": "kazi", "content": reply_text,
+                "timestamp": "x", "parent_id": None,
+            }}),
+        ]
 
     def test_a_v1_only_room_is_unchanged_guard(self):
         """Guard: a v1 socket keeps today's frames (passes on main by design)."""
@@ -772,70 +911,78 @@ class StreamV2TestCase(TransactionTestCase):
 
         frames = self._run(scenario())
         self.assertFalse(any(f.get("v") == 2 for f in frames))
-        self.assertTrue(any(
-            f.get("command") == "ai_stream"
-            and f.get("chunk") == "Hi there."
-            for f in frames
-        ))
-        self.assertTrue(any(
-            f.get("command") == "ai_message_saved"
-            and (f.get("message") or {}).get("content") == "Hi there."
-            for f in frames
-        ))
+        self.assertEqual(
+            [normalise(frame) for frame in frames],
+            self._expected_v1_plain(self.user.username, "@kazi hello", "Hi there."),
+        )
 
-    def test_mixed_team_room_each_socket_gets_its_own_protocol_once(self):
+    def _team_room(self):
         from chatbot.kazi_messages import get_kazi_member
 
-        self.llm.queue(_response([_text("One.")]), _response([_text("Two.")]))
+        team = Chatroom.objects.create()
+        team.participants.add(self.member, self.other_member, get_kazi_member())
+        return team
+
+    def test_mixed_team_room_each_socket_gets_its_own_protocol_once(self):
+        self.llm.queue(_response([_text("Same.")]), _response([_text("Same.")]))
 
         async def scenario():
-            team = await sync_to_async(Chatroom.objects.create)()
-            kazi = await sync_to_async(get_kazi_member)()
-            await sync_to_async(team.participants.add)(
-                self.member, self.other_member, kazi,
-            )
-            v1, _ = await self._connect(
-                user=self.user, hello=False, room=team,
-            )
-            v2, _ = await self._connect(
-                user=self.other, hello=True, room=team,
-            )
-            await self._send(v1, "@kazi first", user=self.user)
+            # A v1-only room is the reference for the v1 socket's frames.
+            alone, _ = await self._connect(hello=False)
+            await self._send(alone, "@kazi hello", user=self.user)
             self.assertTrue(await self._wait_for(
                 lambda: Turn.objects.filter(state="completed").count() == 1,
             ))
             await self.runner.drain(timeout=15)
-            await self._send(v2, "@kazi second", user=self.other)
+            alone_frames = await self._drain(alone)
+            await alone.disconnect()
+            self.communicators.remove(alone)
+
+            team = await sync_to_async(self._team_room)()
+            v1, _ = await self._connect(user=self.user, hello=False, room=team)
+            v2, _ = await self._connect(user=self.other, hello=True, room=team)
+            await self._send(v1, "@kazi hello", user=self.user)
             self.assertTrue(await self._wait_for(
                 lambda: Turn.objects.filter(state="completed").count() == 2,
             ))
             await self.runner.drain(timeout=15)
-            return await self._drain(v1), await self._drain(v2)
+            team_turn = await sync_to_async(
+                lambda: Turn.objects.filter(state="completed").order_by(
+                    "-created_at",
+                ).first()
+            )()
+            return (
+                alone_frames, await self._drain(v1), await self._drain(v2),
+                team_turn,
+            )
 
-        v1_frames, v2_frames = self._run(scenario())
-        turns = list(Turn.objects.filter(state="completed").order_by("created_at"))
-        self.assertEqual(len(turns), 2)
+        alone_frames, v1_frames, v2_frames, turn = self._run(scenario())
 
+        # The v1 socket in a mixed room is byte-for-byte the v1-only room.
         self.assertFalse(any(f.get("v") == 2 for f in v1_frames))
-        for turn in turns:
-            v1_terminals = [
-                f for f in v1_frames
-                if f.get("command") == "ai_message_saved"
-            ]
-            self.assertTrue(v1_terminals, "v1 socket lost the saved reply")
-            completions = self._turn_frames(
-                v2_frames, turn_id=turn.pk, types={"turn.completed"},
-            )
-            self.assertEqual(len(completions), 1, turn.pk)
-            started = self._turn_frames(
-                v2_frames, turn_id=turn.pk, types={"turn.started"},
-            )
-            self.assertEqual(len(started), 1, turn.pk)
-            self._assert_contiguous(
-                self, self._turn_frames(v2_frames, turn_id=turn.pk),
-            )
+        self.assertEqual(
+            [normalise(frame) for frame in v1_frames],
+            [normalise(frame) for frame in alone_frames],
+        )
+
+        # The v2 socket gets only typed frames for the turn, once, contiguous.
+        commands = {f.get("command") for f in v2_frames if f.get("command")}
+        self.assertFalse(commands & {"ai_stream", "orchestration_step"})
+        turn_frames = self._turn_frames(v2_frames, turn_id=turn.pk)
+        self._assert_contiguous(self, turn_frames)
+        self.assertEqual(
+            [f["type"] for f in turn_frames if f["type"] in TERMINAL_TYPES],
+            ["turn.completed"],
+        )
+        self.assertEqual(
+            [f["type"] for f in turn_frames if f["type"] == "turn.started"],
+            ["turn.started"],
+        )
+        seen = [(f["type"], f["seq"]) for f in turn_frames]
+        self.assertEqual(len(seen), len(set(seen)), "duplicate v2 frame")
 
     def test_a_turn_with_a_deleted_room_gets_no_terminal_frame(self):
+        """Guard: a room-less turn gets no frame, and the writer still ends it."""
         async def scenario():
             comm, _ = await self._connect(hello=True)
             orphan = await sync_to_async(self._create_turn)(
@@ -852,3 +999,439 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertEqual(
             self._turn_frames(frames, turn_id=orphan.pk), [],
         )
+        orphan.refresh_from_db()
+        self.assertEqual(orphan.state, "failed")
+
+    # --- round 2: the missing writers -----------------------------------
+
+    def test_the_shutdown_stop_before_execute_emits_one_terminal(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("running")
+            await self.runner._run_claimed(turn, stop_before_execute=True)
+            return turn, await self._drain(comm)
+
+        turn, frames = self._run(scenario())
+        failed = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.failed"},
+        )
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["reason_code"], "shutdown")
+
+    def test_the_shutdown_303_path_emits_one_terminal(self):
+        from orchestration.turns import TurnRef
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("running")
+            ref = TurnRef(
+                id=str(turn.pk), version=turn.version, state="running",
+            )
+            await self.runner._end_still_running(
+                ref, end_reason="shutdown", partial=True,
+                room_id=turn.room_id,
+            )
+            return turn, await self._drain(comm)
+
+        turn, frames = self._run(scenario())
+        failed = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.failed"},
+        )
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["reason_code"], "shutdown")
+
+    def _linked_message(self, turn, text):
+        from chatbot.kazi_messages import encrypt_for_room
+
+        content = encrypt_for_room(self.room, {"content": text})
+        message = Message.objects.create(
+            member=self.member,
+            content=__import__("json").dumps(content),
+            timestamp=timezone.now(),
+        )
+        self.room.chats.add(message)
+        Message.objects.filter(pk=message.pk).update(turn_id=str(turn.pk))
+        return message
+
+    def test_early_fail_request_missing_emits_one_terminal(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("running")
+            box = {"ref": None}
+            await self.runner._execute(turn, box)
+            return turn, await self._drain(comm)
+
+        turn, frames = self._run(scenario())
+        failed = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.failed"},
+        )
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["reason_code"], "request_missing")
+
+    def test_early_fail_decrypt_failed_emits_one_terminal(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("running")
+            message = await sync_to_async(Message.objects.create)(
+                member=self.member,
+                content='{"data": "AAAA", "nonce": "AAAA"}',
+                timestamp=timezone.now(),
+            )
+            await sync_to_async(
+                Message.objects.filter(pk=message.pk).update
+            )(turn_id=str(turn.pk))
+            await self.runner._execute(turn, {"ref": None})
+            return turn, await self._drain(comm)
+
+        turn, frames = self._run(scenario())
+        failed = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.failed"},
+        )
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["reason_code"], "decrypt_failed")
+
+    def test_early_fail_empty_query_emits_one_terminal(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("running")
+            await sync_to_async(self._linked_message)(turn, "")
+            await self.runner._execute(turn, {"ref": None})
+            return turn, await self._drain(comm)
+
+        turn, frames = self._run(scenario())
+        failed = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.failed"},
+        )
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["reason_code"], "empty_query")
+
+    def test_supersede_pause_emits_one_terminal(self):
+        from orchestration.turns import supersede_pause
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            paused = await sync_to_async(self._create_turn)(
+                "paused", pause_kind="approval",
+            )
+            other = await sync_to_async(self._create_turn)("queued")
+            await sync_to_async(supersede_pause)(paused, other.pk)
+            return paused, other, await self._drain(comm)
+
+        paused, other, frames = self._run(scenario())
+        superseded = self._turn_frames(
+            frames, turn_id=paused.pk, types={"turn.superseded"},
+        )
+        self.assertEqual(len(superseded), 1)
+        self.assertEqual(superseded[0]["by_turn_id"], str(other.pk))
+
+    def test_pause_expiry_emits_one_terminal(self):
+        from orchestration.turns import get_paused_turn
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            paused = await sync_to_async(self._create_turn)(
+                "paused", pause_kind="approval",
+                pause_expires_at=timezone.now() - timedelta(seconds=5),
+            )
+            await sync_to_async(get_paused_turn)(self.room.id, self.user.id)
+            return paused, await self._drain(comm)
+
+        paused, frames = self._run(scenario())
+        expired = self._turn_frames(
+            frames, turn_id=paused.pk, types={"turn.expired"},
+        )
+        self.assertEqual(len(expired), 1)
+        self.assertEqual(expired[0]["reason"], "pause_expired")
+
+    def test_a_typed_decline_emits_one_terminal_and_records_the_call(self):
+        from orchestration.models import TurnToolCall
+
+        self.llm.queue(_response(
+            [_tool("d1", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            paused = await sync_to_async(
+                lambda: Turn.objects.get(state="paused")
+            )()
+            await self._drain(comm)
+            await self._send(comm, "@kazi no")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(
+                    pk=paused.pk, state="cancelled",
+                ).exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            return paused, await self._drain(comm)
+
+        paused, frames = self._run(scenario())
+        cancelled = self._turn_frames(
+            frames, turn_id=paused.pk, types={"turn.cancelled"},
+        )
+        self.assertEqual(len(cancelled), 1)
+        self.assertEqual(cancelled[0]["reason"], "cancelled")
+        self.assertTrue(TurnToolCall.objects.filter(
+            turn_id=paused.pk, status="declined",
+        ).exists())
+
+    def test_reap_of_a_saved_committing_turn_carries_final_message_id(self):
+        from chatbot.kazi_messages import get_kazi_member
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)(
+                "committing",
+                lease_expires_at=timezone.now() - timedelta(seconds=5),
+                owner_id="dead:1:boot",
+            )
+            kazi = await sync_to_async(get_kazi_member)()
+            reply = await sync_to_async(Message.objects.create)(
+                member=kazi, content="saved reply",
+                timestamp=timezone.now(),
+            )
+            await sync_to_async(Message.objects.filter(pk=reply.pk).update)(
+                turn_id=str(turn.pk),
+            )
+            await sync_to_async(reap_turn)(turn, require_lapsed=True)
+            return turn, reply, await self._drain(comm)
+
+        turn, reply, frames = self._run(scenario())
+        completed = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.completed"},
+        )
+        self.assertEqual(len(completed), 1)
+        self.assertEqual(completed[0]["final_message_id"], reply.id)
+
+    def test_a_lost_race_does_not_send_a_second_terminal(self):
+        from orchestration.stream_seq import emit_terminal
+        from orchestration.turns import atransition
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            paused = await sync_to_async(self._create_turn)(
+                "paused", pause_kind="approval",
+            )
+            # Another writer (the reaper) ends the pause first and emits.
+            won = await atransition(
+                str(paused.pk), paused.version, "cancelled",
+                from_state="paused", end_reason="lease_lost",
+            )
+            self.assertTrue(won)
+            await sync_to_async(emit_terminal)(
+                paused.pk, self.room.id, "turn.cancelled",
+                reason="lease_lost", partial=False,
+            )
+            await comm.send_json_to({
+                "type": "turn.cancel", "turn_id": str(paused.pk),
+            })
+            return paused, await self._drain(comm)
+
+        paused, frames = self._run(scenario())
+        terminals = self._turn_frames(
+            frames, turn_id=paused.pk, types=TERMINAL_TYPES,
+        )
+        self.assertEqual(
+            [f["type"] for f in terminals], ["turn.cancelled"],
+        )
+        self.assertEqual(terminals[0]["reason"], "lease_lost")
+
+    def test_emit_terminal_is_fail_soft(self):
+        from orchestration import stream_seq
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("running")
+            with patch.object(
+                stream_seq, "next_out_of_run_seq",
+                side_effect=RuntimeError("db down"),
+            ), patch("orchestration.telemetry.record_event") as record:
+                result = await sync_to_async(stream_seq.emit_terminal)(
+                    turn.pk, self.room.id, "turn.failed",
+                    reason_code="error", partial=False,
+                )
+            events = [c.args[0] for c in record.call_args_list if c.args]
+            return result, events
+
+        result, events = self._run(scenario())
+        self.assertIsNone(result)
+        self.assertIn("stream_send_failed", events)
+
+    def test_run_seqs_are_empty_after_every_kind_of_turn(self):
+        from orchestration.stream_seq import _RUN_SEQ
+
+        self.llm.queue(
+            _response([_text("plain.")]),
+            _response(
+                [_tool("z1", "get_weather", {"city": "Paris"})],
+                stop_reason="tool_use",
+            ),
+            _response([_text("tool done.")]),
+            _response(
+                [_tool("p1", "send_email", {"to": "a@b.c", "body": "hi"})],
+                stop_reason="tool_use",
+            ),
+            _response([_text("sent.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi hello")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="completed").count() == 1,
+            ))
+            await self.runner.drain(timeout=15)
+            await self._send(comm, "@kazi weather")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="completed").count() == 2,
+            ))
+            await self.runner.drain(timeout=15)
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            await self._send(comm, "@kazi yes")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="completed").count() == 3,
+            ))
+            await self.runner.drain(timeout=15)
+            await self._drain(comm)
+            return dict(_RUN_SEQ)
+
+        remaining = self._run(scenario())
+        self.assertEqual(remaining, {})
+
+    # --- finding 8 input checks -----------------------------------------
+
+    def test_hello_with_malformed_protocols_is_v1_not_a_crash(self):
+        async def scenario():
+            results = []
+            for offer in ("2", 2, {"protocol": 2}):
+                comm, _ = await self._connect(hello=False)
+                await comm.send_json_to({
+                    "type": "hello", "protocols": offer,
+                })
+                frames = await self._drain(comm)
+                ready = [f for f in frames if f.get("type") == "session.ready"]
+                results.append(
+                    ready[0]["protocol"] if ready else None
+                )
+            return results
+
+        results = self._run(scenario())
+        self.assertEqual(results, [1, 1, 1])
+
+    def test_turn_cancel_from_a_v1_socket_is_ignored(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=False)
+            queued = await sync_to_async(self._create_turn)("queued")
+            await comm.send_json_to({
+                "type": "turn.cancel", "turn_id": str(queued.pk),
+            })
+            return queued, await self._drain(comm)
+
+        queued, frames = self._run(scenario())
+        self.assertEqual(
+            [f for f in frames if f.get("type") == "error"], [],
+        )
+        queued.refresh_from_db()
+        self.assertEqual(queued.state, "queued")
+
+    # --- round 2: races and bounds --------------------------------------
+
+    def test_a_stop_emits_only_for_queued_rows_it_changed(self):
+        from orchestration.turns import request_stop_for_key
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            # One queued row is already claimed (as if it won the claim just
+            # before the stop); the stop must not end it or emit for it.
+            claimed = await sync_to_async(self._create_turn)("queued")
+            await sync_to_async(
+                Turn.objects.filter(pk=claimed.pk).update
+            )(state="running", owner_id="live", version=1)
+            waiting = await sync_to_async(self._create_turn)("queued")
+            result = await sync_to_async(request_stop_for_key)(
+                self.room.id, self.user.id,
+            )
+            self.assertEqual(result.queued_cancelled, 1)
+            return claimed, waiting, await self._drain(comm)
+
+        claimed, waiting, frames = self._run(scenario())
+        self.assertEqual(
+            self._turn_frames(frames, turn_id=claimed.pk, types=TERMINAL_TYPES),
+            [],
+        )
+        cancelled = self._turn_frames(
+            frames, turn_id=waiting.pk, types={"turn.cancelled"},
+        )
+        self.assertEqual(len(cancelled), 1)
+        self.assertEqual(cancelled[0]["reason"], "user_cancel")
+
+    def test_the_shutdown_303_path_carries_final_message_id(self):
+        from chatbot.kazi_messages import get_kazi_member
+        from orchestration.turns import TurnRef
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("committing")
+            kazi = await sync_to_async(get_kazi_member)()
+            reply = await sync_to_async(Message.objects.create)(
+                member=kazi, content="saved reply",
+                timestamp=timezone.now(),
+            )
+            await sync_to_async(Message.objects.filter(pk=reply.pk).update)(
+                turn_id=str(turn.pk),
+            )
+            ref = TurnRef(
+                id=str(turn.pk), version=turn.version, state="committing",
+            )
+            await self.runner._end_still_running(
+                ref, end_reason="shutdown", partial=True,
+                room_id=turn.room_id,
+            )
+            return turn, reply, await self._drain(comm)
+
+        turn, reply, frames = self._run(scenario())
+        completed = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.completed"},
+        )
+        self.assertEqual(len(completed), 1)
+        self.assertEqual(completed[0]["final_message_id"], reply.id)
+
+    @override_settings(TURN_SHUTDOWN_GRACE_SECONDS=1)
+    def test_the_shutdown_terminal_emit_is_bounded(self):
+        from orchestration.turns import TurnRef
+
+        class _HangingSink:
+            async def emit(self, event):
+                await asyncio.sleep(30)
+                return True
+
+        async def scenario():
+            turn = await sync_to_async(self._create_turn)("running")
+            ref = TurnRef(
+                id=str(turn.pk), version=turn.version, state="running",
+            )
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            await asyncio.wait_for(
+                self.runner._end_still_running(
+                    ref, end_reason="shutdown", partial=True,
+                    sink=_HangingSink(), room_id=turn.room_id,
+                ),
+                timeout=5,
+            )
+            return loop.time() - started, turn
+
+        elapsed, turn = self._run(scenario())
+        self.assertLess(elapsed, 3.0)
+        turn.refresh_from_db()
+        self.assertEqual(turn.state, "failed")

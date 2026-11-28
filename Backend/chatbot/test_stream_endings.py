@@ -1225,7 +1225,7 @@ class StreamEndingFramesTests(TransactionTestCase):
             comm = await self._connect()
             with patch.object(
                 layer, "group_send", new=flaky_group_send,
-            ), patch("orchestration.coordinator.record_event") as record:
+            ), patch("orchestration.telemetry.record_event") as record:
                 await self._send(comm, "@kazi hello")
                 self.assertTrue(await self._wait_for(
                     lambda: Turn.objects.filter(state="completed").exists(),
@@ -1237,6 +1237,7 @@ class StreamEndingFramesTests(TransactionTestCase):
         frames, events = self._run(scenario())
         self.assertEqual(self._done_count(frames), 1)
         self.assertIn("stream_send_failed", events)
+        self.assertEqual(events.count("stream_send_failed"), 1)
         saved = [
             frame["message"]["content"]
             for frame in frames if frame.get("command") == "ai_message_saved"

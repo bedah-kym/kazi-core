@@ -588,7 +588,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
         """Choose v2 when the client prefers it; a second hello is ignored."""
         if getattr(self, "_ready_sent", False):
             return
-        protocols = data.get("protocols") or []
+        protocols = data.get("protocols")
+        if not isinstance(protocols, list):
+            # A malformed offer is v1, never a crash.
+            protocols = [1]
+        protocols = protocols[:10]
         if self._v2_enabled and 2 in protocols:
             self.stream_protocol = 2
         else:
@@ -600,11 +604,20 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         The room check and the owner check run before the already-ended check,
         so a refusal never reveals whether a turn exists; a lookup error denies.
+        A v1 socket has no typed frames, so the command is ignored there.
         """
         from orchestration.turns import TERMINAL_STATES
 
+        if getattr(self, "stream_protocol", 1) != 2:
+            return
         raw_turn_id = data.get("turn_id")
-        turn_id = str(raw_turn_id) if raw_turn_id else ""
+        try:
+            turn_id = str(uuid.UUID(str(raw_turn_id)))
+        except (ValueError, TypeError, AttributeError):
+            # A malformed id is refused exactly like a foreign one, and it is
+            # never echoed back.
+            await self._send_v2_error("cancel_denied")
+            return
         room_id = getattr(self, "room_name", None)
         user_id = self.scope["user"].id
 
@@ -638,22 +651,78 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if state in ("running", "committing"):
             from .turn_runner import _stop_active_turn
 
-            # The exact stop path: flag the running turn and cancel the owner's
-            # queued turns in this room.
-            await _stop_active_turn(room_id, user_id)
+            # The exact stop path: flag the running turn, cancel the owner's
+            # queued turns, and keep the notice the typed stop saves.
+            notice = await _stop_active_turn(room_id, user_id)
+            if notice:
+                await self._persist_turn_notice(room_id, notice)
             return
         if state == "paused":
-            from orchestration.agent_loop import cancel_pending_action
+            from orchestration.agent_loop import (
+                cancel_pending_action,
+                load_pending_state,
+            )
             from orchestration.stream_seq import emit_terminal
-            from orchestration.turns import get_paused_turn
+            from orchestration.tool_calls import (
+                did_not_run_reason,
+                record_tool_calls,
+            )
+            from orchestration.turns import atransition, get_paused_turn
 
             paused = await sync_to_async(get_paused_turn)(room_id, user_id)
-            await cancel_pending_action(room_id, user_id)
-            if paused is not None:
-                await sync_to_async(emit_terminal)(
-                    paused.pk, room_id, "turn.cancelled",
-                    reason="user_cancel", partial=False,
+            held_state = await load_pending_state(room_id, user_id)
+            won = await atransition(
+                turn_id, row["version"], "cancelled",
+                from_state="paused", end_reason="cancelled",
+            )
+            # Resolve the approval row and loop state even when this lost the
+            # race: the pause is over either way. Only this writer's win emits.
+            try:
+                await cancel_pending_action(room_id, user_id)
+            except Exception:
+                logger.warning("Cancelled pause cleanup failed", exc_info=True)
+            if not won:
+                return
+            held = list(
+                getattr(held_state, "pending_tools", None)
+                or (
+                    [held_state.pending_tool]
+                    if held_state and held_state.pending_tool else []
                 )
+            )
+            iteration = int(getattr(held_state, "iteration", 0) or 0)
+
+            def _record_declined():
+                from chatbot.models import Chatroom
+
+                room = Chatroom.objects.filter(pk=room_id).first()
+                if room is None:
+                    return
+                records = [
+                    {
+                        "call_id": call.get("id"),
+                        "name": call.get("name"),
+                        "input": call.get("input") or {},
+                        "result": {
+                            "status": "declined", "message": "you declined",
+                        },
+                        "shown": did_not_run_reason("declined"),
+                        "iteration": iteration,
+                        "provenance": "main",
+                        "not_run": True,
+                    }
+                    for call in held if isinstance(call, dict)
+                ]
+                if not records:
+                    return
+                record_tool_calls(str(turn_id), room, records)
+
+            if held and paused is not None:
+                await sync_to_async(_record_declined)()
+            await sync_to_async(emit_terminal)(
+                turn_id, room_id, "turn.cancelled",
+                reason="cancelled", partial=False,
+            )
             return
         if state == "queued":
             from orchestration.stream_seq import emit_terminal
@@ -1632,11 +1701,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def ai_stream_chunk(self, event):
         """Handle streaming AI response chunks."""
         if getattr(self, "stream_protocol", 1) == 2:
+            # ai_stream is not a v2 pass-through frame (contract). A v2 socket
+            # only ever gets the adapter's typed frames.
             if self._v2_rendered(event):
                 await self._send_v2_frames(event.get("v2"))
-                return
-            if not self._v2_passes_v1(event):
-                return
+            return
         await self.send(text_data=json.dumps({
             "command": "ai_stream",
             "chunk": event.get('chunk'),
@@ -1646,11 +1715,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def ai_step_event(self, event):
         """Handle structured orchestration progress updates."""
         if getattr(self, "stream_protocol", 1) == 2:
+            # orchestration_step is not a v2 pass-through frame (contract).
             if self._v2_rendered(event):
                 await self._send_v2_frames(event.get("v2"))
-                return
-            if not self._v2_passes_v1(event):
-                return
+            return
         await self.send(text_data=json.dumps({
             "command": "orchestration_step",
             "event": event.get("event") or {},

@@ -128,8 +128,11 @@ UNEXPECTED_ERROR_NOTICE = (
 )
 # Same wording the loop uses when it cannot record a pause safely.
 UNRECORDED_PAUSE_NOTICE = (
-    "I couldn't save this turn's pause safely, so I stopped here. Send a new "
-    "message to continue."
+    "\n\nI couldn't save this turn's pause safely, so I stopped here. Send a "
+    "new message to continue."
+)
+DECLINED_ALREADY_ANSWERED_NOTICE = (
+    "That approval was already answered, so nothing changed."
 )
 
 
@@ -356,30 +359,39 @@ async def _bounded_write(write, deadline: float) -> None:
 
 
 async def _flush_buffered_text(sink, stream_state: Dict) -> None:
-    """Send buffered text before a terminal so it is not lost or late."""
+    """Send buffered text to v2 before a terminal.
+
+    The v1 tail is deliberately left in the buffer: it still rides the final
+    chunk, so v1 frames stay byte-identical. Only the v2 socket needs the text
+    before its terminal.
+    """
     segments = list(stream_state.get("buffer") or [])
-    if not segments or sink is None:
+    start = int(stream_state.get("v2_tail_count", 0))
+    new_segments = segments[start:]
+    if not new_segments or sink is None:
         return
-    joined_text = "".join(segment.text for segment in segments)
+    joined_text = "".join(segment.text for segment in new_segments)
     flush_kind = (
         "harness"
-        if all(segment.kind == "harness" for segment in segments)
+        if all(segment.kind == "harness" for segment in new_segments)
         else "text"
     )
+    emit_v2 = getattr(sink, "emit_v2_only", None)
     try:
-        await sink.emit(TurnEvent(
-            kind=flush_kind,
-            text=joined_text,
-            is_final=False,
-            channel=segments[0].channel,
-            segments=segments,
-        ))
+        if callable(emit_v2):
+            await emit_v2(TurnEvent(
+                kind=flush_kind,
+                text=joined_text,
+                is_final=False,
+                channel=new_segments[0].channel,
+                segments=new_segments,
+            ))
     except asyncio.CancelledError:
         raise
     except Exception:
         logger.warning("Buffered text not flushed before the terminal")
     finally:
-        stream_state["buffer"] = []
+        stream_state["v2_tail_count"] = len(segments)
 
 
 async def _end_unexpected_turn(
@@ -517,7 +529,19 @@ async def _end_unexpected_turn(
                     "reason_code": updates.get("end_reason") or "shutdown",
                     "partial": bool(updates.get("partial")),
                 }
-            await _flush_buffered_text(sink, stream_state)
+            try:
+                await asyncio.wait_for(
+                    _flush_buffered_text(sink, stream_state),
+                    timeout=max(0.01, deadline - loop.time()),
+                )
+            except asyncio.CancelledError:
+                logger.warning(
+                    "Shutdown flush cancelled; sending the terminal",
+                )
+            except (asyncio.TimeoutError, Exception):
+                logger.warning(
+                    "Shutdown flush timed out; sending the terminal",
+                )
             if sink is not None:
                 try:
                     await asyncio.wait_for(
@@ -637,6 +661,14 @@ def _room_exists(room_id) -> bool:
     from chatbot.models import Chatroom
 
     return Chatroom.objects.filter(pk=room_id).exists()
+
+
+def _terminal_is_out_of_run(turn_id, active_id, run_id) -> bool:
+    """Whether a terminal needs the recorded next number from the DB."""
+    return (
+        str(turn_id) != str(active_id or "")
+        and str(turn_id) != str(run_id or "")
+    )
 
 
 @dataclass(frozen=True)
@@ -1124,9 +1156,11 @@ class OrchestrationCoordinator:
                 return
             active = getattr(sink, "active_turn_id", None)
             active_id = active() if callable(active) else ""
-            if str(turn_id) != str(active_id or ""):
+            if _terminal_is_out_of_run(turn_id, active_id, _turn_id()):
                 # A turn this run has never rendered needs the recorded next
-                # number, not a fresh adapter state at seq 0.
+                # number, not a fresh adapter state at seq 0. The run's own
+                # turn never takes that path (even a v1-only sink has no
+                # active v2 id).
                 from orchestration.stream_seq import emit_terminal
 
                 await sync_to_async(emit_terminal)(
@@ -1373,12 +1407,13 @@ class OrchestrationCoordinator:
                     )
                 turn_box["paused_turn"] = None
             if ref is not None and ref.state in ("running", "paused"):
-                await _add_stopped_reply_line()
                 moved = await _advance_turn(
                     "cancelled", end_reason=USER_CANCEL,
                     partial=stopped_partial, allow_adopt=False,
                 )
                 if moved:
+                    # A loser must not speak the stop line.
+                    await _add_stopped_reply_line()
                     await _emit_terminal(
                         "turn.cancelled", reason=USER_CANCEL,
                         partial=stopped_partial,
@@ -1465,11 +1500,12 @@ class OrchestrationCoordinator:
                 # person's stop; the flag tells them apart (#216b-3, G5). Keep
                 # results and receipts; end honestly as the person's cancel.
                 partial = bool(stream_state["tools"] or stream_state["model"])
-                await _add_stopped_reply_line()
                 moved = await _advance_turn(
                     "cancelled", end_reason=USER_CANCEL, partial=partial,
                 )
                 if moved:
+                    # Only the writer that won its CAS speaks the stop line.
+                    await _add_stopped_reply_line()
                     await flush_text_buffer()
                     await _emit_terminal(
                         "turn.cancelled", reason=USER_CANCEL, partial=partial,
@@ -1577,15 +1613,52 @@ class OrchestrationCoordinator:
                     flush_channel = (
                         segments[0].channel if segments else text_channel
                     )
-                    # The sink is the one place that records a lost frame, so
-                    # a text failure is counted once, not twice.
-                    await sink.emit(TurnEvent(
+                    full_event = TurnEvent(
                         kind=flush_kind,
                         text=joined_text,
                         is_final=is_final,
                         channel=flush_channel,
                         segments=segments,
-                    ))
+                    )
+                    v2_start = int(stream_state.get("v2_tail_count", 0))
+                    emit_v1 = getattr(sink, "emit_v1_only", None)
+                    emit_v2 = getattr(sink, "emit_v2_only", None)
+                    if v2_start and not segments[v2_start:] and not is_final:
+                        # The v2 tail already went out; keep the rest for the
+                        # v1 final chunk rather than sending it twice.
+                        stream_state["last_send"] = current_time
+                        return
+                    if v2_start and callable(emit_v1):
+                        # The v2 socket already got the first ``v2_start``
+                        # segments; v1 still gets the whole tail in its old
+                        # final chunk, and v2 gets only what is new.
+                        await emit_v1(full_event)
+                        new_segments = segments[v2_start:]
+                        if (new_segments or is_final) and callable(emit_v2):
+                            await emit_v2(TurnEvent(
+                                kind=(
+                                    "harness"
+                                    if new_segments and all(
+                                        segment.kind == "harness"
+                                        for segment in new_segments
+                                    )
+                                    else flush_kind
+                                ),
+                                text="".join(
+                                    segment.text for segment in new_segments
+                                ),
+                                is_final=is_final,
+                                channel=(
+                                    new_segments[0].channel
+                                    if new_segments else flush_channel
+                                ),
+                                segments=new_segments,
+                            ))
+                        stream_state["v2_tail_count"] = 0
+                    else:
+                        # The sink is the one place that records a lost frame,
+                        # so a text failure is counted once, not twice.
+                        await sink.emit(full_event)
                     if is_final:
                         record_event(
                             "progress_event",
@@ -1603,28 +1676,36 @@ class OrchestrationCoordinator:
                     stream_state["last_send"] = current_time
 
         async def flush_text_buffer():
-            """Send buffered text before a terminal, so nothing is lost."""
+            """Send buffered text to v2 before a terminal.
+
+            The v1 tail stays in the buffer and still rides the final chunk, so
+            the v1 stream is unchanged; only v2 needs the text before the
+            terminal.
+            """
             segments = list(stream_state["buffer"])
-            if not segments:
+            start = int(stream_state.get("v2_tail_count", 0))
+            new_segments = segments[start:]
+            if not new_segments:
                 return
-            joined_text = "".join(segment.text for segment in segments)
+            joined_text = "".join(segment.text for segment in new_segments)
             flush_kind = (
                 "harness"
-                if all(segment.kind == "harness" for segment in segments)
+                if all(segment.kind == "harness" for segment in new_segments)
                 else "text"
             )
-            flush_channel = segments[0].channel
+            flush_channel = new_segments[0].channel
+            emit_v2 = getattr(sink, "emit_v2_only", None)
             try:
-                await sink.emit(TurnEvent(
-                    kind=flush_kind,
-                    text=joined_text,
-                    is_final=False,
-                    channel=flush_channel,
-                    segments=segments,
-                ))
+                if callable(emit_v2):
+                    await emit_v2(TurnEvent(
+                        kind=flush_kind,
+                        text=joined_text,
+                        is_final=False,
+                        channel=flush_channel,
+                        segments=new_segments,
+                    ))
             finally:
-                stream_state["buffer"] = []
-                stream_state["last_send"] = time.time()
+                stream_state["v2_tail_count"] = len(segments)
 
         async def emit_progress(phase, state, message_text=""):
             send_ok = await sink.emit(TurnEvent(
@@ -1649,6 +1730,13 @@ class OrchestrationCoordinator:
             """Announce a notice that was saved with broadcast off."""
             if isinstance(notice, _SavedNotice):
                 await sink.emit(_saved_notice_event(notice))
+
+        async def announce_already_answered() -> None:
+            """A lost decline still answers the person, as a saved message."""
+            notice = await sync_to_async(_persist_turn_notice)(
+                room_id, DECLINED_ALREADY_ANSWERED_NOTICE,
+            )
+            await announce_saved(notice)
 
         async def _end_stream():
             """Send the one ``done`` step and the one ``is_final`` chunk.
@@ -2171,20 +2259,44 @@ class OrchestrationCoordinator:
                                     stream_state["tools"]
                                     or stream_state["model"]
                                 )
-                                adopted = await _advance_turn(
-                                    "paused", **pause_updates,
-                                )
+                                try:
+                                    adopted = await _advance_turn(
+                                        "paused", **pause_updates,
+                                    )
+                                except Exception:
+                                    logger.warning(
+                                        "Fail-closed pause adopt failed",
+                                        exc_info=True,
+                                    )
+                                    continue
                                 if adopted:
                                     ref = turn_box.get("ref")
-                                    held_state = await load_pending_state(
-                                        room_id, user_id, turn_id=ref.id,
-                                    )
-                                    moved = await atransition(
-                                        ref.id, ref.version, "cancelled",
-                                        from_state=ref.state,
-                                        end_reason="pause_not_recorded",
-                                        partial=pause_partial,
-                                    )
+                                    try:
+                                        held_state = await load_pending_state(
+                                            room_id, user_id, turn_id=ref.id,
+                                        )
+                                    except Exception:
+                                        # A failed store usually means the DB is
+                                        # in trouble; treat it as no held calls
+                                        # and keep the one fail-closed path.
+                                        logger.warning(
+                                            "Fail-closed pause held read failed",
+                                            exc_info=True,
+                                        )
+                                        held_state = None
+                                    try:
+                                        moved = await atransition(
+                                            ref.id, ref.version, "cancelled",
+                                            from_state=ref.state,
+                                            end_reason="pause_not_recorded",
+                                            partial=pause_partial,
+                                        )
+                                    except Exception:
+                                        logger.warning(
+                                            "Fail-closed pause CAS failed",
+                                            exc_info=True,
+                                        )
+                                        moved = False
                                     if moved:
                                         try:
                                             await cancel_pending_action(
@@ -2854,11 +2966,7 @@ class OrchestrationCoordinator:
                                 reason="cancelled", partial=False,
                             )
                         else:
-                            await emit_text(
-                                "This turn was already resumed elsewhere. "
-                                "Nothing further was run.",
-                                harness=True,
-                            )
+                            await announce_already_answered()
                     else:
                         ref = turn_box.get("ref")
                         was_paused = bool(
@@ -2920,6 +3028,8 @@ class OrchestrationCoordinator:
                                 target_id, "turn.cancelled",
                                 reason="cancelled", partial=partial,
                             )
+                        else:
+                            await announce_already_answered()
                     pending_handled = True
                 elif autopilot_request:
                     if armable_shell:
@@ -3057,11 +3167,7 @@ class OrchestrationCoordinator:
             elif is_decline_reply(query) or is_cancel_command(query):
                 # A whole-message no/stop ends the paused turn for good.
                 if not await _adopt_paused_turn():
-                    await emit_text(
-                        "This turn was already resumed elsewhere. "
-                        "Nothing further was run.",
-                        harness=True,
-                    )
+                    await announce_already_answered()
                 else:
                     # This decline's own CAS decides before any cleanup.
                     moved = await _advance_turn(
@@ -3097,6 +3203,8 @@ class OrchestrationCoordinator:
                                 or stream_state["model"]
                             ),
                         )
+                    else:
+                        await announce_already_answered()
                 pending_handled = True
             else:
                 # D8 also applies to a budget/quota pause: the work stays paused

@@ -146,7 +146,42 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self.close(code=4002)
             return
 
-        # 5. Join group FIRST. A channel-layer outage must not kill the
+        # 5. Negotiate the stream protocol BEFORE joining the group or the
+        # presence store: a refused handshake must leave no membership behind.
+        self._v2_enabled = bool(getattr(settings, "KAZI_STREAM_V2", True))
+        offered = list(self.scope.get("subprotocols") or [])
+        self.stream_protocol = 1
+        chosen_subprotocol = None
+        for candidate in offered:
+            if candidate == "kazi.v2" and self._v2_enabled:
+                self.stream_protocol = 2
+                chosen_subprotocol = "kazi.v2"
+                break
+            if candidate == "kazi.v1":
+                self.stream_protocol = 1
+                chosen_subprotocol = "kazi.v1"
+                break
+        self._ready_sent = False
+        if chosen_subprotocol is None and any(
+            candidate.startswith("kazi.") for candidate in offered
+        ):
+            # The client offered an unsupported subprotocol only. Answering
+            # with none would fail the browser handshake too, so refuse it
+            # honestly: close before accept, count it, send no frame, and never
+            # join the group or the presence store.
+            try:
+                from orchestration.telemetry import record_event
+
+                record_event("stream_subprotocol_refused", {
+                    "offered": offered[:10],
+                    "room_id": self.room_name,
+                })
+            except Exception:
+                logger.debug("Subprotocol refusal not recorded")
+            await self.close(code=4004)
+            return
+
+        # 6. Join group FIRST. A channel-layer outage must not kill the
         # handshake — the socket stays up degraded (direct sends still work,
         # group events are dropped until Redis recovers).
         try:
@@ -169,42 +204,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
             )
         self._presence_ids = set(online_ids)
 
-        # 6. Accept connection, negotiating the stream protocol (#217a-2a).
-        # Pick the first subprotocol the client offered that the server
-        # supports; never answer with one it did not offer. With v2 off, a
-        # client that offered only kazi.v2 gets a v1 socket and no subprotocol.
-        self._v2_enabled = bool(getattr(settings, "KAZI_STREAM_V2", True))
-        offered = list(self.scope.get("subprotocols") or [])
-        self.stream_protocol = 1
-        chosen_subprotocol = None
-        for candidate in offered:
-            if candidate == "kazi.v2" and self._v2_enabled:
-                self.stream_protocol = 2
-                chosen_subprotocol = "kazi.v2"
-                break
-            if candidate == "kazi.v1":
-                self.stream_protocol = 1
-                chosen_subprotocol = "kazi.v1"
-                break
-        self._ready_sent = False
+        # 7. Accept connection with the negotiated subprotocol.
         if chosen_subprotocol is not None:
             await self.accept(subprotocol=chosen_subprotocol)
             await self._send_session_ready()
-        elif any(candidate.startswith("kazi.") for candidate in offered):
-            # The client offered an unsupported subprotocol only. Answering
-            # with none would fail the browser handshake too, so refuse it
-            # honestly: close before accept, count it, send no frame.
-            try:
-                from orchestration.telemetry import record_event
-
-                record_event("stream_subprotocol_refused", {
-                    "offered": offered[:10],
-                    "room_id": self.room_name,
-                })
-            except Exception:
-                logger.debug("Subprotocol refusal not recorded")
-            await self.close(code=4004)
-            return
         else:
             await self.accept()
 

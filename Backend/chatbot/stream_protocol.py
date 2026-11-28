@@ -594,6 +594,41 @@ class TurnEventSink:
                 pass
             return False
 
+    async def emit_v1_only(self, event: TurnEvent) -> bool:
+        """Render one event through the v1 adapter and nothing else.
+
+        Used for a text tail that must keep its old final-chunk shape while v2
+        already received the same text before its terminal.
+        """
+        if self._adapter is None:
+            return False
+        try:
+            return bool(await self._adapter.emit(event))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
+            logger.warning(
+                "v1-only frame send failed: %s", exc.__class__.__name__,
+            )
+            return False
+
+    async def emit_v2_only(self, event: TurnEvent) -> bool:
+        """Render one event through the v2 adapter and nothing else."""
+        if self._v2 is None:
+            return False
+        try:
+            frames = self._v2.render(event)
+            if frames and self._transport is not None:
+                await self._transport.send_v2(frames)
+            return True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
+            logger.warning(
+                "v2-only frame send failed: %s", exc.__class__.__name__,
+            )
+            return False
+
 
 def build_stream_sink(
     send_chunk: SendChunk,

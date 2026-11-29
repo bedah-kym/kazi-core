@@ -81,6 +81,12 @@ among the reloaded messages. Saved messages carry no `turn_id` in 2.0, so a
 client does not try to match one to the interrupted turn; 217a-2b
 (`message.created`) and 217a-3 (`turn.resume`) add that link.
 
+The same goes for a turn last seen as `turn.paused`: while the socket was
+down it may have expired or been answered. On reconnect the client drops
+any cached pause state and its approval controls. The reloaded messages
+still show the prompt, but answering a pause that has already ended never
+runs the paused action: any action then needs a fresh approval.
+
 ## Who receives turn frames
 
 Every socket subscribed to the room gets the room's turn frames, in its own

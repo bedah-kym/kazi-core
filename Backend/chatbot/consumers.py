@@ -35,7 +35,11 @@ from .turn_runner import (
     queue_cap,
     run_immediate_directives,
 )
-from .stream_protocol import finish_won_ending, send_group
+from .stream_protocol import (
+    finish_won_ending,
+    send_group,
+    won_terminal_timeout,
+)
 from .tasks import moderate_message_batch
 from .dispatch import dispatch_task
 from . import presence
@@ -760,15 +764,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
                             "Declined call rows not recorded", exc_info=True,
                         )
 
-            from orchestration.turn_leases import shutdown_grace_seconds
-
             await finish_won_ending(
                 _cleanup_declined,
                 lambda: sync_to_async(emit_terminal)(
                     turn_id, room_id, "turn.cancelled",
                     reason="cancelled", partial=False,
                 ),
-                timeout=max(0.01, float(shutdown_grace_seconds())),
+                timeout=won_terminal_timeout(),
             )
             return
         if state == "queued":

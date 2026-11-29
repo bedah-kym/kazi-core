@@ -607,6 +607,7 @@ class TurnRunner:
         self._shutdown_turns: Dict[str, tuple] = {}
         self._shutdown_deadline: Optional[float] = None
         self._stopping = False
+        self._stopped = False
 
     def _remaining_timeout(self, fallback: Optional[float] = None) -> float:
         """Seconds left in the one shutdown deadline, or the setting outside it."""
@@ -855,6 +856,7 @@ class TurnRunner:
                 logger.exception(
                     "Could not expire the queue left by this shutdown",
                 )
+        self._stopped = True
 
     async def _key_has_active(self, room_id: Any, user_id: Any) -> bool:
         """Whether a turn is still active for the key; fail closed on any doubt."""
@@ -1083,13 +1085,28 @@ class TurnRunner:
             if not landed:
                 _mark_sink_turn_ended(sink, ref.id)
                 return
+            if self._stopped:
+                logger.warning(
+                    "Late ending write landed after shutdown; terminal not sent",
+                )
+                return
+            timeout = TRANSPORT_SEND_SECONDS
+            if self._stopping:
+                remaining = self._remaining_timeout()
+                if remaining <= 0:
+                    logger.warning(
+                        "Late ending write landed past the shutdown grace; "
+                        "terminal not sent",
+                    )
+                    return
+                timeout = min(TRANSPORT_SEND_SECONDS, remaining)
             try:
                 loop = asyncio.get_running_loop()
             except RuntimeError:  # pragma: no cover - loop already closed
                 return
             sending = loop.create_task(self._send_ending_terminal(
                 ref, frame_type, fields, sink=sink, room_id=room_id,
-                timeout=TRANSPORT_SEND_SECONDS,
+                timeout=timeout,
             ))
             self._ending_tasks.add(sending)
             sending.add_done_callback(self._ending_tasks.discard)
@@ -1322,50 +1339,60 @@ class TurnRunner:
             ))
             await self._maybe_voice(ai_message, turn.user_id)
 
-        if result.turn_state == "committing":
-            won = await coordinator.finalize_turn(result, reply_saved=reply_saved)
-            if won:
-                # The finalize committed: a shutdown cancel during this send
-                # must not drop the one terminal, since the row is now ended.
-                ended = TurnRef(
-                    id=result.turn_id, version=result.turn_version,
-                    state="completed" if reply_saved else "failed",
+        try:
+            if result.turn_state == "committing":
+                won = await coordinator.finalize_turn(
+                    result, reply_saved=reply_saved,
                 )
-                if reply_saved:
-                    await self._send_ending_terminal(
-                        ended, "turn.completed", {
-                            "final_message_id": getattr(ai_message, "id", None),
-                            "final_text": result.full_response,
-                            "end_reason": "finished",
-                        }, sink=sink,
+                if won:
+                    # The finalize committed: a shutdown cancel during this send
+                    # must not drop the one terminal, since the row is now ended.
+                    ended = TurnRef(
+                        id=result.turn_id, version=result.turn_version,
+                        state="completed" if reply_saved else "failed",
                     )
-                else:
-                    await self._send_ending_terminal(
-                        ended, "turn.failed", {
-                            "reason_code": "reply_not_saved",
-                            "partial": True,
-                        }, sink=sink,
-                    )
-        elif result.turn_state == "running":
-            await self._end_still_running(
-                TurnRef(
-                    id=result.turn_id,
-                    version=result.turn_version,
-                    state=result.turn_state,
-                ),
-                sink=sink,
-            )
-        if ai_message is not None:
-            # The terminal has gone out: the summary refresh must never hold it
-            # back, and a failure here still never affects the turn.
-            try:
-                from .context_summary import schedule_context_summary
+                    if reply_saved:
+                        await self._send_ending_terminal(
+                            ended, "turn.completed", {
+                                "final_message_id": getattr(
+                                    ai_message, "id", None,
+                                ),
+                                "final_text": result.full_response,
+                                "end_reason": "finished",
+                            }, sink=sink,
+                        )
+                    else:
+                        await self._send_ending_terminal(
+                            ended, "turn.failed", {
+                                "reason_code": "reply_not_saved",
+                                "partial": True,
+                            }, sink=sink,
+                        )
+            elif result.turn_state == "running":
+                await self._end_still_running(
+                    TurnRef(
+                        id=result.turn_id,
+                        version=result.turn_version,
+                        state=result.turn_state,
+                    ),
+                    sink=sink,
+                )
+        finally:
+            current = asyncio.current_task()
+            cancelling = bool(current is not None and current.cancelling())
+            if ai_message is not None and not cancelling:
+                # The terminal has gone out (or its ending tried): the summary
+                # refresh must run for every saved reply, even when finishing
+                # failed. A shutdown cancel may skip it; a failure here never
+                # affects the turn.
+                try:
+                    from .context_summary import schedule_context_summary
 
-                await sync_to_async(schedule_context_summary)(
-                    room.id, ai_message.id,
-                )
-            except Exception as exc:
-                logger.warning("Context summary refresh skipped: %s", exc)
+                    await sync_to_async(schedule_context_summary)(
+                        room.id, ai_message.id,
+                    )
+                except Exception as exc:
+                    logger.warning("Context summary refresh skipped: %s", exc)
         from orchestration.stream_seq import clear_run_seq
 
         clear_run_seq(turn.pk)

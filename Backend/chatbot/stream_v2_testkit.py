@@ -491,25 +491,33 @@ class PinnedClock:
         return patch.object(module, "time", self)
 
 
-async def cancel_while(task, gate, release=None):
+async def cancel_while(task, gate, release=None, *, timeout=10.0):
     """Cancel ``task`` the moment ``gate`` fires, then let it finish.
 
     ``gate`` is an ``asyncio.Event`` (or anything with ``await``). After the
     cancel, ``release`` (an Event) is set when given, so a send blocked at the
     gate can finish; the task is then awaited so the caller can assert what
-    reached the socket.
+    reached the socket. Every wait is bounded and fails loudly; a task that
+    crashes for another reason is re-raised so the test fails.
     """
-    await gate.wait()
+    try:
+        await asyncio.wait_for(gate.wait(), timeout=timeout)
+    except asyncio.TimeoutError:
+        raise AssertionError(
+            f"cancel_while: gate not reached within {timeout}s",
+        ) from None
     if not task.done():
         task.cancel()
     if release is not None:
         release.set()
     try:
-        await task
+        await asyncio.wait_for(task, timeout=timeout)
     except asyncio.CancelledError:
         pass
-    except Exception:
-        pass
+    except asyncio.TimeoutError:
+        raise AssertionError(
+            f"cancel_while: task did not finish within {timeout}s",
+        ) from None
 
 
 cancel_while_sending = cancel_while

@@ -56,7 +56,7 @@ from chatbot.stream_protocol import (
     TurnEventSink,
     build_stream_sink,
     finish_won_ending,
-    send_through_cancel,
+    won_terminal_timeout,
 )
 from orchestration.user_preferences import conservative_default_preferences, get_user_preferences
 from orchestration.action_receipts import (
@@ -1268,32 +1268,34 @@ class OrchestrationCoordinator:
             from orchestration.stream_seq import clear_run_seq
 
             try:
-                await send_through_cancel(
-                    sink.emit(TurnEvent(kind="terminal", data={
-                        "turn_id": tid,
-                        "frame": frame_type,
-                        "fields": fields,
-                    })),
-                    _after_cancel_timeout(),
-                )
+                await sink.emit(TurnEvent(kind="terminal", data={
+                    "turn_id": tid,
+                    "frame": frame_type,
+                    "fields": fields,
+                }))
             finally:
                 clear_run_seq(tid)
 
-        async def _send_won_terminal(send, *, stop_line: bool = False) -> None:
-            """Flush buffered text, then send the terminal a won ending owes.
+        async def _send_won_terminal(
+            send, *, stop_line: bool = False, cleanup=None,
+        ) -> None:
+            """Run a won ending's cleanup, then send the terminal it owes.
 
-            A shutdown cancel or an error during the stop line or the flush
-            still lets the terminal go out; a cancel then goes on. ``send`` is
-            the not-yet-started terminal send (``_emit_terminal(...)`` or
-            ``_emit_terminal_for(...)``), so it is awaited on every path.
+            A shutdown cancel or an error during the cleanup, the stop line or
+            the flush still lets the terminal go out; a cancel then goes on.
+            ``send`` is a zero-arg factory for the not-yet-started terminal
+            send, so the whole ending shares one bound and nothing is awaited
+            twice.
             """
             async def _before() -> None:
+                if cleanup is not None:
+                    await cleanup()
                 if stop_line:
                     await _add_stopped_reply_line()
                 await flush_text_buffer()
 
             await finish_won_ending(
-                _before, lambda: send, timeout=_after_cancel_timeout(),
+                _before, send, timeout=_after_cancel_timeout(),
             )
 
         async def _emit_terminal_for(
@@ -1307,27 +1309,21 @@ class OrchestrationCoordinator:
                 # A turn this run has never rendered needs the recorded next
                 # number, not a fresh adapter state at seq 0. The run's own
                 # turn never takes that path (even a v1-only sink has no
-                # active v2 id).
+                # active v2 id). The caller owns the one bound.
                 from orchestration.stream_seq import emit_terminal
 
-                await send_through_cancel(
-                    sync_to_async(emit_terminal)(
-                        turn_id, room_id, frame_type, **fields,
-                    ),
-                    _after_cancel_timeout(),
+                await sync_to_async(emit_terminal)(
+                    turn_id, room_id, frame_type, **fields,
                 )
                 return
             from orchestration.stream_seq import clear_run_seq
 
             try:
-                await send_through_cancel(
-                    sink.emit(TurnEvent(kind="terminal", data={
-                        "turn_id": str(turn_id),
-                        "frame": frame_type,
-                        "fields": fields,
-                    })),
-                    _after_cancel_timeout(),
-                )
+                await sink.emit(TurnEvent(kind="terminal", data={
+                    "turn_id": str(turn_id),
+                    "frame": frame_type,
+                    "fields": fields,
+                }))
             finally:
                 clear_run_seq(turn_id)
 
@@ -1340,7 +1336,7 @@ class OrchestrationCoordinator:
         def _after_cancel_timeout() -> float:
             # The runner waits at most min(5, grace) after it cancels; a
             # terminal finishing after a cancel gets no more than that.
-            return min(5.0, _adopt_timeout())
+            return won_terminal_timeout()
 
         def _adopt_timeout() -> float:
             try:
@@ -1495,7 +1491,9 @@ class OrchestrationCoordinator:
                 "reason_code": current.end_reason,
                 "partial": bool(current.partial),
             }
-            await _send_won_terminal(_emit_terminal("turn.failed", **fields))
+            await _send_won_terminal(
+                lambda: _emit_terminal("turn.failed", **fields),
+            )
             return True
 
         async def _add_stopped_reply_line() -> None:
@@ -1552,39 +1550,45 @@ class OrchestrationCoordinator:
 
             async def _cleanup() -> None:
                 try:
-                    await _resolve_pending_approval(
-                        room_id, user_id, "cancelled",
-                        comment="The user stopped this turn.",
-                        turn_id=str(row.pk),
-                    )
-                except Exception:
-                    logger.warning(
-                        "Stopped pause approval row not resolved", exc_info=True,
-                    )
-                if not turn_box.get("stop_rows_written"):
-                    turn_box["stop_rows_written"] = True
-                    await _record_not_run(
-                        held, "skipped", "you stopped the turn",
-                        int(getattr(held_state, "iteration", 0) or 0),
-                        turn_id=str(row.pk),
-                    )
-                    await _refresh_turn_memory(str(row.pk))
-                clear_loop_state(room_id, user_id)
+                    try:
+                        await _resolve_pending_approval(
+                            room_id, user_id, "cancelled",
+                            comment="The user stopped this turn.",
+                            turn_id=str(row.pk),
+                        )
+                    except Exception:
+                        logger.warning(
+                            "Stopped pause approval row not resolved",
+                            exc_info=True,
+                        )
+                    if not turn_box.get("stop_rows_written"):
+                        turn_box["stop_rows_written"] = True
+                        await _record_not_run(
+                            held, "skipped", "you stopped the turn",
+                            int(getattr(held_state, "iteration", 0) or 0),
+                            turn_id=str(row.pk),
+                        )
+                        await _refresh_turn_memory(str(row.pk))
+                finally:
+                    # An error from a row write must not leave the pause
+                    # resumable: the turn is already cancelled.
+                    clear_loop_state(room_id, user_id)
 
-            send = None
             if moved:
                 # Only a cancel this owner really wrote earns the stop line; a
                 # lost write means another writer (the reaper) ended the row.
-                send = lambda: _send_won_terminal(  # noqa: E731
-                    _emit_terminal_for(
+                await _send_won_terminal(
+                    lambda: _emit_terminal_for(
                         str(row.pk), "turn.cancelled",
                         reason=USER_CANCEL, partial=partial,
                     ),
                     stop_line=True,
+                    cleanup=_cleanup,
                 )
-            await finish_won_ending(
-                _cleanup, send, timeout=_after_cancel_timeout(),
-            )
+            else:
+                await finish_won_ending(
+                    _cleanup, None, timeout=_after_cancel_timeout(),
+                )
             return True
 
         async def _end_resume_stopped() -> None:
@@ -1623,13 +1627,12 @@ class OrchestrationCoordinator:
                         )
                         await _refresh_turn_memory(str(paused.pk))
 
-                    await finish_won_ending(
-                        _cleanup_pause,
+                    await _send_won_terminal(
                         lambda: _emit_terminal_for(
                             str(paused.pk), "turn.cancelled",
                             reason=USER_CANCEL, partial=False,
                         ),
-                        timeout=_after_cancel_timeout(),
+                        cleanup=_cleanup_pause,
                     )
                 else:
                     _mark_sink_ended(str(paused.pk))
@@ -1642,7 +1645,7 @@ class OrchestrationCoordinator:
                 if moved:
                     # A loser must not speak the stop line.
                     await _send_won_terminal(
-                        _emit_terminal(
+                        lambda: _emit_terminal(
                             "turn.cancelled", reason=USER_CANCEL,
                             partial=stopped_partial,
                         ),
@@ -1693,13 +1696,12 @@ class OrchestrationCoordinator:
                             )
                             await _refresh_turn_memory(str(waiting.pk))
 
-                        await finish_won_ending(
-                            _cleanup_waiting,
+                        await _send_won_terminal(
                             lambda: _emit_terminal_for(
                                 str(waiting.pk), "turn.cancelled",
                                 reason=USER_CANCEL, partial=False,
                             ),
-                            timeout=_after_cancel_timeout(),
+                            cleanup=_cleanup_waiting,
                         )
 
         async def _resume_lost() -> None:
@@ -1717,9 +1719,11 @@ class OrchestrationCoordinator:
                 from_state=turn.state, end_reason=reason,
             )
             if moved:
-                await _emit_terminal_for(
-                    str(turn.pk), "turn.cancelled",
-                    reason=reason, partial=bool(turn.partial),
+                await _send_won_terminal(
+                    lambda: _emit_terminal_for(
+                        str(turn.pk), "turn.cancelled",
+                        reason=reason, partial=bool(turn.partial),
+                    ),
                 )
             else:
                 _mark_sink_ended(str(turn.pk))
@@ -1747,8 +1751,9 @@ class OrchestrationCoordinator:
                 if moved:
                     # Only the writer that won its CAS speaks the stop line.
                     await _send_won_terminal(
-                        _emit_terminal(
-                            "turn.cancelled", reason=USER_CANCEL, partial=partial,
+                        lambda: _emit_terminal(
+                            "turn.cancelled", reason=USER_CANCEL,
+                            partial=partial,
                         ),
                         stop_line=True,
                     )
@@ -1764,8 +1769,9 @@ class OrchestrationCoordinator:
                     )
                     if moved:
                         await _send_won_terminal(
-                            _emit_terminal(
-                                "turn.failed", reason_code="budget", partial=partial,
+                            lambda: _emit_terminal(
+                                "turn.failed", reason_code="budget",
+                                partial=partial,
                             ),
                         )
                     return
@@ -1798,7 +1804,7 @@ class OrchestrationCoordinator:
             )
             if moved and reason != "room_gone":
                 await _send_won_terminal(
-                    _emit_terminal(
+                    lambda: _emit_terminal(
                         "turn.failed", reason_code=reason, partial=partial,
                     ),
                 )
@@ -2673,16 +2679,13 @@ class OrchestrationCoordinator:
                                             UNRECORDED_PAUSE_NOTICE, harness=True,
                                         )
 
-                                    await finish_won_ending(
-                                        _cleanup_unrecorded,
-                                        lambda: _send_won_terminal(
-                                            _emit_terminal_for(
-                                                ref.id, "turn.cancelled",
-                                                reason="pause_not_recorded",
-                                                partial=pause_partial,
-                                            ),
+                                    await _send_won_terminal(
+                                        lambda: _emit_terminal_for(
+                                            ref.id, "turn.cancelled",
+                                            reason="pause_not_recorded",
+                                            partial=pause_partial,
                                         ),
-                                        timeout=_after_cancel_timeout(),
+                                        cleanup=_cleanup_unrecorded,
                                     )
                                 continue
                             moved = await _advance_turn(
@@ -3343,13 +3346,12 @@ class OrchestrationCoordinator:
 
                             # A won CAS always earns its terminal, even if the
                             # cleanup above failed or was cancelled.
-                            await finish_won_ending(
-                                _cleanup_declined,
+                            await _send_won_terminal(
                                 lambda: _emit_terminal_for(
                                     target_id, "turn.cancelled",
                                     reason="cancelled", partial=partial,
                                 ),
-                                timeout=_after_cancel_timeout(),
+                                cleanup=_cleanup_declined,
                             )
                         else:
                             # The pause this decline would end is already
@@ -3451,16 +3453,19 @@ class OrchestrationCoordinator:
                                         exc_info=True,
                                     )
 
-                            await finish_won_ending(
-                                _cleanup_no_record,
-                                (
+                            if paused_row is not None:
+                                await _send_won_terminal(
                                     lambda: _emit_terminal_for(
                                         str(paused_row.pk), "turn.cancelled",
                                         reason="cancelled", partial=False,
-                                    )
-                                ) if paused_row is not None else None,
-                                timeout=_after_cancel_timeout(),
-                            )
+                                    ),
+                                    cleanup=_cleanup_no_record,
+                                )
+                            else:
+                                await finish_won_ending(
+                                    _cleanup_no_record, None,
+                                    timeout=_after_cancel_timeout(),
+                                )
                             turn_box["pending_note"] = (
                                 "[Harness: the earlier approval record could not be "
                                 "loaded, so nothing is waiting and nothing ran.]"
@@ -3539,8 +3544,7 @@ class OrchestrationCoordinator:
                                 harness=True,
                             )
 
-                        await finish_won_ending(
-                            _cleanup_budget_decline,
+                        await _send_won_terminal(
                             lambda: _emit_terminal(
                                 "turn.cancelled", reason="cancelled",
                                 partial=bool(
@@ -3548,7 +3552,7 @@ class OrchestrationCoordinator:
                                     or stream_state["model"]
                                 ),
                             ),
-                            timeout=_after_cancel_timeout(),
+                            cleanup=_cleanup_budget_decline,
                         )
                     else:
                         await announce_already_answered()

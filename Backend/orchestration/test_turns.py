@@ -1065,7 +1065,19 @@ class CoordinatorTurnTests(_CoordinatorTurnBase):
         self.assertEqual(turn.end_reason, "cancelled")
 
     def test_a_question_keeps_the_pause_and_starts_a_new_turn(self):
-        paused = self._paused_turn(end_reason="awaiting_approval")
+        paused = self._paused_turn(
+            end_reason="awaiting_approval", pause_kind="approval",
+        )
+        # A real pending approval backs the pause, so the prompt path is taken
+        # (the no-record branch is its own test).
+        from workflows.models import WorkflowApprovalRecord
+
+        WorkflowApprovalRecord.objects.create(
+            requested_by=self.user, kind="agent_loop",
+            room_id=self.room.id, step_id="step", action="send_email",
+            approval_message="Approve?", status="pending",
+            turn=paused, expires_at=timezone.now() + timedelta(minutes=5),
+        )
         self._handle(
             "hello",
             pending=True,

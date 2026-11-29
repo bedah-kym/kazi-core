@@ -146,7 +146,42 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self.close(code=4002)
             return
 
-        # 5. Join group FIRST. A channel-layer outage must not kill the
+        # 5. Negotiate the stream protocol BEFORE joining the group or the
+        # presence store: a refused handshake must leave no membership behind.
+        self._v2_enabled = bool(getattr(settings, "KAZI_STREAM_V2", True))
+        offered = list(self.scope.get("subprotocols") or [])
+        self.stream_protocol = 1
+        chosen_subprotocol = None
+        for candidate in offered:
+            if candidate == "kazi.v2" and self._v2_enabled:
+                self.stream_protocol = 2
+                chosen_subprotocol = "kazi.v2"
+                break
+            if candidate == "kazi.v1":
+                self.stream_protocol = 1
+                chosen_subprotocol = "kazi.v1"
+                break
+        self._ready_sent = False
+        if chosen_subprotocol is None and any(
+            candidate.startswith("kazi.") for candidate in offered
+        ):
+            # The client offered an unsupported subprotocol only. Answering
+            # with none would fail the browser handshake too, so refuse it
+            # honestly: close before accept, count it, send no frame, and never
+            # join the group or the presence store.
+            try:
+                from orchestration.telemetry import record_event
+
+                record_event("stream_subprotocol_refused", {
+                    "offered": offered[:10],
+                    "room_id": self.room_name,
+                })
+            except Exception:
+                logger.debug("Subprotocol refusal not recorded")
+            await self.close(code=4004)
+            return
+
+        # 6. Join group FIRST. A channel-layer outage must not kill the
         # handshake — the socket stays up degraded (direct sends still work,
         # group events are dropped until Redis recovers).
         try:
@@ -169,8 +204,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
             )
         self._presence_ids = set(online_ids)
 
-        # 6. Accept connection
-        await self.accept()
+        # 7. Accept connection with the negotiated subprotocol.
+        if chosen_subprotocol is not None:
+            await self.accept(subprotocol=chosen_subprotocol)
+            await self._send_session_ready()
+        else:
+            await self.accept()
 
         # 7. Announce online once, on the user's first connection.
         if first_connection:
@@ -543,10 +582,220 @@ class ChatConsumer(AsyncWebsocketConsumer):
         except Exception as e:
             logger.error(f"Disconnect error for {self.channel_name}: {e}")
 
+    async def _send_session_ready(self) -> None:
+        """Answer the socket's protocol negotiation once (contract)."""
+        if getattr(self, "_ready_sent", False):
+            return
+        self._ready_sent = True
+        await self.send(text_data=json.dumps({
+            "v": 2,
+            "type": "session.ready",
+            "protocol": self.stream_protocol,
+            "resumable": False,
+        }))
+
+    async def _send_v2_error(self, code: str, turn_id=None) -> None:
+        """A fixed-text refusal; it never repeats client input."""
+        message = (
+            "That turn cannot be cancelled."
+            if code == "cancel_denied"
+            else "That turn has already ended."
+        )
+        frame = {"v": 2, "type": "error", "code": code, "message": message}
+        if turn_id:
+            frame["turn_id"] = str(turn_id)
+        await self.send(text_data=json.dumps(frame))
+
+    async def _handle_hello(self, data) -> None:
+        """Choose v2 when the client prefers it; a second hello is ignored."""
+        if getattr(self, "_ready_sent", False):
+            return
+        protocols = data.get("protocols")
+        if not isinstance(protocols, list):
+            # A malformed offer is v1, never a crash.
+            protocols = [1]
+        protocols = protocols[:10]
+        # ``protocols`` is an ordered preference: take the first entry the
+        # server supports. v1 is always supported; v2 only when enabled.
+        self.stream_protocol = 1
+        for candidate in protocols:
+            if candidate == 2 and self._v2_enabled:
+                self.stream_protocol = 2
+                break
+            if candidate == 1:
+                self.stream_protocol = 1
+                break
+        await self._send_session_ready()
+
+    async def _handle_turn_cancel(self, data) -> None:
+        """Refuse or run a turn.cancel exactly as the contract states.
+
+        The room check and the owner check run before the already-ended check,
+        so a refusal never reveals whether a turn exists; a lookup error denies.
+        A v1 socket has no typed frames, so the command is ignored there.
+        """
+        from orchestration.turns import TERMINAL_STATES
+
+        if getattr(self, "stream_protocol", 1) != 2:
+            return
+        raw_turn_id = data.get("turn_id")
+        try:
+            turn_id = str(uuid.UUID(str(raw_turn_id)))
+        except (ValueError, TypeError, AttributeError):
+            # A malformed id is refused exactly like a foreign one, and it is
+            # never echoed back.
+            await self._send_v2_error("cancel_denied")
+            return
+        room_id = getattr(self, "room_name", None)
+        user_id = self.scope["user"].id
+
+        def _lookup():
+            from orchestration.models import Turn
+
+            return (
+                Turn.objects.filter(pk=turn_id)
+                .values("room_id", "user_id", "state", "version")
+                .first()
+            )
+
+        try:
+            row = await sync_to_async(_lookup)()
+        except Exception:
+            row = None
+        if row is None:
+            await self._send_v2_error("cancel_denied", turn_id)
+            return
+        if (
+            str(row["room_id"]) != str(room_id)
+            or row["user_id"] != user_id
+        ):
+            await self._send_v2_error("cancel_denied", turn_id)
+            return
+        if row["state"] in TERMINAL_STATES:
+            await self._send_v2_error("turn_ended", turn_id)
+            return
+
+        state = row["state"]
+        if state in ("running", "committing"):
+            from .turn_runner import _stop_active_turn
+
+            # The exact stop path: flag the running turn, cancel the owner's
+            # queued turns, and keep the notice the typed stop saves.
+            notice = await _stop_active_turn(room_id, user_id)
+            if notice:
+                await self._persist_turn_notice(room_id, notice)
+            return
+        if state == "paused":
+            from orchestration.agent_loop import (
+                cancel_pending_action,
+                load_pending_state,
+            )
+            from orchestration.stream_seq import emit_terminal
+            from orchestration.tool_calls import (
+                did_not_run_reason,
+                record_tool_calls,
+            )
+            from orchestration.turns import atransition, get_paused_turn
+
+            paused = await sync_to_async(get_paused_turn)(room_id, user_id)
+            held_state = await load_pending_state(room_id, user_id)
+            won = await atransition(
+                turn_id, row["version"], "cancelled",
+                from_state="paused", end_reason="cancelled",
+            )
+            if not won:
+                # A loser changes nothing about the pause: a "yes" may now own
+                # the approval and its loop state.
+                return
+            # This writer won, so it resolves the approval row and loop state.
+            try:
+                await cancel_pending_action(room_id, user_id)
+            except Exception:
+                logger.warning("Cancelled pause cleanup failed", exc_info=True)
+            held = list(
+                getattr(held_state, "pending_tools", None)
+                or (
+                    [held_state.pending_tool]
+                    if held_state and held_state.pending_tool else []
+                )
+            )
+            iteration = int(getattr(held_state, "iteration", 0) or 0)
+
+            def _record_declined():
+                from chatbot.models import Chatroom
+
+                room = Chatroom.objects.filter(pk=room_id).first()
+                if room is None:
+                    return
+                records = [
+                    {
+                        "call_id": call.get("id"),
+                        "name": call.get("name"),
+                        "input": call.get("input") or {},
+                        "result": {
+                            "status": "declined", "message": "you declined",
+                        },
+                        "shown": did_not_run_reason("declined"),
+                        "iteration": iteration,
+                        "provenance": "main",
+                        "not_run": True,
+                    }
+                    for call in held if isinstance(call, dict)
+                ]
+                if not records:
+                    return
+                record_tool_calls(str(turn_id), room, records)
+
+            if held and paused is not None:
+                try:
+                    await sync_to_async(_record_declined)()
+                except Exception:
+                    # A failed cleanup must never skip the terminal a won CAS
+                    # earned.
+                    logger.warning(
+                        "Declined call rows not recorded", exc_info=True,
+                    )
+            await sync_to_async(emit_terminal)(
+                turn_id, room_id, "turn.cancelled",
+                reason="cancelled", partial=False,
+            )
+            return
+        if state == "queued":
+            from orchestration.stream_seq import (
+                broadcast_terminal,
+                build_terminal_frame,
+            )
+            from orchestration.turns import transition
+
+            won = await sync_to_async(transition)(
+                turn_id, row["version"], "cancelled",
+                from_state="queued", end_reason="user_cancel",
+            )
+            if won:
+                # A queued turn ends before it runs: only its terminal, at
+                # seq 0, and no increment write (like the key-wide stop).
+                await sync_to_async(broadcast_terminal)(
+                    room_id,
+                    build_terminal_frame(
+                        turn_id, "turn.cancelled", 0,
+                        reason="user_cancel", partial=False,
+                    ),
+                )
+            return
+        # Any other resting state has already ended for this command's purpose.
+        await self._send_v2_error("turn_ended", turn_id)
+
     async def receive(self, text_data):
         try:
             data = json.loads(text_data)
             command = data.get("command", None)
+
+            if data.get("type") == "hello":
+                await self._handle_hello(data)
+                return
+            if data.get("type") == "turn.cancel":
+                await self._handle_turn_cancel(data)
+                return
 
             if command == 'typing':
                 await self.channel_layer.group_send(
@@ -1481,8 +1730,26 @@ class ChatConsumer(AsyncWebsocketConsumer):
         """Helper to send message to group"""
         await self.send(text_data=json.dumps(message))
 
+    async def _send_v2_frames(self, frames) -> None:
+        for frame in frames or []:
+            await self.send(text_data=json.dumps(frame))
+
+    def _v2_rendered(self, event) -> bool:
+        """Whether this group message carried a v2 render for a v2 socket."""
+        return "v2" in event and bool(event.get("v2"))
+
+    def _v2_passes_v1(self, event) -> bool:
+        """A v2 socket gets a v1-shaped frame when no v2 render exists."""
+        return "v2" not in event or bool(event.get("v2_pass"))
+
     async def ai_stream_chunk(self, event):
-        """Handle streaming AI response chunks"""
+        """Handle streaming AI response chunks."""
+        if getattr(self, "stream_protocol", 1) == 2:
+            # ai_stream is not a v2 pass-through frame (contract). A v2 socket
+            # only ever gets the adapter's typed frames.
+            if self._v2_rendered(event):
+                await self._send_v2_frames(event.get("v2"))
+            return
         await self.send(text_data=json.dumps({
             "command": "ai_stream",
             "chunk": event.get('chunk'),
@@ -1491,17 +1758,41 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     async def ai_step_event(self, event):
         """Handle structured orchestration progress updates."""
+        if getattr(self, "stream_protocol", 1) == 2:
+            # orchestration_step is not a v2 pass-through frame (contract).
+            if self._v2_rendered(event):
+                await self._send_v2_frames(event.get("v2"))
+            return
         await self.send(text_data=json.dumps({
             "command": "orchestration_step",
             "event": event.get("event") or {},
         }))
 
     async def ai_message_saved(self, event):
-        """Send saved AI message to client for proper rendering with dropdown"""
+        """Send saved AI message to client for proper rendering with dropdown."""
+        if getattr(self, "stream_protocol", 1) == 2:
+            if self._v2_rendered(event):
+                await self._send_v2_frames(event.get("v2"))
+                return
+            if not self._v2_passes_v1(event):
+                return
         await self.send(text_data=json.dumps({
             "command": "ai_message_saved",
             "message": event.get('message')
         }))
+
+    async def stream_v2(self, event):
+        """Deliver v2 frames that are the event's whole render.
+
+        Carries either a ``frames`` list (one emit) or a single ``frame`` (a
+        writer outside the run ending a turn).
+        """
+        if getattr(self, "stream_protocol", 1) != 2:
+            return
+        frames = event.get("frames")
+        if frames is None and event.get("frame") is not None:
+            frames = [event["frame"]]
+        await self._send_v2_frames(frames)
 
     @classmethod
     async def get_paginated_messages(cls, chatid, before_id=None, limit=20):

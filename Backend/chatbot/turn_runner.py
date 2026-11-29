@@ -45,12 +45,11 @@ from .kazi_messages import (
     ORIGIN_TURN,
     ORIGIN_TURN_NOTICE,
     KaziMessageError,
-    _default_frame,
     broadcast_kazi_message,
     persist_kazi_message,
 )
 from .models import Chatroom, Message
-from .stream_protocol import TurnEvent, build_stream_sink
+from .stream_protocol import GroupStreamTransport, TurnEvent, build_stream_sink
 from .transcript import build_history_messages, has_several_speakers, strip_wake_word
 
 logger = logging.getLogger(__name__)
@@ -241,7 +240,6 @@ async def _stop_active_turn(
     write is beside the state, so the owner still writes the honest
     ``cancelled(user_cancel)`` ending with its own version.
     """
-    from orchestration.agent_loop import cancel_pending_action
     from orchestration.turn_leases import request_cancel
     from orchestration.turns import request_stop_for_key
 
@@ -269,16 +267,107 @@ async def _stop_active_turn(
         # Same process: the loop's next turn_live() call sees this with no wait.
         request_cancel(result.running_turn_id)
     if result.paused:
-        # A pause waiting beside the running turn ends too, through the same
-        # cancel path a bare stop already uses (#216b-3, item 4).
+        await _end_waiting_pause_on_stop(room_id, user_id)
+    return _stop_notice(result, autopilot_off=autopilot_off)
+
+
+async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
+    """End a pause waiting beside a stopped turn, with its own terminal.
+
+    The paused->cancelled CAS is this writer's; only a win resolves the
+    approval, records the held calls and emits the frame. A lost CAS means a
+    "yes" (or the reaper) owns the pause, so this writer changes nothing.
+    """
+    from orchestration.agent_loop import cancel_pending_action, load_pending_state
+    from orchestration.memory_state import update_memory_state_batch
+    from orchestration.stream_seq import emit_terminal
+    from orchestration.turns import USER_CANCEL, atransition, get_paused_turn
+
+    try:
+        paused = await sync_to_async(get_paused_turn)(room_id, user_id)
+        if paused is None:
+            # A legacy cache-only pause has no Turn row to win.
+            try:
+                await cancel_pending_action(room_id, user_id)
+            except Exception as exc:
+                logger.warning(
+                    "Waiting pause not ended after a stop: %s",
+                    type(exc).__name__,
+                )
+            return
+        held_state = await load_pending_state(
+            room_id, user_id, turn_id=str(paused.pk),
+        )
+        won = await atransition(
+            str(paused.pk), paused.version, "cancelled",
+            from_state="paused", end_reason=USER_CANCEL,
+        )
+        if not won:
+            return
         try:
             await cancel_pending_action(room_id, user_id)
-        except Exception as exc:
-            logger.warning(
-                "Waiting pause not ended after a stop: %s",
-                type(exc).__name__,
+        except Exception:
+            logger.warning("Stopped pause cleanup failed", exc_info=True)
+        held = list(
+            getattr(held_state, "pending_tools", None)
+            or (
+                [held_state.pending_tool]
+                if held_state and held_state.pending_tool else []
             )
-    return _stop_notice(result, autopilot_off=autopilot_off)
+        )
+        if held:
+            def _record_skipped():
+                from orchestration.tool_calls import (
+                    did_not_run_reason,
+                    record_tool_calls,
+                )
+                from .models import Chatroom
+
+                room = Chatroom.objects.filter(pk=room_id).first()
+                if room is None:
+                    return
+                records = [
+                    {
+                        "call_id": call.get("id"),
+                        "name": call.get("name"),
+                        "input": call.get("input") or {},
+                        "result": {
+                            "status": "skipped",
+                            "message": "you stopped the turn",
+                        },
+                        "shown": did_not_run_reason("skipped"),
+                        "iteration": int(
+                            getattr(held_state, "iteration", 0) or 0
+                        ),
+                        "provenance": "main",
+                        "not_run": True,
+                    }
+                    for call in held if isinstance(call, dict)
+                ]
+                if records:
+                    record_tool_calls(str(paused.pk), room, records)
+
+            try:
+                await sync_to_async(_record_skipped)()
+            except Exception:
+                logger.warning("Stopped pause rows not recorded", exc_info=True)
+        # Keep the turn's memory in step, as the coordinator's stop paths do.
+        try:
+            await update_memory_state_batch(
+                {"user_id": user_id, "room_id": room_id, "turn_id": str(paused.pk)},
+                [],
+            )
+        except Exception:
+            logger.debug("Stopped pause memory refresh skipped")
+        await sync_to_async(emit_terminal)(
+            paused.pk, room_id, "turn.cancelled",
+            reason=USER_CANCEL, partial=False,
+        )
+    except Exception:
+        # The stop already flagged the running turn; an error here must not
+        # escape and lose the stop's own notice. The pause is left alone if the
+        # failure was before its CAS.
+        logger.warning("Waiting pause stop failed", exc_info=True)
 
 
 async def run_immediate_directives(
@@ -491,6 +580,12 @@ def _register_resumed_turn(turn_id: Any) -> None:
     register_live_turn(turn_id)
     if stopped:
         request_cancel(turn_id)
+
+
+def _mark_sink_turn_ended(sink, turn_id: Any) -> None:
+    marker = getattr(sink, "mark_turn_ended", None) if sink is not None else None
+    if callable(marker):
+        marker(turn_id)
 
 
 class TurnRunner:
@@ -828,6 +923,7 @@ class TurnRunner:
             self._shutdown_turns[ref.id] = (turn.room_id, turn.user_id)
             await self._end_still_running(
                 ref, end_reason="shutdown", partial=False,
+                room_id=turn.room_id,
             )
             unregister_live_turn(ref.id)
             if task is not None:
@@ -839,16 +935,23 @@ class TurnRunner:
             self._shutdown_turns[box["ref"].id] = (turn.room_id, turn.user_id)
             await self._end_still_running(
                 box["ref"], end_reason="shutdown", partial=True,
+                sink=box.get("sink"), room_id=box.get("room_id", turn.room_id),
             )
             raise
         except PauseContinuationLost:
             # The other writer won; both of our writes rolled back. The
             # placeholder is still running and is ended below.
             logger.info("Pause continuation lost for turn %s", turn.pk)
-            await self._end_still_running(box["ref"])
+            await self._end_still_running(
+                box["ref"], sink=box.get("sink"),
+                room_id=box.get("room_id", turn.room_id),
+            )
         except Exception:
             logger.exception("Turn runner failed for %s", turn.pk)
-            await self._end_still_running(box["ref"])
+            await self._end_still_running(
+                box["ref"], sink=box.get("sink"),
+                room_id=box.get("room_id", turn.room_id),
+            )
         finally:
             unregister_live_turn(box["ref"].id)
             if task is not None:
@@ -856,22 +959,32 @@ class TurnRunner:
 
     async def _end_still_running(
         self, ref: TurnRef, *, end_reason: str = "error",
-        partial: Optional[bool] = None,
+        partial: Optional[bool] = None, sink=None, room_id=None,
     ) -> bool:
-        from orchestration.turns import _saved_reply_exists, afinalize_turn, atransition
+        from orchestration.turns import (
+            _saved_reply_message_id,
+            afinalize_turn,
+            atransition,
+        )
 
         timeout = max(0.01, self._remaining_timeout())
+        reply_id = None
         if ref.state == "committing":
             try:
-                reply_saved = bool(await asyncio.wait_for(
+                reply_id = await asyncio.wait_for(
                     asyncio.shield(
-                        sync_to_async(_saved_reply_exists)(ref.id),
+                        sync_to_async(_saved_reply_message_id)(ref.id),
                     ),
                     timeout=timeout,
-                ))
+                )
             except (asyncio.TimeoutError, Exception):
-                reply_saved = False
-            if reply_saved:
+                reply_id = None
+            if reply_id is not None:
+                frame_type = "turn.completed"
+                fields = {
+                    "end_reason": "finished",
+                    "final_message_id": reply_id,
+                }
                 write = asyncio.ensure_future(
                     afinalize_turn(ref.id, ref.version, reply_saved=True)
                 )
@@ -883,6 +996,8 @@ class TurnRunner:
                     "shutdown" if end_reason == "shutdown"
                     else "reply_not_saved"
                 )
+                frame_type = "turn.failed"
+                fields = {"reason_code": reason, "partial": True}
                 write = asyncio.ensure_future(
                     atransition(
                         ref.id, ref.version, "failed",
@@ -897,24 +1012,80 @@ class TurnRunner:
             }
             if partial is not None:
                 updates["partial"] = partial
+            frame_type = "turn.failed"
+            fields = {
+                "reason_code": end_reason,
+                "partial": bool(partial),
+            }
             write = asyncio.ensure_future(
                 atransition(ref.id, ref.version, "failed", **updates)
             )
         try:
             result = await asyncio.wait_for(asyncio.shield(write), timeout=timeout)
-            return bool(result)
         except asyncio.TimeoutError:
             logger.warning("Turn ending write timed out; the reaper will end it")
             return False
         except asyncio.CancelledError:
+            landed = None
             try:
-                await asyncio.wait_for(write, timeout=timeout)
+                landed = await asyncio.wait_for(write, timeout=timeout)
             except (Exception, asyncio.TimeoutError):
                 logger.warning("Turn ending write after cancellation failed")
+            # A write that landed despite the cancel still owes the one
+            # terminal: the row is ended, so nobody else can send it.
+            if landed:
+                await self._send_ending_terminal(
+                    ref, frame_type, fields, sink=sink, room_id=room_id,
+                )
+            elif landed is not None:
+                _mark_sink_turn_ended(sink, ref.id)
             raise
         except Exception:
             logger.warning("Turn ending write failed; the reaper will end it")
             return False
+        if not result:
+            # Another writer ended the row; its terminal is final, so this sink
+            # renders nothing more under it.
+            _mark_sink_turn_ended(sink, ref.id)
+            return False
+        await self._send_ending_terminal(
+            ref, frame_type, fields, sink=sink, room_id=room_id,
+        )
+        return True
+
+    async def _send_ending_terminal(
+        self, ref: TurnRef, frame_type: str, fields: Dict[str, Any], *,
+        sink=None, room_id=None,
+    ) -> None:
+        # A shutdown ending must stay inside its grace: a hung group_send is
+        # given only the time that is left, never the right to extend shutdown.
+        # The ending already committed, so a cancel mid-send must not drop its
+        # one terminal: the send keeps that same bound to finish.
+        from orchestration.coordinator import send_through_cancel
+
+        emit_timeout = max(0.01, self._remaining_timeout())
+        try:
+            if sink is not None:
+                send = sink.emit(TurnEvent(kind="terminal", data={
+                    "turn_id": ref.id,
+                    "frame": frame_type,
+                    "fields": fields,
+                }))
+            elif room_id is not None:
+                from orchestration.stream_seq import emit_terminal
+
+                send = sync_to_async(emit_terminal)(
+                    ref.id, room_id, frame_type, **fields,
+                )
+            else:
+                return
+            await send_through_cancel(
+                asyncio.wait_for(send, timeout=emit_timeout), emit_timeout,
+            )
+        except asyncio.CancelledError:
+            raise
+        except (asyncio.TimeoutError, Exception):
+            logger.warning("Terminal frame not delivered within the ending bound")
 
     async def _execute(self, turn: Turn, box: Dict[str, Any]) -> Any:
         from orchestration import coordinator as coordinator_mod
@@ -924,13 +1095,25 @@ class TurnRunner:
         if room is None:
             await sync_to_async(_fail_turn)(turn, "room_gone")
             return None
+
+        async def _fail_early(reason: str) -> bool:
+            won = await sync_to_async(_fail_turn)(turn, reason)
+            if won:
+                from orchestration.stream_seq import emit_terminal
+
+                await sync_to_async(emit_terminal)(
+                    turn.pk, room.id, "turn.failed",
+                    reason_code=reason, partial=False,
+                )
+            return won
+
         request = setup.request
         if request is None:
-            await sync_to_async(_fail_turn)(turn, "request_missing")
+            await _fail_early("request_missing")
             return None
         content = setup.content
         if content == DECRYPT_FAILED:
-            await sync_to_async(_fail_turn)(turn, "decrypt_failed")
+            await _fail_early("decrypt_failed")
             return None
 
         participants = setup.participants
@@ -946,7 +1129,7 @@ class TurnRunner:
             content.strip() if is_ai_room else None
         )
         if not ai_query:
-            await sync_to_async(_fail_turn)(turn, "empty_query")
+            await _fail_early("empty_query")
             return None
 
         history_rows = await sync_to_async(get_history_rows)(
@@ -974,64 +1157,26 @@ class TurnRunner:
         layer = get_channel_layer()
         room_group = f"chat_{room.id}"
 
-        async def send_chunk(correlation_id, chunk_text, is_final):
-            if layer is None:
-                return
-            await layer.group_send(
-                room_group,
-                {
-                    "type": "ai_stream_chunk",
-                    "chunk": chunk_text,
-                    "is_final": is_final,
-                    "correlation_id": correlation_id,
-                },
-            )
-
-        async def send_step_event(correlation_id, event_payload):
-            if layer is None:
-                return
-            await layer.group_send(
-                room_group,
-                {
-                    "type": "ai_step_event",
-                    "event": event_payload,
-                    "correlation_id": correlation_id,
-                },
-            )
-
-        async def send_saved(event):
-            """Push one already-persisted message as the v1 saved frame.
-
-            This is the runner's terminal emit. It uses the layer directly so a
-            saved reply costs no extra worker hop, and a failed push never kills
-            the turn (the message is already on disk).
-            """
-            if layer is None:
-                return
-            data = event.data
-            try:
-                await layer.group_send(
-                    room_group,
-                    {
-                        "type": "ai_message_saved",
-                        "message": _default_frame(
-                            data["message"],
-                            data.get("content", ""),
-                            bool(data.get("turn_continues", False)),
-                        ),
-                    },
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Kazi message realtime push failed: %s", type(exc).__name__,
-                )
-
+        transport = GroupStreamTransport(layer, room_group)
         sink = build_stream_sink(
-            send_chunk,
-            send_step_event,
+            transport.send_chunk,
+            transport.send_step,
             step_id=f"turn_{request.id}",
-            send_saved=send_saved,
+            send_saved=transport.send_saved,
+            v2_transport=transport,
+            room_id=room.id,
+            user_id=turn.user_id,
         )
+        # The claimed turn is the one this run answers with. A paused turn it
+        # later adopts switches the sink to that turn and its stored seq.
+        sink.set_turn(
+            str(turn.pk),
+            next_seq=0,
+            started=False,
+            request_message_id=request.id,
+        )
+        box["sink"] = sink
+        box["room_id"] = room.id
 
         async def get_context_prompt():
             from .context_manager import ContextManager
@@ -1072,6 +1217,16 @@ class TurnRunner:
                     unregister_live_turn(box["ref"].id)
                     _register_resumed_turn(ref.id)
                     box["ref"] = ref
+                    # Cleanup ends the resumed turn in this run, so its
+                    # terminal continues the turn's stored numbering, as an
+                    # ordinary resume does, never from 0.
+                    setter = getattr(box.get("sink"), "set_turn", None)
+                    if callable(setter):
+                        setter(
+                            ref.id,
+                            next_seq=int(getattr(ref, "stream_seq", 0) or 0) + 1,
+                            started=True,
+                        )
                 raise
             if ref is None:
                 raise PauseContinuationLost("paused")
@@ -1087,8 +1242,8 @@ class TurnRunner:
             room_id=room.id,
             username=request.member.User.username,
             message_id=request.id,
-            send_chunk=send_chunk,
-            send_step_event=send_step_event,
+            send_chunk=transport.send_chunk,
+            send_step_event=transport.send_step,
             get_context_prompt=get_context_prompt,
             bump_signals=bump_signals,
             history_messages=history_messages,
@@ -1132,15 +1287,42 @@ class TurnRunner:
                 logger.warning("Context summary refresh skipped: %s", exc)
 
         if result.turn_state == "committing":
-            await coordinator.finalize_turn(result, reply_saved=reply_saved)
+            won = await coordinator.finalize_turn(result, reply_saved=reply_saved)
+            if won:
+                # The finalize committed: a shutdown cancel during this send
+                # must not drop the one terminal, since the row is now ended.
+                ended = TurnRef(
+                    id=result.turn_id, version=result.turn_version,
+                    state="completed" if reply_saved else "failed",
+                )
+                if reply_saved:
+                    await self._send_ending_terminal(
+                        ended, "turn.completed", {
+                            "final_message_id": getattr(ai_message, "id", None),
+                            "final_text": result.full_response,
+                            "end_reason": "finished",
+                        }, sink=sink,
+                    )
+                else:
+                    await self._send_ending_terminal(
+                        ended, "turn.failed", {
+                            "reason_code": "reply_not_saved",
+                            "partial": True,
+                        }, sink=sink,
+                    )
         elif result.turn_state == "running":
             await self._end_still_running(
                 TurnRef(
                     id=result.turn_id,
                     version=result.turn_version,
                     state=result.turn_state,
-                )
+                ),
+                sink=sink,
             )
+        from orchestration.stream_seq import clear_run_seq
+
+        clear_run_seq(turn.pk)
+        clear_run_seq(result.turn_id)
         return result
 
     async def _maybe_voice(self, ai_message, user_id: int) -> None:

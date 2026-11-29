@@ -69,14 +69,17 @@ state on `turn_id` and orders it by `seq`.
 **A gap in `seq`** means a frame was lost (the server could not deliver it,
 or the socket dropped). 2.0 has no replay, so the client still applies the
 terminal frame when it arrives. If the terminal names a `final_message_id`,
-show that saved message in place of the live text; otherwise mark the live
-text incomplete. 217a-3 adds `turn.resume`.
+show that saved message in place of the live text. If it has no
+`final_message_id` but has `final_text`, show `final_text`. Otherwise mark
+the live text incomplete. 217a-3 adds `turn.resume`.
 
 **A lost terminal** (the socket dropped before it arrived) cannot be
 replayed in 2.0 either. After reconnecting, the client reloads the room's
-saved messages. A turn it was still streaming, with no terminal, is not left
-running: show its saved reply in place of the live text if one exists,
-otherwise mark the live text incomplete.
+saved messages. It drops the live text of any turn it was still streaming
+with no terminal, so no turn is left running. A reply that was saved is
+among the reloaded messages. Saved messages carry no `turn_id` in 2.0, so a
+client does not try to match one to the interrupted turn; 217a-2b
+(`message.created`) and 217a-3 (`turn.resume`) add that link.
 
 ## Who receives turn frames
 

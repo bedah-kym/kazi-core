@@ -1279,24 +1279,43 @@ class OrchestrationCoordinator:
         async def _send_won_terminal(
             send, *, stop_line: bool = False, cleanup=None,
         ) -> None:
-            """Run a won ending's cleanup, then send the terminal it owes.
+            """Run a won ending's cleanup, stop line and flush, then its terminal.
 
-            A shutdown cancel or an error during the cleanup, the stop line or
-            the flush still lets the terminal go out; a cancel then goes on.
-            ``send`` is a zero-arg factory for the not-yet-started terminal
-            send, so the whole ending shares one bound and nothing is awaited
-            twice.
+            Cleanup and the stop line/flush run in this task, outside the send
+            bound. A cleanup error or a cancel there still reaches the stop line,
+            the flush and the terminal; the terminal send itself is one attempt
+            bounded by ``min(5, grace)``, and a cancel then goes on. ``send`` is
+            a zero-arg factory for the not-yet-started terminal send.
             """
-            async def _before() -> None:
-                if cleanup is not None:
+            cancelled = False
+            if cleanup is not None:
+                try:
                     await cleanup()
+                except asyncio.CancelledError:
+                    cancelled = True
+                except Exception:
+                    logger.warning(
+                        "Ending cleanup failed; still sending its terminal",
+                        exc_info=True,
+                    )
+            try:
                 if stop_line:
                     await _add_stopped_reply_line()
                 await flush_text_buffer()
-
+            except asyncio.CancelledError:
+                cancelled = True
+                logger.warning(
+                    "Text before the terminal was cancelled; sending it",
+                )
+            except Exception:
+                logger.warning(
+                    "Text before the terminal not sent", exc_info=True,
+                )
             await finish_won_ending(
-                _before, send, timeout=_after_cancel_timeout(),
+                None, send, timeout=_after_cancel_timeout(),
             )
+            if cancelled:
+                raise asyncio.CancelledError
 
         async def _emit_terminal_for(
             turn_id: Any, frame_type: str, **fields: Any,

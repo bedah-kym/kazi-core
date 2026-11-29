@@ -440,7 +440,7 @@ class GatedLayer:
         if frames is None:
             frame = message.get("frame")
             frames = [frame] if frame else []
-        return frames
+        return list(frames) + list(message.get("v2") or [])
 
     def _should_gate(self, message):
         if self.contains_type is not None:
@@ -510,14 +510,13 @@ async def cancel_while(task, gate, release=None, *, timeout=10.0):
         task.cancel()
     if release is not None:
         release.set()
-    try:
-        await asyncio.wait_for(task, timeout=timeout)
-    except asyncio.CancelledError:
-        pass
-    except asyncio.TimeoutError:
+    _, pending = await asyncio.wait({task}, timeout=timeout)
+    if pending:
         raise AssertionError(
             f"cancel_while: task did not finish within {timeout}s",
-        ) from None
+        )
+    if not task.cancelled():
+        task.result()
 
 
 cancel_while_sending = cancel_while

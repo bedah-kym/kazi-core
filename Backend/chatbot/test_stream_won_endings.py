@@ -41,6 +41,24 @@ class WonEndingTests(StreamV2TestCase):
         self.assertEqual([f["type"] for f in terminals], [frame_type])
         return terminals[0]
 
+    def _assert_stop_line(self, frames, turn, *, saved=True):
+        from orchestration.coordinator import STOP_ENDED_REPLY_LINE
+
+        needle = STOP_ENDED_REPLY_LINE.strip()
+        text = " ".join(
+            str(frame.get("text") or frame.get("chunk") or "")
+            for frame in frames
+        )
+        self.assertIn(needle, text, "the stop line did not reach the socket")
+        if saved:
+            self.assertTrue(
+                any(
+                    needle in reply
+                    for reply in self._turn_reply_texts(turn.pk)
+                ),
+                "the stop line was not saved in the reply",
+            )
+
     def _install_gated_layer(self, *, mode="block", **gate):
         from channels.layers import channel_layers
 
@@ -148,6 +166,9 @@ class WonEndingTests(StreamV2TestCase):
         frames = self._run(self._stop_edge_frames("rows"))
         turn = Turn.objects.order_by("created_at").first()
         self._one_terminal(frames, turn.pk, "turn.cancelled")
+        # A real task cancel aborts the runner before it saves the reply; the
+        # stop line still has to reach the socket.
+        self._assert_stop_line(frames, turn, saved=False)
         self.assertEqual(turn.state, "cancelled")
 
     def test_stop_pause_edge_cancel_at_memory_still_sends_terminal(self):
@@ -209,6 +230,7 @@ class WonEndingTests(StreamV2TestCase):
         self.assertTrue(cleared.called, "the loop state was not cleared")
         turn = Turn.objects.order_by("created_at").first()
         self._one_terminal(frames, turn.pk, "turn.cancelled")
+        self._assert_stop_line(frames, turn)
         self.assertEqual(turn.state, "cancelled")
 
     async def _resume_stopped_frames(self, kind):
@@ -364,6 +386,7 @@ class WonEndingTests(StreamV2TestCase):
             build_stream_sink,
         )
         from channels.layers import get_channel_layer
+        from orchestration import turns as turns_mod
         from orchestration.turns import TurnRef
 
         async def scenario():
@@ -378,19 +401,18 @@ class WonEndingTests(StreamV2TestCase):
                 room_id=self.room.id, user_id=self.user.id,
             )
             sink.set_turn(str(turn.pk), next_seq=0, started=False)
-            started = asyncio.Event()
             release = asyncio.Event()
+            real_transition = turns_mod.atransition
 
-            async def slow_transition(*args, **kwargs):
-                started.set()
+            async def gated(*args, **kwargs):
                 await release.wait()
-                return True
+                return await real_transition(*args, **kwargs)
 
             loop = asyncio.get_running_loop()
             self.runner._shutdown_deadline = loop.time() + 0.05
             try:
                 with patch(
-                    "orchestration.turns.atransition", new=slow_transition,
+                    "orchestration.turns.atransition", new=gated,
                 ):
                     moved = await self.runner._end_still_running(
                         TurnRef(
@@ -413,6 +435,8 @@ class WonEndingTests(StreamV2TestCase):
             return turn, frames
 
         turn, frames = self._run(scenario())
+        turn.refresh_from_db()
+        self.assertEqual(turn.state, "failed")
         self._one_terminal(frames, turn.pk, "turn.failed")
 
     def test_a_losing_late_ending_write_sends_no_terminal(self):
@@ -421,9 +445,12 @@ class WonEndingTests(StreamV2TestCase):
             build_stream_sink,
         )
         from channels.layers import get_channel_layer
+        from orchestration import turns as turns_mod
         from orchestration.turns import TurnRef
 
         async def scenario():
+            import chatbot.turn_runner as runner_mod
+
             comm, _ = await self._connect(hello=True)
             turn = await sync_to_async(self._create_turn)("running")
             layer = get_channel_layer()
@@ -435,19 +462,30 @@ class WonEndingTests(StreamV2TestCase):
                 room_id=self.room.id, user_id=self.user.id,
             )
             sink.set_turn(str(turn.pk), next_seq=0, started=False)
-            started = asyncio.Event()
             release = asyncio.Event()
+            real_transition = turns_mod.atransition
 
-            async def slow_transition(*args, **kwargs):
-                started.set()
+            async def gated(*args, **kwargs):
                 await release.wait()
-                return False
+                return await real_transition(*args, **kwargs)
+
+            marked = asyncio.Event()
+            marked_ids = []
+            real_mark = runner_mod._mark_sink_turn_ended
+
+            def recording_mark(sink_arg, turn_id):
+                marked_ids.append(str(turn_id))
+                marked.set()
+                return real_mark(sink_arg, turn_id)
 
             loop = asyncio.get_running_loop()
             self.runner._shutdown_deadline = loop.time() + 0.05
             try:
                 with patch(
-                    "orchestration.turns.atransition", new=slow_transition,
+                    "orchestration.turns.atransition", new=gated,
+                ), patch(
+                    "chatbot.turn_runner._mark_sink_turn_ended",
+                    new=recording_mark,
                 ):
                     moved = await self.runner._end_still_running(
                         TurnRef(
@@ -457,16 +495,26 @@ class WonEndingTests(StreamV2TestCase):
                         sink=sink, room_id=self.room.id,
                     )
                     self.assertFalse(moved)
+                    # Another writer ends the row while the late write waits.
+                    await sync_to_async(turns_mod.transition)(
+                        str(turn.pk), turn.version, "cancelled",
+                        from_state="running", end_reason="user_cancel",
+                    )
                     release.set()
-                    await asyncio.wait_for(started.wait(), timeout=1.0)
-                    await asyncio.sleep(0)
+                    try:
+                        await asyncio.wait_for(marked.wait(), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        self.fail(
+                            "the losing late write did not mark the sink ended",
+                        )
                     await self.runner.drain(timeout=2)
                     frames = await self._drain(comm, timeout=0.5)
             finally:
                 self.runner._shutdown_deadline = None
-            return turn, frames
+            return turn, frames, marked_ids
 
-        turn, frames = self._run(scenario())
+        turn, frames, marked_ids = self._run(scenario())
+        self.assertIn(str(turn.pk), marked_ids)
         self.assertEqual(
             self._turn_frames(frames, turn_id=turn.pk, types=TERMINAL_TYPES),
             [],
@@ -638,49 +686,77 @@ class WonEndingTests(StreamV2TestCase):
         self.assertTrue(failures[0][1]["is_final"])
 
     def test_a_late_ending_write_during_shutdown_uses_the_grace(self):
-        from unittest.mock import AsyncMock
-
+        from chatbot.stream_protocol import (
+            GroupStreamTransport,
+            build_stream_sink,
+        )
+        from channels.layers import get_channel_layer
         from orchestration.turns import TurnRef
 
+        class _StallingLayer:
+            def __init__(self, inner):
+                self.inner = inner
+                self.started = asyncio.Event()
+
+            async def group_send(self, group, message):
+                self.started.set()
+                await asyncio.sleep(2)
+                return await self.inner.group_send(group, message)
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
         async def scenario():
+            from orchestration import turns as turns_mod
+
             turn = await sync_to_async(self._create_turn)("running")
             release = asyncio.Event()
+            real_transition = turns_mod.atransition
 
-            async def slow_transition(*args, **kwargs):
+            async def gated(*args, **kwargs):
                 await release.wait()
-                return True
+                return await real_transition(*args, **kwargs)
 
+            layer = _StallingLayer(get_channel_layer())
+            transport = GroupStreamTransport(layer, f"chat_{self.room.id}")
+            sink = build_stream_sink(
+                transport.send_chunk, transport.send_step,
+                send_saved=transport.send_saved,
+                v2_transport=transport,
+                room_id=self.room.id, user_id=self.user.id,
+            )
+            sink.set_turn(str(turn.pk), next_seq=0, started=False)
             loop = asyncio.get_running_loop()
             self.runner._shutdown_deadline = loop.time() + 0.05
-            send = AsyncMock()
-            with patch(
-                "orchestration.turns.atransition", new=slow_transition,
-            ), patch.object(
-                self.runner, "_send_ending_terminal", new=send,
-            ):
-                moved = await self.runner._end_still_running(
-                    TurnRef(
-                        id=str(turn.pk), version=turn.version,
-                        state="running",
-                    ),
-                    room_id=self.room.id,
-                )
-                self.assertFalse(moved)
-                self.runner._stopping = True
-                self.runner._shutdown_deadline = loop.time() + 0.3
-                release.set()
-                for _ in range(100):
-                    await asyncio.sleep(0)
-                    if send.await_count:
-                        break
-                await self.runner.drain(timeout=2)
-            return send
+            try:
+                with patch(
+                    "orchestration.turns.atransition", new=gated,
+                ):
+                    moved = await self.runner._end_still_running(
+                        TurnRef(
+                            id=str(turn.pk), version=turn.version,
+                            state="running",
+                        ),
+                        sink=sink, room_id=self.room.id,
+                    )
+                    self.assertFalse(moved)
+                    self.runner._stopping = True
+                    self.runner._shutdown_deadline = loop.time() + 0.3
+                    released_at = loop.time()
+                    release.set()
+                    try:
+                        await asyncio.wait_for(
+                            layer.started.wait(), timeout=1.0,
+                        )
+                    except asyncio.TimeoutError:
+                        self.fail("the late terminal send did not start")
+                    await self.runner.drain(timeout=2)
+                    elapsed = loop.time() - released_at
+            finally:
+                self.runner._shutdown_deadline = None
+            return elapsed
 
-        send = self._run(scenario())
-        self.assertEqual(send.await_count, 1)
-        timeout = send.await_args.kwargs["timeout"]
-        self.assertGreater(timeout, 0)
-        self.assertLessEqual(timeout, 0.35)
+        self.assertLess(self._run(scenario()), 0.8)
 
     def test_paused_turn_cancel_uses_the_coordinator_bound(self):
         from unittest.mock import AsyncMock
@@ -795,13 +871,245 @@ class WonEndingTests(StreamV2TestCase):
                     ).exists(),
                 ))
                 await self.runner.drain(timeout=15)
-                await self._drain(
+                seen = await self._drain(
                     comm,
-                    done=lambda seen: bool(self._turn_frames(
-                        seen, types={"turn.cancelled"},
+                    done=lambda frames: bool(self._turn_frames(
+                        frames, types={"turn.cancelled"},
                     )),
                 )
-            return calls
+            return calls, self._turn_frames(
+                seen, types={"turn.cancelled"},
+            )
 
-        calls = self._run(scenario())
+        calls, cancelled = self._run(scenario())
         self.assertEqual(len(calls), 1, calls)
+        self.assertEqual(len(cancelled), 1, cancelled)
+
+    # --- round 3 ---------------------------------------------------------
+
+    def test_a_failed_pause_send_records_is_final_false(self):
+        from chatbot.stream_protocol import (
+            GroupStreamTransport,
+            build_stream_sink,
+        )
+
+        class _FailingLayer:
+            async def group_send(self, group, message):
+                raise RuntimeError("send down")
+
+        async def scenario():
+            transport = GroupStreamTransport(_FailingLayer(), "chat_test")
+            sink = build_stream_sink(
+                transport.send_chunk, transport.send_step,
+                send_saved=transport.send_saved,
+                v2_transport=transport, room_id=7, user_id=9,
+            )
+            # A final chunk went out just before the pause send.
+            transport.event_is_final = True
+            with patch("orchestration.telemetry.record_event") as record:
+                await sink.send_v2_frames([{
+                    "v": 2, "type": "turn.paused",
+                    "turn_id": "turn-p", "seq": 3,
+                }])
+            return [
+                call.args for call in record.call_args_list
+                if call.args and call.args[0] == "stream_send_failed"
+            ]
+
+        failures = self._run(scenario())
+        self.assertEqual(len(failures), 1, failures)
+        self.assertFalse(failures[0][1]["is_final"])
+
+    def test_failed_sends_keep_room_user_and_turn_ids(self):
+        from chatbot.stream_protocol import (
+            GroupStreamTransport,
+            TextSegment,
+            TurnEvent,
+            build_stream_sink,
+        )
+
+        class _FailingLayer:
+            async def group_send(self, group, message):
+                raise RuntimeError("send down")
+
+        async def scenario():
+            transport = GroupStreamTransport(_FailingLayer(), "chat_test")
+            sink = build_stream_sink(
+                transport.send_chunk, transport.send_step,
+                send_saved=transport.send_saved,
+                v2_transport=transport, room_id=12, user_id=34,
+            )
+            with patch("orchestration.telemetry.record_event") as record:
+                await sink.emit(TurnEvent(
+                    kind="text", text="Hi.", channel="answer",
+                    data={"turn_id": "turn-a"},
+                    segments=[TextSegment("text", "answer", "Hi.")],
+                ))
+                await sink.send_v2_frames([{
+                    "v": 2, "type": "turn.paused",
+                    "turn_id": "turn-b", "seq": 0,
+                }])
+            return [
+                call.args for call in record.call_args_list
+                if call.args and call.args[0] == "stream_send_failed"
+            ]
+
+        failures = self._run(scenario())
+        self.assertEqual(len(failures), 2, failures)
+        for record, turn_id in ((failures[0], "turn-a"),
+                                (failures[1], "turn-b")):
+            payload = record[1]
+            self.assertEqual(payload["room_id"], 12)
+            self.assertEqual(payload["user_id"], 34)
+            self.assertEqual(payload["turn_id"], turn_id)
+
+    def test_a_cleanup_cancel_bounds_the_terminal_attempt(self):
+        from chatbot.stream_protocol import finish_won_ending
+
+        async def scenario():
+            release = asyncio.Event()
+
+            async def cleanup():
+                raise asyncio.CancelledError
+
+            async def send():
+                await release.wait()
+
+            loop = asyncio.get_running_loop()
+            timed_out = False
+            started = loop.time()
+            try:
+                await asyncio.wait_for(
+                    finish_won_ending(cleanup, send, timeout=0.2),
+                    timeout=1.0,
+                )
+            except asyncio.CancelledError:
+                pass
+            except asyncio.TimeoutError:
+                timed_out = True
+            elapsed = loop.time() - started
+            release.set()
+            await asyncio.sleep(0)
+            return timed_out, elapsed
+
+        timed_out, elapsed = self._run(scenario())
+        self.assertFalse(timed_out, f"the attempt was not bounded ({elapsed}s)")
+        self.assertLess(elapsed, 0.8)
+
+    def test_a_failed_finalize_does_not_hold_the_ending_for_the_summary(self):
+        from unittest.mock import AsyncMock
+
+        async def scenario():
+            from chatbot.models import Message
+
+            comm, _ = await self._connect(hello=True)
+            entered = asyncio.Event()
+            release = threading.Event()
+            calls = {"n": 0}
+            loop = asyncio.get_running_loop()
+
+            def summary(room_id, message_id):
+                if Message.objects.filter(
+                    pk=message_id, member__User__username="kazi",
+                ).exists():
+                    calls["n"] += 1
+                    loop.call_soon_threadsafe(entered.set)
+                    release.wait(10)
+
+            with patch(
+                "orchestration.coordinator.OrchestrationCoordinator"
+                ".finalize_turn",
+                new=AsyncMock(side_effect=RuntimeError("finalize down")),
+            ), patch(
+                "chatbot.context_summary.schedule_context_summary",
+                new=summary,
+            ):
+                await self._send(comm, "@kazi hi")
+                await asyncio.wait_for(entered.wait(), timeout=10)
+                arrived = await self._wait_for_socket(
+                    comm,
+                    lambda frame: frame.get("type") in TERMINAL_TYPES,
+                    timeout=1.0,
+                )
+                release.set()
+                await self.runner.drain(timeout=15)
+            return arrived, calls["n"]
+
+        arrived, calls = self._run(scenario())
+        self.assertTrue(
+            arrived, "the failed ending waited for the summary refresh",
+        )
+        self.assertEqual(calls, 1)
+
+    def test_the_gated_layer_matches_a_v2_frame_type(self):
+        from chatbot.stream_protocol import GroupStreamTransport
+
+        class _Layer:
+            async def group_send(self, group, message):
+                return None
+
+        async def scenario():
+            gate = GatedLayer(_Layer()).gate(
+                contains_type="text.delta", mode="block",
+            )
+            transport = GroupStreamTransport(gate, "chat_test")
+            transport.v2 = [{
+                "v": 2, "type": "text.delta",
+                "turn_id": "turn-t", "seq": 1, "text": "x",
+            }]
+            task = asyncio.create_task(transport.send_chunk("c", "x", False))
+            try:
+                await asyncio.wait_for(gate.started.wait(), timeout=0.5)
+            except asyncio.TimeoutError:
+                task.cancel()
+                self.fail("a v2-only frame type did not fire the gate")
+            gate.release.set()
+            await task
+
+        self._run(scenario())
+
+    def test_cancel_while_gives_up_on_a_stuck_task(self):
+        async def scenario():
+            stop = asyncio.Event()
+
+            async def stuck():
+                while not stop.is_set():
+                    try:
+                        await stop.wait()
+                    except asyncio.CancelledError:
+                        continue
+
+            task = asyncio.create_task(stuck())
+            await asyncio.sleep(0)
+            gate = asyncio.Event()
+            gate.set()
+            runner = asyncio.create_task(
+                cancel_while(task, gate, timeout=0.1),
+            )
+            _, pending = await asyncio.wait({runner}, timeout=1.0)
+            timed_out = bool(pending)
+            if not pending:
+                try:
+                    runner.result()
+                except AssertionError:
+                    pass
+                else:
+                    self.fail("cancel_while did not fail on a stuck task")
+            stop.set()
+            task.cancel()
+            try:
+                await asyncio.wait_for(task, timeout=0.5)
+            except BaseException:
+                pass
+            if pending:
+                runner.cancel()
+                try:
+                    await asyncio.wait_for(runner, timeout=0.5)
+                except BaseException:
+                    pass
+            return timed_out
+
+        self.assertFalse(
+            self._run(scenario()),
+            "cancel_while hung on a task that swallowed its cancel",
+        )

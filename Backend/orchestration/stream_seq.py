@@ -123,6 +123,8 @@ def broadcast_terminal(room_id: Any, frame: Dict[str, Any]) -> bool:
         {"type": "stream_v2", "frame": frame},
         kind=str(frame.get("type") or ""),
         room_id=room_id,
+        turn_id=str(frame.get("turn_id") or ""),
+        is_final=True,
     )
 
 

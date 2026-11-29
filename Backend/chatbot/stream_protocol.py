@@ -260,6 +260,17 @@ class V2Adapter:
             return 0
         return max(0, int(state["seq"]) - 1)
 
+    def mark_ended(self, turn_id: Any) -> None:
+        """A lost terminal CAS: let nothing more render under this turn.
+
+        ``set_turn`` reopens the turn for a resume.
+        """
+        if not turn_id:
+            return
+        state = self._state(str(turn_id))
+        state["ended"] = True
+        state["part"] = None
+
     def _frame_for(
         self, state: Dict[str, Any], turn_id: str, frame_type: str, **fields,
     ) -> Dict:
@@ -504,6 +515,17 @@ class TurnEventSink:
 
     def active_turn_id(self) -> str:
         return self._v2._current if self._v2 is not None else ""
+
+    def mark_turn_ended(self, turn_id: Any) -> None:
+        """Mark a turn whose terminal this run lost; it renders nothing more."""
+        if self._v2 is not None:
+            self._v2.mark_ended(turn_id)
+        try:
+            from orchestration.stream_seq import clear_run_seq
+
+            clear_run_seq(turn_id)
+        except Exception:  # pragma: no cover - best effort
+            pass
 
     def render_paused(
         self, event: TurnEvent,

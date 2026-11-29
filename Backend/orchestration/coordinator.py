@@ -472,7 +472,11 @@ async def _end_unexpected_turn(
             logger.warning("Could not record the turn's unexpected ending.")
         if not moved:
             # The row already ended (or the write was lost). A notice linked
-            # here would make a terminal Turn look answered; save none.
+            # here would make a terminal Turn look answered; save none. Another
+            # writer's terminal is final, so render nothing more under it.
+            marker = getattr(sink, "mark_turn_ended", None)
+            if callable(marker):
+                marker(ref.id)
             return False
         turn_box["settled"] = True
         loop = asyncio.get_running_loop()
@@ -480,10 +484,11 @@ async def _end_unexpected_turn(
             error_grace = float(shutdown_grace_seconds())
         except Exception:
             error_grace = 20.0
+        deadline = loop.time() + error_grace
         try:
             await asyncio.wait_for(
                 _flush_buffered_text(sink, stream_state),
-                timeout=max(0.01, error_grace),
+                timeout=max(0.01, deadline - loop.time()),
             )
         except asyncio.CancelledError:
             logger.warning(
@@ -494,14 +499,26 @@ async def _end_unexpected_turn(
                 "Error-branch flush failed; sending the terminal",
             )
         if sink is not None:
-            await sink.emit(TurnEvent(kind="terminal", data={
-                "turn_id": ref.id,
-                "frame": "turn.failed",
-                "fields": {
-                    "reason_code": updates.get("end_reason") or "error",
-                    "partial": bool(updates.get("partial")),
-                },
-            }))
+            try:
+                await asyncio.wait_for(
+                    sink.emit(TurnEvent(kind="terminal", data={
+                        "turn_id": ref.id,
+                        "frame": "turn.failed",
+                        "fields": {
+                            "reason_code": updates.get("end_reason") or "error",
+                            "partial": bool(updates.get("partial")),
+                        },
+                    })),
+                    timeout=max(0.01, deadline - loop.time()),
+                )
+            except asyncio.CancelledError:
+                logger.warning(
+                    "Error-branch terminal emit cancelled; row already ended",
+                )
+            except (asyncio.TimeoutError, Exception):
+                logger.warning(
+                    "Error-branch terminal emit failed; row already ended",
+                )
         # The caller saves the notice after the stream end, so the browser's
         # is_final comes first.
         stream_state["deferred_notice_turn"] = ref.id
@@ -1193,6 +1210,18 @@ class OrchestrationCoordinator:
 
             clear_run_seq(turn_id)
 
+        def _mark_sink_ended(turn_id: Any) -> None:
+            """A lost terminal CAS: stop the v2 adapter rendering this turn."""
+            marker = getattr(sink, "mark_turn_ended", None)
+            if callable(marker) and turn_id:
+                marker(turn_id)
+
+        def _adopt_timeout() -> float:
+            try:
+                return max(0.01, float(shutdown_grace_seconds()))
+            except Exception:
+                return 5.0
+
         async def _adopt_paused_turn() -> bool:
             """Swap the runner's placeholder for the paused Turn (an ending path).
 
@@ -1293,9 +1322,13 @@ class OrchestrationCoordinator:
                         turn_box["ref"] = ref_from_turn(current)
                         turn_box["settled"] = True
                         unregister_live_turn(ref.id)
+                        if to_state in ("cancelled", "expired"):
+                            _mark_sink_ended(ref.id)
                         return True
                 # The write was lost: another writer owns or ended this row, so
-                # this process must stop renewing it.
+                # this process must stop renewing it and renders nothing more.
+                if to_state in TERMINAL_STATES or to_state == "paused":
+                    _mark_sink_ended(ref.id)
                 unregister_live_turn(ref.id)
                 return False
             turn_box["ref"] = TurnRef(
@@ -1353,6 +1386,8 @@ class OrchestrationCoordinator:
                 turn_box["ref"] = TurnRef(
                     id=str(row.pk), version=row.version + 1, state="cancelled",
                 )
+            else:
+                _mark_sink_ended(str(row.pk))
             turn_box["settled"] = True
             unregister_live_turn(str(row.pk))
             try:
@@ -1422,6 +1457,8 @@ class OrchestrationCoordinator:
                         str(paused.pk), "turn.cancelled",
                         reason=USER_CANCEL, partial=False,
                     )
+                else:
+                    _mark_sink_ended(str(paused.pk))
                 turn_box["paused_turn"] = None
             if ref is not None and ref.state in ("running", "paused"):
                 moved = await _advance_turn(
@@ -1500,6 +1537,8 @@ class OrchestrationCoordinator:
                     str(turn.pk), "turn.cancelled",
                     reason=reason, partial=bool(turn.partial),
                 )
+            else:
+                _mark_sink_ended(str(turn.pk))
 
         async def _finish_turn(reason: str) -> None:
             """Record the loop's ending honestly (mapping table in #216a)."""
@@ -2293,10 +2332,12 @@ class OrchestrationCoordinator:
                                     )
                                     held_state = None
                                 moved = False
-                                # The loop's own pause is the writer, so its
-                                # version is this run's plus one. CAS against it
-                                # directly: a failed adopt read can then never
-                                # skip the fail-closed edge.
+                                next_version = ref.version + 2
+                                direct_raised = False
+                                # The loop's own pause is the writer: its
+                                # version is this run's plus one. Retry a raised
+                                # direct CAS once; never adopt-read after it
+                                # raised.
                                 try:
                                     moved = await atransition(
                                         ref.id, ref.version + 1, "cancelled",
@@ -2306,25 +2347,44 @@ class OrchestrationCoordinator:
                                     )
                                 except Exception:
                                     logger.warning(
-                                        "Fail-closed pause CAS failed",
+                                        "Fail-closed pause CAS raised; retrying",
                                         exc_info=True,
                                     )
-                                    moved = False
-                                if not moved:
-                                    # This run wrote the pause itself; adopt it
-                                    # with a bounded read, then CAS.
                                     try:
-                                        adopted = await _advance_turn(
-                                            "paused", **pause_updates,
+                                        moved = await atransition(
+                                            ref.id, ref.version + 1,
+                                            "cancelled",
+                                            from_state="paused",
+                                            end_reason="pause_not_recorded",
+                                            partial=pause_partial,
                                         )
                                     except Exception:
                                         logger.warning(
-                                            "Fail-closed pause adopt failed",
+                                            "Fail-closed pause CAS raised twice",
+                                            exc_info=True,
+                                        )
+                                        direct_raised = True
+                                        moved = False
+                                if not moved and not direct_raised:
+                                    # The direct CAS returned False (lost, e.g.
+                                    # this run wrote the pause itself): adopt
+                                    # with a time-limited read, then CAS.
+                                    try:
+                                        adopted = await asyncio.wait_for(
+                                            _advance_turn(
+                                                "paused", **pause_updates,
+                                            ),
+                                            timeout=_adopt_timeout(),
+                                        )
+                                    except (asyncio.TimeoutError, Exception):
+                                        logger.warning(
+                                            "Fail-closed pause adopt read failed",
                                             exc_info=True,
                                         )
                                         adopted = False
                                     if adopted:
                                         ref = turn_box.get("ref")
+                                        next_version = ref.version + 1
                                         try:
                                             moved = await atransition(
                                                 ref.id, ref.version,
@@ -2341,7 +2401,7 @@ class OrchestrationCoordinator:
                                             moved = False
                                 if moved:
                                     turn_box["ref"] = TurnRef(
-                                        id=ref.id, version=ref.version + 1,
+                                        id=ref.id, version=next_version,
                                         state="cancelled",
                                     )
                                     turn_box["settled"] = True

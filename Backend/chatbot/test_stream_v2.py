@@ -2551,7 +2551,10 @@ class StreamV2TestCase(TransactionTestCase):
                     lambda: Turn.objects.filter(state="cancelled").exists(),
                 ))
                 await self.runner.drain(timeout=15)
-                frames = await self._drain(comm)
+                frames = await self._drain(
+                    comm, done=self._v1_frames_done,
+                )
+                frames += await self._drain(comm)
                 before = await sync_to_async(
                     Message.objects.filter(member=self.member).count
                 )()
@@ -3190,6 +3193,14 @@ class StreamV2TestCase(TransactionTestCase):
             for f in frames if f.get("command") == "ai_stream"
         ]
 
+    @staticmethod
+    def _v1_frames_done(seen):
+        return any(
+            f.get("command") == "ai_message_saved"
+            or (f.get("command") == "ai_stream" and f.get("is_final"))
+            for f in seen
+        )
+
     def _v1_echo(self):
         return {
             "command": "new_message",
@@ -3292,7 +3303,11 @@ class StreamV2TestCase(TransactionTestCase):
                     lambda: Turn.objects.filter(state="failed").exists(),
                 ))
                 await self.runner.drain(timeout=15)
-                return await self._drain(comm)
+                frames = await self._drain(
+                    comm, done=self._v1_frames_done,
+                )
+                frames += await self._drain(comm)
+                return frames
 
         frames = self._run(scenario())
         self.assertEqual(
@@ -3320,7 +3335,11 @@ class StreamV2TestCase(TransactionTestCase):
                     lambda: Turn.objects.filter(state="completed").exists(),
                 ))
                 await self.runner.drain(timeout=15)
-                return await self._drain(comm)
+                frames = await self._drain(
+                    comm, done=self._v1_frames_done,
+                )
+                frames += await self._drain(comm)
+                return frames
 
         frames = self._run(scenario())
         self.assertEqual(
@@ -3342,7 +3361,11 @@ class StreamV2TestCase(TransactionTestCase):
                     lambda: Turn.objects.filter(state="cancelled").exists(),
                 ))
                 await self.runner.drain(timeout=15)
-                return await self._drain(comm)
+                frames = await self._drain(
+                    comm, done=self._v1_frames_done,
+                )
+                frames += await self._drain(comm)
+                return frames
 
         frames = self._run(scenario())
         self.assertEqual(
@@ -3528,15 +3551,6 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertEqual(presence_disconnect.await_count, 0)
         self.assertEqual(broadcast.await_count, 0)
 
-    def test_the_run_own_turn_is_never_out_of_run(self):
-        from orchestration import coordinator as coordinator_mod
-
-        decide = getattr(coordinator_mod, "_terminal_is_out_of_run", None)
-        self.assertIsNotNone(decide)
-        self.assertFalse(decide("run", "", "run"))
-        self.assertFalse(decide("run", "run", "run"))
-        self.assertTrue(decide("other", "run", "run"))
-
     def test_a_failed_pause_adopt_does_not_fail_open(self):
         from workflows.models import WorkflowApprovalRecord
 
@@ -3665,6 +3679,18 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertFalse(any(
             STOP_ENDED_REPLY_LINE.lstrip() in text for text in texts
         ))
+        # Nothing renders under the losing turn after the winner's terminal.
+        turn_frames = self._turn_frames(frames, turn_id=turn.pk)
+        terminal_at = next(
+            i for i, f in enumerate(turn_frames)
+            if f["type"] in TERMINAL_TYPES
+        )
+        self.assertEqual(turn_frames[terminal_at + 1:], [])
+        # The loser also saves no stop line in the reply.
+        self.assertFalse(any(
+            STOP_ENDED_REPLY_LINE.lstrip() in text
+            for text in self._turn_reply_texts(turn.pk)
+        ))
 
     def test_the_end_resume_stopped_race_has_one_terminal(self):
         from orchestration import coordinator as coordinator_mod
@@ -3748,6 +3774,30 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertFalse(any(
             "you stopped this turn" in text for text in texts
         ))
+        # Every turn gets at most one terminal, and the losing placeholder
+        # still gets exactly the winner's one.
+        all_turns = list(Turn.objects.all())
+        for turn in all_turns:
+            terminals = self._turn_frames(
+                frames, turn_id=turn.pk, types=TERMINAL_TYPES,
+            )
+            self.assertLessEqual(len(terminals), 1, str(turn.pk))
+        placeholder = next(
+            turn for turn in all_turns if str(turn.pk) != str(paused.pk)
+        )
+        self.assertEqual(
+            len(self._turn_frames(
+                frames, turn_id=placeholder.pk, types=TERMINAL_TYPES,
+            )),
+            1,
+        )
+        for turn in (paused, placeholder):
+            turn_frames = self._turn_frames(frames, turn_id=turn.pk)
+            terminal_at = next(
+                i for i, f in enumerate(turn_frames)
+                if f["type"] in TERMINAL_TYPES
+            )
+            self.assertEqual(turn_frames[terminal_at + 1:], [])
 
     def _budget_decline_loser(self, *, hello):
         from orchestration import coordinator as coordinator_mod
@@ -3863,15 +3913,38 @@ class StreamV2TestCase(TransactionTestCase):
             ):
                 await self._send(comm, "@kazi no")
                 await self.runner.drain(timeout=15)
-                return await self._drain(comm)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: any(
+                        f.get("command") == "ai_message_saved"
+                        or (
+                            f.get("command") == "ai_stream"
+                            and f.get("is_final")
+                        )
+                        for f in seen
+                    ),
+                )
+                frames += await self._drain(comm)
+                return frames
 
         frames = self._run(scenario())
-        chunks = [f.get("chunk") or "" for f in frames
-                  if f.get("command") == "ai_stream"]
-        self.assertTrue(any(
+        line = (
             "This turn was already resumed elsewhere. Nothing further was run."
-            in chunk for chunk in chunks
-        ))
+        )
+        self.assertEqual([normalise(f) for f in frames], [
+            {
+                "command": "new_message",
+                "message": {
+                    "id": "<id>", "member": self.user.username,
+                    "content": "@kazi no", "timestamp": "<timestamp>",
+                    "parent_id": None,
+                },
+            },
+            {"command": "ai_stream", "chunk": line, "is_final": False},
+            self._v1_done(),
+            {"command": "ai_stream", "chunk": "", "is_final": True},
+            self._v1_saved(line),
+        ])
         self.assertFalse(any(
             _DECLINED_ALREADY_ANSWERED in text for text in self._kazi_texts()
         ))
@@ -3949,3 +4022,180 @@ class StreamV2TestCase(TransactionTestCase):
         chunks = [m for m in messages if m.get("type") == "ai_stream_chunk"]
         self.assertEqual(len(chunks), 1)
         self.assertEqual(chunks[0].get("v2"), [])
+
+    def _direct_cas_raises_once(self):
+        from orchestration import coordinator as coordinator_mod
+
+        real_atransition = coordinator_mod.atransition
+        calls = {"n": 0}
+
+        async def flaky(turn_id, version, to_state, **kwargs):
+            if to_state == "cancelled" and calls["n"] == 0:
+                calls["n"] = 1
+                raise RuntimeError("cas blip")
+            return await real_atransition(
+                turn_id, version, to_state, **kwargs,
+            )
+
+        return flaky
+
+    def test_a_direct_cas_error_retries_and_fails_closed(self):
+        from workflows.models import WorkflowApprovalRecord
+
+        self.llm.queue(_response(
+            [_tool("cr", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with self._fail_pause_write(), patch(
+                "orchestration.coordinator.atransition",
+                new=self._direct_cas_raises_once(),
+            ):
+                await self._send(comm, "@kazi send it")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(state="cancelled").exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, types={"turn.cancelled"},
+                    )),
+                )
+                frames += await self._drain(comm)
+                before = await sync_to_async(
+                    Message.objects.filter(member=self.member).count
+                )()
+                await self._send(comm, "@kazi yes")
+                delivered = await self._wait_for(
+                    lambda: Message.objects.filter(
+                        member=self.member,
+                    ).count() > before
+                    and Turn.objects.filter(state="completed").exists()
+                )
+                await self.runner.drain(timeout=15)
+                frames += await self._drain(comm)
+            return frames, delivered
+
+        frames, delivered = self._run(scenario())
+        turn = Turn.objects.get(state="cancelled")
+        turn_frames = self._turn_frames(frames, turn_id=turn.pk)
+        self._assert_contiguous(self, turn_frames)
+        terminals = [f for f in turn_frames if f["type"] in TERMINAL_TYPES]
+        self.assertEqual(
+            [f["type"] for f in terminals], ["turn.cancelled"],
+        )
+        self.assertEqual(
+            WorkflowApprovalRecord.objects.get(turn=turn).status,
+            "cancelled",
+        )
+        self.assertTrue(delivered, "the later yes was never delivered")
+        self.assertEqual(self.execute_tool.await_count, 0)
+
+    def test_a_direct_cas_error_plus_adopt_read_error_still_cancels(self):
+        from orchestration import coordinator as coordinator_mod
+        from workflows.models import WorkflowApprovalRecord
+
+        self.llm.queue(_response(
+            [_tool("cr2", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            real_aget = coordinator_mod.aget_turn
+            calls = {"n": 0}
+
+            async def flaky_aget(turn_id):
+                calls["n"] += 1
+                if calls["n"] >= 3:
+                    raise RuntimeError("adopt read down")
+                return await real_aget(turn_id)
+
+            with self._fail_pause_write(), patch.object(
+                coordinator_mod, "atransition",
+                new=self._direct_cas_raises_once(),
+            ), patch.object(coordinator_mod, "aget_turn", new=flaky_aget):
+                await self._send(comm, "@kazi send it")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(state="cancelled").exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, types={"turn.cancelled"},
+                    )),
+                )
+                frames += await self._drain(comm)
+                before = await sync_to_async(
+                    Message.objects.filter(member=self.member).count
+                )()
+                await self._send(comm, "@kazi yes")
+                delivered = await self._wait_for(
+                    lambda: Message.objects.filter(
+                        member=self.member,
+                    ).count() > before
+                    and Turn.objects.filter(state="completed").exists()
+                )
+                await self.runner.drain(timeout=15)
+                frames += await self._drain(comm)
+            return frames, delivered
+
+        frames, delivered = self._run(scenario())
+        turn = Turn.objects.get(state="cancelled")
+        turn_frames = self._turn_frames(frames, turn_id=turn.pk)
+        self._assert_contiguous(self, turn_frames)
+        terminals = [f for f in turn_frames if f["type"] in TERMINAL_TYPES]
+        self.assertEqual(
+            [f["type"] for f in terminals], ["turn.cancelled"],
+        )
+        self.assertEqual(
+            WorkflowApprovalRecord.objects.get(turn=turn).status,
+            "cancelled",
+        )
+        self.assertTrue(delivered, "the later yes was never delivered")
+        self.assertEqual(self.execute_tool.await_count, 0)
+
+    @override_settings(TURN_SHUTDOWN_GRACE_SECONDS=1)
+    def test_the_error_branch_terminal_emit_is_bounded(self):
+        from chatbot.stream_protocol import TextSegment
+        from orchestration.coordinator import _end_unexpected_turn
+        from orchestration.turns import TurnRef
+
+        class _HangingTerminalSink:
+            async def emit(self, event):
+                await asyncio.sleep(30)
+                return True
+
+            async def emit_v2_only(self, event):
+                return True
+
+        async def scenario():
+            turn = await sync_to_async(self._create_turn)("running")
+            ref = TurnRef(
+                id=str(turn.pk), version=turn.version, state="running",
+            )
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            try:
+                await asyncio.wait_for(
+                    _end_unexpected_turn(
+                        {"ref": ref, "settled": False},
+                        {"buffer": [TextSegment("text", "answer", "Hi")]},
+                        "error", room_id=self.room.id,
+                        sink=_HangingTerminalSink(),
+                    ),
+                    timeout=5,
+                )
+            except BaseException as exc:
+                self.fail(
+                    "error terminal emit was not bounded: "
+                    f"{type(exc).__name__}"
+                )
+            return loop.time() - started
+
+        elapsed = self._run(scenario())
+        self.assertLess(elapsed, 3.0)

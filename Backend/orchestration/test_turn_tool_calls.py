@@ -265,6 +265,40 @@ class TurnToolCallCoordinatorTests(TestCase):
             self.assertIn("declined", result["content"])
             self.assertTrue(result["is_error"])
 
+    def test_the_run_own_turn_is_never_out_of_run(self):
+        first = self._run("@kazi send", [
+            _response([
+                _tool("own", "send_email", {"to": "a@b.c", "body": "hi"}),
+            ], stop_reason="tool_use"),
+        ])
+        self.assertEqual(first.turn_state, "paused")
+        paused = self.turn
+        placeholder = self._placeholder()
+        calls = []
+
+        def fake_emit_terminal(*args, **kwargs):
+            calls.append((args, kwargs))
+            return 1
+
+        async def stopping(paused_turn, message_id):
+            raise turns_mod.PauseContinuationStopped("paused")
+
+        with patch(
+            "orchestration.stream_seq.emit_terminal",
+            new=fake_emit_terminal,
+        ):
+            result = self._run(
+                "yes", [], claimed=placeholder, claim_turn=placeholder,
+                continue_pause=stopping,
+            )
+
+        # The paused turn is another turn, so it ends out of run.
+        emitted_ids = [str(call[0][0]) for call in calls]
+        self.assertEqual(emitted_ids, [str(paused.pk)])
+        # The run's own (placeholder) turn ended through the sink, not out of run.
+        self.assertNotIn(str(result.turn_id), emitted_ids)
+        self.assertNotEqual(str(result.turn_id), str(paused.pk))
+
     def test_a_yes_winning_while_a_decline_is_between_read_and_cas_changes_nothing(self):
         first = self._run("@kazi run it", [
             _response([

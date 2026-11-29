@@ -1029,6 +1029,12 @@ class TurnRunner:
             logger.warning("Turn ending write failed; the reaper will end it")
             return False
         if not result:
+            # Another writer ended the row; its terminal is final, so this sink
+            # renders nothing more under it.
+            if sink is not None:
+                marker = getattr(sink, "mark_turn_ended", None)
+                if callable(marker):
+                    marker(ref.id)
             return False
         # A shutdown ending must stay inside its grace: a hung group_send is
         # given only the time that is left, never the right to extend shutdown.

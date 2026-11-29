@@ -49,7 +49,13 @@ from .kazi_messages import (
     persist_kazi_message,
 )
 from .models import Chatroom, Message
-from .stream_protocol import GroupStreamTransport, TurnEvent, build_stream_sink
+from .stream_protocol import (
+    TRANSPORT_SEND_SECONDS,
+    GroupStreamTransport,
+    TurnEvent,
+    build_stream_sink,
+    send_through_cancel,
+)
 from .transcript import build_history_messages, has_several_speakers, strip_wake_word
 
 logger = logging.getLogger(__name__)
@@ -1024,6 +1030,9 @@ class TurnRunner:
             result = await asyncio.wait_for(asyncio.shield(write), timeout=timeout)
         except asyncio.TimeoutError:
             logger.warning("Turn ending write timed out; the reaper will end it")
+            self._send_terminal_if_write_lands_later(
+                write, ref, frame_type, fields, sink=sink, room_id=room_id,
+            )
             return False
         except asyncio.CancelledError:
             landed = None
@@ -1053,17 +1062,52 @@ class TurnRunner:
         )
         return True
 
+    def _send_terminal_if_write_lands_later(
+        self, write, ref: TurnRef, frame_type: str, fields: Dict[str, Any],
+        *, sink=None, room_id=None,
+    ) -> None:
+        """An ending write that lands after its timeout still owes a terminal.
+
+        The caller already returned ``False`` because the shielded write timed
+        out. If that same write really lands, the row is ended and the reaper
+        will not touch it, so nothing else could send the frame. A write that
+        loses or never lands sends none.
+        """
+        def _after(task: "asyncio.Future") -> None:
+            if task.cancelled():
+                return
+            try:
+                landed = bool(task.result())
+            except Exception:  # noqa: BLE001 - a failed write sends nothing
+                return
+            if not landed:
+                _mark_sink_turn_ended(sink, ref.id)
+                return
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:  # pragma: no cover - loop already closed
+                return
+            sending = loop.create_task(self._send_ending_terminal(
+                ref, frame_type, fields, sink=sink, room_id=room_id,
+                timeout=TRANSPORT_SEND_SECONDS,
+            ))
+            self._ending_tasks.add(sending)
+            sending.add_done_callback(self._ending_tasks.discard)
+
+        write.add_done_callback(_after)
+
     async def _send_ending_terminal(
         self, ref: TurnRef, frame_type: str, fields: Dict[str, Any], *,
-        sink=None, room_id=None,
+        sink=None, room_id=None, timeout: Optional[float] = None,
     ) -> None:
         # A shutdown ending must stay inside its grace: a hung group_send is
         # given only the time that is left, never the right to extend shutdown.
         # The ending already committed, so a cancel mid-send must not drop its
         # one terminal: the send keeps that same bound to finish.
-        from orchestration.coordinator import send_through_cancel
-
-        emit_timeout = max(0.01, self._remaining_timeout())
+        emit_timeout = (
+            max(0.01, timeout) if timeout is not None
+            else max(0.01, self._remaining_timeout())
+        )
         try:
             if sink is not None:
                 send = sink.emit(TurnEvent(kind="terminal", data={
@@ -1277,14 +1321,6 @@ class TurnRunner:
                 },
             ))
             await self._maybe_voice(ai_message, turn.user_id)
-            try:
-                from .context_summary import schedule_context_summary
-
-                await sync_to_async(schedule_context_summary)(
-                    room.id, ai_message.id,
-                )
-            except Exception as exc:
-                logger.warning("Context summary refresh skipped: %s", exc)
 
         if result.turn_state == "committing":
             won = await coordinator.finalize_turn(result, reply_saved=reply_saved)
@@ -1319,6 +1355,17 @@ class TurnRunner:
                 ),
                 sink=sink,
             )
+        if ai_message is not None:
+            # The terminal has gone out: the summary refresh must never hold it
+            # back, and a failure here still never affects the turn.
+            try:
+                from .context_summary import schedule_context_summary
+
+                await sync_to_async(schedule_context_summary)(
+                    room.id, ai_message.id,
+                )
+            except Exception as exc:
+                logger.warning("Context summary refresh skipped: %s", exc)
         from orchestration.stream_seq import clear_run_seq
 
         clear_run_seq(turn.pk)

@@ -2,405 +2,42 @@
 
 Every test opens a ``WebsocketCommunicator`` against the real routing, consumer,
 runner, coordinator and Turn rows; only the model and the side-effect seams are
-faked. A v2 socket negotiates first (hello or the kazi.v2 subprotocol) and then
-reads typed frames with a turn id and a contiguous seq.
+faked. The shared base and helpers live in ``chatbot.stream_v2_testkit``.
 """
 from __future__ import annotations
 
 import asyncio
 import json
-import re
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from asgiref.sync import async_to_sync, sync_to_async
+from asgiref.sync import sync_to_async
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
-from django.test import TransactionTestCase, override_settings
+from django.test import override_settings
 from django.utils import timezone
 
 import chatbot.routing
-from chatbot.models import Chatroom, Member, Message
-from chatbot.turn_runner import TurnRunner
-from orchestration import agent_loop, turn_leases
+from chatbot.models import Chatroom, Message
+from chatbot.stream_v2_testkit import (
+    TERMINAL_TYPES,
+    StreamV2TestCase,
+    _DECLINED_ALREADY_ANSWERED,
+    _ForceUser,
+    _UNRECORDED_PAUSE_NOTICE,
+    _reset_run_seqs,
+    _response,
+    _text,
+    _tool,
+    normalise,
+)
 from orchestration.models import Turn
 from orchestration.turns import expire_all_queued_for_key, reap_turn
 
 
-def _reset_run_seqs():
-    """Clear the per-run seq map; a no-op on a tree that does not have it."""
-    try:
-        from orchestration.stream_seq import reset_run_seqs
-    except Exception:
-        return
-    reset_run_seqs()
-
-
-TURN_FRAME_TYPES = {
-    "turn.started", "turn.resumed", "part.started", "text.delta", "part.ended",
-    "notice", "turn.paused", "turn.completed", "turn.failed", "turn.cancelled",
-    "turn.superseded", "turn.expired",
-}
-TERMINAL_TYPES = {
-    "turn.completed", "turn.failed", "turn.cancelled", "turn.superseded",
-    "turn.expired",
-}
-_DEFAULT_ROOM = object()
-_UNRECORDED_PAUSE_NOTICE = (
-    "\n\nI couldn't save this turn's pause safely, so I stopped here. Send a "
-    "new message to continue."
-)
-_DECLINED_ALREADY_ANSWERED = (
-    "That approval had already ended, so nothing changed."
-)
-
-_ID_KEYS = {"id", "parent_id", "turn_id", "step_id", "approval_id", "short_id"}
-_ISO = re.compile(r"\d{4}-\d{2}-\d{2}T[0-9:.]+")
-_UUID = re.compile(
-    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
-)
-_TURN_STEP = re.compile(r"turn_\d+")
-_APPROVAL = re.compile(r"\(approval id [0-9a-f]{8}\)")
-
-
-def normalise(value, key=None):
-    """Replace volatile ids and timestamps, keeping order and every key."""
-    if key in _ID_KEYS:
-        return None if value is None else "<id>"
-    if key == "timestamp":
-        return "<timestamp>"
-    if isinstance(value, dict):
-        return {k: normalise(v, k) for k, v in value.items()}
-    if isinstance(value, list):
-        return [normalise(item) for item in value]
-    if isinstance(value, str):
-        text = _APPROVAL.sub("(approval id <id>)", value)
-        text = _TURN_STEP.sub("turn_<id>", text)
-        text = _UUID.sub("<uuid>", text)
-        text = _ISO.sub("<timestamp>", text)
-        return text
-    return value
-
-
-def _text(text):
-    return {"type": "text", "text": text}
-
-
-def _tool(call_id, name, tool_input):
-    return {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
-
-
-def _response(blocks, stop_reason="end_turn", usage=None):
-    return {
-        "content": blocks,
-        "stop_reason": stop_reason,
-        "usage": usage or {"input_tokens": 10, "output_tokens": 5},
-    }
-
-
-class _FakeLLM:
-    def __init__(self):
-        self.calls = []
-        self._responses = []
-        self.before_call = None
-
-    def queue(self, *responses):
-        self._responses.extend(responses)
-        return self
-
-    def default_provider(self, *args, **kwargs):
-        return "deepseek"
-
-    def record_work_tokens(self, *args, **kwargs):
-        return None
-
-    async def check_hourly_quota(self, *args, **kwargs):
-        return None
-
-    async def create_message(self, **kwargs):
-        snapshot = dict(kwargs)
-        snapshot["messages"] = list(kwargs.get("messages") or [])
-        self.calls.append(snapshot)
-        if self.before_call is not None:
-            await self.before_call(len(self.calls))
-        response = self._responses.pop(0) if self._responses else _response(
-            [_text("ok")],
-        )
-        return await response() if callable(response) else response
-
-
-class _ForceUser:
-    def __init__(self, inner, user):
-        self.inner = inner
-        self.user = user
-
-    async def __call__(self, scope, receive, send):
-        scope = dict(scope)
-        scope["user"] = self.user
-        return await self.inner(scope, receive, send)
-
-
-@override_settings(
-    CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}},
-    TURN_QUEUE_MAX=3,
-    TURN_CANCEL_POLL_SECONDS=1,
-    CONSENT_SKEW_SECONDS=0,
-    KAZI_STREAM_V2=True,
-)
-class StreamV2TestCase(TransactionTestCase):
-    def setUp(self):
-        super().setUp()
-        cache.clear()
-        turn_leases._LIVE_TURNS.clear()
-        turn_leases._FENCED_TURNS.clear()
-        turn_leases._LAST_RENEWAL.clear()
-        turn_leases._CANCELLED_TURNS.clear()
-        agent_loop._circuit_state.clear()
-        _reset_run_seqs()
-        self.addCleanup(cache.clear)
-        self.addCleanup(turn_leases._LIVE_TURNS.clear)
-        self.addCleanup(turn_leases._FENCED_TURNS.clear)
-        self.addCleanup(turn_leases._LAST_RENEWAL.clear)
-        self.addCleanup(turn_leases._CANCELLED_TURNS.clear)
-        self.addCleanup(agent_loop._circuit_state.clear)
-        self.addCleanup(_reset_run_seqs)
-
-        import chatbot.turn_runner as runner_mod
-
-        self.addCleanup(
-            setattr, runner_mod, "_DEFAULT_RUNNER", runner_mod._DEFAULT_RUNNER,
-        )
-        runner_mod._DEFAULT_RUNNER = TurnRunner()
-        self.runner = runner_mod._DEFAULT_RUNNER
-
-        User = get_user_model()
-        self.user = User.objects.create_user(
-            username="v2-owner", password="pw",  # nosec B106 — fake test credential
-        )
-        self.other = User.objects.create_user(
-            username="v2-other", password="pw",  # nosec B106 — fake test credential
-        )
-        self.member = Member.objects.select_related("User").get(User=self.user)
-        self.other_member = Member.objects.select_related("User").get(
-            User=self.other,
-        )
-        self.room = Chatroom.objects.get(participants=self.member)
-        self.communicators = []
-
-        self.llm = _FakeLLM()
-        self._patches = [
-            patch("orchestration.agent_loop.get_llm_client", return_value=self.llm),
-            patch(
-                "orchestration.agent_loop._resolve_persona",
-                new=AsyncMock(return_value=None),
-            ),
-            patch("orchestration.agent_loop.enforce_agent_caps", return_value=True),
-            patch("orchestration.agent_loop._search_backend_available", return_value=False),
-            patch("orchestration.agent_loop.execute_tool", new_callable=AsyncMock),
-            patch("orchestration.agent_loop.preview_tool", new_callable=AsyncMock),
-            patch(
-                "orchestration.shell.environment.get_shell_environment",
-                new=AsyncMock(return_value={}),
-            ),
-        ]
-        started = [p.start() for p in self._patches]
-        self.addCleanup(lambda: [p.stop() for p in self._patches])
-        started[4].return_value = {"status": "success", "data": {"ok": True}}
-        started[5].return_value = None
-        self.execute_tool = started[4]
-
-    def _run(self, coro):
-        async def _await():
-            try:
-                return await coro
-            finally:
-                for comm in self.communicators:
-                    try:
-                        await comm.disconnect()
-                    except BaseException:
-                        pass
-                self.communicators.clear()
-                await turn_leases.stop_heartbeat()
-                turn_leases._LIVE_TURNS.clear()
-                turn_leases._FENCED_TURNS.clear()
-                turn_leases._LAST_RENEWAL.clear()
-                turn_leases._CANCELLED_TURNS.clear()
-                _reset_run_seqs()
-
-        return async_to_sync(_await)()
-
-    async def _connect(self, user=None, *, hello=False, subprotocols=None,
-                       room=None):
-        user = user or self.user
-        room = room or self.room
-        app = _ForceUser(
-            URLRouter(chatbot.routing.websocket_urlpatterns), user,
-        )
-        if subprotocols is not None:
-            comm = WebsocketCommunicator(
-                app, f"/ws/chat/{room.id}/", subprotocols=subprotocols,
-            )
-        else:
-            comm = WebsocketCommunicator(app, f"/ws/chat/{room.id}/")
-        connected, chosen = await comm.connect()
-        self.assertTrue(connected)
-        self.communicators.append(comm)
-        if hello:
-            await comm.send_json_to({"type": "hello", "protocols": [2, 1]})
-        initial = await self._wait_for_ready(comm, want_ready=hello)
-        setattr(comm, "_v2_initial", initial)
-        setattr(comm, "_room_id", room.id)
-        return comm, chosen
-
-    async def _wait_for_ready(self, comm, *, want_ready=False):
-        """Read the connect-time frames so later drains start clean.
-
-        ``receive_json_from`` cancels the application task when it times out,
-        so this only reads frames already queued, like the ending tests do.
-        """
-        frames = []
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + 3
-        while loop.time() < deadline:
-            await comm.receive_nothing(timeout=0.05)
-            while not comm.output_queue.empty():
-                frame = await comm.receive_json_from(timeout=1)
-                if frame.get("command") in {"presence", "presence_snapshot"}:
-                    if not want_ready:
-                        return frames
-                    continue
-                frames.append(frame)
-                if frame.get("type") == "session.ready":
-                    return frames
-            await asyncio.sleep(0.01)
-        return frames
-
-    async def _send(self, comm, text, user=None):
-        user = user or self.user
-        await comm.send_json_to({
-            "command": "new_message",
-            "from": user.username,
-            "message": text,
-            "chatid": str(comm._room_id),
-        })
-
-    async def _wait_for(self, predicate, timeout=8.0):
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout
-        while loop.time() < deadline:
-            if await sync_to_async(predicate)():
-                return True
-            await asyncio.sleep(0.02)
-        return False
-
-    async def _drain(self, comm, *, done=None, quiet=0.05, timeout=8.0):
-        """Read queued frames until ``done`` holds or the queue settles.
-
-        Tests call this after ``runner.drain``; a writer outside the run can
-        land a frame a tick later, so the default waits for the queue to stay
-        empty while the optional ``done`` predicate waits on the real
-        condition with a timeout.
-        """
-        frames = []
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout
-        while loop.time() < deadline:
-            await comm.receive_nothing(timeout=quiet)
-            while not comm.output_queue.empty():
-                frame = await comm.receive_json_from(timeout=1)
-                if frame.get("command") in {"presence", "presence_snapshot"}:
-                    continue
-                frames.append(frame)
-            if done is not None:
-                if done(frames):
-                    # One settle pass after the condition so a late duplicate
-                    # terminal can still fail the "exactly one" assertion.
-                    await comm.receive_nothing(timeout=quiet)
-                    while not comm.output_queue.empty():
-                        frame = await comm.receive_json_from(timeout=1)
-                        if frame.get("command") in {
-                            "presence", "presence_snapshot",
-                        }:
-                            continue
-                        frames.append(frame)
-                    return frames
-            elif comm.output_queue.empty():
-                await asyncio.sleep(quiet)
-                if comm.output_queue.empty():
-                    return frames
-        return frames
-
-    async def _wait_for_socket(self, comm, predicate, timeout=3.0):
-        """Wait for a queued socket frame matching ``predicate``, unread."""
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout
-        while loop.time() < deadline:
-            for item in list(comm.output_queue._queue):
-                text = item.get("text") if isinstance(item, dict) else None
-                if not text:
-                    continue
-                try:
-                    frame = json.loads(text)
-                except (TypeError, ValueError):
-                    continue
-                if predicate(frame):
-                    return True
-            await asyncio.sleep(0.01)
-        return False
-
-    @staticmethod
-    def _turn_frames(frames, *, turn_id=None, types=None):
-        selected = []
-        for frame in frames:
-            if frame.get("type") not in TURN_FRAME_TYPES:
-                continue
-            if turn_id is not None and frame.get("turn_id") != str(turn_id):
-                continue
-            if types is not None and frame.get("type") not in types:
-                continue
-            selected.append(frame)
-        return selected
-
-    @staticmethod
-    def _assert_contiguous(test, frames):
-        seqs = [frame["seq"] for frame in frames]
-        test.assertEqual(seqs, list(range(len(seqs))), seqs)
-
-    def _create_turn(self, state, *, user=None, room=_DEFAULT_ROOM, **extra):
-        if room is _DEFAULT_ROOM:
-            room = self.room
-        return Turn.objects.create(
-            room=room,
-            user=user or self.user,
-            state=state,
-            **extra,
-        )
-
-    def _turn_reply_texts(self, turn_id):
-        from chatbot.history import decrypt_stored
-
-        texts = []
-        for message in Message.objects.filter(
-            turn_id=turn_id, member__User__username="kazi",
-        ):
-            content, _payload = decrypt_stored(self.room, message)
-            texts.append(content)
-        return texts
-
-    def _kazi_texts(self):
-        from chatbot.history import decrypt_stored
-
-        texts = []
-        for message in Message.objects.filter(member__User__username="kazi"):
-            content, _payload = decrypt_stored(self.room, message)
-            texts.append(content)
-        return texts
-
-    # --- negotiation -----------------------------------------------------
-
+class StreamV2Tests(StreamV2TestCase):
     def test_hello_chooses_v2_and_answers_session_ready(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)

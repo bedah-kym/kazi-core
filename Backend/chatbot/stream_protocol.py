@@ -21,7 +21,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 
 from orchestration.contracts import build_step_event
 from orchestration.stream_seq import clear_run_seq, set_run_seq
@@ -430,6 +430,139 @@ class V2Adapter:
 TRANSPORT_SEND_SECONDS = 5.0
 
 
+def _record_send_failed(
+    kind: str, exc: BaseException, *, turn_id: str = "",
+    room_id: Any = None, user_id: Any = None,
+) -> None:
+    logger.warning("Stream send failed: %s", exc.__class__.__name__)
+    try:
+        from orchestration.telemetry import record_event
+
+        record_event("stream_send_failed", {
+            "kind": kind,
+            "turn_id": turn_id,
+            "room_id": room_id,
+            "user_id": user_id,
+            "error_class": exc.__class__.__name__,
+        })
+    except Exception:  # pragma: no cover - telemetry is best effort
+        pass
+
+
+async def send_group(
+    layer: Any, group: str, message: Dict[str, Any], *,
+    kind: str = "", room_id: Any = None, user_id: Any = None,
+) -> bool:
+    """The one bounded, fail-soft group send on the turn path.
+
+    A send that outlasts :data:`TRANSPORT_SEND_SECONDS` is dropped and counted;
+    it never raises into a turn. ``CancelledError`` still propagates so a
+    shutdown can stop the stream.
+    """
+    if layer is None:
+        return False
+    try:
+        await asyncio.wait_for(
+            layer.group_send(group, message),
+            timeout=TRANSPORT_SEND_SECONDS,
+        )
+        return True
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
+        _record_send_failed(
+            kind or str(message.get("type") or ""), exc,
+            turn_id=str(message.get("turn_id") or ""),
+            room_id=room_id, user_id=user_id,
+        )
+        return False
+
+
+def send_group_sync(
+    layer: Any, group: str, message: Dict[str, Any], *,
+    kind: str = "", room_id: Any = None, user_id: Any = None,
+) -> bool:
+    """The sync form of :func:`send_group`, for Celery and thread callers."""
+    if layer is None:
+        return False
+    try:
+        return bool(async_to_sync(send_group)(
+            layer, group, message,
+            kind=kind, room_id=room_id, user_id=user_id,
+        ))
+    except Exception as exc:  # noqa: BLE001 - delivery is best effort
+        _record_send_failed(
+            kind or str(message.get("type") or ""), exc,
+            turn_id=str(message.get("turn_id") or ""),
+            room_id=room_id, user_id=user_id,
+        )
+        return False
+
+
+async def send_through_cancel(send: Awaitable[Any], timeout: float) -> Any:
+    """Await a won ending's terminal send so a shutdown cancel cannot drop it.
+
+    Nothing else sends the terminal of an ending this run won. If the caller is
+    cancelled mid-send, the send gets up to ``timeout`` more to finish, then the
+    cancel goes on.
+    """
+    task = asyncio.ensure_future(send)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        try:
+            await asyncio.wait({task}, timeout=max(0.01, timeout))
+        finally:
+            # Also on a second cancel: the send never outlives its bound.
+            if not task.done():
+                task.cancel()
+                logger.warning("Terminal send cut off at shutdown")
+            task.add_done_callback(_retrieve_send_result)
+        raise
+
+
+def _retrieve_send_result(task: "asyncio.Future") -> None:
+    if not task.cancelled() and task.exception() is not None:
+        logger.warning("Terminal send failed at shutdown")
+
+
+async def finish_won_ending(
+    cleanup: Optional[Callable[[], Awaitable[Any]]],
+    send: Optional[Callable[[], Awaitable[Any]]],
+    *,
+    timeout: float,
+) -> Any:
+    """Run a won ending's cleanup, then always send its one terminal.
+
+    The CAS has already won, so a cancel or an error at any await in
+    ``cleanup`` must not drop the frame: a cancel still sends the terminal
+    (bounded by ``timeout``) and then re-raises; an error is logged and the
+    terminal still goes out. ``send`` may be ``None`` when the caller lost its
+    CAS and owes no frame. Both arguments are zero-arg callables so a coroutine
+    is only created on the path that really awaits it.
+    """
+    if cleanup is not None:
+        try:
+            await cleanup()
+        except asyncio.CancelledError:
+            if send is not None:
+                try:
+                    await send_through_cancel(send(), timeout)
+                except Exception:  # noqa: BLE001 - the cancel must continue
+                    logger.warning(
+                        "Won terminal not sent after a cancelled cleanup",
+                    )
+            raise
+        except Exception:  # noqa: BLE001 - the terminal still has to go out
+            logger.warning(
+                "Ending cleanup failed; still sending its terminal",
+                exc_info=True,
+            )
+    if send is None:
+        return None
+    return await send_through_cancel(send(), timeout)
+
+
 class GroupStreamTransport:
     """The one place the turn path group-sends, carrying both renders.
 
@@ -485,9 +618,9 @@ class GroupStreamTransport:
         await self._group_send({"type": "stream_v2", "frames": frames})
 
     async def _group_send(self, message: Dict[str, Any]) -> None:
-        await asyncio.wait_for(
-            self._layer.group_send(self._room_group, message),
-            timeout=TRANSPORT_SEND_SECONDS,
+        await send_group(
+            self._layer, self._room_group, message,
+            kind=str(message.get("type") or ""),
         )
 
 

@@ -35,6 +35,7 @@ from .turn_runner import (
     queue_cap,
     run_immediate_directives,
 )
+from .stream_protocol import finish_won_ending, send_group
 from .tasks import moderate_message_batch
 from .dispatch import dispatch_task
 from . import presence
@@ -708,10 +709,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 # the approval and its loop state.
                 return
             # This writer won, so it resolves the approval row and loop state.
-            try:
-                await cancel_pending_action(room_id, user_id)
-            except Exception:
-                logger.warning("Cancelled pause cleanup failed", exc_info=True)
             held = list(
                 getattr(held_state, "pending_tools", None)
                 or (
@@ -746,18 +743,32 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     return
                 record_tool_calls(str(turn_id), room, records)
 
-            if held and paused is not None:
+            async def _cleanup_declined() -> None:
                 try:
-                    await sync_to_async(_record_declined)()
+                    await cancel_pending_action(room_id, user_id)
                 except Exception:
-                    # A failed cleanup must never skip the terminal a won CAS
-                    # earned.
                     logger.warning(
-                        "Declined call rows not recorded", exc_info=True,
+                        "Cancelled pause cleanup failed", exc_info=True,
                     )
-            await sync_to_async(emit_terminal)(
-                turn_id, room_id, "turn.cancelled",
-                reason="cancelled", partial=False,
+                if held and paused is not None:
+                    try:
+                        await sync_to_async(_record_declined)()
+                    except Exception:
+                        # A failed cleanup must never skip the terminal a won
+                        # CAS earned.
+                        logger.warning(
+                            "Declined call rows not recorded", exc_info=True,
+                        )
+
+            from orchestration.turn_leases import shutdown_grace_seconds
+
+            await finish_won_ending(
+                _cleanup_declined,
+                lambda: sync_to_async(emit_terminal)(
+                    turn_id, room_id, "turn.cancelled",
+                    reason="cancelled", partial=False,
+                ),
+                timeout=max(0.01, float(shutdown_grace_seconds())),
             )
             return
         if state == "queued":
@@ -1111,7 +1122,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def _send_queued_frame(self, position: int) -> None:
         """A transient harness frame: the message is waiting, not lost."""
         try:
-            await self.channel_layer.group_send(
+            await send_group(
+                self.channel_layer,
                 self.room_group_name,
                 {
                     "type": "ai_stream_chunk",
@@ -1119,6 +1131,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     "is_final": False,
                     "correlation_id": "",
                 },
+                kind="ai_stream_chunk",
             )
         except Exception as exc:
             logger.debug("Queued frame skipped: %s", exc)

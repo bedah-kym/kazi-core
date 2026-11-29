@@ -55,6 +55,8 @@ from chatbot.stream_protocol import (
     TurnEvent,
     TurnEventSink,
     build_stream_sink,
+    finish_won_ending,
+    send_through_cancel,
 )
 from orchestration.user_preferences import conservative_default_preferences, get_user_preferences
 from orchestration.action_receipts import (
@@ -369,33 +371,6 @@ async def _bounded_write(write, deadline: float) -> None:
         except (Exception, asyncio.TimeoutError):
             pass
         raise
-
-
-async def send_through_cancel(send, timeout: float) -> Any:
-    """Await a won ending's terminal send so a shutdown cancel cannot drop it.
-
-    Nothing else sends the terminal of an ending this run won. If the caller is
-    cancelled mid-send, the send gets up to ``timeout`` more to finish, then the
-    cancel goes on.
-    """
-    task = asyncio.ensure_future(send)
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        try:
-            await asyncio.wait({task}, timeout=max(0.01, timeout))
-        finally:
-            # Also on a second cancel: the send never outlives its bound.
-            if not task.done():
-                task.cancel()
-                logger.warning("Terminal send cut off at shutdown")
-            task.add_done_callback(_retrieve_send_result)
-        raise
-
-
-def _retrieve_send_result(task: "asyncio.Future") -> None:
-    if not task.cancelled() and task.exception() is not None:
-        logger.warning("Terminal send failed at shutdown")
 
 
 async def _flush_buffered_text(sink, stream_state: Dict) -> None:
@@ -1312,19 +1287,14 @@ class OrchestrationCoordinator:
             the not-yet-started terminal send (``_emit_terminal(...)`` or
             ``_emit_terminal_for(...)``), so it is awaited on every path.
             """
-            try:
+            async def _before() -> None:
                 if stop_line:
                     await _add_stopped_reply_line()
                 await flush_text_buffer()
-            except asyncio.CancelledError:
-                try:
-                    await send
-                except Exception:
-                    logger.warning("Terminal not sent after a cancelled flush")
-                raise
-            except Exception:
-                logger.warning("Text before the terminal not sent", exc_info=True)
-            await send
+
+            await finish_won_ending(
+                _before, lambda: send, timeout=_after_cancel_timeout(),
+            )
 
         async def _emit_terminal_for(
             turn_id: Any, frame_type: str, **fields: Any,
@@ -1579,35 +1549,42 @@ class OrchestrationCoordinator:
                 _mark_sink_ended(str(row.pk))
             turn_box["settled"] = True
             unregister_live_turn(str(row.pk))
-            try:
-                await _resolve_pending_approval(
-                    room_id, user_id, "cancelled",
-                    comment="The user stopped this turn.",
-                    turn_id=str(row.pk),
-                )
-            except Exception:
-                logger.warning(
-                    "Stopped pause approval row not resolved", exc_info=True,
-                )
-            if not turn_box.get("stop_rows_written"):
-                turn_box["stop_rows_written"] = True
-                await _record_not_run(
-                    held, "skipped", "you stopped the turn",
-                    int(getattr(held_state, "iteration", 0) or 0),
-                    turn_id=str(row.pk),
-                )
-                await _refresh_turn_memory(str(row.pk))
-            clear_loop_state(room_id, user_id)
+
+            async def _cleanup() -> None:
+                try:
+                    await _resolve_pending_approval(
+                        room_id, user_id, "cancelled",
+                        comment="The user stopped this turn.",
+                        turn_id=str(row.pk),
+                    )
+                except Exception:
+                    logger.warning(
+                        "Stopped pause approval row not resolved", exc_info=True,
+                    )
+                if not turn_box.get("stop_rows_written"):
+                    turn_box["stop_rows_written"] = True
+                    await _record_not_run(
+                        held, "skipped", "you stopped the turn",
+                        int(getattr(held_state, "iteration", 0) or 0),
+                        turn_id=str(row.pk),
+                    )
+                    await _refresh_turn_memory(str(row.pk))
+                clear_loop_state(room_id, user_id)
+
+            send = None
             if moved:
                 # Only a cancel this owner really wrote earns the stop line; a
                 # lost write means another writer (the reaper) ended the row.
-                await _send_won_terminal(
+                send = lambda: _send_won_terminal(  # noqa: E731
                     _emit_terminal_for(
                         str(row.pk), "turn.cancelled",
                         reason=USER_CANCEL, partial=partial,
                     ),
                     stop_line=True,
                 )
+            await finish_won_ending(
+                _cleanup, send, timeout=_after_cancel_timeout(),
+            )
             return True
 
         async def _end_resume_stopped() -> None:
@@ -1627,25 +1604,32 @@ class OrchestrationCoordinator:
                 if moved_pause:
                     # Only the winner may resolve the approval, clear the loop
                     # state or record the held calls; a "yes" may own them now.
-                    try:
-                        await cancel_pending_action(room_id, user_id)
-                    except Exception:
-                        logger.warning(
-                            "Stopped resume pause not cancelled", exc_info=True,
+                    async def _cleanup_pause() -> None:
+                        try:
+                            await cancel_pending_action(room_id, user_id)
+                        except Exception:
+                            logger.warning(
+                                "Stopped resume pause not cancelled",
+                                exc_info=True,
+                            )
+                        held = list(
+                            getattr(held_state, "pending_tools", None)
+                            or ([held_state.pending_tool] if held_state and held_state.pending_tool else [])
                         )
-                    held = list(
-                        getattr(held_state, "pending_tools", None)
-                        or ([held_state.pending_tool] if held_state and held_state.pending_tool else [])
-                    )
-                    await _record_not_run(
-                        held, "skipped", "you stopped the turn",
-                        int(getattr(held_state, "iteration", 0) or 0),
-                        turn_id=str(paused.pk),
-                    )
-                    await _refresh_turn_memory(str(paused.pk))
-                    await _emit_terminal_for(
-                        str(paused.pk), "turn.cancelled",
-                        reason=USER_CANCEL, partial=False,
+                        await _record_not_run(
+                            held, "skipped", "you stopped the turn",
+                            int(getattr(held_state, "iteration", 0) or 0),
+                            turn_id=str(paused.pk),
+                        )
+                        await _refresh_turn_memory(str(paused.pk))
+
+                    await finish_won_ending(
+                        _cleanup_pause,
+                        lambda: _emit_terminal_for(
+                            str(paused.pk), "turn.cancelled",
+                            reason=USER_CANCEL, partial=False,
+                        ),
+                        timeout=_after_cancel_timeout(),
                     )
                 else:
                     _mark_sink_ended(str(paused.pk))
@@ -1684,30 +1668,38 @@ class OrchestrationCoordinator:
                         from_state="paused", end_reason=USER_CANCEL,
                     )
                     if moved_waiting:
-                        try:
-                            await cancel_pending_action(room_id, user_id)
-                        except Exception:
-                            logger.warning(
-                                "Stopped waiting pause cleanup failed",
-                                exc_info=True,
+                        async def _cleanup_waiting() -> None:
+                            try:
+                                await cancel_pending_action(room_id, user_id)
+                            except Exception:
+                                logger.warning(
+                                    "Stopped waiting pause cleanup failed",
+                                    exc_info=True,
+                                )
+                            waiting_held = list(
+                                getattr(waiting_state, "pending_tools", None)
+                                or (
+                                    [waiting_state.pending_tool]
+                                    if waiting_state and waiting_state.pending_tool
+                                    else []
+                                )
                             )
-                        waiting_held = list(
-                            getattr(waiting_state, "pending_tools", None)
-                            or (
-                                [waiting_state.pending_tool]
-                                if waiting_state and waiting_state.pending_tool
-                                else []
+                            await _record_not_run(
+                                waiting_held, "skipped", "you stopped the turn",
+                                int(getattr(
+                                    waiting_state, "iteration", 0,
+                                ) or 0),
+                                turn_id=str(waiting.pk),
                             )
-                        )
-                        await _record_not_run(
-                            waiting_held, "skipped", "you stopped the turn",
-                            int(getattr(waiting_state, "iteration", 0) or 0),
-                            turn_id=str(waiting.pk),
-                        )
-                        await _refresh_turn_memory(str(waiting.pk))
-                        await _emit_terminal_for(
-                            str(waiting.pk), "turn.cancelled",
-                            reason=USER_CANCEL, partial=False,
+                            await _refresh_turn_memory(str(waiting.pk))
+
+                        await finish_won_ending(
+                            _cleanup_waiting,
+                            lambda: _emit_terminal_for(
+                                str(waiting.pk), "turn.cancelled",
+                                reason=USER_CANCEL, partial=False,
+                            ),
+                            timeout=_after_cancel_timeout(),
                         )
 
         async def _resume_lost() -> None:
@@ -2636,53 +2628,61 @@ class OrchestrationCoordinator:
                                     )
                                     turn_box["settled"] = True
                                     unregister_live_turn(ref.id)
-                                    try:
-                                        await cancel_pending_action(
-                                            room_id, user_id,
+
+                                    async def _cleanup_unrecorded() -> None:
+                                        try:
+                                            await cancel_pending_action(
+                                                room_id, user_id,
+                                            )
+                                        except Exception:
+                                            logger.warning(
+                                                "Unrecorded pause cleanup failed",
+                                                exc_info=True,
+                                            )
+                                        held = list(
+                                            getattr(
+                                                held_state, "pending_tools",
+                                                None,
+                                            )
+                                            or (
+                                                [held_state.pending_tool]
+                                                if held_state
+                                                and held_state.pending_tool
+                                                else []
+                                            )
                                         )
-                                    except Exception:
-                                        logger.warning(
-                                            "Unrecorded pause cleanup failed",
-                                            exc_info=True,
+                                        try:
+                                            await _record_not_run(
+                                                held, "skipped",
+                                                "the pause could not be recorded",
+                                                int(getattr(
+                                                    held_state, "iteration", 0,
+                                                ) or 0),
+                                                turn_id=ref.id,
+                                            )
+                                            await _refresh_turn_memory(ref.id)
+                                        except Exception:
+                                            logger.warning(
+                                                "Unrecorded pause rows not saved",
+                                                exc_info=True,
+                                            )
+                                        # Save and show the honest line before
+                                        # the terminal; the runner saves the
+                                        # reply's harness text.
+                                        await emit_text(
+                                            UNRECORDED_PAUSE_NOTICE, harness=True,
                                         )
-                                    held = list(
-                                        getattr(
-                                            held_state, "pending_tools", None,
-                                        )
-                                        or (
-                                            [held_state.pending_tool]
-                                            if held_state
-                                            and held_state.pending_tool
-                                            else []
-                                        )
-                                    )
-                                    try:
-                                        await _record_not_run(
-                                            held, "skipped",
-                                            "the pause could not be recorded",
-                                            int(getattr(
-                                                held_state, "iteration", 0,
-                                            ) or 0),
-                                            turn_id=ref.id,
-                                        )
-                                        await _refresh_turn_memory(ref.id)
-                                    except Exception:
-                                        logger.warning(
-                                            "Unrecorded pause rows not saved",
-                                            exc_info=True,
-                                        )
-                                    # Save and show the honest line before
-                                    # the terminal; the runner saves the
-                                    # reply's harness text.
-                                    await emit_text(
-                                        UNRECORDED_PAUSE_NOTICE, harness=True,
-                                    )
-                                    await _send_won_terminal(
-                                        _emit_terminal_for(
-                                            ref.id, "turn.cancelled",
-                                            reason="pause_not_recorded",
-                                            partial=pause_partial,
+
+                                    await finish_won_ending(
+                                        _cleanup_unrecorded,
+                                        lambda: _send_won_terminal(
+                                            _emit_terminal_for(
+                                                ref.id, "turn.cancelled",
+                                                reason="pause_not_recorded",
+                                                partial=pause_partial,
+                                            ),
                                         ),
+                                        timeout=_after_cancel_timeout(),
                                     )
                                 continue
                             moved = await _advance_turn(
@@ -3312,36 +3312,44 @@ class OrchestrationCoordinator:
                             )
                             target_id = _turn_id()
                         if won:
-                            try:
-                                cancel_msg = await cancel_pending_action(
-                                    room_id, user_id,
+                            async def _cleanup_declined() -> None:
+                                nonlocal cancel_msg
+                                try:
+                                    cancel_msg = await cancel_pending_action(
+                                        room_id, user_id,
+                                    )
+                                except Exception:
+                                    logger.warning(
+                                        "Declined pause cleanup failed",
+                                        exc_info=True,
+                                    )
+                                try:
+                                    await _record_not_run(
+                                        held, "declined", "you declined",
+                                        iteration, turn_id=target_id,
+                                    )
+                                    await _refresh_turn_memory(target_id)
+                                except Exception:
+                                    logger.warning(
+                                        "Declined call rows not recorded",
+                                        exc_info=True,
+                                    )
+                                # Only a win speaks; a loser's terminal already
+                                # came from the writer that won.
+                                await emit_text(
+                                    cancel_msg or "Okay, cancelled.",
+                                    harness=True,
                                 )
-                            except Exception:
-                                logger.warning(
-                                    "Declined pause cleanup failed", exc_info=True,
-                                )
-                        if won:
-                            try:
-                                await _record_not_run(
-                                    held, "declined", "you declined", iteration,
-                                    turn_id=target_id,
-                                )
-                                await _refresh_turn_memory(target_id)
-                            except Exception:
-                                logger.warning(
-                                    "Declined call rows not recorded",
-                                    exc_info=True,
-                                )
-                            # Only a win speaks; a loser's terminal already came
-                            # from the writer that won.
-                            await emit_text(
-                                cancel_msg or "Okay, cancelled.", harness=True,
-                            )
+
                             # A won CAS always earns its terminal, even if the
-                            # cleanup above failed.
-                            await _emit_terminal_for(
-                                target_id, "turn.cancelled",
-                                reason="cancelled", partial=partial,
+                            # cleanup above failed or was cancelled.
+                            await finish_won_ending(
+                                _cleanup_declined,
+                                lambda: _emit_terminal_for(
+                                    target_id, "turn.cancelled",
+                                    reason="cancelled", partial=partial,
+                                ),
+                                timeout=_after_cancel_timeout(),
                             )
                         else:
                             # The pause this decline would end is already
@@ -3410,39 +3418,49 @@ class OrchestrationCoordinator:
                             # A legacy cache-only pause has no Turn row to win.
                             won = True
                         if won:
-                            try:
-                                await cancel_pending_action(room_id, user_id)
-                            except Exception:
-                                logger.warning(
-                                    "No-record pause cleanup failed",
-                                    exc_info=True,
+                            async def _cleanup_no_record() -> None:
+                                try:
+                                    await cancel_pending_action(
+                                        room_id, user_id,
+                                    )
+                                except Exception:
+                                    logger.warning(
+                                        "No-record pause cleanup failed",
+                                        exc_info=True,
+                                    )
+                                held = list(
+                                    getattr(held_state, "pending_tools", None)
+                                    or ([held_state.pending_tool] if held_state and held_state.pending_tool else [])
                                 )
-                            held = list(
-                                getattr(held_state, "pending_tools", None)
-                                or ([held_state.pending_tool] if held_state and held_state.pending_tool else [])
+                                # Record on the current Turn, like the expiry
+                                # paths: the old paused Turn has no later reply
+                                # to link to, so rows there would never replay.
+                                try:
+                                    await _record_not_run(
+                                        held, "skipped",
+                                        "no approval record could be loaded",
+                                        int(getattr(
+                                            held_state, "iteration", 0,
+                                        ) or 0),
+                                        turn_id=current_id,
+                                    )
+                                    await _refresh_turn_memory(current_id)
+                                except Exception:
+                                    logger.warning(
+                                        "No-record skipped rows not saved",
+                                        exc_info=True,
+                                    )
+
+                            await finish_won_ending(
+                                _cleanup_no_record,
+                                (
+                                    lambda: _emit_terminal_for(
+                                        str(paused_row.pk), "turn.cancelled",
+                                        reason="cancelled", partial=False,
+                                    )
+                                ) if paused_row is not None else None,
+                                timeout=_after_cancel_timeout(),
                             )
-                            # Record on the current Turn, like the expiry paths:
-                            # the old paused Turn has no later reply to link to,
-                            # so rows there would never replay.
-                            try:
-                                await _record_not_run(
-                                    held, "skipped",
-                                    "no approval record could be loaded",
-                                    int(getattr(held_state, "iteration", 0) or 0),
-                                    turn_id=current_id,
-                                )
-                                await _refresh_turn_memory(current_id)
-                            except Exception:
-                                logger.warning(
-                                    "No-record skipped rows not saved",
-                                    exc_info=True,
-                                )
-                            if paused_row is not None:
-                                # A won CAS always earns its terminal.
-                                await _emit_terminal_for(
-                                    str(paused_row.pk), "turn.cancelled",
-                                    reason="cancelled", partial=False,
-                                )
                             turn_box["pending_note"] = (
                                 "[Harness: the earlier approval record could not be "
                                 "loaded, so nothing is waiting and nothing ran.]"
@@ -3498,33 +3516,39 @@ class OrchestrationCoordinator:
                         allow_adopt=False,
                     )
                     if moved:
-                        try:
-                            clear_loop_state(room_id, user_id)
-                        except Exception:
-                            logger.warning(
-                                "Declined budget pause state not cleared",
-                                exc_info=True,
+                        async def _cleanup_budget_decline() -> None:
+                            try:
+                                clear_loop_state(room_id, user_id)
+                            except Exception:
+                                logger.warning(
+                                    "Declined budget pause state not cleared",
+                                    exc_info=True,
+                                )
+                            try:
+                                await _refresh_turn_memory(_turn_id())
+                            except Exception:
+                                logger.warning(
+                                    "Declined budget turn memory not refreshed",
+                                    exc_info=True,
+                                )
+                            # Only a win speaks; a concurrent cancel already
+                            # sent this turn's terminal.
+                            await emit_text(
+                                "Okay, I've stopped there and dropped the "
+                                "paused work.\n\n",
+                                harness=True,
                             )
-                        try:
-                            await _refresh_turn_memory(_turn_id())
-                        except Exception:
-                            logger.warning(
-                                "Declined budget turn memory not refreshed",
-                                exc_info=True,
-                            )
-                    if moved:
-                        # Only a win speaks; a concurrent cancel already sent
-                        # this turn's terminal.
-                        await emit_text(
-                            "Okay, I've stopped there and dropped the paused work.\n\n",
-                            harness=True,
-                        )
-                        await _emit_terminal(
-                            "turn.cancelled", reason="cancelled",
-                            partial=bool(
-                                stream_state["tools"]
-                                or stream_state["model"]
+
+                        await finish_won_ending(
+                            _cleanup_budget_decline,
+                            lambda: _emit_terminal(
+                                "turn.cancelled", reason="cancelled",
+                                partial=bool(
+                                    stream_state["tools"]
+                                    or stream_state["model"]
+                                ),
                             ),
+                            timeout=_after_cancel_timeout(),
                         )
                     else:
                         await announce_already_answered()

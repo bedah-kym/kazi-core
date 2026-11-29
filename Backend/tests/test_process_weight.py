@@ -569,6 +569,12 @@ class SchedulerThreadPathTests(SimpleTestCase):
                 time.sleep(0.01)
             self.assertFalse(other.is_alive())
 
+        from channels.db import database_sync_to_async
+
+        # Start asgiref's shared worker before the patch: a worker born under
+        # it would keep ident 1 for the rest of the process, and
+        # current_thread() on it would break in later tests.
+        asyncio.run(database_sync_to_async(lambda: None)())
         with patch.object(threading, "get_ident", return_value=1):
             self.assertEqual(
                 self._tick_on_the_job_thread(before_tick=stray_call_then_exit),

@@ -365,20 +365,24 @@ def _update_queued_returning(
     ``where`` is a constant SQL fragment, never client input. Only the rows the
     UPDATE itself changed are returned, so a row claimed between a caller's
     read and this write is not counted and no false terminal is emitted.
-    RETURNING needs SQLite 3.35; older SQLite runs the same UPDATE and finds its
-    rows by the exact ``ended_at`` it wrote, inside one transaction that holds
-    the write lock, so no other writer can change rows in between.
+    RETURNING needs SQLite 3.35. Older SQLite runs the same UPDATE with a
+    one-off ``owner_id`` tag, reads back the tagged rows, then clears the tag,
+    all in one transaction that holds the write lock. No other row can carry
+    that tag, so no earlier call's rows are ever returned.
     """
     table = Turn._meta.db_table
     ended_at = timezone.now()
-    bound = [_db_param(value) for value in (state, reason, ended_at, *params)]
+    owner = None if not _sqlite_lacks_returning() else f"expire:{uuid.uuid4().hex}"
+    bound = [
+        _db_param(value) for value in (state, reason, ended_at, owner, *params)
+    ]
     update = (
         f"UPDATE {table} "  # nosec B608 - table name is model metadata
         "SET state=%s, end_reason=%s, version=version+1, ended_at=%s, "
-        "owner_id=NULL, lease_expires_at=NULL "
+        "owner_id=%s, lease_expires_at=NULL "
         f"WHERE state='queued' AND {where}"
     )
-    if not _sqlite_lacks_returning():
+    if owner is None:
         with connection.cursor() as cursor:
             cursor.execute(update + " RETURNING id, room_id", bound)
             rows = cursor.fetchall()
@@ -387,17 +391,17 @@ def _update_queued_returning(
             cursor.execute(update, bound)
             if cursor.rowcount == 0:
                 return []
-            # Scoped by the UPDATE's own fragment too: an earlier call for
-            # another key can have written the same state, reason and
-            # ended_at (the clock ticks in about 1 ms). Every fragment still
-            # holds for the changed rows: they keep room, user and created_at,
-            # and owner_id is now NULL.
             cursor.execute(
                 f"SELECT id, room_id FROM {table} "  # nosec B608 - model metadata
-                f"WHERE state=%s AND end_reason=%s AND ended_at=%s AND {where}",
-                bound,
+                "WHERE owner_id=%s",
+                [owner],
             )
             rows = cursor.fetchall()
+            cursor.execute(
+                f"UPDATE {table} SET owner_id=NULL "  # nosec B608 - model metadata
+                "WHERE owner_id=%s",
+                [owner],
+            )
     return [(str(uuid.UUID(str(row[0]))), row[1]) for row in rows]
 
 
@@ -1246,10 +1250,6 @@ def _saved_reply_message_id(turn_id: Any) -> Optional[int]:
     if latest_human is not None:
         replies = replies.filter(timestamp__gt=latest_human)
     return replies.order_by("-timestamp").values_list("pk", flat=True).first()
-
-
-def _saved_reply_exists(turn_id: Any) -> bool:
-    return _saved_reply_message_id(turn_id) is not None
 
 
 def expire_queued_for_key(

@@ -582,6 +582,12 @@ def _register_resumed_turn(turn_id: Any) -> None:
         request_cancel(turn_id)
 
 
+def _mark_sink_turn_ended(sink, turn_id: Any) -> None:
+    marker = getattr(sink, "mark_turn_ended", None) if sink is not None else None
+    if callable(marker):
+        marker(turn_id)
+
+
 class TurnRunner:
     """Claims and runs queued Turns for one key at a time, in FIFO order."""
 
@@ -1020,10 +1026,19 @@ class TurnRunner:
             logger.warning("Turn ending write timed out; the reaper will end it")
             return False
         except asyncio.CancelledError:
+            landed = None
             try:
-                await asyncio.wait_for(write, timeout=timeout)
+                landed = await asyncio.wait_for(write, timeout=timeout)
             except (Exception, asyncio.TimeoutError):
                 logger.warning("Turn ending write after cancellation failed")
+            # A write that landed despite the cancel still owes the one
+            # terminal: the row is ended, so nobody else can send it.
+            if landed:
+                await self._send_ending_terminal(
+                    ref, frame_type, fields, sink=sink, room_id=room_id,
+                )
+            elif landed is not None:
+                _mark_sink_turn_ended(sink, ref.id)
             raise
         except Exception:
             logger.warning("Turn ending write failed; the reaper will end it")
@@ -1031,11 +1046,17 @@ class TurnRunner:
         if not result:
             # Another writer ended the row; its terminal is final, so this sink
             # renders nothing more under it.
-            if sink is not None:
-                marker = getattr(sink, "mark_turn_ended", None)
-                if callable(marker):
-                    marker(ref.id)
+            _mark_sink_turn_ended(sink, ref.id)
             return False
+        await self._send_ending_terminal(
+            ref, frame_type, fields, sink=sink, room_id=room_id,
+        )
+        return True
+
+    async def _send_ending_terminal(
+        self, ref: TurnRef, frame_type: str, fields: Dict[str, Any], *,
+        sink=None, room_id=None,
+    ) -> None:
         # A shutdown ending must stay inside its grace: a hung group_send is
         # given only the time that is left, never the right to extend shutdown.
         emit_timeout = max(0.01, self._remaining_timeout())
@@ -1062,7 +1083,6 @@ class TurnRunner:
             raise
         except (asyncio.TimeoutError, Exception):
             logger.warning("Terminal frame not delivered within the ending bound")
-        return True
 
     async def _execute(self, turn: Turn, box: Dict[str, Any]) -> Any:
         from orchestration import coordinator as coordinator_mod

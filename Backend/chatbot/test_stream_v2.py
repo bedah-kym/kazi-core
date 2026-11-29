@@ -4652,10 +4652,12 @@ class StreamV2TestCase(TransactionTestCase):
 
         async def scenario():
             gate = asyncio.Event()
+            stalled_entered = asyncio.Event()
             real_emit_v2 = TurnEventSink.emit_v2_only
 
             async def stalled(sink, event):
                 if event.kind in ("text", "harness"):
+                    stalled_entered.set()
                     await gate.wait()
                     return False
                 return await real_emit_v2(sink, event)
@@ -4666,7 +4668,6 @@ class StreamV2TestCase(TransactionTestCase):
                     TurnEventSink, "emit_v2_only", new=stalled,
                 ), patch.object(
                     coordinator_mod, "PRE_TERMINAL_FLUSH_SECONDS", 0.2,
-                    create=True,
                 ), patch(
                     "orchestration.coordinator.run_agent_loop",
                     new=self._text_loop("budget"),
@@ -4679,15 +4680,18 @@ class StreamV2TestCase(TransactionTestCase):
                         )),
                         timeout=6,
                     )
+                    # The terminal counts only if the flush really stalled.
+                    flush_stalled = stalled_entered.is_set()
             finally:
                 # Released only after the read above: the terminal must have
                 # arrived while the flush was still stalled.
                 gate.set()
             await self.runner.drain(timeout=15)
             later = await self._drain(comm)
-            return frames, later
+            return frames, later, flush_stalled
 
-        frames, later = self._run(scenario())
+        frames, later, flush_stalled = self._run(scenario())
+        self.assertTrue(flush_stalled, "the pre-terminal flush never ran")
         failed = self._turn_frames(frames, types={"turn.failed"})
         self.assertEqual(len(failed), 1)
         self.assertEqual(self._turn_frames(later, types=TERMINAL_TYPES), [])
@@ -4741,12 +4745,18 @@ class StreamV2TestCase(TransactionTestCase):
                     # Release the committed swap only once shutdown has
                     # cancelled the runner task that is waiting on it.
                     deadline = loop.time() + 3
+                    waiter_cancelled = False
                     while loop.time() < deadline:
                         if any(
                             task.cancelling() for task in self.runner._tasks
                         ):
+                            waiter_cancelled = True
                             break
                         await asyncio.sleep(0.02)
+                    self.assertTrue(
+                        waiter_cancelled,
+                        "shutdown never cancelled the task waiting on the swap",
+                    )
                     release.set()
                     await asyncio.wait_for(shutdown, timeout=8)
                 frames = await self._drain(
@@ -4803,7 +4813,6 @@ class StreamV2TestCase(TransactionTestCase):
         theirs = self._create_turn("queued", user=other_user)
         with patch.object(
             turns_mod, "_sqlite_lacks_returning", return_value=True,
-            create=True,
         ):
             rows = turns_mod._update_queued_returning(
                 "room_id=%s AND user_id=%s", [self.room.id, self.user.id],
@@ -4833,7 +4842,6 @@ class StreamV2TestCase(TransactionTestCase):
         fixed = timezone.now()
         with patch.object(
             turns_mod, "_sqlite_lacks_returning", return_value=True,
-            create=True,
         ), patch.object(turns_mod, "timezone", SimpleNamespace(now=lambda: fixed)):
             first = turns_mod._update_queued_returning(
                 "room_id=%s AND user_id=%s", [self.room.id, other_user.id],
@@ -4845,6 +4853,250 @@ class StreamV2TestCase(TransactionTestCase):
             )
         self.assertEqual(first, [(str(theirs.pk), self.room.id)])
         self.assertEqual(second, [(str(mine.pk), self.room.id)])
+
+    def test_the_sqlite_fallback_never_returns_an_earlier_calls_rows(self):
+        # Same key, same reason, same ended_at: the second call must return
+        # only the row queued after the first call, never the one it ended.
+        from types import SimpleNamespace
+
+        from orchestration import turns as turns_mod
+
+        if turns_mod.connection.vendor != "sqlite":
+            self.skipTest("the fallback is SQLite-only")
+        first_row = self._create_turn("queued")
+        fixed = timezone.now()
+        scope = "room_id=%s AND user_id=%s"
+        with patch.object(
+            turns_mod, "_sqlite_lacks_returning", return_value=True,
+        ), patch.object(turns_mod, "timezone", SimpleNamespace(now=lambda: fixed)):
+            first = turns_mod._update_queued_returning(
+                scope, [self.room.id, self.user.id],
+                state="expired", reason="restart",
+            )
+            second_row = self._create_turn("queued")
+            second = turns_mod._update_queued_returning(
+                scope, [self.room.id, self.user.id],
+                state="expired", reason="restart",
+            )
+        first_row.refresh_from_db()
+        second_row.refresh_from_db()
+        self.assertEqual(first, [(str(first_row.pk), self.room.id)])
+        self.assertEqual(second, [(str(second_row.pk), self.room.id)])
+        # The tag is cleared: an ended row has no owner, as on RETURNING.
+        self.assertEqual((first_row.owner_id, second_row.owner_id), (None, None))
+
+    @override_settings(TURN_SHUTDOWN_GRACE_SECONDS=2)
+    def test_an_ending_write_that_lands_after_a_cancel_still_sends_its_terminal(self):
+        from orchestration import turns as turns_mod
+        from orchestration.turns import TurnRef
+
+        real_transition = turns_mod.atransition
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("running")
+            stale = await sync_to_async(self._create_turn)(
+                "running", user=await sync_to_async(
+                    get_user_model().objects.create_user
+                )(username="cr3_stale", password="x"),  # nosec B106 - test fixture
+            )
+            started = asyncio.Event()
+
+            async def slow_write(*args, **kwargs):
+                started.set()
+                await asyncio.sleep(0.3)
+                return await real_transition(*args, **kwargs)
+
+            class _RecordingSink:
+                def __init__(self):
+                    self.emitted = []
+                    self.marked = []
+
+                async def emit(self, event):
+                    self.emitted.append(event)
+                    return True
+
+                def mark_turn_ended(self, turn_id):
+                    self.marked.append(turn_id)
+
+            stale_sink = _RecordingSink()
+            outcomes = []
+            for ref, sink in (
+                (
+                    TurnRef(id=str(turn.pk), version=turn.version, state="running"),
+                    None,
+                ),
+                # A stale version: the write is rejected, so this run sends
+                # nothing and its sink renders nothing more under that turn.
+                (
+                    TurnRef(
+                        id=str(stale.pk), version=stale.version + 5,
+                        state="running",
+                    ),
+                    stale_sink,
+                ),
+            ):
+                started.clear()
+                with patch.object(turns_mod, "atransition", new=slow_write):
+                    ending = asyncio.create_task(self.runner._end_still_running(
+                        ref, end_reason="shutdown", partial=True,
+                        sink=sink, room_id=self.room.id,
+                    ))
+                    await asyncio.wait_for(started.wait(), timeout=5)
+                    ending.cancel()
+                    try:
+                        await ending
+                        outcomes.append("returned")
+                    except asyncio.CancelledError:
+                        outcomes.append("cancelled")
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=turn.pk, types=TERMINAL_TYPES,
+                )),
+            )
+            frames += await self._drain(comm)
+            return turn, stale, outcomes, frames, stale_sink
+
+        turn, stale, outcomes, frames, stale_sink = self._run(scenario())
+        self.assertEqual(outcomes, ["cancelled", "cancelled"])
+        self.assertEqual(
+            (stale_sink.emitted, stale_sink.marked), ([], [str(stale.pk)]),
+        )
+        turn.refresh_from_db()
+        self.assertEqual((turn.state, turn.end_reason), ("failed", "shutdown"))
+        terminals = self._turn_frames(frames, turn_id=turn.pk, types=TERMINAL_TYPES)
+        self.assertEqual(
+            [(f["type"], f.get("reason_code")) for f in terminals],
+            [("turn.failed", "shutdown")],
+        )
+        self.assertEqual(self._turn_frames(frames, turn_id=stale.pk), [])
+
+    def test_a_shutdown_completion_keeps_the_reply_id_it_read(self):
+        from chatbot.kazi_messages import get_kazi_member
+        from orchestration import turns as turns_mod
+        from orchestration.coordinator import _end_unexpected_turn
+        from orchestration.turns import TurnRef
+
+        real_reply_id = turns_mod._saved_reply_message_id
+        calls = []
+
+        def reply_id_once(turn_id):
+            # The first read sees the reply; any later read fails.
+            calls.append(turn_id)
+            if len(calls) > 1:
+                raise RuntimeError("database gone")
+            return real_reply_id(turn_id)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            turn = await sync_to_async(self._create_turn)("committing")
+            kazi = await sync_to_async(get_kazi_member)()
+            reply = await sync_to_async(Message.objects.create)(
+                member=kazi, content="saved reply", timestamp=timezone.now(),
+            )
+            await sync_to_async(Message.objects.filter(pk=reply.pk).update)(
+                turn_id=str(turn.pk),
+            )
+            ref = TurnRef(
+                id=str(turn.pk), version=turn.version, state="committing",
+            )
+            with patch.object(
+                turns_mod, "_saved_reply_message_id", new=reply_id_once,
+            ):
+                await _end_unexpected_turn(
+                    {"ref": ref, "settled": False}, {}, "cancelled",
+                    room_id=self.room.id,
+                )
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=turn.pk, types=TERMINAL_TYPES,
+                )),
+            )
+            return turn, reply, frames
+
+        turn, reply, frames = self._run(scenario())
+        completed = self._turn_frames(
+            frames, turn_id=turn.pk, types=TERMINAL_TYPES,
+        )
+        self.assertEqual(
+            [(f["type"], f.get("final_message_id")) for f in completed],
+            [("turn.completed", reply.id)],
+        )
+
+    @override_settings(TURN_SHUTDOWN_GRACE_SECONDS=1)
+    def test_a_shutdown_during_the_loop_failure_flush_still_sends_the_terminal(self):
+        from chatbot.stream_protocol import TurnEventSink
+        from orchestration import coordinator as coordinator_mod
+        from orchestration import turns as turns_mod
+        from orchestration.agent_loop import AgentEvent
+
+        async def loop_events(**kwargs):
+            yield AgentEvent(
+                "text_delta",
+                {"text": "Let me check the files. ", "channel": "answer"},
+            )
+            yield AgentEvent("text_delta", {"text": "Hi", "channel": "answer"})
+            # The loop's own writer ends the turn; the budget ending that
+            # follows loses its CAS to it, and its flush of "Hi" stalls.
+            turn = await turns_mod.aget_turn(kwargs["context"]["turn_id"])
+            await turns_mod.atransition(
+                str(turn.pk), turn.version, "failed",
+                from_state=turn.state, end_reason="approval_not_recorded",
+            )
+            yield AgentEvent("done", {"end_reason": "budget"})
+
+        async def scenario():
+            gate = asyncio.Event()
+            stalled_entered = asyncio.Event()
+            real_emit_v2 = TurnEventSink.emit_v2_only
+
+            async def stalled(sink, event):
+                if event.kind in ("text", "harness"):
+                    stalled_entered.set()
+                    await gate.wait()
+                    return False
+                return await real_emit_v2(sink, event)
+
+            comm, _ = await self._connect(hello=True)
+            try:
+                with patch.object(
+                    TurnEventSink, "emit_v2_only", new=stalled,
+                ), patch.object(
+                    coordinator_mod, "PRE_TERMINAL_FLUSH_SECONDS", 30,
+                ), patch(
+                    "orchestration.coordinator.has_pending_budget_state",
+                    new=AsyncMock(return_value=False),
+                ), patch(
+                    "orchestration.coordinator.run_agent_loop", new=loop_events,
+                ):
+                    await self._send(comm, "@kazi hi")
+                    await asyncio.wait_for(stalled_entered.wait(), timeout=6)
+                    await asyncio.wait_for(
+                        self.runner.shutdown(grace_seconds=1), timeout=8,
+                    )
+                    frames = await self._drain(
+                        comm,
+                        done=lambda seen: bool(self._turn_frames(
+                            seen, types=TERMINAL_TYPES,
+                        )),
+                    )
+                    frames += await self._drain(comm)
+            finally:
+                gate.set()
+            return frames
+
+        frames = self._run(scenario())
+        turn = Turn.objects.get(state="failed")
+        self.assertEqual(turn.end_reason, "approval_not_recorded")
+        terminals = self._turn_frames(
+            frames, turn_id=turn.pk, types=TERMINAL_TYPES,
+        )
+        self.assertEqual(
+            [(f["type"], f.get("reason_code")) for f in terminals],
+            [("turn.failed", "approval_not_recorded")],
+        )
 
     def test_a_reap_whose_notice_fails_still_sends_its_terminal(self):
         async def scenario():

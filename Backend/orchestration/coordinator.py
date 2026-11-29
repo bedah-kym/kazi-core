@@ -501,24 +501,25 @@ async def _end_unexpected_turn(
     from orchestration.stream_seq import clear_run_seq
 
     clear_run_seq(ref.id)
+    saved_reply_id = None
     if outcome == "cancelled":
         # The server cut the turn off. It is not the user's cancel, and the
         # dispatch state is unknown until P3-5's per-call rows exist.
         if ref.state == "committing":
             # A reply already saved still completes; otherwise this is a
             # shutdown ending, not reply_not_saved (#303 r4, item 4).
-            from orchestration.turns import _saved_reply_exists
+            from orchestration.turns import _saved_reply_message_id
 
             try:
-                reply_saved = bool(await asyncio.wait_for(
+                saved_reply_id = await asyncio.wait_for(
                     asyncio.shield(
-                        sync_to_async(_saved_reply_exists)(ref.id),
+                        sync_to_async(_saved_reply_message_id)(ref.id),
                     ),
                     timeout=float(shutdown_grace_seconds()),
-                ))
+                )
             except (asyncio.TimeoutError, Exception):
-                reply_saved = False
-            if reply_saved:
+                saved_reply_id = None
+            if saved_reply_id is not None:
                 to_state = "completed"
                 updates: Dict = {"from_state": ref.state}
             else:
@@ -632,22 +633,13 @@ async def _end_unexpected_turn(
             won = False
         if won:
             loop = asyncio.get_running_loop()
-            emit_timeout = max(0.01, deadline - loop.time())
             if to_state == "completed":
-                reply_id = None
-                try:
-                    from orchestration.turns import _saved_reply_message_id
-
-                    reply_id = await asyncio.wait_for(
-                        sync_to_async(_saved_reply_message_id)(ref.id),
-                        timeout=emit_timeout,
-                    )
-                except (asyncio.TimeoutError, Exception):
-                    reply_id = None
+                # The id that justified the completion: a second read could
+                # fail and send null, which means "saved nothing on purpose".
                 frame_type = "turn.completed"
                 fields = {
                     "end_reason": "finished",
-                    "final_message_id": reply_id,
+                    "final_message_id": saved_reply_id,
                 }
             else:
                 frame_type = "turn.failed"
@@ -1462,11 +1454,24 @@ class OrchestrationCoordinator:
             turn_box["ref"] = ref_from_turn(current)
             turn_box["settled"] = True
             unregister_live_turn(ref.id)
-            await flush_text_buffer()
-            await _emit_terminal(
-                "turn.failed", reason_code=current.end_reason,
-                partial=bool(current.partial),
-            )
+            fields = {
+                "reason_code": current.end_reason,
+                "partial": bool(current.partial),
+            }
+            try:
+                await flush_text_buffer()
+            except asyncio.CancelledError:
+                # Shutdown cut the flush off. The turn is settled, so nothing
+                # else will send its terminal: try once, bounded, then go on.
+                try:
+                    await asyncio.wait_for(
+                        _emit_terminal("turn.failed", **fields),
+                        timeout=float(shutdown_grace_seconds()),
+                    )
+                except (asyncio.TimeoutError, Exception):
+                    logger.warning("Loop-failure terminal not sent at shutdown")
+                raise
+            await _emit_terminal("turn.failed", **fields)
             return True
 
         async def _add_stopped_reply_line() -> None:

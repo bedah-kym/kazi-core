@@ -1,0 +1,49 @@
+# Invariant ledgers
+
+One ledger per PR that goes through review rounds (AGENTS.md non-negotiable 10). The gate,
+`scripts/gate.py`, runs it at the start and end of every round, so a later fix can never quietly undo
+an earlier one. The rules and the incident behind them are in
+[`docs/golden-principles/tests-and-evals.md`](../../docs/golden-principles/tests-and-evals.md),
+"Fix rounds never undo earlier rounds".
+
+## Format
+
+```json
+{
+  "pr": 328,
+  "branch": "feat/stream-v2-won-endings",
+  "suites": ["chatbot.test_stream_won_endings", "chatbot.test_stream_v2"],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Every turn-path group send is bounded, so a stalled layer cannot hold a terminal.",
+      "test": "chatbot.test_stream_won_endings.WonEndingTests.test_an_out_of_run_terminal_is_bounded_with_a_stalled_layer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            timeout=TRANSPORT_SEND_SECONDS,",
+        "new": "            timeout=None,"
+      }
+    }
+  ]
+}
+```
+
+- `rule`: one sentence, a behaviour, not a line number.
+- `test`: a Django test label, run from `Backend/`.
+- `mutation`: `old` must occur exactly once in `Backend/<file>` (LF; a CRLF checkout is handled). With
+  `new` in place, `test` must FAIL. The gate restores the file byte for byte afterwards.
+- `suites`: the touched modules, run once with `--parallel 2`.
+
+## Rules
+- Name it `<pr>-<slug>.json`. The PR's author creates it at the first review round.
+- Add an entry in the same commit as the fix it proves.
+- Never change an entry's `rule` or `test`, and never remove an entry, to get the gate green. The one
+  allowed edit: when code moves and an anchor breaks, re-anchor the `mutation` to the same behaviour.
+  Retire an entry only when its behaviour is removed on purpose, with the maintainer's OK quoted in
+  the PR.
+- A mutation must make its test fail (an assertion or an exception in the code under test). One that
+  only breaks an import or the syntax is reported as broken, not caught.
+- Ledgers stay after merge: `python scripts/gate.py --touching origin/main` runs every ledger whose
+  files a later branch changes.
+- Run the gate in a checkout with no env file: it refuses otherwise.

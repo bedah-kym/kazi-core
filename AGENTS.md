@@ -17,6 +17,7 @@ This file is the contract: read it before editing. If you change behavior descri
 7. **Money:** keep cent quantization and balanced-journal guards. No floats.
 8. **Workflow definitions are versioned artifacts.** Never mutate `UserWorkflow.definition` in place (see issue #155).
 9. **Never be lazy in testing, tokens be damned.** Tests are the last line of defense against bad code. Every new test must be shown failing without the change, for the right reason, call the real production code, and assert the one correct outcome. Never weaken a test to make it pass. The rules and the incidents behind them: [`docs/golden-principles/tests-and-evals.md`](docs/golden-principles/tests-and-evals.md).
+10. **A fix round never undoes an earlier round.** A PR in review rounds keeps an invariant ledger, `scripts/ledgers/<pr>-<slug>.json`: one entry per promised behaviour, with its test and a mutation that must make that test fail. Run `python scripts/gate.py <ledger>` at the start and end of every round and paste both outputs. A surviving mutation is a regression. Rules for entries and settled code: [`docs/golden-principles/tests-and-evals.md`](docs/golden-principles/tests-and-evals.md), "Fix rounds never undo earlier rounds".
 
 Protected paths are listed in `.claude/protected_paths.txt` and `.github/CODEOWNERS`; the Claude Code hook (`.claude/hooks/protect_paths.py`) blocks edits to them — a block means write a plan (`docs/plans/TEMPLATE.md`) and ask a human. `scripts/check_boundaries.py` (CI) fails on new architectural violations AND on stale baseline entries (a resolved violation must be removed from the baseline in the same PR); `--update-baseline` refuses to add entries, and the baseline may only shrink.
 
@@ -89,6 +90,8 @@ scripts/
   demo.sh                  # Single-command driver for the canonical demo
   check_boundaries.py      # Architecture boundary ratchet (CI: new violations fail)
   boundary_baseline.json   # Known violations; may only shrink. Never edit to hide a new one.
+  gate.py                  # Fix-round gate: ledger tests + mutations + suites + lint (non-negotiable 10)
+  ledgers/                 # One invariant ledger per PR in review rounds; entries are never edited or removed
 ```
 
 When in doubt, read `Backend/orchestration/agent_loop.py` first — that's where the ReAct loop lives. Tool dispatch is handled by `Backend/orchestration/connector_registry.py` (the single source of truth — collapsed in v0.4 M2-1) and routed by `Backend/orchestration/tool_router.py` (renamed from `mcp_router.py` in v0.5; the old name remains as a deprecation shim).
@@ -210,6 +213,7 @@ line; never add a bare `# nosec` without justification.
 - Never delete or loosen an assertion without a reason in the PR. Never raise a pinned number without the measured list.
 - Make races really race (barrier or event at the production seam); wait on the real condition with a timeout, never a fixed sleep.
 - Reset module-level state (circuit breakers, caches, registries) in `setUp` with `addCleanup`; run touched modules alone and in the full suite.
+- In fix rounds (non-negotiable 10): `python scripts/gate.py scripts/ledgers/<pr>-<slug>.json` at the start and end of every round. Before opening any PR: `python scripts/gate.py --touching origin/main` (it passes at once when no earlier ledger covers your files). Review the whole PR against its base with the ledger, never only the latest round. The gate refuses a checkout that has an env file.
 - Run CI's exact blocking commands (listed in the golden-principles file) before calling it done. The shorter lint line earlier in this section is for local use; CI's blocking flags differ.
 
 **Test conventions** (see `Backend/tests/README.md` for the full version):

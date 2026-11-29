@@ -602,6 +602,11 @@ class TurnEventSink:
         """
         if self._adapter is None:
             return False
+        if self._transport is not None:
+            # This v1-only emission carries no v2 render; never let a stale
+            # list from the previous emit ride its group message.
+            self._transport.v2 = []
+            self._transport.v2_pass = False
         try:
             return bool(await self._adapter.emit(event))
         except asyncio.CancelledError:

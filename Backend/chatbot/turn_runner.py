@@ -1060,8 +1060,24 @@ class TurnRunner:
         except asyncio.CancelledError:
             landed = None
             try:
-                landed = await asyncio.wait_for(write, timeout=timeout)
-            except (Exception, asyncio.TimeoutError):
+                landed = await asyncio.wait_for(
+                    asyncio.shield(write), timeout=timeout,
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "Turn ending write after cancellation timed out",
+                )
+                self._send_terminal_if_write_lands_later(
+                    write, ref, frame_type, fields,
+                    sink=sink, room_id=room_id,
+                )
+            except asyncio.CancelledError:
+                self._send_terminal_if_write_lands_later(
+                    write, ref, frame_type, fields,
+                    sink=sink, room_id=room_id,
+                )
+                raise
+            except Exception:
                 logger.warning("Turn ending write after cancellation failed")
             # A write that landed despite the cancel still owes the one
             # terminal: the row is ended, so nobody else can send it.

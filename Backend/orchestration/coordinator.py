@@ -1281,36 +1281,61 @@ class OrchestrationCoordinator:
         ) -> None:
             """Run a won ending's cleanup, stop line and flush, then its terminal.
 
-            Cleanup and the stop line/flush run in this task, outside the send
-            bound. A cleanup error or a cancel there still reaches the stop line,
-            the flush and the terminal; the terminal send itself is one attempt
-            bounded by ``min(5, grace)``, and a cancel then goes on. ``send`` is
-            a zero-arg factory for the not-yet-started terminal send.
+            Cleanup, the stop line and the flush run in this task, outside the
+            send bound. A cleanup *error* still runs both text stages. Once a
+            real task cancel is seen, the stop line and flush are skipped and
+            only the terminal is attempted, bounded by ``min(5, grace)``; the
+            cancel then goes on. A ``CancelledError`` the channel layer raises
+            itself is not a task cancel: it is logged and the ending continues.
+            ``send`` is a zero-arg factory for the not-yet-started terminal.
             """
             cancelled = False
             if cleanup is not None:
                 try:
                     await cleanup()
                 except asyncio.CancelledError:
-                    cancelled = True
+                    if _send_task_is_cancelling():
+                        cancelled = True
+                    else:
+                        logger.warning(
+                            "Layer raised CancelledError during ending "
+                            "cleanup; continuing",
+                        )
                 except Exception:
                     logger.warning(
                         "Ending cleanup failed; still sending its terminal",
                         exc_info=True,
                     )
-            try:
-                if stop_line:
+            if not cancelled and stop_line:
+                try:
                     await _add_stopped_reply_line()
-                await flush_text_buffer()
-            except asyncio.CancelledError:
-                cancelled = True
-                logger.warning(
-                    "Text before the terminal was cancelled; sending it",
-                )
-            except Exception:
-                logger.warning(
-                    "Text before the terminal not sent", exc_info=True,
-                )
+                except asyncio.CancelledError:
+                    if _send_task_is_cancelling():
+                        cancelled = True
+                    else:
+                        logger.warning(
+                            "Layer raised CancelledError at the stop line; "
+                            "continuing",
+                        )
+                except Exception:
+                    logger.warning(
+                        "Stop line not sent", exc_info=True,
+                    )
+            if not cancelled:
+                try:
+                    await flush_text_buffer()
+                except asyncio.CancelledError:
+                    if _send_task_is_cancelling():
+                        cancelled = True
+                    else:
+                        logger.warning(
+                            "Layer raised CancelledError at the flush; "
+                            "continuing",
+                        )
+                except Exception:
+                    logger.warning(
+                        "Text before the terminal not sent", exc_info=True,
+                    )
             await finish_won_ending(
                 None, send, timeout=_after_cancel_timeout(),
             )
@@ -1353,8 +1378,10 @@ class OrchestrationCoordinator:
                 marker(turn_id)
 
         def _after_cancel_timeout() -> float:
-            # The runner waits at most min(5, grace) after it cancels; a
-            # terminal finishing after a cancel gets no more than that.
+            # A real cancel skips the stop line and flush, so the terminal send
+            # gets only min(5, grace). The runner's own drain waits until the
+            # shutdown deadline (grace plus min(5, max(1, grace)));
+            # this terminal must finish inside that window.
             return won_terminal_timeout()
 
         def _adopt_timeout() -> float:

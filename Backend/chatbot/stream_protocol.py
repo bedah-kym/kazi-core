@@ -28,6 +28,10 @@ from orchestration.stream_seq import clear_run_seq, set_run_seq
 
 logger = logging.getLogger(__name__)
 
+# Detached terminal sends are kept strongly referenced until they finish, so a
+# send that outlived its handler cannot be garbage-collected mid-flight.
+_DETACHED_SENDS: set = set()
+
 SendChunk = Callable[[str, str, bool], Awaitable[None]]
 SendStepEvent = Callable[[str, dict], Awaitable[None]]
 SendSaved = Callable[["TurnEvent"], Awaitable[None]]
@@ -554,10 +558,19 @@ async def send_through_cancel(send: Awaitable[Any], timeout: float) -> Any:
                 {task}, timeout=max(0.0, deadline - loop.time()),
             )
         except asyncio.CancelledError:
-            # A second cancel: never let the task outlive its bound.
+            # A second cancel: the attempt is detached, retained, and reaped
+            # when it finishes; the task itself is not cancelled.
+            _, pending = set(), {task}
+    if pending and not cancelled:
+        # The transport's own bound starts microseconds after ours. Give it a
+        # moment to finish (and record its one failure) before detaching.
+        try:
+            _, pending = await asyncio.wait({task}, timeout=0.05)
+        except asyncio.CancelledError:
+            cancelled = True
             _, pending = set(), {task}
     if pending:
-        task.add_done_callback(_retrieve_send_result)
+        _retain_detached(task)
         if cancelled:
             logger.warning("Terminal send cut off at shutdown")
         else:
@@ -571,9 +584,19 @@ async def send_through_cancel(send: Awaitable[Any], timeout: float) -> Any:
     return task.result()
 
 
+def _retain_detached(task: "asyncio.Future") -> None:
+    _DETACHED_SENDS.add(task)
+
+    def _done(done: "asyncio.Future") -> None:
+        _DETACHED_SENDS.discard(done)
+        _retrieve_send_result(done)
+
+    task.add_done_callback(_done)
+
+
 def _retrieve_send_result(task: "asyncio.Future") -> None:
     if not task.cancelled() and task.exception() is not None:
-        logger.warning("Terminal send failed at shutdown")
+        logger.warning("Terminal send failed")
 
 
 async def finish_won_ending(

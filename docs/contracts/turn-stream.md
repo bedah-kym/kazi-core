@@ -72,6 +72,12 @@ terminal frame when it arrives. If the terminal names a `final_message_id`,
 show that saved message in place of the live text; otherwise mark the live
 text incomplete. 217a-3 adds `turn.resume`.
 
+**A lost terminal** (the socket dropped before it arrived) cannot be
+replayed in 2.0 either. After reconnecting, the client reloads the room's
+saved messages. A turn it was still streaming, with no terminal, is not left
+running: show its saved reply in place of the live text if one exists,
+otherwise mark the live text incomplete.
+
 ## Who receives turn frames
 
 Every socket subscribed to the room gets the room's turn frames, in its own
@@ -152,13 +158,17 @@ left to tell, so it gets none.
 
 | `type` | Fields | When |
 |---|---|---|
-| `turn.completed` | `final_message_id`, `final_text?`, `end_reason` | The turn finished and its reply is saved. |
+| `turn.completed` | `final_message_id`, `final_text?`, `end_reason` | The turn finished and its reply is saved, or it saved none on purpose (`final_message_id` is then `null`). |
 | `turn.failed` | `reason_code`, `partial`, `final_message_id?` | The turn could not finish, including when the server shut down mid-turn (`shutdown`). |
 | `turn.cancelled` | `reason`, `partial` | The owner stopped or declined it, or a reset ended it. |
 | `turn.superseded` | `by_turn_id` | Another turn carries on instead: a newer pause replaced this one, or this turn was the owner's "yes" and the paused turn it answered took over (`by_turn_id` is that paused turn). |
 | `turn.expired` | `reason` | It waited too long while paused (`pause_expired`), or it was still queued when the server restarted (`restart`). |
 
-- `final_message_id` is the saved reply's message id.
+- `final_message_id` is the saved reply's message id. On `turn.completed` it
+  is `null` when the turn finished without saving a reply on purpose (a
+  `reset` is one); there is nothing to reload, and `final_text`, when present,
+  is what was shown. A reply that should have been saved and was not ends as
+  `turn.failed` with `reply_not_saved`, never as a `turn.completed`.
 - `final_text`, when present, is that message's text: the answer plus any
   saved notices, never narration. A writer outside the run may leave it out;
   the client then shows the saved message `final_message_id` names.

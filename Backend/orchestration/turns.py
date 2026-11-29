@@ -724,7 +724,10 @@ def continue_pause(
             get_run_seq,
         )
 
-        seq = max(0, int(get_run_seq(placeholder.pk) or 0)) + 1
+        # A placeholder that never sent a frame ends at seq 0 (contract, seq
+        # rules); one that did continues after its last frame.
+        last_sent = get_run_seq(placeholder.pk)
+        seq = 0 if last_sent is None else int(last_sent) + 1
         broadcast_terminal(
             placeholder.room_id,
             build_terminal_frame(

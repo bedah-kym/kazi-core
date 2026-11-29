@@ -251,7 +251,12 @@ class V2Adapter:
         if model:
             state["model"] = model
         self._current = tid
-        set_run_seq(tid, max(0, state["seq"] - 1))
+        if state["seq"] > 0:
+            set_run_seq(tid, state["seq"] - 1)
+        else:
+            # Nothing numbered yet: record no high-water mark, so "sent seq 0"
+            # and "sent nothing" never look the same to a reader.
+            clear_run_seq(tid)
 
     def last_seq(self, turn_id: Any = None) -> int:
         tid = str(turn_id or self._current or "")

@@ -1059,26 +1059,29 @@ class TurnRunner:
     ) -> None:
         # A shutdown ending must stay inside its grace: a hung group_send is
         # given only the time that is left, never the right to extend shutdown.
+        # The ending already committed, so a cancel mid-send must not drop its
+        # one terminal: the send keeps that same bound to finish.
+        from orchestration.coordinator import send_through_cancel
+
         emit_timeout = max(0.01, self._remaining_timeout())
         try:
             if sink is not None:
-                await asyncio.wait_for(
-                    sink.emit(TurnEvent(kind="terminal", data={
-                        "turn_id": ref.id,
-                        "frame": frame_type,
-                        "fields": fields,
-                    })),
-                    timeout=emit_timeout,
-                )
+                send = sink.emit(TurnEvent(kind="terminal", data={
+                    "turn_id": ref.id,
+                    "frame": frame_type,
+                    "fields": fields,
+                }))
             elif room_id is not None:
                 from orchestration.stream_seq import emit_terminal
 
-                await asyncio.wait_for(
-                    sync_to_async(emit_terminal)(
-                        ref.id, room_id, frame_type, **fields,
-                    ),
-                    timeout=emit_timeout,
+                send = sync_to_async(emit_terminal)(
+                    ref.id, room_id, frame_type, **fields,
                 )
+            else:
+                return
+            await send_through_cancel(
+                asyncio.wait_for(send, timeout=emit_timeout), emit_timeout,
+            )
         except asyncio.CancelledError:
             raise
         except (asyncio.TimeoutError, Exception):

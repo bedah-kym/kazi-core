@@ -575,6 +575,16 @@ class SchedulerThreadPathTests(SimpleTestCase):
         # it would keep ident 1 for the rest of the process, and
         # current_thread() on it would break in later tests.
         asyncio.run(database_sync_to_async(lambda: None)())
+        # current_thread() under the patch registers a dummy thread at ident 1
+        # that CPython never removes; leave the registry as it was found.
+        before = threading._active.get(1)
+
+        def drop_the_dummy():
+            entry = threading._active.get(1)
+            if entry is not before and isinstance(entry, threading._DummyThread):
+                threading._active.pop(1, None)
+
+        self.addCleanup(drop_the_dummy)
         with patch.object(threading, "get_ident", return_value=1):
             self.assertEqual(
                 self._tick_on_the_job_thread(before_tick=stray_call_then_exit),

@@ -371,6 +371,33 @@ async def _bounded_write(write, deadline: float) -> None:
         raise
 
 
+async def send_through_cancel(send, timeout: float) -> Any:
+    """Await a won ending's terminal send so a shutdown cancel cannot drop it.
+
+    Nothing else sends the terminal of an ending this run won. If the caller is
+    cancelled mid-send, the send gets up to ``timeout`` more to finish, then the
+    cancel goes on.
+    """
+    task = asyncio.ensure_future(send)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        try:
+            await asyncio.wait({task}, timeout=max(0.01, timeout))
+        finally:
+            # Also on a second cancel: the send never outlives its bound.
+            if not task.done():
+                task.cancel()
+                logger.warning("Terminal send cut off at shutdown")
+            task.add_done_callback(_retrieve_send_result)
+        raise
+
+
+def _retrieve_send_result(task: "asyncio.Future") -> None:
+    if not task.cancelled() and task.exception() is not None:
+        logger.warning("Terminal send failed at shutdown")
+
+
 async def _flush_buffered_text(sink, stream_state: Dict) -> None:
     """Send buffered text to v2 before a terminal.
 
@@ -1263,14 +1290,41 @@ class OrchestrationCoordinator:
             tid = _turn_id()
             if not tid or sink is None:
                 return
-            await sink.emit(TurnEvent(kind="terminal", data={
-                "turn_id": tid,
-                "frame": frame_type,
-                "fields": fields,
-            }))
             from orchestration.stream_seq import clear_run_seq
 
-            clear_run_seq(tid)
+            try:
+                await send_through_cancel(
+                    sink.emit(TurnEvent(kind="terminal", data={
+                        "turn_id": tid,
+                        "frame": frame_type,
+                        "fields": fields,
+                    })),
+                    _after_cancel_timeout(),
+                )
+            finally:
+                clear_run_seq(tid)
+
+        async def _send_won_terminal(send, *, stop_line: bool = False) -> None:
+            """Flush buffered text, then send the terminal a won ending owes.
+
+            A shutdown cancel or an error during the stop line or the flush
+            still lets the terminal go out; a cancel then goes on. ``send`` is
+            the not-yet-started terminal send (``_emit_terminal(...)`` or
+            ``_emit_terminal_for(...)``), so it is awaited on every path.
+            """
+            try:
+                if stop_line:
+                    await _add_stopped_reply_line()
+                await flush_text_buffer()
+            except asyncio.CancelledError:
+                try:
+                    await send
+                except Exception:
+                    logger.warning("Terminal not sent after a cancelled flush")
+                raise
+            except Exception:
+                logger.warning("Text before the terminal not sent", exc_info=True)
+            await send
 
         async def _emit_terminal_for(
             turn_id: Any, frame_type: str, **fields: Any,
@@ -1286,24 +1340,37 @@ class OrchestrationCoordinator:
                 # active v2 id).
                 from orchestration.stream_seq import emit_terminal
 
-                await sync_to_async(emit_terminal)(
-                    turn_id, room_id, frame_type, **fields,
+                await send_through_cancel(
+                    sync_to_async(emit_terminal)(
+                        turn_id, room_id, frame_type, **fields,
+                    ),
+                    _after_cancel_timeout(),
                 )
                 return
-            await sink.emit(TurnEvent(kind="terminal", data={
-                "turn_id": str(turn_id),
-                "frame": frame_type,
-                "fields": fields,
-            }))
             from orchestration.stream_seq import clear_run_seq
 
-            clear_run_seq(turn_id)
+            try:
+                await send_through_cancel(
+                    sink.emit(TurnEvent(kind="terminal", data={
+                        "turn_id": str(turn_id),
+                        "frame": frame_type,
+                        "fields": fields,
+                    })),
+                    _after_cancel_timeout(),
+                )
+            finally:
+                clear_run_seq(turn_id)
 
         def _mark_sink_ended(turn_id: Any) -> None:
             """A lost terminal CAS: stop the v2 adapter rendering this turn."""
             marker = getattr(sink, "mark_turn_ended", None)
             if callable(marker) and turn_id:
                 marker(turn_id)
+
+        def _after_cancel_timeout() -> float:
+            # The runner waits at most min(5, grace) after it cancels; a
+            # terminal finishing after a cancel gets no more than that.
+            return min(5.0, _adopt_timeout())
 
         def _adopt_timeout() -> float:
             try:
@@ -1458,20 +1525,7 @@ class OrchestrationCoordinator:
                 "reason_code": current.end_reason,
                 "partial": bool(current.partial),
             }
-            try:
-                await flush_text_buffer()
-            except asyncio.CancelledError:
-                # Shutdown cut the flush off. The turn is settled, so nothing
-                # else will send its terminal: try once, bounded, then go on.
-                try:
-                    await asyncio.wait_for(
-                        _emit_terminal("turn.failed", **fields),
-                        timeout=float(shutdown_grace_seconds()),
-                    )
-                except (asyncio.TimeoutError, Exception):
-                    logger.warning("Loop-failure terminal not sent at shutdown")
-                raise
-            await _emit_terminal("turn.failed", **fields)
+            await _send_won_terminal(_emit_terminal("turn.failed", **fields))
             return True
 
         async def _add_stopped_reply_line() -> None:
@@ -1547,11 +1601,12 @@ class OrchestrationCoordinator:
             if moved:
                 # Only a cancel this owner really wrote earns the stop line; a
                 # lost write means another writer (the reaper) ended the row.
-                await _add_stopped_reply_line()
-                await flush_text_buffer()
-                await _emit_terminal_for(
-                    str(row.pk), "turn.cancelled",
-                    reason=USER_CANCEL, partial=partial,
+                await _send_won_terminal(
+                    _emit_terminal_for(
+                        str(row.pk), "turn.cancelled",
+                        reason=USER_CANCEL, partial=partial,
+                    ),
+                    stop_line=True,
                 )
             return True
 
@@ -1602,10 +1657,12 @@ class OrchestrationCoordinator:
                 )
                 if moved:
                     # A loser must not speak the stop line.
-                    await _add_stopped_reply_line()
-                    await _emit_terminal(
-                        "turn.cancelled", reason=USER_CANCEL,
-                        partial=stopped_partial,
+                    await _send_won_terminal(
+                        _emit_terminal(
+                            "turn.cancelled", reason=USER_CANCEL,
+                            partial=stopped_partial,
+                        ),
+                        stop_line=True,
                     )
             else:
                 # The ref is gone or already terminal, but a pause may still
@@ -1697,10 +1754,11 @@ class OrchestrationCoordinator:
                 )
                 if moved:
                     # Only the writer that won its CAS speaks the stop line.
-                    await _add_stopped_reply_line()
-                    await flush_text_buffer()
-                    await _emit_terminal(
-                        "turn.cancelled", reason=USER_CANCEL, partial=partial,
+                    await _send_won_terminal(
+                        _emit_terminal(
+                            "turn.cancelled", reason=USER_CANCEL, partial=partial,
+                        ),
+                        stop_line=True,
                     )
                 return
             if reason in ("budget", "asked_for_more"):
@@ -1713,9 +1771,10 @@ class OrchestrationCoordinator:
                         active_seconds=float(stream_state.get("active_seconds") or 0),
                     )
                     if moved:
-                        await flush_text_buffer()
-                        await _emit_terminal(
-                            "turn.failed", reason_code="budget", partial=partial,
+                        await _send_won_terminal(
+                            _emit_terminal(
+                                "turn.failed", reason_code="budget", partial=partial,
+                            ),
                         )
                     return
                 await _advance_turn(
@@ -1746,9 +1805,10 @@ class OrchestrationCoordinator:
                 active_seconds=float(stream_state.get("active_seconds") or 0),
             )
             if moved and reason != "room_gone":
-                await flush_text_buffer()
-                await _emit_terminal(
-                    "turn.failed", reason_code=reason, partial=partial,
+                await _send_won_terminal(
+                    _emit_terminal(
+                        "turn.failed", reason_code=reason, partial=partial,
+                    ),
                 )
 
         async def emit_text(chunk_text, is_final=False, harness=False, channel=""):
@@ -2617,11 +2677,12 @@ class OrchestrationCoordinator:
                                     await emit_text(
                                         UNRECORDED_PAUSE_NOTICE, harness=True,
                                     )
-                                    await flush_text_buffer()
-                                    await _emit_terminal_for(
-                                        ref.id, "turn.cancelled",
-                                        reason="pause_not_recorded",
-                                        partial=pause_partial,
+                                    await _send_won_terminal(
+                                        _emit_terminal_for(
+                                            ref.id, "turn.cancelled",
+                                            reason="pause_not_recorded",
+                                            partial=pause_partial,
+                                        ),
                                     )
                                 continue
                             moved = await _advance_turn(

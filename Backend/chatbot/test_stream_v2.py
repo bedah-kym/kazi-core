@@ -11,6 +11,7 @@ import asyncio
 import json
 import re
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync, sync_to_async
@@ -4668,6 +4669,10 @@ class StreamV2TestCase(TransactionTestCase):
                     TurnEventSink, "emit_v2_only", new=stalled,
                 ), patch.object(
                     coordinator_mod, "PRE_TERMINAL_FLUSH_SECONDS", 0.2,
+                ), patch.object(
+                    # A fixed clock keeps the short tail "Hi" buffered, so it
+                    # reaches the pre-terminal flush however slow a send is.
+                    coordinator_mod, "time", SimpleNamespace(time=lambda: 1000.0),
                 ), patch(
                     "orchestration.coordinator.run_agent_loop",
                     new=self._text_loop("budget"),
@@ -4901,10 +4906,12 @@ class StreamV2TestCase(TransactionTestCase):
                 )(username="cr3_stale", password="x"),  # nosec B106 - test fixture
             )
             started = asyncio.Event()
+            release = asyncio.Event()
 
             async def slow_write(*args, **kwargs):
+                # Held until the cancel has been requested.
                 started.set()
-                await asyncio.sleep(0.3)
+                await asyncio.wait_for(release.wait(), timeout=5)
                 return await real_transition(*args, **kwargs)
 
             class _RecordingSink:
@@ -4937,18 +4944,23 @@ class StreamV2TestCase(TransactionTestCase):
                 ),
             ):
                 started.clear()
+                release.clear()
                 with patch.object(turns_mod, "atransition", new=slow_write):
                     ending = asyncio.create_task(self.runner._end_still_running(
                         ref, end_reason="shutdown", partial=True,
                         sink=sink, room_id=self.room.id,
                     ))
-                    await asyncio.wait_for(started.wait(), timeout=5)
-                    ending.cancel()
                     try:
-                        await ending
-                        outcomes.append("returned")
-                    except asyncio.CancelledError:
-                        outcomes.append("cancelled")
+                        await asyncio.wait_for(started.wait(), timeout=5)
+                        ending.cancel()
+                        release.set()
+                        try:
+                            await ending
+                            outcomes.append("returned")
+                        except asyncio.CancelledError:
+                            outcomes.append("cancelled")
+                    finally:
+                        release.set()
             frames = await self._drain(
                 comm,
                 done=lambda seen: bool(self._turn_frames(
@@ -5065,6 +5077,10 @@ class StreamV2TestCase(TransactionTestCase):
                     TurnEventSink, "emit_v2_only", new=stalled,
                 ), patch.object(
                     coordinator_mod, "PRE_TERMINAL_FLUSH_SECONDS", 30,
+                ), patch.object(
+                    # A fixed clock keeps the short tail "Hi" buffered, so it
+                    # reaches the pre-terminal flush however slow a send is.
+                    coordinator_mod, "time", SimpleNamespace(time=lambda: 1000.0),
                 ), patch(
                     "orchestration.coordinator.has_pending_budget_state",
                     new=AsyncMock(return_value=False),
@@ -5096,6 +5112,156 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertEqual(
             [(f["type"], f.get("reason_code")) for f in terminals],
             [("turn.failed", "approval_not_recorded")],
+        )
+
+    @override_settings(TURN_SHUTDOWN_GRACE_SECONDS=2)
+    def test_a_cancel_during_the_runners_terminal_send_still_delivers_it(self):
+        from orchestration.turns import TurnRef
+
+        async def scenario():
+            turn = await sync_to_async(self._create_turn)("running")
+            entered = asyncio.Event()
+            gate = asyncio.Event()
+
+            class _GatedSink:
+                def __init__(self):
+                    self.delivered = []
+
+                async def emit(self, event):
+                    entered.set()
+                    await asyncio.wait_for(gate.wait(), timeout=5)
+                    self.delivered.append(event.data["frame"])
+                    return True
+
+                def mark_turn_ended(self, turn_id):
+                    pass
+
+            sink = _GatedSink()
+            ref = TurnRef(id=str(turn.pk), version=turn.version, state="running")
+            ending = asyncio.create_task(self.runner._end_still_running(
+                ref, end_reason="shutdown", partial=True, sink=sink,
+            ))
+            outcome = None
+            try:
+                # The ending write has committed once the send has started.
+                await asyncio.wait_for(entered.wait(), timeout=5)
+                ending.cancel()
+                gate.set()
+                try:
+                    await ending
+                    outcome = "returned"
+                except asyncio.CancelledError:
+                    outcome = "cancelled"
+            finally:
+                gate.set()
+            return turn, sink, outcome
+
+        turn, sink, outcome = self._run(scenario())
+        turn.refresh_from_db()
+        self.assertEqual((turn.state, turn.end_reason), ("failed", "shutdown"))
+        self.assertEqual((outcome, sink.delivered), ("cancelled", ["turn.failed"]))
+
+    def test_a_shutdown_during_a_won_terminal_send_still_delivers_it(self):
+        from chatbot.stream_protocol import TurnEventSink
+
+        async def scenario():
+            loop = asyncio.get_running_loop()
+            entered = asyncio.Event()
+            gate = asyncio.Event()
+            real_emit = TurnEventSink.emit
+
+            async def gated(sink, event):
+                if event.kind == "terminal":
+                    entered.set()
+                    await asyncio.wait_for(gate.wait(), timeout=5)
+                return await real_emit(sink, event)
+
+            comm, _ = await self._connect(hello=True)
+            try:
+                with patch.object(TurnEventSink, "emit", new=gated), patch(
+                    "orchestration.coordinator.has_pending_budget_state",
+                    new=AsyncMock(return_value=False),
+                ), patch(
+                    "orchestration.coordinator.run_agent_loop",
+                    new=self._text_loop("budget"),
+                ):
+                    await self._send(comm, "@kazi hi")
+                    # The budget ending has won its CAS; its terminal is
+                    # being sent when the shutdown arrives.
+                    await asyncio.wait_for(entered.wait(), timeout=6)
+                    shutdown = asyncio.create_task(
+                        self.runner.shutdown(grace_seconds=2),
+                    )
+                    deadline = loop.time() + 3
+                    cancelled = False
+                    while loop.time() < deadline:
+                        if any(task.cancelling() for task in self.runner._tasks):
+                            cancelled = True
+                            break
+                        await asyncio.sleep(0.02)
+                    self.assertTrue(cancelled, "shutdown never cancelled the turn")
+                    gate.set()
+                    await asyncio.wait_for(shutdown, timeout=8)
+                    frames = await self._drain(
+                        comm,
+                        done=lambda seen: bool(self._turn_frames(
+                            seen, types=TERMINAL_TYPES,
+                        )),
+                    )
+                    frames += await self._drain(comm)
+            finally:
+                gate.set()
+            return frames
+
+        frames = self._run(scenario())
+        turn = Turn.objects.get(state="failed")
+        self.assertEqual(turn.end_reason, "budget")
+        terminals = self._turn_frames(frames, turn_id=turn.pk, types=TERMINAL_TYPES)
+        self.assertEqual(
+            [(f["type"], f.get("reason_code")) for f in terminals],
+            [("turn.failed", "budget")],
+        )
+
+    def test_a_flush_that_raises_still_lets_the_won_terminal_out(self):
+        from chatbot.stream_protocol import TurnEventSink
+        from orchestration import coordinator as coordinator_mod
+
+        async def raising(sink, event):
+            if event.kind in ("text", "harness"):
+                raise RuntimeError("send failed")
+            return True
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with patch.object(TurnEventSink, "emit_v2_only", new=raising), patch.object(
+                # Keeps the short tail "Hi" buffered for the pre-terminal flush.
+                coordinator_mod, "time", SimpleNamespace(time=lambda: 1000.0),
+            ), patch(
+                "orchestration.coordinator.has_pending_budget_state",
+                new=AsyncMock(return_value=False),
+            ), patch(
+                "orchestration.coordinator.run_agent_loop",
+                new=self._text_loop("budget"),
+            ):
+                await self._send(comm, "@kazi hi")
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, types=TERMINAL_TYPES,
+                    )),
+                    timeout=6,
+                )
+                await self.runner.drain(timeout=15)
+                frames += await self._drain(comm)
+            return frames
+
+        frames = self._run(scenario())
+        turn = Turn.objects.get(state="failed")
+        self.assertEqual(turn.end_reason, "budget")
+        terminals = self._turn_frames(frames, turn_id=turn.pk, types=TERMINAL_TYPES)
+        self.assertEqual(
+            [(f["type"], f.get("reason_code")) for f in terminals],
+            [("turn.failed", "budget")],
         )
 
     def test_a_reap_whose_notice_fails_still_sends_its_terminal(self):

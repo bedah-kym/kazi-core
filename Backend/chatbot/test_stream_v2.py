@@ -2453,6 +2453,8 @@ class StreamV2TestCase(TransactionTestCase):
         )
 
     def test_a_failed_pause_write_is_honest_in_a_v2_room(self):
+        # Guard: the later "yes" is delivered and runs nothing; the fail-closed
+        # direct CAS already wins before any adopt read.
         from orchestration.models import TurnToolCall
         from workflows.models import WorkflowApprovalRecord
 
@@ -2535,6 +2537,8 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertEqual(self.execute_tool.await_count, 0)
 
     def test_a_failed_pause_write_is_honest_in_a_v1_room(self):
+        # Guard: the later "yes" is delivered and runs nothing; the fail-closed
+        # direct CAS already wins before any adopt read.
         from orchestration.models import TurnToolCall
         from workflows.models import WorkflowApprovalRecord
 
@@ -3128,6 +3132,8 @@ class StreamV2TestCase(TransactionTestCase):
     # --- round 6: fail-closed reads, v1 parity, honest losers -----------
 
     def test_a_failed_pause_read_does_not_fail_open(self):
+        # Guard: the later "yes" is delivered and runs nothing; the fail-closed
+        # direct CAS already wins before any adopt read.
         from orchestration.models import TurnToolCall
         from workflows.models import WorkflowApprovalRecord
 
@@ -3195,9 +3201,18 @@ class StreamV2TestCase(TransactionTestCase):
 
     @staticmethod
     def _v1_frames_done(seen):
+        # The saved frame is the list's last member; waiting for it (not the
+        # final chunk) keeps the whole-list comparison off a quiet window.
         return any(
             f.get("command") == "ai_message_saved"
-            or (f.get("command") == "ai_stream" and f.get("is_final"))
+            for f in seen
+        )
+
+    @staticmethod
+    def _saved_line_done(seen, line):
+        return any(
+            f.get("command") == "ai_message_saved"
+            and (f.get("message") or {}).get("content") == line
             for f in seen
         )
 
@@ -3474,11 +3489,15 @@ class StreamV2TestCase(TransactionTestCase):
                     ).exists(),
                 ))
                 await self.runner.drain(timeout=15)
+                # Wait for both frames asserted below: the winner's terminal
+                # and the loser's saved line, which lands after it.
                 frames = await self._drain(
                     comm,
                     done=lambda seen: bool(self._turn_frames(
                         seen, turn_id=paused.pk, types=TERMINAL_TYPES,
-                    )),
+                    )) and self._saved_line_done(
+                        seen, _DECLINED_ALREADY_ANSWERED,
+                    ),
                 )
                 frames += await self._drain(comm)
             return paused, frames
@@ -3552,6 +3571,8 @@ class StreamV2TestCase(TransactionTestCase):
         self.assertEqual(broadcast.await_count, 0)
 
     def test_a_failed_pause_adopt_does_not_fail_open(self):
+        # Guard: at this head the direct CAS wins before the adopt read, so the
+        # fallback is not reached; kept as a regression guard only.
         from workflows.models import WorkflowApprovalRecord
 
         self.llm.queue(_response(
@@ -3799,6 +3820,105 @@ class StreamV2TestCase(TransactionTestCase):
             )
             self.assertEqual(turn_frames[terminal_at + 1:], [])
 
+    def test_the_end_resume_loser_emits_no_terminal_event(self):
+        from chatbot import turn_runner as runner_mod
+        from orchestration import coordinator as coordinator_mod
+        from orchestration.stream_seq import emit_terminal
+        from orchestration.turns import PauseContinuationStopped
+
+        self.llm.queue(_response(
+            [_tool("ers2", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+        recorded = []
+
+        async def scenario():
+            real_build = runner_mod.build_stream_sink
+
+            def build_recording(*args, **kwargs):
+                sink = real_build(*args, **kwargs)
+                real_emit = sink.emit
+
+                async def emit(event):
+                    if getattr(event, "kind", None) == "terminal":
+                        recorded.append(str(
+                            (event.data or {}).get("turn_id") or ""
+                        ))
+                    return await real_emit(event)
+
+                sink.emit = emit
+                return sink
+
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="paused").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            paused = await sync_to_async(
+                lambda: Turn.objects.get(state="paused")
+            )()
+            await self._drain(comm)
+            real_atransition = coordinator_mod.atransition
+            triggered = {"n": 0}
+
+            async def racing(turn_id, version, to_state, **kwargs):
+                # The placeholder loses to a concurrent writer; the paused turn
+                # still ends through this writer.
+                if (
+                    triggered["n"] == 0
+                    and to_state == "cancelled"
+                    and str(turn_id) != str(paused.pk)
+                ):
+                    triggered["n"] = 1
+                    current = await coordinator_mod.aget_turn(turn_id)
+                    if current is not None:
+                        won = await real_atransition(
+                            str(current.pk), current.version, "cancelled",
+                            from_state=current.state, end_reason="user_cancel",
+                        )
+                        if won:
+                            await sync_to_async(emit_terminal)(
+                                current.pk, self.room.id, "turn.cancelled",
+                                reason="user_cancel", partial=False,
+                            )
+                return await real_atransition(
+                    turn_id, version, to_state, **kwargs,
+                )
+
+            with patch.object(
+                runner_mod, "build_stream_sink", new=build_recording,
+            ), patch(
+                "chatbot.turn_runner.continue_pause_turn",
+                side_effect=PauseContinuationStopped("paused"),
+            ), patch.object(coordinator_mod, "atransition", new=racing):
+                await self._send(comm, "@kazi yes")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="cancelled",
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, turn_id=paused.pk, types={"turn.cancelled"},
+                    )),
+                )
+                frames += await self._drain(comm)
+            return paused, frames
+
+        paused, frames = self._run(scenario())
+        # The loser (the placeholder) must reach no terminal into the sink, even
+        # though the adapter would otherwise drop it.
+        self.assertEqual(recorded, [])
+        paused_terminals = self._turn_frames(
+            frames, turn_id=paused.pk, types=TERMINAL_TYPES,
+        )
+        self.assertEqual(
+            [f["type"] for f in paused_terminals], ["turn.cancelled"],
+        )
+
     def _budget_decline_loser(self, *, hello):
         from orchestration import coordinator as coordinator_mod
         from orchestration.stream_seq import emit_terminal
@@ -3857,7 +3977,13 @@ class StreamV2TestCase(TransactionTestCase):
                     ),
                 ))
                 await self.runner.drain(timeout=15)
-                frames = await self._drain(comm)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: self._saved_line_done(
+                        seen, _DECLINED_ALREADY_ANSWERED,
+                    ),
+                )
+                frames += await self._drain(comm)
             return frames
 
         return scenario
@@ -4199,3 +4325,171 @@ class StreamV2TestCase(TransactionTestCase):
 
         elapsed = self._run(scenario())
         self.assertLess(elapsed, 3.0)
+
+    def _direct_cas_commits_then_raises(self):
+        from orchestration import coordinator as coordinator_mod
+
+        real_atransition = coordinator_mod.atransition
+        calls = {"n": 0}
+
+        async def flaky(turn_id, version, to_state, **kwargs):
+            if to_state == "cancelled" and calls["n"] == 0:
+                calls["n"] = 1
+                await real_atransition(turn_id, version, to_state, **kwargs)
+                raise RuntimeError("connection dropped after the commit")
+            return await real_atransition(
+                turn_id, version, to_state, **kwargs,
+            )
+
+        return flaky
+
+    def test_a_committed_then_raised_pause_cas_still_ends_once(self):
+        from chatbot.test_stream_endings import _CONFIRM_PROMPT
+        from workflows.models import WorkflowApprovalRecord
+
+        self.llm.queue(_response(
+            [_tool("crc", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with self._fail_pause_write(), patch(
+                "orchestration.coordinator.atransition",
+                new=self._direct_cas_commits_then_raises(),
+            ):
+                await self._send(comm, "@kazi send it")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(state="cancelled").exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, types={"turn.cancelled"},
+                    )),
+                )
+                frames += await self._drain(comm)
+                before = await sync_to_async(
+                    Message.objects.filter(member=self.member).count
+                )()
+                await self._send(comm, "@kazi yes")
+                delivered = await self._wait_for(
+                    lambda: Message.objects.filter(
+                        member=self.member,
+                    ).count() > before
+                    and Turn.objects.filter(state="completed").exists()
+                )
+                await self.runner.drain(timeout=15)
+                frames += await self._drain(comm)
+            return frames, delivered
+
+        frames, delivered = self._run(scenario())
+        turn = Turn.objects.get(state="cancelled")
+        turn_frames = self._turn_frames(frames, turn_id=turn.pk)
+        self._assert_contiguous(self, turn_frames)
+        terminals = [f for f in turn_frames if f["type"] in TERMINAL_TYPES]
+        self.assertEqual(
+            [f["type"] for f in terminals], ["turn.cancelled"],
+        )
+        self.assertEqual(terminals[0]["reason"], "pause_not_recorded")
+        notices = [
+            f for f in turn_frames
+            if f["type"] == "notice"
+            and f.get("text") == _UNRECORDED_PAUSE_NOTICE
+        ]
+        self.assertEqual(len(notices), 1)
+        self.assertLess(
+            turn_frames.index(notices[0]), turn_frames.index(terminals[0]),
+        )
+        reply = self._turn_reply_texts(turn.pk)[-1]
+        self.assertEqual(
+            normalise(reply),
+            normalise(_CONFIRM_PROMPT + _UNRECORDED_PAUSE_NOTICE),
+        )
+        self.assertEqual(
+            WorkflowApprovalRecord.objects.get(turn=turn).status,
+            "cancelled",
+        )
+        self.assertTrue(delivered, "the later yes was never delivered")
+        self.assertEqual(self.execute_tool.await_count, 0)
+
+    def test_a_raised_pause_cas_never_adopts_another_writers_ending(self):
+        # The fail-closed CAS raises before its own commit while a concurrent
+        # writer ends the row as the person's cancel. The re-read must see that
+        # ending as someone else's: no honest-pause notice, no second terminal,
+        # and the loser leaves the approval for the winner.
+        from orchestration import coordinator as coordinator_mod
+        from orchestration.stream_seq import emit_terminal
+        from workflows.models import WorkflowApprovalRecord
+
+        self.llm.queue(_response(
+            [_tool("ow", "send_email", {"to": "a@b.c", "body": "hi"})],
+            stop_reason="tool_use",
+        ))
+        real_atransition = coordinator_mod.atransition
+        calls = {"n": 0}
+
+        async def other_writer_wins_then_raise(
+            turn_id, version, to_state, **kwargs,
+        ):
+            if to_state == "cancelled" and calls["n"] == 0:
+                calls["n"] = 1
+                current = await coordinator_mod.aget_turn(turn_id)
+                won = await real_atransition(
+                    str(current.pk), current.version, "cancelled",
+                    from_state=current.state, end_reason="user_cancel",
+                )
+                if won:
+                    await sync_to_async(emit_terminal)(
+                        current.pk, self.room.id, "turn.cancelled",
+                        reason="user_cancel", partial=False,
+                    )
+                raise RuntimeError("raised before its own commit")
+            return await real_atransition(
+                turn_id, version, to_state, **kwargs,
+            )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with self._fail_pause_write(), patch(
+                "orchestration.coordinator.atransition",
+                new=other_writer_wins_then_raise,
+            ):
+                await self._send(comm, "@kazi send it")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(state="cancelled").exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, types={"turn.cancelled"},
+                    )),
+                )
+                frames += await self._drain(comm)
+            return frames
+
+        frames = self._run(scenario())
+        self.assertEqual(calls["n"], 1)
+        turn = Turn.objects.get(state="cancelled")
+        self.assertEqual(turn.end_reason, "user_cancel")
+        turn_frames = self._turn_frames(frames, turn_id=turn.pk)
+        terminals = [f for f in turn_frames if f["type"] in TERMINAL_TYPES]
+        self.assertEqual(
+            [(f["type"], f.get("reason")) for f in terminals],
+            [("turn.cancelled", "user_cancel")],
+        )
+        terminal_at = turn_frames.index(terminals[0])
+        self.assertEqual(turn_frames[terminal_at + 1:], [])
+        self.assertFalse(any(
+            f["type"] == "notice" and f.get("text") == _UNRECORDED_PAUSE_NOTICE
+            for f in turn_frames
+        ))
+        self.assertFalse(any(
+            _UNRECORDED_PAUSE_NOTICE.strip() in text
+            for text in self._kazi_texts()
+        ))
+        self.assertEqual(
+            WorkflowApprovalRecord.objects.get(turn=turn).status, "pending",
+        )

@@ -2333,7 +2333,7 @@ class OrchestrationCoordinator:
                                     held_state = None
                                 moved = False
                                 next_version = ref.version + 2
-                                direct_raised = False
+                                first_raised = False
                                 # The loop's own pause is the writer: its
                                 # version is this run's plus one. Retry a raised
                                 # direct CAS once; never adopt-read after it
@@ -2346,6 +2346,7 @@ class OrchestrationCoordinator:
                                         partial=pause_partial,
                                     )
                                 except Exception:
+                                    first_raised = True
                                     logger.warning(
                                         "Fail-closed pause CAS raised; retrying",
                                         exc_info=True,
@@ -2363,9 +2364,39 @@ class OrchestrationCoordinator:
                                             "Fail-closed pause CAS raised twice",
                                             exc_info=True,
                                         )
-                                        direct_raised = True
                                         moved = False
-                                if not moved and not direct_raised:
+                                if first_raised and not moved:
+                                    # The first attempt may have committed and
+                                    # then raised. Re-read, and treat as won
+                                    # only the exact fail-closed write at the
+                                    # version this CAS would have produced; a
+                                    # different reason or version is another
+                                    # writer's ending, never adopted here.
+                                    try:
+                                        current = await asyncio.wait_for(
+                                            aget_turn(ref.id),
+                                            timeout=_adopt_timeout(),
+                                        )
+                                    except Exception:
+                                        current = None
+                                    if (
+                                        current is not None
+                                        and current.state == "cancelled"
+                                        and getattr(
+                                            current, "end_reason", None,
+                                        ) == "pause_not_recorded"
+                                        and int(current.version) == int(
+                                            ref.version,
+                                        ) + 2
+                                    ):
+                                        moved = True
+                                        next_version = int(current.version)
+                                    elif (
+                                        current is not None
+                                        and current.state in TERMINAL_STATES
+                                    ):
+                                        _mark_sink_ended(ref.id)
+                                if not moved and not first_raised:
                                     # The direct CAS returned False (lost, e.g.
                                     # this run wrote the pause itself): adopt
                                     # with a time-limited read, then CAS.
@@ -3113,6 +3144,10 @@ class OrchestrationCoordinator:
                                 reason="cancelled", partial=partial,
                             )
                         else:
+                            # The pause this decline would end is already
+                            # another writer's: render nothing more and settle.
+                            _mark_sink_ended(ref.id)
+                            turn_box["settled"] = True
                             await announce_already_answered()
                     pending_handled = True
                 elif autopilot_request:

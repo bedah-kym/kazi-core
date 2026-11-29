@@ -41,9 +41,11 @@ class TurnToolCallCoordinatorTests(TestCase):
         turn_leases._LIVE_TURNS.clear()
         turn_leases._FENCED_TURNS.clear()
         turn_leases._LAST_RENEWAL.clear()
+        turn_leases._CANCELLED_TURNS.clear()
         self.addCleanup(turn_leases._LIVE_TURNS.clear)
         self.addCleanup(turn_leases._FENCED_TURNS.clear)
         self.addCleanup(turn_leases._LAST_RENEWAL.clear)
+        self.addCleanup(turn_leases._CANCELLED_TURNS.clear)
         from orchestration import agent_loop
 
         agent_loop._circuit_state.clear()
@@ -298,6 +300,43 @@ class TurnToolCallCoordinatorTests(TestCase):
         # The run's own (placeholder) turn ended through the sink, not out of run.
         self.assertNotIn(str(result.turn_id), emitted_ids)
         self.assertNotEqual(str(result.turn_id), str(paused.pk))
+
+    def test_the_v1_only_sink_never_sends_the_run_own_terminal_to_the_db(self):
+        calls = []
+
+        def fake_emit_terminal(*args, **kwargs):
+            calls.append((args, kwargs))
+            return 1
+
+        async def flag_the_turn(n):
+            if n == 1:
+                # A stop from another process: only the row flag is set; this
+                # process's in-memory cancel set stays empty, so the loop
+                # reaches the pause edge and `_stop_pause_edge` ends it.
+                await sync_to_async(
+                    Turn.objects.filter(pk=self.turn.pk).update,
+                )(cancel_requested_at=timezone.now())
+
+        with patch(
+            "orchestration.stream_seq.emit_terminal",
+            new=fake_emit_terminal,
+        ):
+            result = self._run(
+                "@kazi send it",
+                [_response(
+                    [_tool(
+                        "ownv1", "send_email",
+                        {"to": "a@b.c", "body": "hi"},
+                    )],
+                    stop_reason="tool_use",
+                )],
+                before_call=flag_the_turn,
+            )
+
+        # A v1-only sink has no active v2 turn, so the run's own ending must
+        # stay on the sink and never take the DB-numbered terminal path.
+        self.assertEqual(result.turn_state, "cancelled")
+        self.assertEqual(calls, [])
 
     def test_a_yes_winning_while_a_decline_is_between_read_and_cas_changes_nothing(self):
         first = self._run("@kazi run it", [

@@ -1289,25 +1289,27 @@ class TurnRunner:
         if result.turn_state == "committing":
             won = await coordinator.finalize_turn(result, reply_saved=reply_saved)
             if won:
+                # The finalize committed: a shutdown cancel during this send
+                # must not drop the one terminal, since the row is now ended.
+                ended = TurnRef(
+                    id=result.turn_id, version=result.turn_version,
+                    state="completed" if reply_saved else "failed",
+                )
                 if reply_saved:
-                    await sink.emit(TurnEvent(kind="terminal", data={
-                        "turn_id": result.turn_id,
-                        "frame": "turn.completed",
-                        "fields": {
+                    await self._send_ending_terminal(
+                        ended, "turn.completed", {
                             "final_message_id": getattr(ai_message, "id", None),
                             "final_text": result.full_response,
                             "end_reason": "finished",
-                        },
-                    }))
+                        }, sink=sink,
+                    )
                 else:
-                    await sink.emit(TurnEvent(kind="terminal", data={
-                        "turn_id": result.turn_id,
-                        "frame": "turn.failed",
-                        "fields": {
+                    await self._send_ending_terminal(
+                        ended, "turn.failed", {
                             "reason_code": "reply_not_saved",
                             "partial": True,
-                        },
-                    }))
+                        }, sink=sink,
+                    )
         elif result.turn_state == "running":
             await self._end_still_running(
                 TurnRef(

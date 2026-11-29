@@ -5226,8 +5226,11 @@ class StreamV2TestCase(TransactionTestCase):
         from chatbot.stream_protocol import TurnEventSink
         from orchestration import coordinator as coordinator_mod
 
+        flushed = []
+
         async def raising(sink, event):
             if event.kind in ("text", "harness"):
+                flushed.append((event.text, bool(event.is_final)))
                 raise RuntimeError("send failed")
             return True
 
@@ -5256,6 +5259,9 @@ class StreamV2TestCase(TransactionTestCase):
             return frames
 
         frames = self._run(scenario())
+        # The pre-terminal flush (not the final frame) ran on the buffered
+        # tail and raised; an empty final frame may follow it.
+        self.assertEqual(flushed[:1], [("Hi", False)])
         turn = Turn.objects.get(state="failed")
         self.assertEqual(turn.end_reason, "budget")
         terminals = self._turn_frames(frames, turn_id=turn.pk, types=TERMINAL_TYPES)
@@ -5263,6 +5269,132 @@ class StreamV2TestCase(TransactionTestCase):
             [(f["type"], f.get("reason_code")) for f in terminals],
             [("turn.failed", "budget")],
         )
+
+    def test_a_shutdown_during_the_completion_terminal_still_delivers_it(self):
+        from chatbot.stream_protocol import TurnEventSink
+
+        async def scenario():
+            loop = asyncio.get_running_loop()
+            entered = asyncio.Event()
+            gate = asyncio.Event()
+            real_emit = TurnEventSink.emit
+
+            async def gated(sink, event):
+                if event.kind == "terminal":
+                    entered.set()
+                    await asyncio.wait_for(gate.wait(), timeout=5)
+                return await real_emit(sink, event)
+
+            comm, _ = await self._connect(hello=True)
+            try:
+                with patch.object(TurnEventSink, "emit", new=gated), patch(
+                    "orchestration.coordinator.run_agent_loop",
+                    new=self._text_loop("finished"),
+                ):
+                    await self._send(comm, "@kazi hi")
+                    # finalize_turn has committed; turn.completed is being
+                    # sent when the shutdown arrives.
+                    await asyncio.wait_for(entered.wait(), timeout=6)
+                    shutdown = asyncio.create_task(
+                        self.runner.shutdown(grace_seconds=2),
+                    )
+                    deadline = loop.time() + 3
+                    cancelled = False
+                    while loop.time() < deadline:
+                        if any(task.cancelling() for task in self.runner._tasks):
+                            cancelled = True
+                            break
+                        await asyncio.sleep(0.02)
+                    self.assertTrue(cancelled, "shutdown never cancelled the turn")
+                    gate.set()
+                    await asyncio.wait_for(shutdown, timeout=8)
+                    frames = await self._drain(
+                        comm,
+                        done=lambda seen: bool(self._turn_frames(
+                            seen, types=TERMINAL_TYPES,
+                        )),
+                    )
+                    frames += await self._drain(comm)
+            finally:
+                gate.set()
+            return frames
+
+        frames = self._run(scenario())
+        turn = Turn.objects.get(state="completed")
+        terminals = self._turn_frames(frames, turn_id=turn.pk, types=TERMINAL_TYPES)
+        self.assertEqual([f["type"] for f in terminals], ["turn.completed"])
+
+    def test_a_stalled_stop_line_send_still_lets_the_cancel_terminal_out(self):
+        from channels.layers import get_channel_layer
+
+        from chatbot import stream_protocol
+        from orchestration.coordinator import STOP_ENDED_REPLY_LINE
+
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def before(n):
+            if n == 1:
+                entered.set()
+                await release.wait()
+
+        self.llm.before_call = before
+        self.llm.queue(_response(
+            [_tool("s5", "get_weather", {"city": "Paris"})],
+            stop_reason="tool_use",
+        ))
+        layer_type = type(get_channel_layer())
+        real_group_send = layer_type.group_send
+        stalled = []
+
+        async def stalling(layer, group, message):
+            # Only the stop line's send hangs, as a stalled layer would.
+            if STOP_ENDED_REPLY_LINE.strip() in json.dumps(message, default=str):
+                stalled.append(message.get("type"))
+                await asyncio.sleep(30)
+            return await real_group_send(layer, group, message)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with patch.object(layer_type, "group_send", new=stalling), patch.object(
+                stream_protocol, "TRANSPORT_SEND_SECONDS", 0.3,
+            ):
+                await self._send(comm, "@kazi hello")
+                await asyncio.wait_for(entered.wait(), timeout=5)
+                turn = await sync_to_async(
+                    lambda: Turn.objects.get(state="running")
+                )()
+                await comm.send_json_to({
+                    "type": "turn.cancel", "turn_id": str(turn.pk),
+                })
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=turn.pk, cancel_requested_at__isnull=False,
+                    ).exists(),
+                ))
+                release.set()
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, turn_id=turn.pk, types=TERMINAL_TYPES,
+                    )),
+                    timeout=6,
+                )
+                await self.runner.drain(timeout=6)
+                frames += await self._drain(comm)
+            return turn, frames
+
+        turn, frames = self._run(scenario())
+        self.assertTrue(stalled, "the stop line was never sent")
+        terminals = self._turn_frames(frames, turn_id=turn.pk, types=TERMINAL_TYPES)
+        self.assertEqual(
+            [(f["type"], f.get("reason")) for f in terminals],
+            [("turn.cancelled", "user_cancel")],
+        )
+        # The stalled line still ends the saved reply.
+        self.assertTrue(any(
+            STOP_ENDED_REPLY_LINE.strip() in text for text in self._kazi_texts()
+        ))
 
     def test_a_reap_whose_notice_fails_still_sends_its_terminal(self):
         async def scenario():

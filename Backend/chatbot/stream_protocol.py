@@ -425,13 +425,18 @@ class V2Adapter:
         return []
 
 
+# A stalled channel layer must not hold a turn: a send that takes longer is
+# dropped, and the sink records it like any other failed send.
+TRANSPORT_SEND_SECONDS = 5.0
+
+
 class GroupStreamTransport:
     """The one place the turn path group-sends, carrying both renders.
 
     The v1 frame keeps its old group ``type`` (and thus its old consumer
     handler); the v2 frames ride under ``v2``. ``v2_pass`` marks a v1-only
     frame that a v2 socket should receive in its v1 shape (the contract's
-    pass-through rule).
+    pass-through rule). Every send is bounded by ``TRANSPORT_SEND_SECONDS``.
     """
 
     def __init__(self, layer, room_group: str) -> None:
@@ -445,9 +450,7 @@ class GroupStreamTransport:
             return
         payload["v2"] = self.v2
         payload["v2_pass"] = self.v2_pass
-        await self._layer.group_send(
-            self._room_group, {"type": message_type, **payload},
-        )
+        await self._group_send({"type": message_type, **payload})
 
     async def send_chunk(self, correlation_id, chunk_text, is_final):
         await self._send("ai_stream_chunk", {
@@ -479,8 +482,12 @@ class GroupStreamTransport:
     async def send_v2(self, frames: List[Dict]) -> None:
         if self._layer is None or not frames:
             return
-        await self._layer.group_send(
-            self._room_group, {"type": "stream_v2", "frames": frames},
+        await self._group_send({"type": "stream_v2", "frames": frames})
+
+    async def _group_send(self, message: Dict[str, Any]) -> None:
+        await asyncio.wait_for(
+            self._layer.group_send(self._room_group, message),
+            timeout=TRANSPORT_SEND_SECONDS,
         )
 
 

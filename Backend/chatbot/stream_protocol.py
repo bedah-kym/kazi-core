@@ -375,9 +375,9 @@ class V2Adapter:
             return []
         state = self._state(turn_id)
         kind = event.kind
-        if state["ended"] and kind not in ("started", "resumed"):
-            # Nothing renders under a turn's id after its terminal until a
-            # resume (set_turn) reopens it.
+        if state["ended"]:
+            # Nothing renders under a turn's id after its terminal, not even
+            # turn.resumed, until set_turn reopens it for a resume.
             return []
         if kind == "terminal":
             # A terminal for another turn must not re-point the adapter: later

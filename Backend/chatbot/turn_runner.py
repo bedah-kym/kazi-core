@@ -1194,6 +1194,16 @@ class TurnRunner:
                     unregister_live_turn(box["ref"].id)
                     _register_resumed_turn(ref.id)
                     box["ref"] = ref
+                    # Cleanup ends the resumed turn in this run, so its
+                    # terminal continues the turn's stored numbering, as an
+                    # ordinary resume does, never from 0.
+                    setter = getattr(box.get("sink"), "set_turn", None)
+                    if callable(setter):
+                        setter(
+                            ref.id,
+                            next_seq=int(getattr(ref, "stream_seq", 0) or 0) + 1,
+                            started=True,
+                        )
                 raise
             if ref is None:
                 raise PauseContinuationLost("paused")

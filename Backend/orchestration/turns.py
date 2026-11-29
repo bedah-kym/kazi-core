@@ -17,7 +17,7 @@ import logging
 import os
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, Optional
 
 from asgiref.sync import sync_to_async
@@ -342,27 +342,63 @@ def has_paused(room_id: Any, user_id: Any) -> bool:
     ).exists()
 
 
+def _sqlite_lacks_returning() -> bool:
+    if connection.vendor != "sqlite":
+        return False
+    import sqlite3
+
+    return sqlite3.sqlite_version_info < (3, 35, 0)
+
+
+def _db_param(value: Any) -> Any:
+    """Bind a datetime the way the ORM stores it (naive UTC on SQLite)."""
+    if isinstance(value, datetime):
+        return connection.ops.adapt_datetimefield_value(value)
+    return value
+
+
 def _update_queued_returning(
     where: str, params: list, *, state: str, reason: str,
 ) -> list:
-    """End queued rows in one statement and return exactly the rows changed.
+    """End queued rows in one statement; return ``(id, room_id)`` per row changed.
 
-    ``where`` is a constant SQL fragment, never client input. Using RETURNING
-    means a row claimed between a caller's read and this write is not counted,
-    so no false terminal is emitted, and it works on SQLite and Postgres.
+    ``where`` is a constant SQL fragment, never client input. Only the rows the
+    UPDATE itself changed are returned, so a row claimed between a caller's
+    read and this write is not counted and no false terminal is emitted.
+    RETURNING needs SQLite 3.35; older SQLite runs the same UPDATE and finds its
+    rows by the exact ``ended_at`` it wrote, inside one transaction that holds
+    the write lock, so no other writer can change rows in between.
     """
     table = Turn._meta.db_table
-    sql = (
+    ended_at = timezone.now()
+    bound = [_db_param(value) for value in (state, reason, ended_at, *params)]
+    update = (
         f"UPDATE {table} "  # nosec B608 - table name is model metadata
         "SET state=%s, end_reason=%s, version=version+1, ended_at=%s, "
         "owner_id=NULL, lease_expires_at=NULL "
-        f"WHERE state='queued' AND {where} RETURNING id"
+        f"WHERE state='queued' AND {where}"
     )
-    with connection.cursor() as cursor:
-        cursor.execute(sql, [state, reason, timezone.now(), *params])
-        return [
-            str(uuid.UUID(str(row[0]))) for row in cursor.fetchall()
-        ]
+    if not _sqlite_lacks_returning():
+        with connection.cursor() as cursor:
+            cursor.execute(update + " RETURNING id, room_id", bound)
+            rows = cursor.fetchall()
+    else:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(update, bound)
+            if cursor.rowcount == 0:
+                return []
+            # Scoped by the UPDATE's own fragment too: an earlier call for
+            # another key can have written the same state, reason and
+            # ended_at (the clock ticks in about 1 ms). Every fragment still
+            # holds for the changed rows: they keep room, user and created_at,
+            # and owner_id is now NULL.
+            cursor.execute(
+                f"SELECT id, room_id FROM {table} "  # nosec B608 - model metadata
+                f"WHERE state=%s AND end_reason=%s AND ended_at=%s AND {where}",
+                bound,
+            )
+            rows = cursor.fetchall()
+    return [(str(uuid.UUID(str(row[0]))), row[1]) for row in rows]
 
 
 def request_stop_for_key(room_id: Any, user_id: Any) -> StopResult:
@@ -431,11 +467,11 @@ def request_stop_for_key(room_id: Any, user_id: Any) -> StopResult:
                         pk=running.pk, state="committing",
                     ).exists()
 
-        cancelled_ids = _update_queued_returning(
+        cancelled_ids = [pk for pk, _room in _update_queued_returning(
             "room_id=%s AND user_id=%s",
             [room_id, user_id],
             state="cancelled", reason=USER_CANCEL,
-        )
+        )]
         cancelled = len(cancelled_ids)
     for turn_pk in cancelled_ids:
         # A queued turn never ran, so it has no frames to collide with: its
@@ -1222,11 +1258,11 @@ def expire_queued_for_key(
     """Expire one key's queued rows created before ``cutoff`` (one UPDATE)."""
     if room_id is None:
         return 0
-    expired_ids = _update_queued_returning(
+    expired_ids = [pk for pk, _room in _update_queued_returning(
         "room_id=%s AND user_id=%s AND created_at < %s",
         [room_id, user_id, cutoff],
         state="expired", reason=reason,
-    )
+    )]
     for turn_pk in expired_ids:
         from orchestration.stream_seq import broadcast_terminal, build_terminal_frame
 
@@ -1249,17 +1285,21 @@ def expire_all_queued_for_key(
     """
     if room_id is None:
         return 0
-    queued_ids = _update_queued_returning(
+    queued_ids = [pk for pk, _room in _update_queued_returning(
         "room_id=%s AND user_id=%s",
         [room_id, user_id],
         state="expired", reason=reason,
-    )
+    )]
     count = len(queued_ids)
     if count == 0:
         return 0
-    representative = get_turn(queued_ids[0])
-    if notify and representative is not None:
-        _save_reap_notice(representative, count)
+    try:
+        representative = get_turn(queued_ids[0])
+        if notify and representative is not None:
+            _save_reap_notice(representative, count)
+    except Exception as exc:
+        # The rows are already ended: their terminals go out regardless.
+        logger.warning("Queued-expiry notice not saved: %s", type(exc).__name__)
     for turn_pk in queued_ids:
         from orchestration.stream_seq import broadcast_terminal, build_terminal_frame
 
@@ -1397,9 +1437,14 @@ def reap_turn(
         return False
 
     cutoff = turn.lease_expires_at or timezone.now()
-    expired = expire_queued_for_key(
-        turn.room_id, turn.user_id, cutoff, reason="restart",
-    )
+    try:
+        expired = expire_queued_for_key(
+            turn.room_id, turn.user_id, cutoff, reason="restart",
+        )
+    except Exception as exc:
+        # This writer won the reap: its terminal must still go out below.
+        logger.warning("Queued expiry after a reap failed: %s", type(exc).__name__)
+        expired = 0
     record_event("turn_transition", {
         "turn_id": str(turn.pk),
         "from": turn.state,
@@ -1412,7 +1457,10 @@ def reap_turn(
     # A completed turn already gave the user its reply; a notice would be
     # false. It is still needed when queued messages were dropped.
     if target != "completed" or expired:
-        _save_reap_notice(turn, expired, completed=target == "completed")
+        try:
+            _save_reap_notice(turn, expired, completed=target == "completed")
+        except Exception as exc:
+            logger.warning("Reap notice not saved: %s", type(exc).__name__)
     if turn.room_id is not None:
         if target == "completed":
             emit_terminal(
@@ -1539,27 +1587,21 @@ def reap_boot_rows() -> Dict[str, int]:
         owner_id=None,
         lease_expires_at=None,
     )
-    restart_ids = _update_queued_returning(
+    restart_rows = _update_queued_returning(
         "room_id IS NOT NULL AND (owner_id IS NULL OR owner_id != %s)",
         [PROCESS_OWNER_ID],
         state="expired", reason="restart",
     )
-    expired = len(restart_ids)
-    if restart_ids:
-        # Only rows this UPDATE changed get a frame; fetch their rooms for the
-        # broadcast, outside the write.
-        rooms = {
-            str(pk): room_id
-            for pk, room_id in Turn.objects.filter(pk__in=restart_ids)
-            .values_list("pk", "room_id")
-        }
+    expired = len(restart_rows)
+    if restart_rows:
+        # Only rows this UPDATE changed get a frame, and the UPDATE returned
+        # their rooms, so no follow-up read can lose them.
         from orchestration.stream_seq import (
             broadcast_terminal,
             build_terminal_frame,
         )
 
-        for turn_pk in restart_ids:
-            room_id = rooms.get(str(turn_pk))
+        for turn_pk, room_id in restart_rows:
             if room_id is not None:
                 broadcast_terminal(
                     room_id,

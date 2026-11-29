@@ -10,6 +10,7 @@ import os
 import subprocess  # nosec B404 — test infra spawns fixed argv interpreters
 import sys
 import threading
+import time
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -560,7 +561,12 @@ class SchedulerThreadPathTests(SimpleTestCase):
         def stray_call_then_exit():
             other = threading.Thread(target=channels.db.close_old_connections)
             other.start()
-            other.join(timeout=5)
+            # Not join(): with get_ident patched, join's "current thread"
+            # check can resolve to the stray itself and raise. is_alive()
+            # makes no such check; wait on it with a bound.
+            deadline = time.monotonic() + 5
+            while other.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.01)
             self.assertFalse(other.is_alive())
 
         with patch.object(threading, "get_ident", return_value=1):

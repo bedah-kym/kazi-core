@@ -134,6 +134,19 @@ UNRECORDED_PAUSE_NOTICE = (
 DECLINED_ALREADY_ANSWERED_NOTICE = (
     "That approval had already ended, so nothing changed."
 )
+# How long the v2 text flush before a terminal may take; the terminal is
+# attempted either way.
+PRE_TERMINAL_FLUSH_SECONDS = 5.0
+# End reasons only the agent loop's own fail-closed writer records on a
+# ``failed`` row. That write belongs to this run, so the run sends its terminal.
+LOOP_FAIL_REASONS = frozenset({
+    "pause_not_recorded",
+    "approval_not_recorded",
+    "approval_not_confirmed",
+    "approval_state_lost",
+    "approval_no_held_call",
+    "approval_consume_failed",
+})
 
 
 def _quota_resume_blocked_note(exc: TokenQuotaExceeded) -> str:
@@ -394,6 +407,75 @@ async def _flush_buffered_text(sink, stream_state: Dict) -> None:
         stream_state["v2_tail_count"] = len(segments)
 
 
+def _is_loop_failure(row) -> bool:
+    """A ``failed`` row whose reason only the agent loop's writer records."""
+    return bool(
+        row is not None
+        and row.state == "failed"
+        and row.end_reason in LOOP_FAIL_REASONS
+    )
+
+
+async def _loop_failure_terminal(
+    turn_box: Dict, ref, stream_state: Dict, *, sink=None, room_id=None,
+    deadline: float,
+) -> bool:
+    """After a lost ending CAS, send the terminal the loop's own write owes.
+
+    The loop's fail-closed writer ends this run's turn and sends no frame. Any
+    ending this run then attempts loses to it, so the run sends that
+    ``turn.failed`` itself, once (``loop_failure_sent`` is shared with the
+    in-run check). Bounded by ``deadline``; a failed read sends nothing.
+    """
+    if turn_box.get("loop_failure_sent"):
+        return True
+    loop = asyncio.get_running_loop()
+    try:
+        row = await asyncio.wait_for(
+            aget_turn(ref.id), timeout=max(0.01, deadline - loop.time()),
+        )
+    except (asyncio.TimeoutError, Exception):
+        return False
+    if not _is_loop_failure(row):
+        return False
+    turn_box["loop_failure_sent"] = True
+    turn_box["settled"] = True
+    fields = {"reason_code": row.end_reason, "partial": bool(row.partial)}
+    try:
+        await asyncio.wait_for(
+            _flush_buffered_text(sink, stream_state),
+            timeout=max(0.01, deadline - loop.time()),
+        )
+    except asyncio.CancelledError:
+        logger.warning("Loop-failure flush cancelled; sending the terminal")
+    except (asyncio.TimeoutError, Exception):
+        logger.warning("Loop-failure flush failed; sending the terminal")
+    try:
+        if sink is not None:
+            await asyncio.wait_for(
+                sink.emit(TurnEvent(kind="terminal", data={
+                    "turn_id": ref.id,
+                    "frame": "turn.failed",
+                    "fields": fields,
+                })),
+                timeout=max(0.01, deadline - loop.time()),
+            )
+        elif room_id is not None:
+            from orchestration.stream_seq import emit_terminal
+
+            await asyncio.wait_for(
+                sync_to_async(emit_terminal)(
+                    ref.id, room_id, "turn.failed", **fields,
+                ),
+                timeout=max(0.01, deadline - loop.time()),
+            )
+    except asyncio.CancelledError:
+        raise
+    except (asyncio.TimeoutError, Exception):
+        logger.warning("Loop-failure terminal not sent within its bound")
+    return True
+
+
 async def _end_unexpected_turn(
     turn_box: Dict, stream_state: Dict, outcome: str, room_id=None, sink=None,
 ) -> bool:
@@ -471,6 +553,16 @@ async def _end_unexpected_turn(
         except Exception:
             logger.warning("Could not record the turn's unexpected ending.")
         if not moved:
+            # The loop's own failure write may be what this CAS lost to; then
+            # this run owes its terminal.
+            try:
+                lost_grace = float(shutdown_grace_seconds())
+            except Exception:
+                lost_grace = 20.0
+            await _loop_failure_terminal(
+                turn_box, ref, stream_state, sink=sink, room_id=room_id,
+                deadline=asyncio.get_running_loop().time() + lost_grace,
+            )
             # The row already ended (or the write was lost). A notice linked
             # here would make a terminal Turn look answered; save none. Another
             # writer's terminal is final, so render nothing more under it.
@@ -612,6 +704,11 @@ async def _end_unexpected_turn(
                     logger.warning(
                         "Shutdown terminal frame not sent within the grace",
                     )
+        else:
+            await _loop_failure_terminal(
+                turn_box, ref, stream_state, sink=sink, room_id=room_id,
+                deadline=deadline,
+            )
     return False
 
 
@@ -1325,6 +1422,8 @@ class OrchestrationCoordinator:
                         if to_state in ("cancelled", "expired"):
                             _mark_sink_ended(ref.id)
                         return True
+                if to_state in TERMINAL_STATES and await _send_loop_failure(ref):
+                    return False
                 # The write was lost: another writer owns or ended this row, so
                 # this process must stop renewing it and renders nothing more.
                 if to_state in TERMINAL_STATES or to_state == "paused":
@@ -1337,6 +1436,37 @@ class OrchestrationCoordinator:
             if to_state in TERMINAL_STATES or to_state == "paused":
                 turn_box["settled"] = True
                 unregister_live_turn(ref.id)
+            return True
+
+        async def _send_loop_failure(ref: TurnRef) -> bool:
+            """Send the terminal for a failure the agent loop itself wrote.
+
+            The loop's fail-closed writer (``_fail_turn_now``) ends this run's
+            own turn but sends no frame, so the coordinator's later CAS loses
+            to it. Only that writer records these reasons on a ``failed`` row,
+            so the win is taken as this run's and its terminal is sent once.
+            ``_fail_turn_now`` is not fenced by version (agent_loop.py), so a
+            stale loop in another process could in theory fail a row this
+            process resumed; that cross-process window is a listed gap.
+            Any other ending is another writer's, and its terminal is theirs.
+            """
+            if turn_box.get("loop_failure_sent"):
+                return True
+            try:
+                current = await aget_turn(ref.id)
+            except Exception:
+                return False
+            if not _is_loop_failure(current):
+                return False
+            turn_box["loop_failure_sent"] = True
+            turn_box["ref"] = ref_from_turn(current)
+            turn_box["settled"] = True
+            unregister_live_turn(ref.id)
+            await flush_text_buffer()
+            await _emit_terminal(
+                "turn.failed", reason_code=current.end_reason,
+                partial=bool(current.partial),
+            )
             return True
 
         async def _add_stopped_reply_line() -> None:
@@ -1755,13 +1885,17 @@ class OrchestrationCoordinator:
             emit_v2 = getattr(sink, "emit_v2_only", None)
             try:
                 if callable(emit_v2):
-                    await emit_v2(TurnEvent(
+                    # A stalled send must not hold back the terminal that
+                    # follows: the flush gets a short budget of its own.
+                    await asyncio.wait_for(emit_v2(TurnEvent(
                         kind=flush_kind,
                         text=joined_text,
                         is_final=False,
                         channel=flush_channel,
                         segments=new_segments,
-                    ))
+                    )), timeout=PRE_TERMINAL_FLUSH_SECONDS)
+            except asyncio.TimeoutError:
+                logger.warning("Buffered text not flushed before the terminal")
             finally:
                 stream_state["v2_tail_count"] = len(segments)
 

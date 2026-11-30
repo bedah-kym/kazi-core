@@ -1,7 +1,7 @@
 {
  "pr": 328,
  "branch": "feat/stream-v2-won-endings",
- "anchored_at": "74c45ba",
+ "anchored_at": "3007dc7",
  "note": "The lead owns this file. DeepSeek may add entries for new items; never edit or remove one. A broken anchor means the code moved: re-anchor it to the same behaviour. r5 (lead): L23 mutation strengthened (cutting the 0.05 s grace to 0 survived on Windows' 15 ms timer tick; removing the grace is caught). L21 re-anchored to the stop-line guard, the only one its test reaches; L21b (flush) and L21c (cleanup) added, tests to be written in round 5.",
  "suites": [
   "chatbot.test_stream_won_endings",

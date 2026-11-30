@@ -11,7 +11,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Optional
 
-from asgiref.sync import async_to_sync
 from django.db import transaction
 from django.db.models import F
 
@@ -113,20 +112,20 @@ def broadcast_terminal(room_id: Any, frame: Dict[str, Any]) -> bool:
         return False
     from channels.layers import get_channel_layer
 
+    from chatbot.stream_protocol import send_group_sync
+
     layer = get_channel_layer()
     if layer is None:
         return False
-    try:
-        async_to_sync(layer.group_send)(
-            f"chat_{room_id}",
-            {"type": "stream_v2", "frame": frame},
-        )
-    except Exception as exc:  # noqa: BLE001 - delivery is best effort
-        logger.warning(
-            "v2 terminal frame not delivered: %s", type(exc).__name__,
-        )
-        return False
-    return True
+    return send_group_sync(
+        layer,
+        f"chat_{room_id}",
+        {"type": "stream_v2", "frame": frame},
+        kind=str(frame.get("type") or ""),
+        room_id=room_id,
+        turn_id=str(frame.get("turn_id") or ""),
+        is_final=True,
+    )
 
 
 def emit_terminal(

@@ -1540,7 +1540,12 @@ class StreamEndingFramesTests(TransactionTestCase):
                 message.get("type") == "ai_stream_chunk"
                 and message.get("is_final")
             ):
-                raise asyncio.CancelledError()
+                # A real shutdown: the turn's task is cancelled while this
+                # send is in flight, and the cancel is delivered inside it.
+                for task in list(self.runner._tasks):
+                    task.cancel()
+                await asyncio.sleep(10)
+                raise AssertionError("the shutdown cancel never arrived")
             return await real_group_send(channel, message)
 
         self.llm.queue(_response([_text("Hi there.")]))
@@ -1549,9 +1554,6 @@ class StreamEndingFramesTests(TransactionTestCase):
             comm = await self._connect()
             with patch.object(
                 layer, "group_send", new=cancelling_group_send,
-            ), patch(
-                "orchestration.coordinator._send_task_is_cancelling",
-                return_value=True,
             ):
                 await self._send(comm, "@kazi hello")
                 self.assertTrue(await self._wait_for(

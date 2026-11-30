@@ -49,7 +49,13 @@ from .kazi_messages import (
     persist_kazi_message,
 )
 from .models import Chatroom, Message
-from .stream_protocol import GroupStreamTransport, TurnEvent, build_stream_sink
+from .stream_protocol import (
+    TRANSPORT_SEND_SECONDS,
+    GroupStreamTransport,
+    TurnEvent,
+    build_stream_sink,
+    send_through_cancel,
+)
 from .transcript import build_history_messages, has_several_speakers, strip_wake_word
 
 logger = logging.getLogger(__name__)
@@ -601,6 +607,7 @@ class TurnRunner:
         self._shutdown_turns: Dict[str, tuple] = {}
         self._shutdown_deadline: Optional[float] = None
         self._stopping = False
+        self._stopped = False
 
     def _remaining_timeout(self, fallback: Optional[float] = None) -> float:
         """Seconds left in the one shutdown deadline, or the setting outside it."""
@@ -849,6 +856,7 @@ class TurnRunner:
                 logger.exception(
                     "Could not expire the queue left by this shutdown",
                 )
+        self._stopped = True
 
     async def _key_has_active(self, room_id: Any, user_id: Any) -> bool:
         """Whether a turn is still active for the key; fail closed on any doubt."""
@@ -956,6 +964,27 @@ class TurnRunner:
             unregister_live_turn(box["ref"].id)
             if task is not None:
                 self._active.pop(task, None)
+            await self._schedule_summary(box)
+
+    async def _schedule_summary(self, box: Dict[str, Any]) -> None:
+        """Refresh the room summary after this turn's ending has gone out.
+
+        It must never delay a recovery ending, so it runs here, not in
+        ``_execute``.
+        """
+        summary = box.get("summary")
+        if not summary:
+            return
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            return
+        room_id, message_id = summary
+        try:
+            from .context_summary import schedule_context_summary
+
+            await sync_to_async(schedule_context_summary)(room_id, message_id)
+        except Exception as exc:
+            logger.warning("Context summary refresh skipped: %s", exc)
 
     async def _end_still_running(
         self, ref: TurnRef, *, end_reason: str = "error",
@@ -1024,12 +1053,31 @@ class TurnRunner:
             result = await asyncio.wait_for(asyncio.shield(write), timeout=timeout)
         except asyncio.TimeoutError:
             logger.warning("Turn ending write timed out; the reaper will end it")
+            self._send_terminal_if_write_lands_later(
+                write, ref, frame_type, fields, sink=sink, room_id=room_id,
+            )
             return False
         except asyncio.CancelledError:
             landed = None
             try:
-                landed = await asyncio.wait_for(write, timeout=timeout)
-            except (Exception, asyncio.TimeoutError):
+                landed = await asyncio.wait_for(
+                    asyncio.shield(write), timeout=timeout,
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "Turn ending write after cancellation timed out",
+                )
+                self._send_terminal_if_write_lands_later(
+                    write, ref, frame_type, fields,
+                    sink=sink, room_id=room_id,
+                )
+            except asyncio.CancelledError:
+                self._send_terminal_if_write_lands_later(
+                    write, ref, frame_type, fields,
+                    sink=sink, room_id=room_id,
+                )
+                raise
+            except Exception:
                 logger.warning("Turn ending write after cancellation failed")
             # A write that landed despite the cancel still owes the one
             # terminal: the row is ended, so nobody else can send it.
@@ -1053,17 +1101,70 @@ class TurnRunner:
         )
         return True
 
+    def _send_terminal_if_write_lands_later(
+        self, write, ref: TurnRef, frame_type: str, fields: Dict[str, Any],
+        *, sink=None, room_id=None,
+    ) -> None:
+        """An ending write that lands after its timeout still owes a terminal.
+
+        The caller already returned ``False`` because the shielded write timed
+        out. If that same write really lands, the row is ended and the reaper
+        will not touch it, so nothing else could send the frame. A write that
+        loses or never lands sends none.
+        """
+        def _after(task: "asyncio.Future") -> None:
+            if task.cancelled():
+                return
+            try:
+                landed = bool(task.result())
+            except Exception:  # noqa: BLE001 - a failed write sends nothing
+                return
+            if not landed:
+                _mark_sink_turn_ended(sink, ref.id)
+                return
+            if self._stopped:
+                logger.warning(
+                    "Late ending write landed after shutdown; terminal not sent",
+                )
+                return
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:  # pragma: no cover - loop already closed
+                return
+            if self._stopping:
+                bound = {"deadline": self._shutdown_deadline}
+            else:
+                bound = {"timeout": TRANSPORT_SEND_SECONDS}
+            sending = loop.create_task(self._send_ending_terminal(
+                ref, frame_type, fields, sink=sink, room_id=room_id, **bound,
+            ))
+            self._ending_tasks.add(sending)
+            sending.add_done_callback(self._ending_tasks.discard)
+
+        write.add_done_callback(_after)
+
     async def _send_ending_terminal(
         self, ref: TurnRef, frame_type: str, fields: Dict[str, Any], *,
-        sink=None, room_id=None,
+        sink=None, room_id=None, timeout: Optional[float] = None,
+        deadline: Optional[float] = None,
     ) -> None:
         # A shutdown ending must stay inside its grace: a hung group_send is
         # given only the time that is left, never the right to extend shutdown.
         # The ending already committed, so a cancel mid-send must not drop its
         # one terminal: the send keeps that same bound to finish.
-        from orchestration.coordinator import send_through_cancel
-
-        emit_timeout = max(0.01, self._remaining_timeout())
+        if deadline is not None:
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                logger.warning(
+                    "Late ending write landed past the shutdown grace; "
+                    "terminal not sent",
+                )
+                return
+            emit_timeout = min(TRANSPORT_SEND_SECONDS, max(0.01, remaining))
+        elif timeout is not None:
+            emit_timeout = max(0.01, timeout)
+        else:
+            emit_timeout = max(0.01, self._remaining_timeout())
         try:
             if sink is not None:
                 send = sink.emit(TurnEvent(kind="terminal", data={
@@ -1277,17 +1378,14 @@ class TurnRunner:
                 },
             ))
             await self._maybe_voice(ai_message, turn.user_id)
-            try:
-                from .context_summary import schedule_context_summary
-
-                await sync_to_async(schedule_context_summary)(
-                    room.id, ai_message.id,
-                )
-            except Exception as exc:
-                logger.warning("Context summary refresh skipped: %s", exc)
+            # The summary refresh runs after this turn's ending, in
+            # _run_claimed, so a recovery ending never waits on it.
+            box["summary"] = (room.id, ai_message.id)
 
         if result.turn_state == "committing":
-            won = await coordinator.finalize_turn(result, reply_saved=reply_saved)
+            won = await coordinator.finalize_turn(
+                result, reply_saved=reply_saved,
+            )
             if won:
                 # The finalize committed: a shutdown cancel during this send
                 # must not drop the one terminal, since the row is now ended.
@@ -1298,7 +1396,9 @@ class TurnRunner:
                 if reply_saved:
                     await self._send_ending_terminal(
                         ended, "turn.completed", {
-                            "final_message_id": getattr(ai_message, "id", None),
+                            "final_message_id": getattr(
+                                ai_message, "id", None,
+                            ),
                             "final_text": result.full_response,
                             "end_reason": "finished",
                         }, sink=sink,

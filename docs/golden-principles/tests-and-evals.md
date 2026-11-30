@@ -88,9 +88,10 @@ each review read only the round's delta.
   before calling the round done. Paste both outputs in the PR. A mutation from an earlier round that
   now survives is a regression, whatever the new tests say.
 - DON'T change an entry's `rule` or `test`, and never remove an entry, to get the gate green. You may
-  add entries. The one allowed edit: when the code an entry covers has moved, re-anchor its `mutation`
-  to the same behaviour (a broken anchor fails the gate on purpose). Retire an entry only when its
-  behaviour is removed on purpose, with the maintainer's OK quoted in the PR.
+  add entries. The allowed edits are both to the `mutation`: re-anchor it to the same behaviour when
+  the code has moved (a broken anchor fails the gate on purpose), or make it stronger when it survives
+  against a sound test. Retire an entry only when its behaviour is removed on purpose, with the
+  maintainer's OK quoted in the PR.
 - DON'T rewrite code that an existing entry covers unless the finding you are fixing needs it. When
   you must, say which entries you re-proved.
 - DO run `python scripts/gate.py --touching origin/main` before opening any PR, so earlier PRs'

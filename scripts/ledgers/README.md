@@ -34,16 +34,24 @@ an earlier one. The rules and the incident behind them are in
 - `mutation`: `old` must occur exactly once in `Backend/<file>` (LF; a CRLF checkout is handled). With
   `new` in place, `test` must FAIL. The gate restores the file byte for byte afterwards.
 - `suites`: the touched modules, run once with `--parallel 2`.
+- No commit hash goes in the ledger: a commit cannot name itself, so recording one only adds
+  commits. The gate output pasted in the PR names the head it ran on.
 
 ## Rules
 - Name it `<pr>-<slug>.json`. The PR's author creates it at the first review round.
 - Add an entry in the same commit as the fix it proves.
 - Never change an entry's `rule` or `test`, and never remove an entry, to get the gate green. The one
-  allowed edit: when code moves and an anchor breaks, re-anchor the `mutation` to the same behaviour.
+  allowed edits are both to the `mutation`, never the test: re-anchor it when code moves and the anchor
+  breaks, or make it stronger when it survives against a sound test.
   Retire an entry only when its behaviour is removed on purpose, with the maintainer's OK quoted in
   the PR.
 - A mutation must make its test fail (an assertion or an exception in the code under test). One that
   only breaks an import or the syntax is reported as broken, not caught.
+- Use the strongest one-line break: remove the guard (`if guard:` to `if False:`), don't nudge a
+  constant. (#328: cutting a 0.05 s grace to 0 survived on Windows' 15 ms timer tick. Removing the
+  grace was caught.)
+- When the same guard appears in several places, give each one its own entry and test. (#328: one
+  test covered a cancel guard repeated at three stages, and it reached only one of them.)
 - Ledgers stay after merge: `python scripts/gate.py --touching origin/main` runs every ledger whose
   files a later branch changes.
 - Run the gate in a checkout with no env file: it refuses otherwise.

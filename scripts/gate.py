@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess  # nosec B404 - list argv only, no shell
 import sys
 from pathlib import Path
@@ -46,6 +47,8 @@ TEST_ENV = {
     "DJANGO_ALLOWED_HOSTS": "localhost,127.0.0.1",
     "ENCRYPTION_KEY": "I2m1pOTNatH-LkRdlnWXZXqZ9-8oQRm-JCwpwshx6dc=",
     "PYTHONIOENCODING": "utf-8",
+    # A cached .pyc is trusted on size and mtime alone, so one mutation's bytecode could serve the next.
+    "PYTHONDONTWRITEBYTECODE": "1",
 }
 # A mutation that only stops the code loading proves nothing about behaviour.
 BROKEN = re.compile(
@@ -79,17 +82,42 @@ def run_tests(backend, labels, extra=(), timeout=None):
     must fail, never hang (docs/golden-principles/tests-and-evals.md).
     """
     timeout = timeout or RUN_TIMEOUT_SECONDS
+    argv = [sys.executable, "manage.py", "test", "--noinput", *extra, *labels]
     try:
-        proc = subprocess.run(  # nosec B603 - list argv, no shell
-            [sys.executable, "manage.py", "test", "--noinput", *extra, *labels],
-            cwd=str(backend), env=test_env(), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout,
-        )
+        returncode, out = run_bounded(argv, str(backend), test_env(), timeout)
     except subprocess.TimeoutExpired:
         return "hung", f"killed after {timeout:.0f}s", ""
-    out = proc.stdout + proc.stderr
     tail = [ln for ln in out.splitlines() if ln.startswith(("Ran ", "OK", "FAILED", "NO TESTS"))]
-    return parse_result(proc.returncode, out), " / ".join(tail[-2:]), out
+    return parse_result(returncode, out), " / ".join(tail[-2:]), out
+
+
+def kill_tree(proc):
+    """Stop a run and every process it started (parallel test workers hold database connections)."""
+    if os.name == "nt":
+        subprocess.run(  # nosec B603 B607 - fixed argv; taskkill is a Windows system tool
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+        )
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.kill()
+
+
+def run_bounded(argv, cwd, env, timeout):
+    """Run ``argv``; return (returncode, combined output). On timeout, kill its whole tree and re-raise."""
+    proc = subprocess.Popen(  # nosec B603 - list argv, no shell
+        argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        encoding="utf-8", errors="replace", start_new_session=os.name != "nt",
+    )
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        proc.communicate()
+        raise
+    return proc.returncode, out
 
 
 def first_failure(out):
@@ -118,7 +146,10 @@ def apply_mutation(backend, mutation):
     is written beside the file first, so a killed run can be undone by ``restore_leftovers``.
     """
     path = Path(backend) / mutation["file"].replace("\\", "/")
-    raw = path.read_bytes()
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"cannot read {mutation['file']}: {exc}") from exc
     text = raw.decode("utf-8")
     old, new = mutation["old"], mutation["new"]
     if old == new:
@@ -130,7 +161,13 @@ def apply_mutation(backend, mutation):
         raise ValueError(f"anchor found {count} times in {mutation['file']}")
     backup = path.with_name(path.name + BACKUP_SUFFIX)
     backup.write_bytes(raw)
-    path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+    try:
+        path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+    except OSError:
+        # A failed restore propagates and stops the gate, leaving the backup for restore_leftovers.
+        path.write_bytes(raw)
+        backup.unlink(missing_ok=True)
+        raise
     return path, raw, backup
 
 
@@ -141,8 +178,10 @@ def check_mutation(backend, entry, runner=run_tests):
         return "no mutation recorded"
     try:
         path, raw, backup = apply_mutation(backend, mutation)
-    except (ValueError, OSError) as exc:
+    except ValueError as exc:
         return f"broken anchor: {exc}"
+    except OSError as exc:
+        return f"could not write the mutation: {exc}"
     try:
         kind, _, _ = runner(backend, [entry["test"]])
     finally:
@@ -180,7 +219,8 @@ def changed_files(ref):
             ["git", *args], cwd=str(REPO), capture_output=True, text=True, check=True,
         ).stdout
     base = git("merge-base", ref, "HEAD").strip()
-    tracked = git("diff", "--name-only", base).splitlines()
+    # --no-renames lists a renamed file under its old path too, which is the one ledgers name.
+    tracked = git("diff", "--name-only", "--no-renames", base).splitlines()
     untracked = git("ls-files", "--others", "--exclude-standard").splitlines()
     return tracked + untracked
 
@@ -249,7 +289,8 @@ def gate(ledgers, backend, *, mutations=True, suites=True, only=None, runner=run
     return failures
 
 
-def lint(log=print):
+def lint(root=REPO, log=print):
+    """CI's blocking lint, run in ``root``: the checkout whose Backend the gate tested."""
     failures = []
     flake = ["--count", "--select=E,W,F", "--ignore=E501,E402,W503",
              "--max-line-length=127", "--max-complexity=10"]
@@ -261,7 +302,7 @@ def lint(log=print):
     ]
     for name, argv in checks:
         proc = subprocess.run(  # nosec B603 - list argv, no shell
-            argv, cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace",
+            argv, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         log(f"[{name}] {'PASS' if proc.returncode == 0 else 'FAIL'}")
         if proc.returncode != 0:
@@ -300,7 +341,7 @@ def main(argv=None):
         mutations=not args.no_mutations, suites=not args.no_suites, only=only,
     )
     if not args.no_lint and "env file present" not in failures:
-        failures += lint()
+        failures += lint(Path(args.backend).resolve().parent)
     print("GATE:", "PASS" if not failures else "FAIL -> " + ", ".join(failures))
     return 1 if failures else 0
 

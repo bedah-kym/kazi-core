@@ -4,8 +4,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import shutil
+import subprocess  # nosec B404 - list argv only, no shell
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -115,6 +117,34 @@ class GateTests(unittest.TestCase):
         kind, tail, _ = G.run_tests(str(self.backend), ["pkg.tests"], timeout=0.5)
         self.assertEqual((kind, tail), ("hung", "killed after 0s"))
 
+    def test_a_hung_run_also_stops_the_workers_it_started(self):
+        beat = self.backend / "beat.txt"
+        worker = "import time\nwhile True:\n    open(r'%s', 'a').write('x')\n    time.sleep(0.05)\n" % beat
+        (self.backend / "worker.py").write_text(worker)
+        (self.backend / "manage.py").write_text(
+            "import subprocess, sys, time\n"
+            "subprocess.Popen([sys.executable, 'worker.py'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            "time.sleep(30)\n")
+        kind, _, _ = G.run_tests(str(self.backend), ["pkg.tests"], timeout=3)
+        self.assertEqual(kind, "hung")
+        self.assertTrue(beat.exists(), "the worker never started, so this proves nothing")
+        size = beat.stat().st_size
+        time.sleep(0.5)  # the worker beats every 0.05s; half a second of silence means it is gone
+        self.assertEqual(beat.stat().st_size, size, "a test worker outlived the hung run")
+
+    def test_a_mutation_that_cannot_be_written_is_undone_and_reported(self):
+        real_write = Path.write_bytes
+
+        def failing_once(path, data):
+            if path == self.target and b"timeout=None" in data:
+                raise OSError("disk full")
+            return real_write(path, data)
+
+        with patch.object(Path, "write_bytes", failing_once):
+            failures, _ = self._gate([_entry()], self.real_runner)
+        self.assertEqual(failures, ["L1 could not write the mutation: disk full"])
+        self.assert_pristine()
+
     def test_a_mutation_whose_test_hangs_fails_the_gate(self):
         def hanging(backend, labels, extra=()):
             intact = b"timeout=5" in self.target.read_bytes()
@@ -195,6 +225,16 @@ class GateTests(unittest.TestCase):
     def test_main_without_any_ledger_fails(self):
         self.assertEqual(G.main(["--no-lint"]), 1)
 
+    def test_lint_runs_in_the_checkout_whose_backend_was_tested(self):
+        ledger = self.backend.parent / "l.json"
+        ledger.write_text(json.dumps({"entries": [_entry()]}), encoding="utf-8")
+        with patch.object(G, "gate", return_value=[]), patch.object(G.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = run.return_value.stderr = ""
+            self.assertEqual(G.main([str(ledger), "--backend", str(self.backend)]), 0)
+        cwds = {Path(c.kwargs["cwd"]).resolve() for c in run.call_args_list}
+        self.assertEqual(cwds, {self.backend.parent.resolve()})
+
 
 class ParseResultTests(unittest.TestCase):
     def test_a_passing_run(self):
@@ -237,6 +277,31 @@ class EnvTests(unittest.TestCase):
         for key in ("ANTHROPIC_API_KEY", "DATABASE_URL", "SHELL_EXEC_TOKEN", "REDIS_URL"):
             self.assertNotIn(key, env)
         self.assertEqual(env["DJANGO_DEBUG"], "true")
+
+    def test_test_runs_write_no_bytecode(self):
+        self.assertEqual(G.test_env().get("PYTHONDONTWRITEBYTECODE"), "1")
+
+
+class ChangedFilesTests(unittest.TestCase):
+    def test_a_renamed_file_is_listed_under_its_old_path_too(self):
+        repo = Path(tempfile.mkdtemp(prefix="gate-git-"))
+        self.addCleanup(shutil.rmtree, repo, True)
+
+        def git(*args):
+            argv = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args]
+            subprocess.run(argv, cwd=repo, check=True, capture_output=True)  # nosec B603 B607 - fixed git argv
+        git("init", "-q", "-b", "main")
+        (repo / "Backend").mkdir()
+        (repo / "Backend" / "old.py").write_text("x = 1\n" * 50)
+        git("add", ".")
+        git("commit", "-q", "-m", "base")
+        git("checkout", "-q", "-b", "feature")
+        git("mv", "Backend/old.py", "Backend/new.py")
+        git("commit", "-q", "-m", "rename")
+        with patch.object(G, "REPO", repo):
+            changed = set(G.changed_files("main"))
+        self.assertIn("Backend/old.py", changed)
+        self.assertIn("Backend/new.py", changed)
 
 
 if __name__ == "__main__":

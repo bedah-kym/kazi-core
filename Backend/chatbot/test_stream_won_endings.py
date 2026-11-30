@@ -1580,7 +1580,7 @@ class WonEndingTests(StreamV2TestCase):
             layer = _CancelTerminalOnceLayer(get_channel_layer())
             with patch(
                 "chatbot.turn_runner.get_channel_layer", return_value=layer,
-            ):
+            ), patch("orchestration.telemetry.record_event") as record:
                 await self._send(comm, "@kazi first")
                 await self._send(comm, "@kazi second")
                 both_ended = await self._wait_for(
@@ -1591,11 +1591,18 @@ class WonEndingTests(StreamV2TestCase):
                 )
                 await self.runner.drain(timeout=20)
                 await self._drain(comm)
-            return both_ended, layer.raised
+            failed = [
+                call.args[1] for call in record.call_args_list
+                if call.args and call.args[0] == "stream_send_failed"
+            ]
+            return both_ended, layer.raised, failed
 
-        both_ended, raised = self._run(scenario())
+        both_ended, raised, failed = self._run(scenario())
         turns = list(Turn.objects.order_by("created_at"))
         self.assertTrue(raised, "the layer never raised on the terminal")
+        self.assertEqual(
+            [entry["error_class"] for entry in failed], ["CancelledError"], failed,
+        )
         self.assertTrue(both_ended, [(t.state, t.end_reason) for t in turns])
         self.assertEqual(
             [t.state for t in turns], ["completed", "completed"],

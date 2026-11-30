@@ -434,6 +434,17 @@
     "old": "                landed = await asyncio.wait_for(\n                    asyncio.shield(write), timeout=timeout,",
     "new": "                landed = await asyncio.wait_for(\n                    asyncio.shield(write), timeout=None,"
    }
+  },
+  {
+   "id": "L31",
+   "since": "r6",
+   "rule": "A layer-raised CancelledError on a send is recorded as one stream_send_failed, not dropped silently.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_on_the_terminal_does_not_end_the_turn_as_shutdown",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "        _record_send_failed(\n            kind or str(message.get(\"type\") or \"\"), exc,\n            turn_id=turn_id or str(message.get(\"turn_id\") or \"\"),\n            room_id=room_id, user_id=user_id, is_final=is_final,\n        )\n        return False\n    except Exception as exc:",
+    "new": "        return False\n    except Exception as exc:"
+   }
   }
  ]
 }

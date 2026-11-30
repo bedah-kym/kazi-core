@@ -21,12 +21,16 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 
 from orchestration.contracts import build_step_event
 from orchestration.stream_seq import clear_run_seq, set_run_seq
 
 logger = logging.getLogger(__name__)
+
+# Detached terminal sends are kept strongly referenced until they finish, so a
+# send that outlived its handler cannot be garbage-collected mid-flight.
+_DETACHED_SENDS: set = set()
 
 SendChunk = Callable[[str, str, bool], Awaitable[None]]
 SendStepEvent = Callable[[str, dict], Awaitable[None]]
@@ -147,8 +151,8 @@ class V1Adapter:
             previous = segment.channel
         return "".join(pieces), previous, tail
 
-    async def _progress(self, phase: str, state: str, message: str) -> None:
-        await self._send_step_event(
+    async def _progress(self, phase: str, state: str, message: str) -> Any:
+        return await self._send_step_event(
             self.correlation_id,
             build_step_event(
                 step_id=self._step_id,
@@ -158,38 +162,54 @@ class V1Adapter:
             ),
         )
 
-    async def emit(self, event: TurnEvent) -> bool:
+    async def emit(self, event: TurnEvent) -> Optional[bool]:
+        """Render one event as v1.
+
+        ``True`` means a frame was rendered and sent, ``False`` means it was
+        rendered but the send failed, and ``None`` means v1 does not render
+        this kind at all. The text boundary state advances only on ``True``, so
+        a dropped chunk never shapes the next separator.
+        """
         kind = event.kind
         if kind in ("text", "harness"):
             text, channel, tail = self._render_text(event)
-            await self._send_chunk(self.correlation_id, text, event.is_final)
-            self._last_text_channel = channel
-            self._last_text_tail_newlines = tail
-            return True
+            sent = await self._send_chunk(
+                self.correlation_id, text, event.is_final,
+            )
+            if sent is not False:
+                self._last_text_channel = channel
+                self._last_text_tail_newlines = tail
+            return sent is not False
         if kind == "progress":
-            await self._progress(event.phase, event.state, event.message)
-            return True
+            sent = await self._progress(
+                event.phase, event.state, event.message,
+            )
+            return sent is not False
         if kind == "tool_start":
             tool = (event.name or "action").replace("_", " ")
-            await self._progress("executing", "started", f"Running {tool}\u2026")
-            return True
+            sent = await self._progress(
+                "executing", "started", f"Running {tool}\u2026",
+            )
+            return sent is not False
         if kind == "tool_result":
             tool = (event.name or "action").replace("_", " ")
             label = f"{tool}: {event.status}"
             if event.not_run:
-                await self._progress(
+                sent = await self._progress(
                     "executing", "skipped", f"{label} (not run)",
                 )
             else:
-                await self._progress("executing", "completed", label)
-            return True
+                sent = await self._progress(
+                    "executing", "completed", label,
+                )
+            return sent is not False
         if kind == "saved":
-            await self._send_saved(event)
-            return True
+            sent = await self._send_saved(event)
+            return sent is not False
         # tool_dispatch, confirmation, done and anything newer are facts the
         # v1 stream does not render. Dropping them here is what keeps the v1
         # frames in their old order.
-        return False
+        return None
 
 
 class V2Adapter:
@@ -430,6 +450,198 @@ class V2Adapter:
 TRANSPORT_SEND_SECONDS = 5.0
 
 
+def _record_send_failed(
+    kind: str, exc: BaseException, *, turn_id: str = "",
+    room_id: Any = None, user_id: Any = None, is_final: bool = False,
+) -> None:
+    logger.warning("Stream send failed: %s", exc.__class__.__name__)
+    try:
+        from orchestration.telemetry import record_event
+
+        record_event("stream_send_failed", {
+            "kind": kind,
+            "turn_id": turn_id,
+            "room_id": room_id,
+            "user_id": user_id,
+            "error_class": exc.__class__.__name__,
+            "is_final": bool(is_final),
+        })
+    except Exception:  # pragma: no cover - telemetry is best effort
+        pass
+
+
+async def send_group(
+    layer: Any, group: str, message: Dict[str, Any], *,
+    kind: str = "", room_id: Any = None, user_id: Any = None,
+    turn_id: str = "", is_final: bool = False,
+) -> bool:
+    """The one bounded, fail-soft group send on the turn path.
+
+    A send that outlasts :data:`TRANSPORT_SEND_SECONDS` is dropped and counted;
+    it never raises into a turn. A real cancel of this task propagates so a
+    shutdown can stop the stream. A ``CancelledError`` the layer raises while
+    nothing cancelled this task is a failed send, counted like any other.
+    """
+    if layer is None:
+        return False
+    try:
+        await asyncio.wait_for(
+            layer.group_send(group, message),
+            timeout=TRANSPORT_SEND_SECONDS,
+        )
+        return True
+    except asyncio.CancelledError as exc:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            raise
+        _record_send_failed(
+            kind or str(message.get("type") or ""), exc,
+            turn_id=turn_id or str(message.get("turn_id") or ""),
+            room_id=room_id, user_id=user_id, is_final=is_final,
+        )
+        return False
+    except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
+        _record_send_failed(
+            kind or str(message.get("type") or ""), exc,
+            turn_id=turn_id or str(message.get("turn_id") or ""),
+            room_id=room_id, user_id=user_id, is_final=is_final,
+        )
+        return False
+
+
+def send_group_sync(
+    layer: Any, group: str, message: Dict[str, Any], *,
+    kind: str = "", room_id: Any = None, user_id: Any = None,
+    turn_id: str = "", is_final: bool = False,
+) -> bool:
+    """The sync form of :func:`send_group`, for Celery and thread callers."""
+    if layer is None:
+        return False
+    try:
+        return bool(async_to_sync(send_group)(
+            layer, group, message,
+            kind=kind, room_id=room_id, user_id=user_id,
+            turn_id=turn_id, is_final=is_final,
+        ))
+    except Exception as exc:  # noqa: BLE001 - delivery is best effort
+        _record_send_failed(
+            kind or str(message.get("type") or ""), exc,
+            turn_id=turn_id or str(message.get("turn_id") or ""),
+            room_id=room_id, user_id=user_id, is_final=is_final,
+        )
+        return False
+
+
+def won_terminal_timeout() -> float:
+    """The one bound an out-of-run won terminal gets after a shutdown cancel."""
+    from orchestration.turn_leases import shutdown_grace_seconds
+
+    try:
+        grace = float(shutdown_grace_seconds())
+    except Exception:  # pragma: no cover - fail to a small safe bound
+        grace = 5.0
+    return min(5.0, max(0.01, grace))
+
+
+async def send_through_cancel(send: Awaitable[Any], timeout: float) -> Any:
+    """Await one won terminal send for at most ``timeout``, then detach it.
+
+    A send that finishes in time is delivered. If the caller is cancelled, the
+    send gets only what is left of the same budget; a send still pending after
+    it is left with the result callback, and the cancel goes on. A send that
+    merely outlasts the budget (no caller cancel) is also detached and logged.
+    """
+    task = asyncio.ensure_future(send)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(0.01, timeout)
+    cancelled = False
+    try:
+        _, pending = await asyncio.wait(
+            {task}, timeout=max(0.0, deadline - loop.time()),
+        )
+    except asyncio.CancelledError:
+        cancelled = True
+        _, pending = set(), {task}
+        try:
+            _, pending = await asyncio.wait(
+                {task}, timeout=max(0.0, deadline - loop.time()),
+            )
+        except asyncio.CancelledError:
+            # A second cancel: the attempt is detached, retained, and reaped
+            # when it finishes; the task itself is not cancelled.
+            _, pending = set(), {task}
+    if pending and not cancelled:
+        # The transport's own bound starts microseconds after ours. Give it a
+        # moment to finish (and record its one failure) before detaching.
+        try:
+            _, pending = await asyncio.wait({task}, timeout=0.05)
+        except asyncio.CancelledError:
+            cancelled = True
+            _, pending = set(), {task}
+    if pending:
+        _retain_detached(task)
+        if cancelled:
+            logger.warning("Terminal send cut off at shutdown")
+        else:
+            logger.warning("Terminal send exceeded its bound")
+    else:
+        _retrieve_send_result(task)
+    if cancelled:
+        raise asyncio.CancelledError
+    if pending:
+        return None
+    return task.result()
+
+
+def _retain_detached(task: "asyncio.Future") -> None:
+    _DETACHED_SENDS.add(task)
+
+    def _done(done: "asyncio.Future") -> None:
+        _DETACHED_SENDS.discard(done)
+        _retrieve_send_result(done)
+
+    task.add_done_callback(_done)
+
+
+def _retrieve_send_result(task: "asyncio.Future") -> None:
+    if not task.cancelled() and task.exception() is not None:
+        logger.warning("Terminal send failed")
+
+
+async def finish_won_ending(
+    cleanup: Optional[Callable[[], Awaitable[Any]]],
+    send: Optional[Callable[[], Awaitable[Any]]],
+    *,
+    timeout: float,
+) -> Any:
+    """Run a won ending's cleanup, then its one bounded terminal send.
+
+    ``cleanup`` runs outside the bound, in the caller's task. A cleanup error
+    is logged and the terminal still goes out; a cleanup cancel still attempts
+    the terminal (bounded by ``timeout``) and then re-raises. ``send`` may be
+    ``None`` when the caller lost its CAS and owes no frame. Both arguments are
+    zero-arg callables so a coroutine is only created on the path that awaits
+    it.
+    """
+    cancelled = False
+    if cleanup is not None:
+        try:
+            await cleanup()
+        except asyncio.CancelledError:
+            cancelled = True
+        except Exception:  # noqa: BLE001 - the terminal still has to go out
+            logger.warning(
+                "Ending cleanup failed; still sending its terminal",
+                exc_info=True,
+            )
+    result = None
+    if send is not None:
+        result = await send_through_cancel(send(), timeout)
+    if cancelled:
+        raise asyncio.CancelledError
+    return result
+
+
 class GroupStreamTransport:
     """The one place the turn path group-sends, carrying both renders.
 
@@ -444,34 +656,46 @@ class GroupStreamTransport:
         self._room_group = room_group
         self.v2: List[Dict] = []
         self.v2_pass = False
+        # The sink sets these per emit, so a failed send is counted under the
+        # event's own kind and is_final, not the group message's type, and it
+        # keeps the room, user and turn ids the sink knows.
+        self.event_kind = ""
+        self.event_is_final = False
+        self.room_id: Any = None
+        self.user_id: Any = None
+        self.event_turn_id = ""
 
-    async def _send(self, message_type: str, payload: Dict[str, Any]) -> None:
+    async def _send(self, message_type: str, payload: Dict[str, Any]) -> bool:
         if self._layer is None:
-            return
+            return True
         payload["v2"] = self.v2
         payload["v2_pass"] = self.v2_pass
-        await self._group_send({"type": message_type, **payload})
+        return await self._group_send(
+            {"type": message_type, **payload},
+            kind=self.event_kind or message_type,
+            is_final=self.event_is_final,
+        )
 
-    async def send_chunk(self, correlation_id, chunk_text, is_final):
-        await self._send("ai_stream_chunk", {
+    async def send_chunk(self, correlation_id, chunk_text, is_final) -> bool:
+        return await self._send("ai_stream_chunk", {
             "chunk": chunk_text,
             "is_final": is_final,
             "correlation_id": correlation_id,
         })
 
-    async def send_step(self, correlation_id, event_payload):
-        await self._send("ai_step_event", {
+    async def send_step(self, correlation_id, event_payload) -> bool:
+        return await self._send("ai_step_event", {
             "event": event_payload,
             "correlation_id": correlation_id,
         })
 
-    async def send_saved(self, event: TurnEvent):
+    async def send_saved(self, event: TurnEvent) -> bool:
         from chatbot.kazi_messages import _default_frame
 
         data = event.data
         if "message" not in data:
-            return
-        await self._send("ai_message_saved", {
+            return True
+        return await self._send("ai_message_saved", {
             "message": _default_frame(
                 data["message"],
                 data.get("content", ""),
@@ -479,15 +703,38 @@ class GroupStreamTransport:
             ),
         })
 
-    async def send_v2(self, frames: List[Dict]) -> None:
+    async def send_v2(
+        self, frames: List[Dict], *, kind: Optional[str] = None,
+        is_final: Optional[bool] = None,
+        turn_id: Optional[str] = None,
+    ) -> bool:
         if self._layer is None or not frames:
-            return
-        await self._group_send({"type": "stream_v2", "frames": frames})
+            return True
+        return await self._group_send(
+            {"type": "stream_v2", "frames": frames},
+            kind=kind or self.event_kind or "stream_v2",
+            is_final=(
+                self.event_is_final if is_final is None else is_final
+            ),
+            turn_id=(
+                turn_id
+                or self.event_turn_id
+                or str((frames[0] or {}).get("turn_id") or "")
+            ),
+        )
 
-    async def _group_send(self, message: Dict[str, Any]) -> None:
-        await asyncio.wait_for(
-            self._layer.group_send(self._room_group, message),
-            timeout=TRANSPORT_SEND_SECONDS,
+    async def _group_send(
+        self, message: Dict[str, Any], *, kind: Optional[str] = None,
+        is_final: Optional[bool] = None, turn_id: Optional[str] = None,
+    ) -> bool:
+        return await send_group(
+            self._layer, self._room_group, message,
+            kind=kind or self.event_kind or str(message.get("type") or ""),
+            room_id=self.room_id, user_id=self.user_id,
+            turn_id=turn_id or self.event_turn_id,
+            is_final=(
+                self.event_is_final if is_final is None else is_final
+            ),
         )
 
 
@@ -569,29 +816,24 @@ class TurnEventSink:
 
         return frames, paused_seq, rollback
 
-    async def send_v2_frames(self, frames: List[Dict]) -> None:
+    async def send_v2_frames(self, frames: List[Dict]) -> bool:
         if not frames or self._transport is None:
-            return
+            return True
+        turn_id = str((frames[0] or {}).get("turn_id") or "")
+        self._transport.room_id = self._room_id
+        self._transport.user_id = self._user_id
+        self._transport.event_turn_id = turn_id
         try:
-            await self._transport.send_v2(frames)
+            return bool(await self._transport.send_v2(
+                frames, kind="paused", is_final=False, turn_id=turn_id,
+            ))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
             logger.warning(
                 "Stream frame send failed: %s", exc.__class__.__name__,
             )
-            try:
-                from orchestration.telemetry import record_event
-
-                record_event("stream_send_failed", {
-                    "kind": "paused",
-                    "turn_id": str(frames[0].get("turn_id") or ""),
-                    "room_id": self._room_id,
-                    "user_id": self._user_id,
-                    "error_class": exc.__class__.__name__,
-                })
-            except Exception:  # pragma: no cover - telemetry is best effort
-                pass
+            return False
 
     async def emit(self, event: TurnEvent) -> bool:
         v2_frames: List[Dict] = []
@@ -601,11 +843,23 @@ class TurnEventSink:
             if self._transport is not None:
                 self._transport.v2 = v2_frames
                 self._transport.v2_pass = not v2_frames
-            sent_v1 = False
+                self._transport.event_kind = event.kind
+                self._transport.event_is_final = bool(event.is_final)
+                self._transport.room_id = self._room_id
+                self._transport.user_id = self._user_id
+                self._transport.event_turn_id = str(
+                    (event.data or {}).get("turn_id")
+                    or self.active_turn_id() or ""
+                )
+            rendered = None
             if self._adapter is not None:
-                sent_v1 = bool(await self._adapter.emit(event))
-            if self._transport is not None and v2_frames and not sent_v1:
-                await self._transport.send_v2(v2_frames)
+                rendered = await self._adapter.emit(event)
+            if rendered is not None:
+                # v1 rendered this event; any v2 frames rode in that same
+                # group message. A failed send already counted itself once.
+                return bool(rendered)
+            if self._transport is not None and v2_frames:
+                return bool(await self._transport.send_v2(v2_frames))
             return True
         except asyncio.CancelledError:
             raise
@@ -641,6 +895,14 @@ class TurnEventSink:
             # list from the previous emit ride its group message.
             self._transport.v2 = []
             self._transport.v2_pass = False
+            self._transport.event_kind = event.kind
+            self._transport.event_is_final = bool(event.is_final)
+            self._transport.room_id = self._room_id
+            self._transport.user_id = self._user_id
+            self._transport.event_turn_id = str(
+                (event.data or {}).get("turn_id")
+                or self.active_turn_id() or ""
+            )
         try:
             return bool(await self._adapter.emit(event))
         except asyncio.CancelledError:
@@ -657,8 +919,17 @@ class TurnEventSink:
             return False
         try:
             frames = self._v2.render(event)
+            if self._transport is not None:
+                self._transport.event_kind = event.kind
+                self._transport.event_is_final = bool(event.is_final)
+                self._transport.room_id = self._room_id
+                self._transport.user_id = self._user_id
+                self._transport.event_turn_id = str(
+                    (event.data or {}).get("turn_id")
+                    or self.active_turn_id() or ""
+                )
             if frames and self._transport is not None:
-                await self._transport.send_v2(frames)
+                return bool(await self._transport.send_v2(frames))
             return True
         except asyncio.CancelledError:
             raise

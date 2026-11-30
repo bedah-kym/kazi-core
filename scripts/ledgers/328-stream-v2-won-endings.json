@@ -1,0 +1,450 @@
+{
+ "pr": 328,
+ "branch": "feat/stream-v2-won-endings",
+ "note": "The lead owns this file. DeepSeek may add entries for new items; never edit or remove one. A broken anchor means the code moved: re-anchor it to the same behaviour. r5 (lead): L23 mutation strengthened (cutting the 0.05 s grace to 0 survived on Windows' 15 ms timer tick; removing the grace is caught). L21 re-anchored to the stop-line guard, the only one its test reaches; L21b (flush) and L21c (cleanup) added, tests to be written in round 5. r6 (lead): send_group now absorbs a layer-raised CancelledError itself, so the behaviour has two walls: L21 and L21b break both together (send_group's guard plus the coordinator's stop-line or flush guard).",
+ "suites": [
+  "chatbot.test_stream_won_endings",
+  "chatbot.test_stream_v2",
+  "chatbot.test_stream_endings",
+  "chatbot.test_stream_protocol",
+  "chatbot.test_answer_only_saves",
+  "chatbot.test_turn_runner",
+  "chatbot.test_turn_db_hops",
+  "orchestration.test_directive_cost",
+  "orchestration.test_turns"
+ ],
+ "entries": [
+  {
+   "id": "L01",
+   "since": "r1",
+   "rule": "Every turn-path group send is bounded by TRANSPORT_SEND_SECONDS, so a stalled layer cannot hold an out-of-run terminal (F3).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_an_out_of_run_terminal_is_bounded_with_a_stalled_layer",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "            layer.group_send(group, message),\n            timeout=TRANSPORT_SEND_SECONDS,",
+    "new": "            layer.group_send(group, message),\n            timeout=None,"
+   }
+  },
+  {
+   "id": "L02a",
+   "since": "r1",
+   "rule": "A real shutdown cancel at any cleanup await of a won coordinator ending still sends exactly one terminal, then the cancel goes on (F1).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_stop_pause_edge_cancel_at_approval_still_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \"",
+    "new": "                    if _send_task_is_cancelling():\n                        raise\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \""
+   }
+  },
+  {
+   "id": "L02b",
+   "since": "r1",
+   "rule": "A real shutdown cancel at any cleanup await of a won coordinator ending still sends exactly one terminal, then the cancel goes on (F1).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_stop_pause_edge_cancel_at_not_run_rows_still_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \"",
+    "new": "                    if _send_task_is_cancelling():\n                        raise\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \""
+   }
+  },
+  {
+   "id": "L02c",
+   "since": "r1",
+   "rule": "A real shutdown cancel at any cleanup await of a won coordinator ending still sends exactly one terminal, then the cancel goes on (F1).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_stop_pause_edge_cancel_at_memory_still_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \"",
+    "new": "                    if _send_task_is_cancelling():\n                        raise\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \""
+   }
+  },
+  {
+   "id": "L02d",
+   "since": "r1",
+   "rule": "A real shutdown cancel at any cleanup await of a won coordinator ending still sends exactly one terminal, then the cancel goes on (F1).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_end_resume_stopped_cancel_at_cancel_action_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \"",
+    "new": "                    if _send_task_is_cancelling():\n                        raise\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \""
+   }
+  },
+  {
+   "id": "L02e",
+   "since": "r1",
+   "rule": "A real shutdown cancel at any cleanup await of a won coordinator ending still sends exactly one terminal, then the cancel goes on (F1).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_end_resume_stopped_cancel_at_not_run_rows_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \"",
+    "new": "                    if _send_task_is_cancelling():\n                        raise\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \""
+   }
+  },
+  {
+   "id": "L02f",
+   "since": "r1",
+   "rule": "A real shutdown cancel at any cleanup await of a won coordinator ending still sends exactly one terminal, then the cancel goes on (F1).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_end_resume_stopped_cancel_at_memory_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \"",
+    "new": "                    if _send_task_is_cancelling():\n                        raise\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending \""
+   }
+  },
+  {
+   "id": "L03",
+   "since": "r1",
+   "rule": "A real cancel during a consumer won ending's cleanup (paused turn.cancel) still sends its one terminal (F1).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_turn_cancel_paused_cancel_at_cleanup_sends_terminal",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "        except asyncio.CancelledError:\n            cancelled = True\n        except Exception:  # noqa: BLE001 - the terminal still has to go out",
+    "new": "        except asyncio.CancelledError:\n            raise\n        except Exception:  # noqa: BLE001 - the terminal still has to go out"
+   }
+  },
+  {
+   "id": "L04",
+   "since": "r1+r3",
+   "rule": "A cleanup error in a won stop still runs the stop line and the flush and sends one terminal (round-2 regression, fixed r3).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_stop_pause_edge_exception_at_not_run_rows_still_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                except Exception:\n                    logger.warning(\n                        \"Ending cleanup failed; still sending its terminal\",",
+    "new": "                except ZeroDivisionError:\n                    logger.warning(\n                        \"Ending cleanup failed; still sending its terminal\","
+   }
+  },
+  {
+   "id": "L05",
+   "since": "r2",
+   "rule": "A cut-off stop cleanup still clears the legacy loop state.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_stop_pause_edge_exception_at_not_run_rows_still_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                finally:\n                    # An error from a row write must not leave the pause\n                    # resumable: the turn is already cancelled.\n                    clear_loop_state(room_id, user_id)",
+    "new": "                finally:\n                    pass"
+   }
+  },
+  {
+   "id": "L06",
+   "since": "r1+r3",
+   "rule": "An ending write that lands after its timeout still sends exactly one terminal, and the row is ended (F2).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_late_landing_ending_write_sends_one_terminal",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "        write.add_done_callback(_after)\n",
+    "new": "        pass\n"
+   }
+  },
+  {
+   "id": "L07",
+   "since": "r1+r3",
+   "rule": "A late ending write that loses its CAS sends no terminal and marks the sink ended.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_losing_late_ending_write_sends_no_terminal",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "            if not landed:\n                _mark_sink_turn_ended(sink, ref.id)\n                return\n            if self._stopped:",
+    "new": "            if not landed:\n                return\n            if self._stopped:"
+   }
+  },
+  {
+   "id": "L08",
+   "since": "r2+r3",
+   "rule": "During shutdown a late terminal is bounded by the remaining grace, computed at send start.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_late_ending_write_during_shutdown_uses_the_grace",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "                bound = {\"deadline\": self._shutdown_deadline}",
+    "new": "                bound = {\"timeout\": TRANSPORT_SEND_SECONDS}"
+   }
+  },
+  {
+   "id": "L09",
+   "since": "r2",
+   "rule": "The paused turn.cancel terminal uses the same min(5, grace) bound as the coordinator.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_paused_turn_cancel_uses_the_coordinator_bound",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "    return min(5.0, max(0.01, grace))",
+    "new": "    return max(0.01, grace)"
+   }
+  },
+  {
+   "id": "L10",
+   "since": "r2",
+   "rule": "A failed v1 chunk does not advance the narration/answer separator state.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_failed_narration_does_not_shape_the_answer_separator",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "            if sent is not False:\n                self._last_text_channel = channel",
+    "new": "            if True:\n                self._last_text_channel = channel"
+   }
+  },
+  {
+   "id": "L11",
+   "since": "r2",
+   "rule": "A failed progress send is reported as sent: false.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_failed_progress_send_records_sent_false",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "                event.phase, event.state, event.message,\n            )\n            return sent is not False",
+    "new": "                event.phase, event.state, event.message,\n            )\n            return True"
+   }
+  },
+  {
+   "id": "L12",
+   "since": "r2",
+   "rule": "A failed send is recorded once, under the event's own kind.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_failed_send_is_counted_once_with_the_event_kind",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "            kind=self.event_kind or message_type,",
+    "new": "            kind=message_type,"
+   }
+  },
+  {
+   "id": "L13",
+   "since": "r1+r3",
+   "rule": "turn.completed reaches the socket before the room-summary refresh runs (F4).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_the_summary_refresh_does_not_hold_the_terminal",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "            box[\"summary\"] = (room.id, ai_message.id)\n",
+    "new": "            box[\"summary\"] = (room.id, ai_message.id)\n            await self._schedule_summary(box)\n            box[\"summary\"] = None\n"
+   }
+  },
+  {
+   "id": "L14",
+   "since": "r3",
+   "rule": "A failed finalize's recovery ending is not held by the summary refresh.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_failed_finalize_does_not_hold_the_ending_for_the_summary",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "            box[\"summary\"] = (room.id, ai_message.id)\n",
+    "new": "            box[\"summary\"] = (room.id, ai_message.id)\n            await self._schedule_summary(box)\n            box[\"summary\"] = None\n"
+   }
+  },
+  {
+   "id": "L15",
+   "since": "r2+r3",
+   "rule": "The summary refresh still runs once for a saved reply when finalize fails.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_failed_finalize_still_schedules_the_summary",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "            await self._schedule_summary(box)\n",
+    "new": "            pass\n"
+   }
+  },
+  {
+   "id": "L16",
+   "since": "r2+r3",
+   "rule": "A won stop makes one bounded terminal send that reaches the socket exactly once.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_won_stop_uses_one_send_bound",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                None, send, timeout=_after_cancel_timeout(),",
+    "new": "                None, None, timeout=_after_cancel_timeout(),"
+   }
+  },
+  {
+   "id": "L17",
+   "since": "r3",
+   "rule": "A pause frame's failed send records is_final: false.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_failed_pause_send_records_is_final_false",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "                frames, kind=\"paused\", is_final=False, turn_id=turn_id,",
+    "new": "                frames, kind=\"paused\", is_final=None, turn_id=turn_id,"
+   }
+  },
+  {
+   "id": "L18",
+   "since": "r3",
+   "rule": "stream_send_failed keeps the room, user and turn ids.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_failed_sends_keep_room_user_and_turn_ids",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "            \"room_id\": room_id,\n            \"user_id\": user_id,\n            \"error_class\": exc.__class__.__name__,\n            \"is_final\": bool(is_final),",
+    "new": "            \"room_id\": None,\n            \"user_id\": user_id,\n            \"error_class\": exc.__class__.__name__,\n            \"is_final\": bool(is_final),"
+   }
+  },
+  {
+   "id": "L19",
+   "since": "r3",
+   "rule": "After a cancelled cleanup the terminal attempt is bounded from its start, including seq allocation (CodeRabbit Major).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_cleanup_cancel_bounds_the_terminal_attempt",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "    try:\n        _, pending = await asyncio.wait(\n            {task}, timeout=max(0.0, deadline - loop.time()),\n        )",
+    "new": "    try:\n        _, pending = await asyncio.wait({task})"
+   }
+  },
+  {
+   "id": "L20",
+   "since": "r4",
+   "rule": "finish_won_ending re-raises the cancel after the bounded terminal attempt.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_cleanup_cancel_bounds_the_terminal_attempt",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "    if cancelled:\n        raise asyncio.CancelledError\n    return result",
+    "new": "    return result"
+   }
+  },
+  {
+   "id": "L21",
+   "since": "r4",
+   "rule": "A CancelledError raised by the channel layer (task not cancelled) does not end a normal stop as a shutdown; queued turns still run.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_does_not_end_a_stop_as_shutdown",
+   "mutation": [
+    {
+     "file": "orchestration/coordinator.py",
+     "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the stop line",
+     "new": "                    if True:\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the stop line"
+    },
+    {
+     "file": "chatbot/stream_protocol.py",
+     "old": "        if current is not None and current.cancelling():\n            raise",
+     "new": "        if True:\n            raise"
+    }
+   ]
+  },
+  {
+   "id": "L21b",
+   "since": "r5",
+   "rule": "A CancelledError the channel layer raises at the pre-terminal flush (task not cancelled) does not end a normal stop as a shutdown; queued turns still run.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_at_the_flush_does_not_end_a_stop_as_shutdown",
+   "mutation": [
+    {
+     "file": "orchestration/coordinator.py",
+     "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the flush",
+     "new": "                    if True:\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the flush"
+    },
+    {
+     "file": "chatbot/stream_protocol.py",
+     "old": "        if current is not None and current.cancelling():\n            raise",
+     "new": "        if True:\n            raise"
+    }
+   ]
+  },
+  {
+   "id": "L21c",
+   "since": "r5",
+   "rule": "A CancelledError the channel layer raises during ending cleanup (task not cancelled) does not end a normal stop as a shutdown; queued turns still run.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_in_ending_cleanup_does_not_end_a_stop_as_shutdown",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending ",
+    "new": "                    if True:\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError during ending "
+   }
+  },
+  {
+   "id": "L22",
+   "since": "r4",
+   "rule": "After a real cancel the stop line and flush are skipped; only the bounded terminal is attempted.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_stop_pause_edge_cancel_at_not_run_rows_still_sends_terminal",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "            if not cancelled and stop_line:",
+    "new": "            if stop_line:"
+   }
+  },
+  {
+   "id": "L23",
+   "since": "r4",
+   "rule": "A stalled normal-path terminal records exactly one failure and no spurious 'exceeded its bound'.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_stalled_normal_terminal_records_one_failure",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "    if pending and not cancelled:\n        # The transport's own bound",
+    "new": "    if False:\n        # The transport's own bound"
+   }
+  },
+  {
+   "id": "L24",
+   "since": "r4",
+   "rule": "A cancelled ending whose write lands after the recovery timeout still sends exactly one terminal (CodeRabbit outside-diff).",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_cancelled_ending_late_write_still_sends_one_terminal",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "                    \"Turn ending write after cancellation timed out\",\n                )\n                self._send_terminal_if_write_lands_later(",
+    "new": "                    \"Turn ending write after cancellation timed out\",\n                )\n                (lambda *a, **k: None)("
+   }
+  },
+  {
+   "id": "L25",
+   "since": "r3",
+   "rule": "The test kit's GatedLayer matches frames carried under v2.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_the_gated_layer_matches_a_v2_frame_type",
+   "mutation": {
+    "file": "chatbot/stream_v2_testkit.py",
+    "old": "        return list(frames) + list(message.get(\"v2\") or [])",
+    "new": "        return list(frames)"
+   }
+  },
+  {
+   "id": "L26",
+   "since": "r3",
+   "rule": "cancel_while fails, never hangs, on a task that swallows its cancel.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_cancel_while_gives_up_on_a_stuck_task",
+   "mutation": {
+    "file": "chatbot/stream_v2_testkit.py",
+    "old": "    _, pending = await asyncio.wait({task}, timeout=timeout)\n    if pending:",
+    "new": "    _, pending = await asyncio.wait({task}, timeout=timeout)\n    if False:"
+   }
+  },
+  {
+   "id": "L27",
+   "since": "r2",
+   "rule": "cancel_while re-raises a task crash.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_cancel_while_re_raises_a_task_crash",
+   "mutation": {
+    "file": "chatbot/stream_v2_testkit.py",
+    "old": "    if not task.cancelled():\n        task.result()",
+    "new": "    if False:\n        task.result()"
+   }
+  },
+  {
+   "id": "L28",
+   "since": "r6",
+   "rule": "A CancelledError the channel layer raises on a send, while nothing cancelled the task, is a failed send: it never ends the turn as a shutdown, and queued turns still run.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_on_the_terminal_does_not_end_the_turn_as_shutdown",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "        if current is not None and current.cancelling():\n            raise",
+    "new": "        if True:\n            raise"
+   }
+  },
+  {
+   "id": "L29",
+   "since": "r6",
+   "rule": "A cancelled ending re-raises its cancel after registering the late-write terminal; it never returns normally.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_cancelled_ending_late_write_still_sends_one_terminal",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "            elif landed is not None:\n                _mark_sink_turn_ended(sink, ref.id)\n            raise",
+    "new": "            elif landed is not None:\n                _mark_sink_turn_ended(sink, ref.id)\n            return False"
+   }
+  },
+  {
+   "id": "L30",
+   "since": "r6",
+   "rule": "The cancelled ending's recovery wait for its write is bounded; a stuck write fails the test, never hangs it.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_cancelled_ending_late_write_still_sends_one_terminal",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "                landed = await asyncio.wait_for(\n                    asyncio.shield(write), timeout=timeout,",
+    "new": "                landed = await asyncio.wait_for(\n                    asyncio.shield(write), timeout=None,"
+   }
+  },
+  {
+   "id": "L31",
+   "since": "r6",
+   "rule": "A layer-raised CancelledError on a send is recorded as one stream_send_failed, not dropped silently.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_on_the_terminal_does_not_end_the_turn_as_shutdown",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "        _record_send_failed(\n            kind or str(message.get(\"type\") or \"\"), exc,\n            turn_id=turn_id or str(message.get(\"turn_id\") or \"\"),\n            room_id=room_id, user_id=user_id, is_final=is_final,\n        )\n        return False\n    except Exception as exc:",
+    "new": "        return False\n    except Exception as exc:"
+   }
+  }
+ ]
+}

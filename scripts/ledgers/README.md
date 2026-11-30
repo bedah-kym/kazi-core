@@ -33,6 +33,10 @@ an earlier one. The rules and the incident behind them are in
 - `test`: a Django test label, run from `Backend/`.
 - `mutation`: `old` must occur exactly once in `Backend/<file>` (LF; a CRLF checkout is handled). With
   `new` in place, `test` must FAIL. The gate restores the file byte for byte afterwards.
+- `mutation` may also be a list of such sites, broken together. Use one only when a behaviour is
+  held by several walls on purpose, so no single break can fail the test. (#328: a layer-raised
+  `CancelledError` is absorbed both in `send_group` and in the coordinator's guards.) Each site's
+  anchor must still occur exactly once, and every site is restored afterwards.
 - `suites`: the touched modules, run once with `--parallel 2`.
 - No commit hash goes in the ledger: a commit cannot name itself, so recording one only adds
   commits. The gate output pasted in the PR names the head it ran on.

@@ -160,7 +160,8 @@ def apply_mutation(backend, mutation):
     if count != 1:
         raise ValueError(f"anchor found {count} times in {mutation['file']}")
     backup = path.with_name(path.name + BACKUP_SUFFIX)
-    backup.write_bytes(raw)
+    if not backup.exists():  # a second site in the same file keeps the pristine copy
+        backup.write_bytes(raw)
     try:
         path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
     except OSError:
@@ -171,22 +172,39 @@ def apply_mutation(backend, mutation):
     return path, raw, backup
 
 
+def mutation_sites(mutation):
+    """A mutation is one site, or a list of sites broken together (a behaviour with several walls)."""
+    if not mutation:
+        return []
+    return list(mutation) if isinstance(mutation, list) else [mutation]
+
+
 def check_mutation(backend, entry, runner=run_tests):
     """Return None when the mutation is caught, else a short reason."""
-    mutation = entry.get("mutation")
-    if not mutation:
+    sites = mutation_sites(entry.get("mutation"))
+    if not sites:
         return "no mutation recorded"
-    try:
-        path, raw, backup = apply_mutation(backend, mutation)
-    except ValueError as exc:
-        return f"broken anchor: {exc}"
-    except OSError as exc:
-        return f"could not write the mutation: {exc}"
+    originals = {}  # path -> (pristine bytes, backup), first site per file
+
+    def restore():
+        for path, (raw, backup) in originals.items():
+            path.write_bytes(raw)
+            backup.unlink(missing_ok=True)
+
+    for site in sites:
+        try:
+            path, raw, backup = apply_mutation(backend, site)
+        except ValueError as exc:
+            restore()
+            return f"broken anchor: {exc}"
+        except OSError as exc:
+            restore()
+            return f"could not write the mutation: {exc}"
+        originals.setdefault(path, (raw, backup))
     try:
         kind, _, _ = runner(backend, [entry["test"]])
     finally:
-        path.write_bytes(raw)
-        backup.unlink(missing_ok=True)
+        restore()
     if kind in ("fail", "error"):
         return None
     if kind == "broken":
@@ -207,8 +225,8 @@ def load_ledgers(paths):
 
 def ledger_files(ledger):
     return {
-        e["mutation"]["file"].replace("\\", "/")
-        for e in ledger.get("entries", []) if e.get("mutation")
+        site["file"].replace("\\", "/")
+        for e in ledger.get("entries", []) for site in mutation_sites(e.get("mutation"))
     }
 
 

@@ -132,6 +132,70 @@ class GateTests(unittest.TestCase):
         time.sleep(0.5)  # the worker beats every 0.05s; half a second of silence means it is gone
         self.assertEqual(beat.stat().st_size, size, "a test worker outlived the hung run")
 
+    def _two_walls(self):
+        """A behaviour held by two guards: the test fails only when both are gone."""
+        other = self.backend / "pkg" / "wall.py"
+        other.write_bytes(b"GUARD_B = True\n")
+        self.target.write_bytes(ORIGINAL.encode("utf-8") + b"GUARD_A = True\n")
+        pristine = {self.target: self.target.read_bytes(), other: other.read_bytes()}
+
+        def runner(backend, labels, extra=()):
+            a = b"GUARD_A = True" in self.target.read_bytes()
+            b = b"GUARD_B = True" in other.read_bytes()
+            return ("pass", "", "") if (a or b) else ("fail", "", "AssertionError")
+
+        wall_a = {"file": "pkg/mod.py", "old": "GUARD_A = True", "new": "GUARD_A = False"}
+        wall_b = {"file": "pkg/wall.py", "old": "GUARD_B = True", "new": "GUARD_B = False"}
+        return runner, wall_a, wall_b, pristine
+
+    def assert_files(self, pristine):
+        for path, raw in pristine.items():
+            self.assertEqual(path.read_bytes(), raw, path)
+        self.assertEqual(list(self.backend.rglob("*" + G.BACKUP_SUFFIX)), [])
+
+    def test_one_wall_of_two_survives_but_both_together_are_caught(self):
+        runner, wall_a, wall_b, pristine = self._two_walls()
+        failures, _ = self._gate([_entry("L1"), dict(_entry("L2"), mutation=wall_a)], runner)
+        self.assertEqual(failures, ["L1 survived", "L2 survived"])
+        failures, logs = self._gate([dict(_entry("L3"), mutation=[wall_a, wall_b])], runner)
+        self.assertEqual(failures, [])
+        self.assertIn("[mutation] L3: CAUGHT", logs)
+        self.assert_files(pristine)
+
+    def test_two_sites_in_one_file_restore_the_pristine_file(self):
+        self.target.write_bytes(b"GUARD_A = True\nGUARD_B = True\n")
+        pristine = self.target.read_bytes()
+
+        backups = []
+
+        def runner(backend, labels, extra=()):
+            text = self.target.read_bytes()
+            backup = self.target.with_name(self.target.name + G.BACKUP_SUFFIX)
+            if backup.exists():
+                backups.append(backup.read_bytes())
+            both_gone = b"GUARD_A = True" not in text and b"GUARD_B = True" not in text
+            return ("fail", "", "AssertionError") if both_gone else ("pass", "", "")
+
+        sites = [{"file": "pkg/mod.py", "old": "GUARD_A = True", "new": "GUARD_A = False"},
+                 {"file": "pkg/mod.py", "old": "GUARD_B = True", "new": "GUARD_B = False"}]
+        failures, _ = self._gate([dict(_entry("L1"), mutation=sites)], runner)
+        self.assertEqual(failures, [])
+        # A killed run restores from the backup, so mid-run it must hold the pristine file.
+        self.assertEqual(backups, [pristine])
+        self.assert_files({self.target: pristine})
+
+    def test_a_bad_second_anchor_undoes_the_first_site(self):
+        runner, wall_a, _, pristine = self._two_walls()
+        bad = {"file": "pkg/wall.py", "old": "NOT THERE", "new": "x"}
+        failures, _ = self._gate([dict(_entry("L1"), mutation=[wall_a, bad])], runner)
+        self.assertEqual(failures, ["L1 broken anchor: anchor found 0 times in pkg/wall.py"])
+        self.assert_files(pristine)
+
+    def test_every_site_counts_as_a_ledger_file(self):
+        _, wall_a, wall_b, _ = self._two_walls()
+        ledger = {"entries": [dict(_entry("L1"), mutation=[wall_a, wall_b])]}
+        self.assertEqual(G.ledger_files(ledger), {"pkg/mod.py", "pkg/wall.py"})
+
     def test_a_mutation_that_cannot_be_written_is_undone_and_reported(self):
         real_write = Path.write_bytes
 

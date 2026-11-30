@@ -1487,12 +1487,22 @@ class WonEndingTests(StreamV2TestCase):
                 cleanup_raised.append(True)
                 raise asyncio.CancelledError
 
+            class _CancelLayer:
+                async def group_send(self, group, message):
+                    await sync_to_async(cancel_in_cleanup)()
+                    return None
+
+            cleanup_layer = _CancelLayer()
+
+            async def resolve_via_cancelling_layer(*args, **kwargs):
+                return await cleanup_layer.group_send("chat_test", {})
+
             with patch(
                 "orchestration.agent_loop._persist_pause_state",
                 new=persist_then_stop,
             ), patch(
-                "orchestration.coordinator.record_tool_calls",
-                new=cancel_in_cleanup,
+                "orchestration.coordinator._resolve_pending_approval",
+                new=resolve_via_cancelling_layer,
             ):
                 await self._send(comm, "@kazi send it")
                 await self._send(comm, "@kazi second")

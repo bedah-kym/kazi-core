@@ -23,6 +23,8 @@
 - [ ] Touched test modules run alone and in the full suite
 - [ ] CI's exact blocking lint, Bandit and check commands run (the list is in the golden-principles file)
 - [ ] No assertion removed or loosened without a reason below; no pinned number raised without the measured list
+- [ ] `python scripts/gate.py --touching origin/main` passes (earlier PRs' ledgers still hold)
+- [ ] In review rounds: the PR's ledger has an entry for every fixed finding, and the gate's start-of-round and end-of-round outputs are pasted below
 
 Never be lazy in testing, tokens be damned: see
 [the testing golden principles](https://github.com/bedah-kym/kazi-core/blob/main/docs/golden-principles/tests-and-evals.md).

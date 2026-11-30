@@ -497,7 +497,7 @@ class InProcessSchedulerTests(TestCase):
 
 class SchedulerThreadPathTests(SimpleTestCase):
     def _tick_on_the_job_thread(self, during_job=None, before_tick=None):
-        """What the thread that ran the job did, in order.
+        """What the job's thread did right around the job, in order.
 
         ``close_old_connections`` is patched process-wide, so a thread left
         over from an earlier test can call it during the tick. Only the calls
@@ -532,7 +532,12 @@ class SchedulerThreadPathTests(SimpleTestCase):
 
         job_threads = [thread for thread, what in events if what == "job"]
         self.assertEqual(len(job_threads), 1)
-        return [what for thread, what in events if thread is job_threads[0]]
+        on_thread = [what for thread, what in events if thread is job_threads[0]]
+        # asgiref runs every thread-sensitive call on one shared thread, so
+        # other tasks' calls can share it too. The tick's own calls run as one
+        # serial unit, so the job and its neighbours on each side are the tick's.
+        at = on_thread.index("job")
+        return on_thread[max(0, at - 1):at + 2]
 
     def test_tick_runs_the_job_through_the_connection_cleaning_path(self):
         self.assertEqual(self._tick_on_the_job_thread(), ["close", "job", "close"])
@@ -548,6 +553,22 @@ class SchedulerThreadPathTests(SimpleTestCase):
 
         self.assertEqual(
             self._tick_on_the_job_thread(during_job=stray_call),
+            ["close", "job", "close"],
+        )
+
+    def test_a_stray_call_on_the_shared_executor_thread_is_not_the_ticks(self):
+        # CI saw ['close', 'close', 'job', 'close'] again after the per-thread
+        # fix: asgiref runs every thread-sensitive call on one shared thread,
+        # so another task's database_sync_to_async lands on the job's own
+        # thread. It can only come before or after the tick's own three calls,
+        # never between them.
+        from channels.db import database_sync_to_async
+
+        def stray_call_on_the_shared_thread():
+            asyncio.run(database_sync_to_async(lambda: None)())
+
+        self.assertEqual(
+            self._tick_on_the_job_thread(before_tick=stray_call_on_the_shared_thread),
             ["close", "job", "close"],
         )
 

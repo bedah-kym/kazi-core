@@ -201,3 +201,6 @@ logs.*.json
 # Keys / credentials
 *.key
 *.pem
+
+# Pristine copies left by an interrupted scripts/gate.py run (it restores them itself)
+*.gate-orig

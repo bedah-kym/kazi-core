@@ -1,0 +1,368 @@
+"""The fix-round gate: a PR's later rounds must never undo its earlier ones.
+
+A PR in review rounds keeps an invariant ledger, ``scripts/ledgers/<pr>-<slug>.json``. Each entry is
+one behaviour the PR promised, the test that proves it, and a one-line mutation that must make that
+test fail. This gate runs, in order:
+
+1. every ledger test (each must pass, and at least one test must really run);
+2. every ledger mutation, one at a time: its test must FAIL. A mutation that only breaks an import
+   or the syntax is "broken", not caught. The file is restored byte for byte afterwards. An anchor
+   that is not found exactly once fails the gate: re-anchor it, never drop it;
+3. the ledgers' named suites (``--parallel 2``);
+4. CI's blocking flake8 subset and bandit on ``Backend`` and ``scripts``.
+
+It exits 1 on any failure, including a ledger or ``--only`` selection that checks nothing.
+
+Usage (repo root, project venv, in a checkout with no env file):
+    python scripts/gate.py scripts/ledgers/<pr>-<slug>.json [more ledgers ...]
+    python scripts/gate.py --touching origin/main    # every ledger whose files this branch changes
+    options: --only ID,ID  --no-mutations  --no-suites  --no-lint  --backend DIR
+
+Tests run with an allowlisted environment (no provider keys, no DATABASE_URL or REDIS_URL). Settings
+load the repo's env file with override=True, so the gate refuses a checkout that has one.
+Rules: docs/golden-principles/tests-and-evals.md, "Fix rounds never undo earlier rounds".
+"""
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess  # nosec B404 - list argv only, no shell
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+LEDGER_DIR = REPO / "scripts" / "ledgers"
+BACKUP_SUFFIX = ".gate-orig"
+# One test run (a ledger test, a mutation, or the suites) may take at most this long.
+RUN_TIMEOUT_SECONDS = float(os.environ.get("GATE_RUN_TIMEOUT", "900"))
+KEEP_ENV = {
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+    "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "LANG", "LC_ALL", "LC_CTYPE",
+    "VIRTUAL_ENV", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+}
+TEST_ENV = {
+    "DJANGO_SECRET_KEY": "ci-test-key-not-for-prod",  # nosec B105 - the public CI test key, not a secret
+    "DJANGO_DEBUG": "true",
+    "DJANGO_ALLOWED_HOSTS": "localhost,127.0.0.1",
+    "ENCRYPTION_KEY": "I2m1pOTNatH-LkRdlnWXZXqZ9-8oQRm-JCwpwshx6dc=",
+    "PYTHONIOENCODING": "utf-8",
+    # A cached .pyc is trusted on size and mtime alone, so one mutation's bytecode could serve the next.
+    "PYTHONDONTWRITEBYTECODE": "1",
+}
+# A mutation that only stops the code loading proves nothing about behaviour.
+BROKEN = re.compile(
+    r"^(SyntaxError|IndentationError|ImportError|ModuleNotFoundError)\b|Failed to import test module", re.M,
+)
+
+
+def test_env():
+    env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
+    env.update(TEST_ENV)
+    return env
+
+
+def parse_result(returncode, out):
+    """Classify a test run: 'pass', 'fail' (an assertion), 'error' (an exception) or 'broken'."""
+    ran = re.search(r"^Ran (\d+) tests?", out, re.M)
+    count = int(ran.group(1)) if ran else 0
+    if returncode == 0 and count > 0 and not re.search(r"^FAILED \(", out, re.M):
+        return "pass"
+    if BROKEN.search(out) or count == 0:
+        return "broken"
+    if re.search(r"^FAIL: ", out, re.M):
+        return "fail"
+    return "error"
+
+
+def run_tests(backend, labels, extra=(), timeout=None):
+    """Run Django tests; return (result kind, summary line, full output).
+
+    A run that outlives ``timeout`` is killed and reported as ``hung``: a test with an unbounded wait
+    must fail, never hang (docs/golden-principles/tests-and-evals.md).
+    """
+    timeout = timeout or RUN_TIMEOUT_SECONDS
+    argv = [sys.executable, "manage.py", "test", "--noinput", *extra, *labels]
+    try:
+        returncode, out = run_bounded(argv, str(backend), test_env(), timeout)
+    except subprocess.TimeoutExpired:
+        return "hung", f"killed after {timeout:.0f}s", ""
+    tail = [ln for ln in out.splitlines() if ln.startswith(("Ran ", "OK", "FAILED", "NO TESTS"))]
+    return parse_result(returncode, out), " / ".join(tail[-2:]), out
+
+
+def kill_tree(proc):
+    """Stop a run and every process it started (parallel test workers hold database connections)."""
+    if os.name == "nt":
+        subprocess.run(  # nosec B603 B607 - fixed argv; taskkill is a Windows system tool
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+        )
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.kill()
+
+
+def run_bounded(argv, cwd, env, timeout):
+    """Run ``argv``; return (returncode, combined output). On timeout, kill its whole tree and re-raise."""
+    proc = subprocess.Popen(  # nosec B603 - list argv, no shell
+        argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        encoding="utf-8", errors="replace", start_new_session=os.name != "nt",
+    )
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        proc.communicate()
+        raise
+    return proc.returncode, out
+
+
+def first_failure(out):
+    for line in out.splitlines():
+        if line.startswith(("AssertionError", "FAIL:", "ERROR:")) or BROKEN.search(line):
+            return line.strip()[:200]
+    return ""
+
+
+def restore_leftovers(backend, log=print):
+    """Put back any file a killed gate run left mutated (its pristine copy sits beside it)."""
+    restored = []
+    for backup in Path(backend).rglob("*" + BACKUP_SUFFIX):
+        target = backup.with_name(backup.name[: -len(BACKUP_SUFFIX)])
+        target.write_bytes(backup.read_bytes())
+        backup.unlink()
+        restored.append(str(target))
+        log(f"[restore] {target} was left mutated by an interrupted gate run; restored")
+    return restored
+
+
+def apply_mutation(backend, mutation):
+    """Apply one mutation; return (path, original bytes, backup) or raise ValueError on a bad anchor.
+
+    The anchor is matched as written, or with CRLF endings when the file uses them. A pristine copy
+    is written beside the file first, so a killed run can be undone by ``restore_leftovers``.
+    """
+    path = Path(backend) / mutation["file"].replace("\\", "/")
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"cannot read {mutation['file']}: {exc}") from exc
+    text = raw.decode("utf-8")
+    old, new = mutation["old"], mutation["new"]
+    if old == new:
+        raise ValueError("old and new are the same")
+    if text.count(old) != 1 and "\r\n" in text:
+        old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
+    count = text.count(old)
+    if count != 1:
+        raise ValueError(f"anchor found {count} times in {mutation['file']}")
+    backup = path.with_name(path.name + BACKUP_SUFFIX)
+    if not backup.exists():  # a second site in the same file keeps the pristine copy
+        backup.write_bytes(raw)
+    try:
+        path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+    except OSError:
+        # A failed restore propagates and stops the gate, leaving the backup for restore_leftovers.
+        path.write_bytes(raw)
+        backup.unlink(missing_ok=True)
+        raise
+    return path, raw, backup
+
+
+def mutation_sites(mutation):
+    """A mutation is one site, or a list of sites broken together (a behaviour with several walls)."""
+    if not mutation:
+        return []
+    return list(mutation) if isinstance(mutation, list) else [mutation]
+
+
+def check_mutation(backend, entry, runner=run_tests):
+    """Return None when the mutation is caught, else a short reason."""
+    sites = mutation_sites(entry.get("mutation"))
+    if not sites:
+        return "no mutation recorded"
+    originals = {}  # path -> (pristine bytes, backup), first site per file
+
+    def restore():
+        for path, (raw, backup) in originals.items():
+            path.write_bytes(raw)
+            backup.unlink(missing_ok=True)
+
+    for site in sites:
+        try:
+            path, raw, backup = apply_mutation(backend, site)
+        except ValueError as exc:
+            restore()
+            return f"broken anchor: {exc}"
+        except OSError as exc:
+            restore()
+            return f"could not write the mutation: {exc}"
+        originals.setdefault(path, (raw, backup))
+    try:
+        kind, _, _ = runner(backend, [entry["test"]])
+    finally:
+        restore()
+    if kind in ("fail", "error"):
+        return None
+    if kind == "broken":
+        return "broken mutation (an import or syntax error, or no test ran)"
+    if kind == "hung":
+        return "hung (the test has an unbounded wait: it must fail, not hang)"
+    return "survived"
+
+
+def load_ledgers(paths):
+    ledgers = []
+    for path in paths:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data["_path"] = str(path)
+        ledgers.append(data)
+    return ledgers
+
+
+def ledger_files(ledger):
+    return {
+        site["file"].replace("\\", "/")
+        for e in ledger.get("entries", []) for site in mutation_sites(e.get("mutation"))
+    }
+
+
+def changed_files(ref):
+    """Files changed on this branch since its merge base with ``ref``, committed or not."""
+    def git(*args):
+        return subprocess.run(  # nosec B603 B607 - list argv; git comes from PATH
+            ["git", *args], cwd=str(REPO), capture_output=True, text=True, check=True,
+        ).stdout
+    base = git("merge-base", ref, "HEAD").strip()
+    # --no-renames lists a renamed file under its old path too, which is the one ledgers name.
+    tracked = git("diff", "--name-only", "--no-renames", base).splitlines()
+    untracked = git("ls-files", "--others", "--exclude-standard").splitlines()
+    return tracked + untracked
+
+
+def touching_ledgers(ref, changed=None):
+    """Every ledger in scripts/ledgers that covers a Backend file changed since ``ref``."""
+    if changed is None:
+        changed = changed_files(ref)
+    backend_changed = {p[len("Backend/"):] for p in changed if p.startswith("Backend/")}
+    found = []
+    for path in sorted(LEDGER_DIR.glob("*.json")):
+        if ledger_files(load_ledgers([path])[0]) & backend_changed:
+            found.append(path)
+    return found
+
+
+def env_file_present(backend):
+    """Settings override the process env from the repo's env file, so tests would leave the sandbox."""
+    return (Path(backend).resolve().parent / ".env").exists()
+
+
+def select_entries(ledgers, only):
+    entries = [e for ledger in ledgers for e in ledger.get("entries", [])]
+    if only is not None:
+        unknown = sorted(only - {e["id"] for e in entries})
+        if unknown:
+            raise ValueError(f"--only names unknown entries: {', '.join(unknown)}")
+        entries = [e for e in entries if e["id"] in only]
+    if not entries:
+        raise ValueError("the selection has no entries, so it checks nothing")
+    return entries
+
+
+def gate(ledgers, backend, *, mutations=True, suites=True, only=None, runner=run_tests, log=print):
+    """Run the gate; return the list of failures (empty means PASS)."""
+    if env_file_present(backend):
+        log("[env] REFUSED: this checkout has an env file that settings load with override=True;"
+            " run the gate in a worktree without one")
+        return ["env file present"]
+    restore_leftovers(backend, log)
+    try:
+        entries = select_entries(ledgers, only)
+    except ValueError as exc:
+        log(f"[ledger] {exc}")
+        return [str(exc)]
+    failures = []
+    labels = sorted({e["test"] for e in entries})
+    kind, tail, out = runner(backend, labels)
+    log(f"[tests] {len(labels)} ledger tests: {kind.upper()} | {tail}")
+    if kind != "pass":
+        failures.append("ledger tests")
+        log("   " + first_failure(out))
+    if mutations:
+        for entry in entries:
+            reason = check_mutation(backend, entry, runner)
+            log(f"[mutation] {entry['id']}: {'CAUGHT' if reason is None else reason.upper()}")
+            if reason is not None:
+                failures.append(f"{entry['id']} {reason}")
+    suite_labels = sorted({s for ledger in ledgers for s in ledger.get("suites", [])})
+    if suites and suite_labels:
+        kind, tail, out = runner(backend, suite_labels, ("--parallel", "2"))
+        log(f"[suites] {kind.upper()} | {tail}")
+        if kind != "pass":
+            failures.append("suites")
+            log("   " + first_failure(out))
+    return failures
+
+
+def lint(root=REPO, log=print):
+    """CI's blocking lint, run in ``root``: the checkout whose Backend the gate tested."""
+    failures = []
+    flake = ["--count", "--select=E,W,F", "--ignore=E501,E402,W503",
+             "--max-line-length=127", "--max-complexity=10"]
+    checks = [
+        ("flake8 Backend", [sys.executable, "-m", "flake8", "Backend", *flake]),
+        ("flake8 scripts", [sys.executable, "-m", "flake8", "scripts", *flake]),
+        ("bandit Backend", [sys.executable, "-m", "bandit", "-q", "-r", "Backend", "--skip", "B101,B110"]),
+        ("bandit scripts", [sys.executable, "-m", "bandit", "-q", "-r", "scripts", "--skip", "B101,B110"]),
+    ]
+    for name, argv in checks:
+        proc = subprocess.run(  # nosec B603 - list argv, no shell
+            argv, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        log(f"[{name}] {'PASS' if proc.returncode == 0 else 'FAIL'}")
+        if proc.returncode != 0:
+            failures.append(name)
+            for line in (proc.stdout + proc.stderr).strip().splitlines()[-10:]:
+                log("   " + line)
+    return failures
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("ledgers", nargs="*", help="ledger JSON files")
+    parser.add_argument("--touching", metavar="REF", help="also run every ledger whose files changed since REF")
+    parser.add_argument("--backend", default=str(REPO / "Backend"))
+    parser.add_argument("--only", help="comma-separated entry ids")
+    parser.add_argument("--no-mutations", action="store_true")
+    parser.add_argument("--no-suites", action="store_true")
+    parser.add_argument("--no-lint", action="store_true")
+    args = parser.parse_args(argv)
+
+    paths = [Path(p) for p in args.ledgers]
+    if args.touching:
+        for path in touching_ledgers(args.touching):
+            if path.resolve() not in {p.resolve() for p in paths}:
+                paths.append(path)
+        if not paths:
+            print("GATE: PASS -> no ledger covers the files this branch changes")
+            return 0
+    if not paths:
+        print("GATE: FAIL -> no ledger given")
+        return 1
+    print("ledgers:", ", ".join(str(p) for p in paths))
+    only = set(args.only.split(",")) if args.only else None
+    failures = gate(
+        load_ledgers(paths), args.backend,
+        mutations=not args.no_mutations, suites=not args.no_suites, only=only,
+    )
+    if not args.no_lint and "env file present" not in failures:
+        failures += lint(Path(args.backend).resolve().parent)
+    print("GATE:", "PASS" if not failures else "FAIL -> " + ", ".join(failures))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

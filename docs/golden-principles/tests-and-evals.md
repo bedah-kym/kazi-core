@@ -65,6 +65,55 @@ Prefer tasks that are hard to solve and easy to verify. Every change ships its v
 - DON'T assert on LLM prose. Assert on structure: chosen tool, parameters, status, receipt, saved text
   that the harness wrote.
 
+## Fix rounds never undo earlier rounds
+A PR that goes through review rounds keeps an **invariant ledger**, `scripts/ledgers/<pr>-<slug>.json`.
+Each entry is one behaviour the PR promised, the test that proves it, and a one-line mutation that
+must make that test fail. `python scripts/gate.py <ledger>` runs every ledger test, then every
+mutation, then the named suites and CI's lint and bandit. It exits 1 on anything, including a ledger
+that checks nothing or a mutation that only breaks an import. The format is in
+`scripts/ledgers/README.md`.
+
+The PR's author creates the ledger at the first review round, or in round 1 when the plan already
+lists what must hold. A PR merged in one round needs none.
+
+Why: in #328, round 2 silently dropped round 1's stop line after a cleanup error, and round 3 lost a
+cancel guard that round 2 relied on. Each round's own tests were green. The tests pinned one
+assertion each, not everything the function promised. Each fix was free to rewrite settled code, and
+each review read only the round's delta.
+
+- DO add a ledger entry for every finding you fix (review, reviewer subagent, CodeRabbit), in the same
+  commit. An entry is a behaviour ("a cleanup error still sends the stop line and one terminal"), not
+  a line number.
+- DO run the gate at the start of a fix round, before touching code (the health check), and again
+  before calling the round done. Paste both outputs in the PR. A mutation from an earlier round that
+  now survives is a regression, whatever the new tests say.
+- DON'T change an entry's `rule` or `test`, and never remove an entry, to get the gate green. You may
+  add entries. The allowed edits are both to the `mutation`: re-anchor it to the same behaviour when
+  the code has moved (a broken anchor fails the gate on purpose), or make it stronger when it survives
+  against a sound test. Retire an entry only when its behaviour is removed on purpose, with the
+  maintainer's OK quoted in the PR.
+- DON'T rewrite code that an existing entry covers unless the finding you are fixing needs it. When
+  you must, say which entries you re-proved.
+- DO run `python scripts/gate.py --touching origin/main` before opening any PR, so earlier PRs'
+  promises keep holding after merge. It passes at once when no ledger covers your files, and it sees
+  uncommitted changes too.
+- DO review the whole PR against its base with the ledger in hand, never only the latest round's diff.
+  Check that each entry is still true in the code, not only that its test passes.
+- DO turn a bug class that comes back twice into a standing rule in the agent's instructions. Example,
+  from #328 rounds 4 and 6: a caught `CancelledError` is re-raised only when the task really is being
+  cancelled (`asyncio.current_task().cancelling()`). One the channel layer raises on its own is a
+  failed send, and is handled at every await: cleanup, stop line, flush, and the send itself
+  (`send_group`). Test each await with a layer that raises there, and give each one its own ledger
+  entry.
+- The gate refuses to run in a checkout that has an env file, because settings load it with override
+  and the tests would reach real services. Run it in a worktree without one. Tests get only an
+  allowlisted environment (no provider keys).
+- A test run that outlives 15 minutes (`GATE_RUN_TIMEOUT`) is killed and fails the gate as "hung". A
+  test with an unbounded wait must fail, never hang. (#328: removing one guard made a test hang at
+  event-loop teardown instead of failing, and the gate waited all night.)
+- If a gate run is killed mid-mutation, the next run restores the file from its `.gate-orig` copy
+  first. Never "fix" code that a killed run left mutated.
+
 ## Before calling it done
 - DO run CI's exact commands, not a narrower version. (#303: a narrower Bandit run passed and CI
   failed.) The blocking set, from `.github/workflows/main.yml`:
@@ -77,6 +126,7 @@ Prefer tasks that are hard to solve and easy to verify. Every change ships its v
   python scripts/check_boundaries.py
   python scripts/check_architecture_model.py
   ```
+  For a PR in fix rounds, add `python scripts/gate.py scripts/ledgers/<name>.json`.
   If the workflow changes, update this list in the same PR.
 - DO run a live check for sensitive or core changes, driven like a real user, plus a stress test past
   the limits. Tests are the last line of defense, not the only one: live runs and outside review found

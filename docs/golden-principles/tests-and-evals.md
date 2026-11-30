@@ -99,9 +99,12 @@ each review read only the round's delta.
   uncommitted changes too.
 - DO review the whole PR against its base with the ledger in hand, never only the latest round's diff.
   Check that each entry is still true in the code, not only that its test passes.
-- DO turn a bug class that comes back twice into a standing rule in the agent's instructions. Example:
-  a caught `CancelledError` that finishes an ending is re-raised only when the task really is being
-  cancelled (`_send_task_is_cancelling()`), never when the channel layer raised it.
+- DO turn a bug class that comes back twice into a standing rule in the agent's instructions. Example,
+  from #328 rounds 4 and 6: a caught `CancelledError` is re-raised only when the task really is being
+  cancelled (`asyncio.current_task().cancelling()`). One the channel layer raises on its own is a
+  failed send, and is handled at every await: cleanup, stop line, flush, and the send itself
+  (`send_group`). Test each await with a layer that raises there, and give each one its own ledger
+  entry.
 - The gate refuses to run in a checkout that has an env file, because settings load it with override
   and the tests would reach real services. Run it in a worktree without one. Tests get only an
   allowlisted environment (no provider keys).

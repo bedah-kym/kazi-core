@@ -1,7 +1,7 @@
 {
  "pr": 328,
  "branch": "feat/stream-v2-won-endings",
- "note": "The lead owns this file. DeepSeek may add entries for new items; never edit or remove one. A broken anchor means the code moved: re-anchor it to the same behaviour. r5 (lead): L23 mutation strengthened (cutting the 0.05 s grace to 0 survived on Windows' 15 ms timer tick; removing the grace is caught). L21 re-anchored to the stop-line guard, the only one its test reaches; L21b (flush) and L21c (cleanup) added, tests to be written in round 5.",
+ "note": "The lead owns this file. DeepSeek may add entries for new items; never edit or remove one. A broken anchor means the code moved: re-anchor it to the same behaviour. r5 (lead): L23 mutation strengthened (cutting the 0.05 s grace to 0 survived on Windows' 15 ms timer tick; removing the grace is caught). L21 re-anchored to the stop-line guard, the only one its test reaches; L21b (flush) and L21c (cleanup) added, tests to be written in round 5. r6 (lead): send_group now absorbs a layer-raised CancelledError itself, so the behaviour has two walls: L21 and L21b break both together (send_group's guard plus the coordinator's stop-line or flush guard).",
  "suites": [
   "chatbot.test_stream_won_endings",
   "chatbot.test_stream_v2",
@@ -294,22 +294,36 @@
    "since": "r4",
    "rule": "A CancelledError raised by the channel layer (task not cancelled) does not end a normal stop as a shutdown; queued turns still run.",
    "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_does_not_end_a_stop_as_shutdown",
-   "mutation": {
-    "file": "orchestration/coordinator.py",
-    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the stop line",
-    "new": "                    if True:\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the stop line"
-   }
+   "mutation": [
+    {
+     "file": "orchestration/coordinator.py",
+     "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the stop line",
+     "new": "                    if True:\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the stop line"
+    },
+    {
+     "file": "chatbot/stream_protocol.py",
+     "old": "        if current is not None and current.cancelling():\n            raise",
+     "new": "        if True:\n            raise"
+    }
+   ]
   },
   {
    "id": "L21b",
    "since": "r5",
    "rule": "A CancelledError the channel layer raises at the pre-terminal flush (task not cancelled) does not end a normal stop as a shutdown; queued turns still run.",
    "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_at_the_flush_does_not_end_a_stop_as_shutdown",
-   "mutation": {
-    "file": "orchestration/coordinator.py",
-    "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the flush",
-    "new": "                    if True:\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the flush"
-   }
+   "mutation": [
+    {
+     "file": "orchestration/coordinator.py",
+     "old": "                    if _send_task_is_cancelling():\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the flush",
+     "new": "                    if True:\n                        cancelled = True\n                    else:\n                        logger.warning(\n                            \"Layer raised CancelledError at the flush"
+    },
+    {
+     "file": "chatbot/stream_protocol.py",
+     "old": "        if current is not None and current.cancelling():\n            raise",
+     "new": "        if True:\n            raise"
+    }
+   ]
   },
   {
    "id": "L21c",

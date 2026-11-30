@@ -1,7 +1,6 @@
 {
  "pr": 328,
  "branch": "feat/stream-v2-won-endings",
- "anchored_at": "3007dc7",
  "note": "The lead owns this file. DeepSeek may add entries for new items; never edit or remove one. A broken anchor means the code moved: re-anchor it to the same behaviour. r5 (lead): L23 mutation strengthened (cutting the 0.05 s grace to 0 survived on Windows' 15 ms timer tick; removing the grace is caught). L21 re-anchored to the stop-line guard, the only one its test reaches; L21b (flush) and L21c (cleanup) added, tests to be written in round 5.",
  "suites": [
   "chatbot.test_stream_won_endings",
@@ -387,6 +386,39 @@
     "file": "chatbot/stream_v2_testkit.py",
     "old": "    if not task.cancelled():\n        task.result()",
     "new": "    if False:\n        task.result()"
+   }
+  },
+  {
+   "id": "L28",
+   "since": "r6",
+   "rule": "A CancelledError the channel layer raises on a send, while nothing cancelled the task, is a failed send: it never ends the turn as a shutdown, and queued turns still run.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_layer_cancelled_error_on_the_terminal_does_not_end_the_turn_as_shutdown",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "        if current is not None and current.cancelling():\n            raise",
+    "new": "        if True:\n            raise"
+   }
+  },
+  {
+   "id": "L29",
+   "since": "r6",
+   "rule": "A cancelled ending re-raises its cancel after registering the late-write terminal; it never returns normally.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_cancelled_ending_late_write_still_sends_one_terminal",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "            elif landed is not None:\n                _mark_sink_turn_ended(sink, ref.id)\n            raise",
+    "new": "            elif landed is not None:\n                _mark_sink_turn_ended(sink, ref.id)\n            return False"
+   }
+  },
+  {
+   "id": "L30",
+   "since": "r6",
+   "rule": "The cancelled ending's recovery wait for its write is bounded; a stuck write fails the test, never hangs it.",
+   "test": "chatbot.test_stream_won_endings.WonEndingTests.test_a_cancelled_ending_late_write_still_sends_one_terminal",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "                landed = await asyncio.wait_for(\n                    asyncio.shield(write), timeout=timeout,",
+    "new": "                landed = await asyncio.wait_for(\n                    asyncio.shield(write), timeout=None,"
    }
   }
  ]

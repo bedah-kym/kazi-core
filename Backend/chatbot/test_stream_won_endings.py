@@ -1333,12 +1333,21 @@ class WonEndingTests(StreamV2TestCase):
                     await asyncio.wait_for(started.wait(), timeout=1.0)
                     task.cancel()
                     try:
-                        await task
-                    except asyncio.CancelledError:
-                        pass
-                    self.runner._stopping = True
-                    self.runner._shutdown_deadline = loop.time() + 0.3
-                    release.set()
+                        # Bounded, and the write is released whatever happens,
+                        # so a regression fails here instead of hanging.
+                        _, pending = await asyncio.wait({task}, timeout=2.0)
+                        self.assertFalse(
+                            pending,
+                            "the cancelled ending did not finish within its bound",
+                        )
+                        self.assertTrue(
+                            task.cancelled(),
+                            "the cancelled ending returned instead of re-raising",
+                        )
+                        self.runner._stopping = True
+                        self.runner._shutdown_deadline = loop.time() + 0.3
+                    finally:
+                        release.set()
                     frames = await self._drain(
                         comm,
                         timeout=2.0,
@@ -1528,4 +1537,67 @@ class WonEndingTests(StreamV2TestCase):
                 frames, turn_id=turns[0].pk, types={"turn.cancelled"},
             )),
             1,
+        )
+
+    def test_a_layer_cancelled_error_on_the_terminal_does_not_end_the_turn_as_shutdown(self):
+        from channels.layers import get_channel_layer
+
+        class _CancelTerminalOnceLayer:
+            """Raises CancelledError once, on the first turn.completed frame.
+
+            The task is never cancelled: only the layer raises, as a channel
+            layer can on its own.
+            """
+
+            def __init__(self, inner):
+                self.inner = inner
+                self.raised = False
+
+            async def group_send(self, group, message):
+                if not self.raised:
+                    frames = (
+                        message.get("frames")
+                        or message.get("v2")
+                        or ([message["frame"]] if message.get("frame") else [])
+                    )
+                    if any(
+                        (frame or {}).get("type") == "turn.completed"
+                        for frame in frames
+                    ):
+                        self.raised = True
+                        raise asyncio.CancelledError
+                return await self.inner.group_send(group, message)
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            self.llm.queue(
+                _response([{"type": "text", "text": "first ok"}]),
+                _response([{"type": "text", "text": "second ok"}]),
+            )
+            layer = _CancelTerminalOnceLayer(get_channel_layer())
+            with patch(
+                "chatbot.turn_runner.get_channel_layer", return_value=layer,
+            ):
+                await self._send(comm, "@kazi first")
+                await self._send(comm, "@kazi second")
+                both_ended = await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        state__in=("cancelled", "completed", "failed"),
+                    ).count() >= 2,
+                    timeout=12,
+                )
+                await self.runner.drain(timeout=20)
+                await self._drain(comm)
+            return both_ended, layer.raised
+
+        both_ended, raised = self._run(scenario())
+        turns = list(Turn.objects.order_by("created_at"))
+        self.assertTrue(raised, "the layer never raised on the terminal")
+        self.assertTrue(both_ended, [(t.state, t.end_reason) for t in turns])
+        self.assertEqual(
+            [t.state for t in turns], ["completed", "completed"],
+            [(t.state, t.end_reason) for t in turns],
         )

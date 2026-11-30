@@ -478,8 +478,9 @@ async def send_group(
     """The one bounded, fail-soft group send on the turn path.
 
     A send that outlasts :data:`TRANSPORT_SEND_SECONDS` is dropped and counted;
-    it never raises into a turn. ``CancelledError`` still propagates so a
-    shutdown can stop the stream.
+    it never raises into a turn. A real cancel of this task propagates so a
+    shutdown can stop the stream. A ``CancelledError`` the layer raises while
+    nothing cancelled this task is a failed send, counted like any other.
     """
     if layer is None:
         return False
@@ -489,8 +490,16 @@ async def send_group(
             timeout=TRANSPORT_SEND_SECONDS,
         )
         return True
-    except asyncio.CancelledError:
-        raise
+    except asyncio.CancelledError as exc:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            raise
+        _record_send_failed(
+            kind or str(message.get("type") or ""), exc,
+            turn_id=turn_id or str(message.get("turn_id") or ""),
+            room_id=room_id, user_id=user_id, is_final=is_final,
+        )
+        return False
     except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
         _record_send_failed(
             kind or str(message.get("type") or ""), exc,

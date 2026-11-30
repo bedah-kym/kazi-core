@@ -1098,27 +1098,32 @@ class WonEndingTests(StreamV2TestCase):
                 cancel_while(task, gate, timeout=0.1),
             )
             _, pending = await asyncio.wait({runner}, timeout=1.0)
-            timed_out = bool(pending)
-            if not pending:
-                try:
-                    runner.result()
-                except AssertionError:
-                    pass
-                else:
-                    self.fail("cancel_while did not fail on a stuck task")
-            stop.set()
-            task.cancel()
+            failure = None
             try:
-                await asyncio.wait_for(task, timeout=0.5)
-            except BaseException:
-                pass
-            if pending:
-                runner.cancel()
+                if pending:
+                    runner.cancel()
+                    await asyncio.wait({runner}, timeout=0.5)
+                else:
+                    try:
+                        runner.result()
+                    except AssertionError:
+                        pass
+                    else:
+                        failure = "cancel_while did not fail on a stuck task"
+            finally:
+                # Whatever the runner raised (AssertionError, InvalidStateError,
+                # a crash), the stuck task must be released before teardown.
+                stop.set()
+                task.cancel()
                 try:
-                    await asyncio.wait_for(runner, timeout=0.5)
+                    await asyncio.wait_for(task, timeout=0.5)
                 except BaseException:
                     pass
-            return timed_out
+            if pending:
+                self.fail("cancel_while did not finish within its bound")
+            if failure:
+                self.fail(failure)
+            return False
 
         self.assertFalse(
             self._run(scenario()),
@@ -1349,3 +1354,168 @@ class WonEndingTests(StreamV2TestCase):
         turn.refresh_from_db()
         self.assertEqual(turn.state, "failed")
         self._one_terminal(frames, turn.pk, "turn.failed")
+
+    def test_a_layer_cancelled_error_at_the_flush_does_not_end_a_stop_as_shutdown(self):
+        from channels.layers import get_channel_layer
+        from orchestration import agent_loop as loop_mod
+        from orchestration import coordinator as coordinator_mod
+        from types import SimpleNamespace
+
+        class _CancelAtFlushLayer:
+            def __init__(self, inner):
+                self.inner = inner
+                self.armed = False
+                self.raised = False
+
+            async def group_send(self, group, message):
+                if self.armed and not self.raised:
+                    frames = (
+                        message.get("frames")
+                        or message.get("v2")
+                        or (
+                            [message["frame"]]
+                            if message.get("frame") else []
+                        )
+                    )
+                    if any(
+                        (frame or {}).get("type") in {
+                            "text.delta", "notice",
+                            "part.started", "part.ended",
+                        }
+                        for frame in frames
+                    ):
+                        self.raised = True
+                        raise asyncio.CancelledError
+                return await self.inner.group_send(group, message)
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            self.llm.queue(
+                _response(
+                    [
+                        {"type": "text", "text": "Let me check. "},
+                        _tool(
+                            "f1", "send_email", {"to": "a@b.c", "body": "hi"},
+                        ),
+                    ],
+                    stop_reason="tool_use",
+                ),
+                _response([{"type": "text", "text": "second ok"}]),
+            )
+            layer = _CancelAtFlushLayer(get_channel_layer())
+            real_persist = loop_mod._persist_pause_state
+
+            async def persist_then_stop(context, *args, **kwargs):
+                saved = await real_persist(context, *args, **kwargs)
+                turn_id = context.get("turn_id")
+                await sync_to_async(
+                    lambda: Turn.objects.filter(pk=turn_id).update(
+                        cancel_requested_at=timezone.now(),
+                    )
+                )()
+                layer.armed = True
+                return saved
+
+            with patch(
+                "chatbot.turn_runner.get_channel_layer", return_value=layer,
+            ), patch(
+                "orchestration.agent_loop._persist_pause_state",
+                new=persist_then_stop,
+            ), patch.object(
+                coordinator_mod, "STOP_ENDED_REPLY_LINE", "stop",
+            ), patch.object(
+                coordinator_mod, "time",
+                SimpleNamespace(time=lambda: 1000.0),
+            ):
+                await self._send(comm, "@kazi send it")
+                await self._send(comm, "@kazi second")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        state__in=("cancelled", "completed", "failed"),
+                    ).count() >= 2,
+                    timeout=12,
+                ))
+                await self.runner.drain(timeout=20)
+                frames = await self._drain(comm)
+            return frames, layer.raised
+
+        frames, raised = self._run(scenario())
+        turns = list(Turn.objects.order_by("created_at"))
+        self.assertTrue(raised, "the layer never raised at the flush")
+        self.assertEqual(len(turns), 2, turns)
+        self.assertEqual(turns[0].state, "cancelled")
+        self.assertEqual(turns[0].end_reason, "user_cancel")
+        self.assertEqual(turns[1].state, "completed")
+        self.assertEqual(
+            len(self._turn_frames(
+                frames, turn_id=turns[0].pk, types={"turn.cancelled"},
+            )),
+            1,
+        )
+
+    def test_a_layer_cancelled_error_in_ending_cleanup_does_not_end_a_stop_as_shutdown(self):
+        from orchestration import agent_loop as loop_mod
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            self.llm.queue(
+                _response(
+                    [_tool(
+                        "c1", "send_email", {"to": "a@b.c", "body": "hi"},
+                    )],
+                    stop_reason="tool_use",
+                ),
+                _response([{"type": "text", "text": "second ok"}]),
+            )
+            real_persist = loop_mod._persist_pause_state
+            cleanup_raised = []
+
+            async def persist_then_stop(context, *args, **kwargs):
+                saved = await real_persist(context, *args, **kwargs)
+                turn_id = context.get("turn_id")
+                await sync_to_async(
+                    lambda: Turn.objects.filter(pk=turn_id).update(
+                        cancel_requested_at=timezone.now(),
+                    )
+                )()
+                return saved
+
+            def cancel_in_cleanup(*args, **kwargs):
+                cleanup_raised.append(True)
+                raise asyncio.CancelledError
+
+            with patch(
+                "orchestration.agent_loop._persist_pause_state",
+                new=persist_then_stop,
+            ), patch(
+                "orchestration.coordinator.record_tool_calls",
+                new=cancel_in_cleanup,
+            ):
+                await self._send(comm, "@kazi send it")
+                await self._send(comm, "@kazi second")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        state__in=("cancelled", "completed", "failed"),
+                    ).count() >= 2,
+                    timeout=12,
+                ))
+                await self.runner.drain(timeout=20)
+                frames = await self._drain(comm)
+            return frames, bool(cleanup_raised)
+
+        frames, raised = self._run(scenario())
+        turns = list(Turn.objects.order_by("created_at"))
+        self.assertTrue(raised, "the cleanup never raised CancelledError")
+        self.assertEqual(len(turns), 2, turns)
+        self.assertEqual(turns[0].state, "cancelled")
+        self.assertEqual(turns[0].end_reason, "user_cancel")
+        self.assertEqual(turns[1].state, "completed")
+        self.assertEqual(
+            len(self._turn_frames(
+                frames, turn_id=turns[0].pk, types={"turn.cancelled"},
+            )),
+            1,
+        )

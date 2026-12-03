@@ -91,6 +91,69 @@ ADMIN_PERSONA_REQUEST_RE = re.compile(
 
 DECRYPT_FAILED = "Error: Could not decrypt message."
 
+# The only text a v2 ``error`` frame carries: fixed per code, never an
+# exception's text and never client input.
+V2_ERROR_MESSAGES = {
+    "cancel_denied": "That turn cannot be cancelled.",
+    "turn_ended": "That turn has already ended.",
+    "server_error": "Something went wrong on our side. Please try again.",
+    "unknown_command": "That command is not supported.",
+    "fetch_failed": "Messages could not be loaded.",
+    "invalid_sender": "The sender does not match this connection.",
+    "user_not_found": "Your account could not be found.",
+    "invalid_room": "That room does not match this connection.",
+    "room_not_found": "This room could not be found.",
+    "muted": "You are muted in this room.",
+    "rate_limited": "Too many requests. Please wait a moment.",
+    "not_member": "You are not a member of this room.",
+    "not_authorized": "You are not authorized for this chat.",
+    "invalid_content": "The message is empty or too long.",
+    "encryption_failed": "The message could not be secured, so it was not sent.",
+    "invalid_file": "The file could not be read.",
+    "unsupported_file_type": "That file type is not supported.",
+    "file_too_large": "That file is too large. The limit is 5 MB.",
+    "invalid_audio": "The audio could not be read.",
+    "audio_too_large": "That audio is too large. The limit is 10 MB.",
+}
+
+
+def _v2_error_frame(code, turn_id=None) -> dict:
+    if code not in V2_ERROR_MESSAGES:
+        code = "server_error"
+    frame = {"v": 2, "type": "error", "code": code, "message": V2_ERROR_MESSAGES[code]}
+    if turn_id:
+        frame["turn_id"] = str(turn_id)
+    return frame
+
+
+# Interim (217a-2b-2 replaces the frame with ``message.created``): these keep
+# ``command`` beside ``type`` because existing v2 tests read ``command``.
+_V2_KEEPS_COMMAND = frozenset({"ai_message_saved"})
+
+
+def _v2_frame(payload, code=None) -> dict:
+    """The one place a v1-shaped frame becomes a v2 frame.
+
+    A refusal passes its ``code`` and becomes an ``error``; a frame with a
+    ``command`` becomes ``{v: 2, type: <command>, ...}``. A frame with neither
+    is a bug and fails closed as ``server_error``.
+    """
+    if code is not None:
+        return _v2_error_frame(code)
+    command = payload.get("command")
+    if not command:
+        logger.warning("An untyped frame was turned into server_error for a v2 socket")
+        return _v2_error_frame("server_error")
+    frame = {"v": 2, "type": command}
+    frame.update(
+        (key, value) for key, value in payload.items()
+        if key not in ("command", "v", "type")
+    )
+    if command in _V2_KEEPS_COMMAND:
+        frame["command"] = command
+    return frame
+
+
 _MARKDOWN_SPECIAL_RE = re.compile(r'([\\`*_{}\[\]()#+\-.!|~<>&])')
 
 
@@ -230,10 +293,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
             logger.error(traceback.format_exc())
 
         logger.info(f"Sending presence snapshot to {self.scope['user'].username}: {len(entries)} users")
-        await self.send(text_data=json.dumps({
+        await self.send_message({
             "command": "presence_snapshot",
             "presence": entries,
-        }))
+        })
 
         # 9. Keep this connection's member fresh until it closes.
         if room_id is not None:
@@ -355,10 +418,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 if chat is not None:
                     participants = await self.get_chatroom_participants(chat)
                     entries = await self._build_presence(participants, online_ids, user_id)
-                    await self.send(text_data=json.dumps({
+                    await self.send_message({
                         "command": "presence_snapshot",
                         "presence": entries,
-                    }))
+                    })
                     self._presence_ids = set(online_ids)
             self._presence_ticks = getattr(self, "_presence_ticks", 0) + 1
             if self._presence_ticks % 10 == 0:
@@ -601,15 +664,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     async def _send_v2_error(self, code: str, turn_id=None) -> None:
         """A fixed-text refusal; it never repeats client input."""
-        message = (
-            "That turn cannot be cancelled."
-            if code == "cancel_denied"
-            else "That turn has already ended."
-        )
-        frame = {"v": 2, "type": "error", "code": code, "message": message}
-        if turn_id:
-            frame["turn_id"] = str(turn_id)
-        await self.send(text_data=json.dumps(frame))
+        await self.send(text_data=json.dumps(_v2_error_frame(code, turn_id)))
 
     async def _handle_hello(self, data) -> None:
         """Choose v2 when the client prefers it; a second hello is ignored."""
@@ -834,14 +889,14 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'system',
                     'content': f"Unknown command: {command}",
                     'timestamp': str(timezone.now())
-                })
+                }, code="unknown_command")
         except Exception as e:
             logger.error(f"Error in receive: {str(e)}")
             await self.send_message({
                 'member': 'system',
                 'content': "An error occurred processing your request",
                 'timestamp': str(timezone.now())
-            })
+            }, code="server_error")
 
     async def send_quotas(self):
         """Fetch and send user quota stats"""
@@ -871,6 +926,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
             messages = result['messages']
             # Let message_to_json handle decryption & formatting
             messages_json = [await self.message_to_json(m) for m in messages]
+            if getattr(self, "stream_protocol", 1) == 2:
+                for entry, message in zip(messages_json, messages):
+                    entry["turn_id"] = str(message.turn_id) if message.turn_id else None
             await self.send_message({
                 'command': 'messages',
                 'messages': messages_json,
@@ -891,7 +949,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 'member': 'system',
                 'content': 'Error fetching messages',
                 'timestamp': str(timezone.now())
-            })
+            }, code="fetch_failed")
 
     async def check_rate_limit(self, user_id):
         """Basic rate limiting"""
@@ -1151,7 +1209,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid sender.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_sender")
                 return
 
             member_user = self.scope.get("user")
@@ -1165,7 +1223,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "User not found.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="user_not_found")
                 return
 
             # === NEW: Check if user is muted ===
@@ -1175,7 +1233,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid room.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_room")
                 return
             logger.info(f"Step 2: room_id={room_id}, checking mute status...")
 
@@ -1192,7 +1250,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "You are muted in this room due to multiple flags.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="muted")
                 return
 
             logger.info("Step 4: Rate limit check...")
@@ -1202,7 +1260,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Rate limit exceeded. Please wait a moment.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="rate_limited")
                 return
 
             logger.info("Step 5: Get member...")
@@ -1214,7 +1272,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Not a member of any group.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="not_member")
                 return
 
             # Sanitize and validate message content
@@ -1226,7 +1284,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid message content.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_content")
                 return
 
             logger.info("Step 8: Regular message, checking key rotation...")
@@ -1245,7 +1303,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Message encryption failed.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="encryption_failed")
                 return
 
             logger.info("Step 10: Creating message in DB...")
@@ -1268,7 +1326,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Chatroom not found.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="room_not_found")
                 return
 
             logger.info("Step 12: Getting room members...")
@@ -1384,7 +1442,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Not authorized for this chat.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="not_authorized")
         except Exception as e:
             logger.error(f"Error in new_message: {str(e)}")
             logger.error(f"Full traceback: {traceback.format_exc()}")
@@ -1392,7 +1450,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 'member': 'security system',
                 'content': "Error processing message",
                 'timestamp': str(timezone.now())
-            })
+            }, code="server_error")
 
     async def file_message(self, data):
         try:
@@ -1402,7 +1460,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid sender.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_sender")
                 return
 
             get_user = sync_to_async(User.objects.filter(username=member_username).first)
@@ -1413,7 +1471,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "User not found.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="user_not_found")
                 return
 
             room_id = data.get('chatid')
@@ -1422,7 +1480,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid room.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_room")
                 return
 
             # Rate limiting check
@@ -1431,7 +1489,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Rate limit exceeded for file uploads. Please wait.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="rate_limited")
                 return
 
             # Validate file size and type
@@ -1443,7 +1501,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid file data.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_file")
                 return
 
             safe_name = get_valid_filename(file_name)
@@ -1456,7 +1514,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Unsupported file type.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="unsupported_file_type")
                 return
 
             try:
@@ -1466,7 +1524,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid file encoding.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_file")
                 return
 
             if len(file_bytes) > 5 * 1024 * 1024:
@@ -1474,7 +1532,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "File too large. Maximum size is 5MB.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="file_too_large")
                 return
 
             get_member = sync_to_async(Member.objects.filter(User=member_user).first)
@@ -1485,7 +1543,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Not a member of any group.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="not_member")
                 return
 
             current_chat = await self.get_chatroom_for_user(room_id, member_user)
@@ -1494,7 +1552,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Not authorized for this chat.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="not_authorized")
                 return
 
             upload_name = f"chat_uploads/{uuid.uuid4().hex}{ext}"
@@ -1512,7 +1570,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Message encryption failed.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="encryption_failed")
                 return
 
             create_message = sync_to_async(Message.objects.create)
@@ -1552,7 +1610,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 'member': 'security system',
                 'content': "Error processing file",
                 'timestamp': str(timezone.now())
-            })
+            }, code="server_error")
 
     async def voice_message(self, data):
         """
@@ -1568,7 +1626,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid sender.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_sender")
                 return
 
             get_user = sync_to_async(User.objects.filter(username=member_username).first)
@@ -1583,7 +1641,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid room.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_room")
                 return
 
             # Rate limit check
@@ -1592,7 +1650,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Rate limit exceeded. Please wait.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="rate_limited")
                 return
 
             file_data = data.get('file_data', '')
@@ -1612,7 +1670,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid audio format.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_audio")
                 return
 
             try:
@@ -1622,7 +1680,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid audio encoding.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="invalid_audio")
                 return
 
             if len(file_bytes) > 10 * 1024 * 1024:
@@ -1630,7 +1688,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Audio too large. Maximum size is 10MB.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="audio_too_large")
                 return
 
             get_member = sync_to_async(Member.objects.filter(User=member_user).first)
@@ -1645,7 +1703,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Not authorized for this chat.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="not_authorized")
                 return
 
             file_path = default_storage.save(
@@ -1665,7 +1723,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Message encryption failed.",
                     'timestamp': str(timezone.now())
-                })
+                }, code="encryption_failed")
                 return
 
             create_message = sync_to_async(Message.objects.create)
@@ -1712,14 +1770,14 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 'member': 'security system',
                 'content': "Error processing voice message",
                 'timestamp': str(timezone.now())
-            })
+            }, code="server_error")
 
     async def typing_message(self, event):
         # fan out typing to all group members
-        await self.send(text_data=json.dumps({
+        await self.send_message({
             "command": "typing",
             "from": event["from"],
-        }))
+        })
 
     async def ai_voice_ready(self, event):
         """Kazi voice response is ready"""
@@ -1737,13 +1795,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "transcript": event["transcript"]
         })
 
-    async def send_message(self, message):
-        """Helper to send JSON to WebSocket"""
+    async def send_message(self, message, code=None):
+        """Send a v1-shaped frame; a v2 socket gets it typed (``code`` marks a refusal)."""
+        if getattr(self, "stream_protocol", 1) == 2:
+            message = _v2_frame(message, code)
         await self.send(text_data=json.dumps(message))
 
-    async def send_chat_message(self, message):
+    async def send_chat_message(self, message, code=None):
         """Helper to send message to group"""
-        await self.send(text_data=json.dumps(message))
+        await self.send_message(message, code=code)
 
     async def _send_v2_frames(self, frames) -> None:
         for frame in frames or []:
@@ -1791,10 +1851,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 return
             if not self._v2_passes_v1(event):
                 return
-        await self.send(text_data=json.dumps({
+        await self.send_message({
             "command": "ai_message_saved",
             "message": event.get('message')
-        }))
+        })
 
     async def stream_v2(self, event):
         """Deliver v2 frames that are the event's whole render.

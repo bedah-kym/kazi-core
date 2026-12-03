@@ -82,6 +82,12 @@ def normalise(value, key=None):
     return value
 
 
+def _is_presence(frame):
+    """A presence frame in v1 shape (``command``) or v2 shape (``type``)."""
+    names = {"presence", "presence_snapshot"}
+    return frame.get("command") in names or frame.get("type") in names
+
+
 def _text(text):
     return {"type": "text", "text": text}
 
@@ -265,7 +271,7 @@ class StreamV2TestCase(TransactionTestCase):
             await comm.receive_nothing(timeout=0.05)
             while not comm.output_queue.empty():
                 frame = await comm.receive_json_from(timeout=1)
-                if frame.get("command") in {"presence", "presence_snapshot"}:
+                if _is_presence(frame):
                     if not want_ready:
                         return frames
                     continue
@@ -308,7 +314,7 @@ class StreamV2TestCase(TransactionTestCase):
             await comm.receive_nothing(timeout=quiet)
             while not comm.output_queue.empty():
                 frame = await comm.receive_json_from(timeout=1)
-                if frame.get("command") in {"presence", "presence_snapshot"}:
+                if _is_presence(frame):
                     continue
                 frames.append(frame)
             if done is not None:
@@ -318,9 +324,7 @@ class StreamV2TestCase(TransactionTestCase):
                     await comm.receive_nothing(timeout=quiet)
                     while not comm.output_queue.empty():
                         frame = await comm.receive_json_from(timeout=1)
-                        if frame.get("command") in {
-                            "presence", "presence_snapshot",
-                        }:
+                        if _is_presence(frame):
                             continue
                         frames.append(frame)
                     return frames

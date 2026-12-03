@@ -944,6 +944,44 @@ class TypedFrameTests(StreamV2TestCase):
             "message": ERROR_TEXT["server_error"], "turn_id": "turn-1",
         })
 
+    def test_an_unknown_error_code_is_logged_without_client_input(self):
+        consumer = self._bare_consumer()
+        with self.assertLogs("chatbot.consumers", level="WARNING") as logs:
+            self._run(consumer._send_v2_error("SECRET-CODE-1"))
+        self.assertIn("SECRET-CODE-1", "\n".join(logs.output))
+
+    def test_a_refused_cancel_carries_its_fixed_text_on_v2(self):
+        async def scenario():
+            comm = await self._open()
+            before = len(comm._seen.frames)
+            await comm.send_json_to({"type": "turn.cancel", "turn_id": "x"})
+            seen = await self._collect(
+                comm, lambda s: self._arrived(s, "error", before),
+            )
+            return seen.frames[before:]
+
+        self.assertEqual(self._run(scenario()), [{
+            "v": 2, "type": "error", "code": "cancel_denied",
+            "message": "That turn cannot be cancelled.",
+        }])
+
+    def test_a_cancel_of_an_ended_turn_carries_its_fixed_text_on_v2(self):
+        turn = self._create_turn("completed")
+
+        async def scenario():
+            comm = await self._open()
+            before = len(comm._seen.frames)
+            await comm.send_json_to({"type": "turn.cancel", "turn_id": str(turn.pk)})
+            seen = await self._collect(
+                comm, lambda s: self._arrived(s, "error", before),
+            )
+            return seen.frames[before:]
+
+        self.assertEqual(self._run(scenario()), [{
+            "v": 2, "type": "error", "code": "turn_ended",
+            "message": "That turn has already ended.", "turn_id": str(turn.pk),
+        }])
+
     # --- the test kit skips v2 presence like v1 presence --------------------
 
     def test_the_kit_skips_typed_presence_when_it_waits_for_ready(self):

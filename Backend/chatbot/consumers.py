@@ -119,6 +119,7 @@ V2_ERROR_MESSAGES = {
 
 def _v2_error_frame(code, turn_id=None) -> dict:
     if code not in V2_ERROR_MESSAGES:
+        logger.warning("Unknown v2 error code %r was sent as server_error", code)
         code = "server_error"
     frame = {"v": 2, "type": "error", "code": code, "message": V2_ERROR_MESSAGES[code]}
     if turn_id:

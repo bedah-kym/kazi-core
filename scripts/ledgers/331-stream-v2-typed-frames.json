@@ -561,8 +561,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_an_unknown_error_code_is_server_error_with_fixed_text",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "    if code not in V2_ERROR_MESSAGES:\n        code = \"server_error\"",
-        "new": "    if False:\n        code = \"server_error\""
+        "old": "    if code not in V2_ERROR_MESSAGES:\n        logger.warning(\"Unknown v2 error code %r was sent as server_error\", code)\n        code = \"server_error\"",
+        "new": "    if False:\n        logger.warning(\"Unknown v2 error code %r was sent as server_error\", code)\n        code = \"server_error\""
       }
     },
     {
@@ -596,6 +596,39 @@
         "file": "chatbot/consumers.py",
         "old": "    if command in _V2_KEEPS_COMMAND:\n        frame[\"command\"] = command",
         "new": "    if False:\n        frame[\"command\"] = command"
+      }
+    },
+    {
+      "id": "T13",
+      "since": "r2",
+      "rule": "An error code that is not in the table is logged, without any client input, before it is sent as server_error.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_an_unknown_error_code_is_logged_without_client_input",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        logger.warning(\"Unknown v2 error code %r was sent as server_error\", code)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "C01",
+      "since": "r2",
+      "rule": "A refused turn.cancel on v2 carries the code cancel_denied and its fixed text from the shared table.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_a_refused_cancel_carries_its_fixed_text_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    \"cancel_denied\": \"That turn cannot be cancelled.\",\n    \"turn_ended\"",
+        "new": "    \"turn_ended\""
+      }
+    },
+    {
+      "id": "C02",
+      "since": "r2",
+      "rule": "A turn.cancel of an ended turn on v2 carries the code turn_ended, its fixed text from the shared table and the turn's id.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_a_cancel_of_an_ended_turn_carries_its_fixed_text_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    \"turn_ended\": \"That turn has already ended.\",\n    \"server_error\"",
+        "new": "    \"server_error\""
       }
     },
     {

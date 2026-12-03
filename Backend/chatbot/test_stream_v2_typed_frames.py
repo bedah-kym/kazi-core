@@ -44,7 +44,7 @@ WELCOME = (
     "can ask me anything."
 )
 FETCH_QUERIES_SQLITE = 7  # measured: one fetch_messages, v1 and v2 alike
-SECRET = "SECRET-7731"
+SECRET = "SECRET-7731"  # nosec B105 — a marker the test looks for, not a credential
 SYSTEM_MEMBERS = {"system", "security system"}
 
 # The fixed text each code carries on the wire (contract text, 2b-1).
@@ -947,12 +947,40 @@ class TypedFrameTests(StreamV2TestCase):
     # --- the test kit skips v2 presence like v1 presence --------------------
 
     def test_the_kit_skips_typed_presence_when_it_waits_for_ready(self):
-        async def scenario():
+        async def connected():
             comm, _ = await self._connect(subprotocols=["kazi.v2"])
             return comm._v2_initial
 
-        initial = self._run(scenario())
+        initial = self._run(connected())
         self.assertEqual([f.get("type") for f in initial], ["session.ready"])
+
+        class _Comm:
+            """Frames queued as a socket would, presence ahead of the ready frame."""
+
+            def __init__(self):
+                self.output_queue = asyncio.Queue()
+                for frame in (
+                    {"v": 2, "type": "presence_snapshot", "presence": []},
+                    {"v": 2, "type": "session.ready", "protocol": 2},
+                ):
+                    self.output_queue.put_nowait(frame)
+
+            async def receive_nothing(self, timeout=0):
+                await asyncio.sleep(0)
+
+            async def receive_json_from(self, timeout=1):
+                return await self.output_queue.get()
+
+        async def stubbed():
+            before_ready = await self._wait_for_ready(_Comm(), want_ready=False)
+            through_ready = await self._wait_for_ready(_Comm(), want_ready=True)
+            return before_ready, through_ready
+
+        before_ready, through_ready = self._run(stubbed())
+        self.assertEqual(before_ready, [])
+        self.assertEqual(
+            [f.get("type") for f in through_ready], ["session.ready"],
+        )
 
     def test_the_kit_skips_typed_presence_when_it_drains(self):
         async def scenario():

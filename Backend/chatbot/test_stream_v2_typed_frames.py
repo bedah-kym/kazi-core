@@ -947,8 +947,9 @@ class TypedFrameTests(StreamV2TestCase):
     def test_an_unknown_error_code_is_logged_without_client_input(self):
         consumer = self._bare_consumer()
         with self.assertLogs("chatbot.consumers", level="WARNING") as logs:
-            self._run(consumer._send_v2_error("SECRET-CODE-1"))
+            self._run(consumer._send_v2_error("SECRET-CODE-1", "client-turn-SECRET-7"))
         self.assertIn("SECRET-CODE-1", "\n".join(logs.output))
+        self.assertNotIn("client-turn-SECRET-7", "\n".join(logs.output))
 
     def test_a_refused_cancel_carries_its_fixed_text_on_v2(self):
         async def scenario():

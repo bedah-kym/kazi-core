@@ -351,9 +351,13 @@ class GateTests(unittest.TestCase):
             self.assertEqual(G.main(["--touching", "origin/main", "--no-lint"]), 1)
 
     def test_touching_with_no_covering_ledger_passes(self):
+        # Its own empty ledger dir: the repo's real ledgers (a retired entry, say) are not this test's input.
+        empty = Path(tempfile.mkdtemp(prefix="gate-empty-"))
+        self.addCleanup(shutil.rmtree, empty, True)
         with (
             patch.object(G, "touching_ledgers", return_value=[]),
             patch.object(G, "base_ledgers", return_value={}),
+            patch.object(G, "LEDGER_DIR", empty),
         ):
             self.assertEqual(G.main(["--touching", "origin/main", "--no-lint"]), 0)
 

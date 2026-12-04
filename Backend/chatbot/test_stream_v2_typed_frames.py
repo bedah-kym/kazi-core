@@ -469,6 +469,12 @@ class TypedFrameTests(StreamV2TestCase):
     def test_t7_fetch_failed(self):
         self._expect_error("fetch_failed", {"command": "fetch_messages"})
 
+    def test_t7_fetch_messages_invalid_room(self):
+        frames = self._expect_error(
+            "invalid_room", {"command": "fetch_messages", "chatid": "999999"},
+        )
+        self.assertEqual([f for f in frames if f.get("type") == "messages"], [], frames)
+
     # --- T7: refusal sites, one test each ---------------------------------
 
     def _drop_user(self):

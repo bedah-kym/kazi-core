@@ -922,6 +922,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def fetch_messages(self, data):
         try:
             chatid = data['chatid']
+            if str(chatid) != str(self.room_name):
+                await self.send_chat_message({
+                    'member': 'security system',
+                    'content': "Invalid room.",
+                    'timestamp': str(timezone.now())
+                }, code="invalid_room")
+                return
             before_id = data.get('before_id')  # None for initial load
             result = await self.get_paginated_messages(chatid, before_id=before_id)
             messages = result['messages']

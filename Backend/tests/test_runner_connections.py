@@ -52,12 +52,13 @@ class WorkerConnectionTrackerTests(SimpleTestCase):
         self.tracker = WorkerConnectionTracker()
         self.tracker.install()
         self.addCleanup(self.tracker.uninstall)
+        self.tracker.reset()
 
-    def _connect_in_thread(self, *, close, name='kazi-leak-worker'):
+    def _connect_in_thread(self, *, close, name='kazi-leak-worker', path=None):
         made = []
 
         def work():
-            wrapper = _file_wrapper(self.path)
+            wrapper = _file_wrapper(path or self.path)
             made.append(wrapper)
             wrapper.connect()
             if close:
@@ -66,14 +67,44 @@ class WorkerConnectionTrackerTests(SimpleTestCase):
         _in_thread(work, name)
         return made[0]
 
+    def _stalled_worker(self, name, *, close_on_release):
+        """A live thread holding an open connection until ``release`` is set."""
+        connected = threading.Event()
+        release = threading.Event()
+        made = []
+
+        def work():
+            wrapper = _file_wrapper(self.path)
+            made.append(wrapper)
+            wrapper.connect()
+            connected.set()
+            release.wait(10)
+            if close_on_release:
+                wrapper.close()
+
+        thread = threading.Thread(target=work, name=name)
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(release.set)
+        self.assertTrue(connected.wait(10))
+        return made[0], thread, release
+
     def test_a_worker_connection_never_closed_is_reported_and_then_closed(self):
         wrapper = self._connect_in_thread(close=False)
         self.assertIsNotNone(wrapper.connection)
 
         leaks = self.tracker.take_leaks(wait_seconds=0)
 
-        self.assertEqual(leaks, [(ALIAS, 'kazi-leak-worker')])
+        self.assertEqual([(alias, name) for alias, name, _where in leaks], [(ALIAS, 'kazi-leak-worker')])
         self.assertIsNone(wrapper.connection)
+
+    def test_the_report_names_the_code_that_opened_the_connection(self):
+        self._connect_in_thread(close=False)
+
+        [(_alias, _name, where)] = self.tracker.take_leaks(wait_seconds=0)
+
+        self.assertIn('test_runner_connections.py', where)
+        self.assertIn('in work', where)
 
     def test_a_worker_connection_closed_in_the_thread_is_not_reported(self):
         self._connect_in_thread(close=True)
@@ -81,33 +112,62 @@ class WorkerConnectionTrackerTests(SimpleTestCase):
         self.assertEqual(self.tracker.take_leaks(wait_seconds=0), [])
 
     def test_a_worker_still_on_its_way_to_closing_is_waited_for(self):
-        connected = threading.Event()
-        release = threading.Event()
-
-        def work():
-            wrapper = _file_wrapper(self.path)
-            wrapper.connect()
-            connected.set()
-            release.wait(10)
-            wrapper.close()
-
-        thread = threading.Thread(target=work, name='kazi-closing-worker')
-        thread.start()
-        self.addCleanup(thread.join, 10)
-        self.addCleanup(release.set)
-        self.assertTrue(connected.wait(10))
-        real_sleep = runner.time.sleep
+        _wrapper, thread, release = self._stalled_worker('kazi-closing-worker', close_on_release=True)
 
         def first_poll_releases_the_worker(seconds):
             release.set()
             thread.join(10)
-            real_sleep(seconds)
 
-        with patch.object(runner.time, 'sleep', side_effect=first_poll_releases_the_worker) as polled:
+        with patch.object(runner, '_sleep', side_effect=first_poll_releases_the_worker) as polled:
             leaks = self.tracker.take_leaks(wait_seconds=10)
 
         self.assertTrue(polled.called)
         self.assertEqual(leaks, [])
+
+    def test_a_thread_that_has_exited_is_not_waited_for(self):
+        self._connect_in_thread(close=False)
+
+        with patch.object(runner, '_sleep') as polled:
+            leaks = self.tracker.take_leaks(wait_seconds=10)
+
+        self.assertEqual(len(leaks), 1)
+        self.assertFalse(polled.called)
+
+    def test_a_live_threads_connection_is_reported_but_not_closed_under_it(self):
+        wrapper, thread, release = self._stalled_worker('kazi-busy-worker', close_on_release=False)
+
+        leaks = self.tracker.take_leaks(wait_seconds=0)
+
+        self.assertEqual([name for _alias, name, _where in leaks], ['kazi-busy-worker'])
+        self.assertIsNotNone(wrapper.connection)
+        release.set()
+        thread.join(10)
+        runner._close_from_here(wrapper)
+
+    def test_a_connection_closed_inside_an_atomic_block_counts_as_closed(self):
+        made = []
+
+        def work():
+            wrapper = _file_wrapper(self.path)
+            made.append(wrapper)
+            wrapper.connect()
+            # Django's close() inside an atomic block closes the socket but
+            # keeps the connection object and sets closed_in_transaction.
+            wrapper.in_atomic_block = True
+            wrapper.close()
+
+        _in_thread(work, 'kazi-atomic-worker')
+        wrapper = made[0]
+        self.assertTrue(wrapper.closed_in_transaction)
+        self.assertIsNotNone(wrapper.connection)
+
+        self.assertEqual(self.tracker.take_leaks(wait_seconds=0), [])
+
+    def test_an_in_memory_sqlite_connection_is_exempt(self):
+        wrapper = self._connect_in_thread(close=False, path=':memory:')
+        self.addCleanup(lambda: wrapper.connection and wrapper.connection.close())
+
+        self.assertEqual(self.tracker.take_leaks(wait_seconds=0), [])
 
     def test_the_shared_sync_to_async_thread_is_left_alone(self):
         def connect():
@@ -125,6 +185,13 @@ class WorkerConnectionTrackerTests(SimpleTestCase):
         wrapper = _file_wrapper(self.path)
         wrapper.connect()
         self.addCleanup(wrapper.close)
+
+        self.assertEqual(self.tracker.take_leaks(wait_seconds=0), [])
+
+    def test_nothing_is_recorded_outside_a_test(self):
+        self.tracker.take_leaks(wait_seconds=0)
+        wrapper = self._connect_in_thread(close=False, name='kazi-straggler')
+        self.addCleanup(runner._close_from_here, wrapper)
 
         self.assertEqual(self.tracker.take_leaks(wait_seconds=0), [])
 

@@ -17,7 +17,7 @@ This file is the contract: read it before editing. If you change behavior descri
 7. **Money:** keep cent quantization and balanced-journal guards. No floats.
 8. **Workflow definitions are versioned artifacts.** Never mutate `UserWorkflow.definition` in place (see issue #155).
 9. **Never be lazy in testing, tokens be damned.** Tests are the last line of defense against bad code. Every new test must be shown failing without the change, for the right reason, call the real production code, and assert the one correct outcome. Never weaken a test to make it pass. The rules and the incidents behind them: [`docs/golden-principles/tests-and-evals.md`](docs/golden-principles/tests-and-evals.md).
-10. **A fix round never undoes an earlier round.** A PR in review rounds keeps an invariant ledger, `scripts/ledgers/<pr>-<slug>.json`: one entry per promised behaviour, with its test and a mutation that must make that test fail. Run `python scripts/gate.py <ledger>` at the start and end of every round and paste both outputs. A surviving mutation is a regression. Rules for entries and settled code: [`docs/golden-principles/tests-and-evals.md`](docs/golden-principles/tests-and-evals.md), "Fix rounds never undo earlier rounds".
+10. **A fix round never undoes an earlier round.** A PR in review rounds keeps an invariant ledger, `scripts/ledgers/<pr>-<slug>.json`: one entry per promised behaviour, with its test and a mutation that must make that test fail. Run `python scripts/gate.py <ledger>` at the start of every round and on the round's final commit, and paste both outputs; the `Ledger gate` CI check on the final pushed commit counts as the final run. A surviving mutation is a regression. Rules for entries and settled code: [`docs/golden-principles/tests-and-evals.md`](docs/golden-principles/tests-and-evals.md), "Fix rounds never undo earlier rounds".
 
 Protected paths are listed in `.claude/protected_paths.txt` and `.github/CODEOWNERS`; the Claude Code hook (`.claude/hooks/protect_paths.py`) blocks edits to them — a block means write a plan (`docs/plans/TEMPLATE.md`) and ask a human. `scripts/check_boundaries.py` (CI) fails on new architectural violations AND on stale baseline entries (a resolved violation must be removed from the baseline in the same PR); `--update-baseline` refuses to add entries, and the baseline may only shrink.
 
@@ -74,7 +74,7 @@ examples/
   connectors/echo/         # The "copy this to start" connector (auto-loaded in demo mode)
   workflows/follow_up_email/  # The canonical end-to-end demo workflow
 .github/
-  workflows/               # CI: lint, bandit, Django tests, CodeQL, container release, eval, boundaries
+  workflows/               # CI: lint, bandit, Django tests, CodeQL, container release, eval, boundaries, ledger gate
   CODEOWNERS               # Protected-path ownership (mirror of .claude/protected_paths.txt)
   copilot-instructions.md  # Legacy Copilot-specific notes (this file supersedes)
 .claude/
@@ -213,7 +213,7 @@ line; never add a bare `# nosec` without justification.
 - Never delete or loosen an assertion without a reason in the PR. Never raise a pinned number without the measured list.
 - Make races really race (barrier or event at the production seam); wait on the real condition with a timeout, never a fixed sleep.
 - Reset module-level state (circuit breakers, caches, registries) in `setUp` with `addCleanup`; run touched modules alone and in the full suite.
-- In fix rounds (non-negotiable 10): `python scripts/gate.py scripts/ledgers/<pr>-<slug>.json` at the start and end of every round. Before opening any PR: `python scripts/gate.py --touching origin/main` (it passes at once when no earlier ledger covers your files). Review the whole PR against its base with the ledger, never only the latest round. The gate refuses a checkout that has an env file.
+- In fix rounds (non-negotiable 10): `python scripts/gate.py scripts/ledgers/<pr>-<slug>.json` at the start of every round and on its final commit (the `Ledger gate` CI check counts as the final run; it runs every PR's own and touched ledgers, and every ledger on `main` nightly). Before opening any PR: `python scripts/gate.py --touching origin/main` (it passes at once when no earlier ledger covers your files). Review the whole PR against its base with the ledger, never only the latest round. The gate refuses a checkout that has an env file.
 - Run CI's exact blocking commands (listed in the golden-principles file) before calling it done. The shorter lint line earlier in this section is for local use; CI's blocking flags differ.
 
 **Test conventions** (see `Backend/tests/README.md` for the full version):

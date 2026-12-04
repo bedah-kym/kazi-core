@@ -85,7 +85,8 @@ each review read only the round's delta.
   commit. An entry is a behaviour ("a cleanup error still sends the stop line and one terminal"), not
   a line number.
 - DO run the gate at the start of a fix round, before touching code (the health check), and again
-  before calling the round done. Paste both outputs in the PR. A mutation from an earlier round that
+  on the round's final commit. Paste both outputs in the PR. The `Ledger gate` CI check (on every PR,
+  and nightly on `main`) counts as the final run when it is green on the pushed final commit. A mutation from an earlier round that
   now survives is a regression, whatever the new tests say.
 - DON'T change an entry's `rule` or `test`, and never remove an entry, to get the gate green. You may
   add entries. The allowed edits are both to the `mutation`: re-anchor it to the same behaviour when

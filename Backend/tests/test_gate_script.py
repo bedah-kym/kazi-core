@@ -33,6 +33,9 @@ def _entry(id_="L1", old="timeout=5", new="timeout=None", file="pkg/mod.py", tes
             "mutation": {"file": file, "old": old, "new": new}}
 
 
+_DEFAULT = object()
+
+
 class GateTests(unittest.TestCase):
     def setUp(self):
         root = Path(tempfile.mkdtemp(prefix="gate-test-"))
@@ -356,6 +359,84 @@ class GateTests(unittest.TestCase):
 
     def test_main_without_any_ledger_fails(self):
         self.assertEqual(G.main(["--no-lint"]), 1)
+
+    # --- retired entries: a behaviour removed on purpose, with the maintainer's OK ---------------
+
+    RETIRED = {"pr": 340, "ok": "Bedan, 2026-12-04: \"Add a retired marker\""}
+
+    def _retired(self, id_="L2", retired=_DEFAULT, **kwargs):
+        # Its anchor is gone, as when the code it guarded was removed: run, it would fail the gate.
+        entry = _entry(id_=id_, old="code that was removed", test="pkg.tests.T.test_retired", **kwargs)
+        entry["retired"] = dict(self.RETIRED) if retired is _DEFAULT else retired
+        return entry
+
+    def test_a_retired_entry_is_neither_tested_nor_mutated(self):
+        failures, logs = self._gate([_entry(), self._retired()], self.real_runner)
+        self.assertEqual(failures, [])
+        self.assertNotIn("pkg.tests.T.test_retired", [label for call in self.calls for label in call])
+        self.assertIn("[retired] L2 (PR 340): Bedan, 2026-12-04: \"Add a retired marker\"", logs)
+        self.assert_pristine()
+
+    def test_a_retirement_without_its_pr_and_quoted_ok_fails(self):
+        for retired in ({"pr": 340, "ok": ""}, {"pr": 340}, {"ok": "yes"}, {"pr": "340", "ok": "yes"}, True, None, False):
+            with self.subTest(retired=retired):
+                self.calls = []
+                failures, _ = self._gate([_entry(), self._retired(retired=retired)], self.real_runner)
+                self.assertEqual(failures, [
+                    "L2 retired without its PR number and the maintainer's quoted OK"])
+                self.assertEqual(self.calls, [])
+
+    def test_a_ledger_whose_entries_are_all_retired_runs_nothing_and_passes(self):
+        failures, logs = self._gate([self._retired()], self.real_runner)
+        self.assertEqual(failures, [])
+        self.assertEqual(self.calls, [])
+        self.assertIn("[ledger] every selected entry is retired: no ledger test or mutation to run", logs)
+
+    def test_an_only_filter_naming_a_retired_entry_fails(self):
+        failures, _ = self._gate([_entry(), self._retired()], self.real_runner, only={"L2"})
+        self.assertEqual(failures, ["--only names retired entries: L2"])
+        self.assertEqual(self.calls, [])
+
+    def test_a_retired_entry_does_not_make_its_ledger_touch_a_file(self):
+        ledgers = Path(tempfile.mkdtemp(prefix="gate-ledgers-"))
+        self.addCleanup(shutil.rmtree, ledgers, True)
+        (ledgers / "a.json").write_text(json.dumps({"entries": [
+            _entry(file="orchestration/turns.py"), self._retired(file="chatbot/consumers.py")]}))
+        with patch.object(G, "LEDGER_DIR", ledgers):
+            found = G.touching_ledgers("origin/main", changed=["Backend/chatbot/consumers.py"])
+        self.assertEqual(found, [])
+
+    def test_a_merged_entry_may_be_retired_in_place(self):
+        base = {"328-a.json": {"entries": [_entry(), _entry(id_="L2")]}}
+        now = {"328-a.json": {"entries": [_entry(), dict(_entry(id_="L2"), retired=dict(self.RETIRED))]}}
+        self.assertEqual(self._frozen(base, now), [])
+
+    def test_a_merged_entry_retired_without_its_pr_and_quoted_ok_fails(self):
+        base = {"328-a.json": {"entries": [_entry(), _entry(id_="L2")]}}
+        now = {"328-a.json": {"entries": [_entry(), dict(_entry(id_="L2"), retired={"pr": 340, "ok": " "})]}}
+        self.assertEqual(self._frozen(base, now), [
+            "328-a.json L2 retired without its PR number and the maintainer's quoted OK"])
+
+    def test_retiring_an_entry_that_was_never_merged_fails(self):
+        base = {"328-a.json": {"entries": [_entry()]}}
+        mine = dict(_entry(id_="L2"), retired=dict(self.RETIRED))
+        now = {"328-a.json": {"entries": [_entry(), mine]},
+               "345-b.json": {"entries": [_entry(), dict(_entry(id_="X5"), retired=dict(self.RETIRED))]}}
+        self.assertEqual(self._frozen(base, now), [
+            "328-a.json L2 is retired but was never merged (only a merged entry is retired)",
+            "345-b.json X5 is retired but was never merged (only a merged entry is retired)",
+        ])
+
+    def test_a_merged_retirement_keeps_its_record_or_is_undone(self):
+        retired = dict(_entry(id_="L2"), retired=dict(self.RETIRED))
+        base = {"328-a.json": {"entries": [_entry(), retired]}}
+        reworded = dict(_entry(id_="L2"), retired={"pr": 341, "ok": "someone else"})
+        self.assertEqual(self._frozen(base, {"328-a.json": {"entries": [_entry(), reworded]}}),
+                         ["328-a.json L2 retired changed"])
+        reactivated = _entry(id_="L2")
+        self.assertEqual(self._frozen(base, {"328-a.json": {"entries": [_entry(), reactivated]}}), [])
+        self.assertEqual(self._frozen(base, {"328-a.json": {"entries": [_entry()]}}),
+                         ["328-a.json L2 was removed"])
 
     def test_lint_runs_in_the_checkout_whose_backend_was_tested(self):
         ledger = self.backend.parent / "l.json"

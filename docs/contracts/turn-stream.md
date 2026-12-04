@@ -77,9 +77,7 @@ the live text incomplete. 217a-3 adds `turn.resume`.
 replayed in 2.0 either. After reconnecting, the client reloads the room's
 saved messages. It drops the live text of any turn it was still streaming
 with no terminal, so no turn is left running. A reply that was saved is
-among the reloaded messages. Saved messages carry no `turn_id` in 2.0, so a
-client does not try to match one to the interrupted turn; 217a-2b
-(`message.created`) and 217a-3 (`turn.resume`) add that link.
+among the reloaded messages. Each message in a v2 `messages` reply carries `turn_id`: the id of the turn that saved it (a user's request, the turn's reply, or a notice the turn saved), or `null` for a message that belongs to no turn (a reminder, a welcome message). A client can match a reloaded reply to the turn it was streaming. 217a-3 adds `turn.resume`.
 
 The same goes for a turn last seen as `turn.paused`: while the socket was
 down it may have expired or been answered. On reconnect the client drops
@@ -200,21 +198,50 @@ left to tell, so it gets none.
 
 Something the client sent was refused, or the server has a problem it can
 report. It has no `seq`. `turn_id` is present when the error is about a turn.
-`message` is fixed server text. It never repeats client input or an
-exception's text. In 2.0 it replaces v1's command-less system frame for the
-refusals listed here; an unexpected server error can still arrive as that v1
-system frame until 217a-2b.
+`message` is fixed server text for its `code`. It never repeats client input or an exception's text. In 2.0 it replaces v1's command-less system frame for every refusal and server error in this table. A code a client does not know is still an error; clients must accept new codes.
 
-### Frames this version does not define
+| `code` | When | `message` |
+|---|---|---|
+| `cancel_denied` | `turn.cancel` was refused (not yours, unknown, malformed). `turn_id` present when it parsed. | That turn cannot be cancelled. |
+| `turn_ended` | `turn.cancel` named a turn that already ended. `turn_id` present. | That turn has already ended. |
+| `server_error` | An unexpected error while handling a command. | Something went wrong on our side. Please try again. |
+| `unknown_command` | The `command` is not one the server knows. | That command is not supported. |
+| `fetch_failed` | `fetch_messages` could not load messages. | Messages could not be loaded. |
+| `invalid_sender` | `from` is not the socket's user. | The sender does not match this connection. |
+| `user_not_found` | The sender's account no longer exists. | Your account could not be found. |
+| `invalid_room` | `chatid` is not this socket's room. | That room does not match this connection. |
+| `room_not_found` | The room no longer exists. | This room could not be found. |
+| `muted` | The user is muted in this room. | You are muted in this room. |
+| `rate_limited` | Too many messages, files or voice notes. | Too many requests. Please wait a moment. |
+| `not_member` | The user has no member record. | You are not a member of this room. |
+| `not_authorized` | The user is not a participant of this room. | You are not authorized for this chat. |
+| `invalid_content` | The message is empty or over 5000 characters. | The message is empty or too long. |
+| `encryption_failed` | The message could not be encrypted, so it was not saved. | The message could not be secured, so it was not sent. |
+| `invalid_file` | The file is missing, unnamed or not valid base64. | The file could not be read. |
+| `unsupported_file_type` | The extension is not allowed. | That file type is not supported. |
+| `file_too_large` | The file is over 5 MB. | That file is too large. The limit is 5 MB. |
+| `invalid_audio` | The audio extension is not allowed or it is not valid base64. | The audio could not be read. |
+| `audio_too_large` | The audio is over 10 MB. | That audio is too large. The limit is 10 MB. |
 
-In 2.0, other frames still reach a v2 socket in their v1 shape: presence,
-typing, quota and saved-message announcements, among others. They have
-`command`, not `v`, so a client tells them apart by the `v` field. Two v1
-frames are never sent to a v2 socket: `ai_stream` (its text arrives as parts)
-and `orchestration_step` (progress and tool steps return as v2 frames in
-217a-2b). 217a-2b
-wraps the rest as v2 frames and adds tool calls, approvals, `turn.queued` and
-`message.created`.
+A v1 socket gets the v1 system frame it always got, with its v1 text.
+
+### Pass-through frames
+
+Every frame a v2 socket receives has `v: 2` and a `type`. A frame that v1 sends with a `command` arrives as `{"v": 2, "type": <command>, ...the same fields}`, with no `command`. These keep their v1 fields:
+
+| `type` | Fields | When |
+|---|---|---|
+| `presence_snapshot` | `presence[]` | On connect, and when the room's online set changes. |
+| `presence` | `user`, `status`, `kind`, `last_seen?` | A member went online or offline. |
+| `typing` | `from` | A room member is typing. |
+| `user_quotas` | `quotas` | The answer to `get_quotas`. |
+| `messages` | `messages[]`, `has_more`, `oldest_id` | The answer to `fetch_messages`. Each message has `turn_id` (see "A lost terminal" under *Envelope*). |
+| `ai_voice_ready` | `message_id`, `audio_url` | A spoken reply is ready. |
+| `voice_transcription_ready` | `message_id`, `transcript` | A voice note's transcript is ready. |
+
+A socket that negotiates v2 with `hello` (not the subprotocol) may get its first `presence_snapshot` in the v1 shape, sent before the hello.
+
+Until 217a-2b-2 replaces them with `message.created`, two more arrive in this shape: the sender's own `new_message` echo (`{"v": 2, "type": "new_message", "message": {...}}`) and `ai_message_saved` (`{"v": 2, "type": "ai_message_saved", "command": "ai_message_saved", "message": {...}}`, which still carries `command`). `ai_stream` and `orchestration_step` are never sent to a v2 socket.
 
 ## Client commands
 

@@ -1,0 +1,668 @@
+{
+  "pr": 331,
+  "branch": "feat/stream-v2-typed-frames",
+  "suites": [
+    "chatbot.test_stream_v2_typed_frames",
+    "chatbot.tests",
+    "chatbot.test_presence",
+    "chatbot.test_stream_v2",
+    "chatbot.test_stream_won_endings",
+    "chatbot.test_stream_endings",
+    "chatbot.test_stream_protocol",
+    "chatbot.test_turn_runner",
+    "chatbot.test_chat_text_encryption",
+    "chatbot.test_turn_db_hops",
+    "orchestration.test_directive_cost"
+  ],
+  "entries": [
+    {
+      "id": "T01",
+      "since": "r1",
+      "rule": "On a v2 socket, typing arrives as {v: 2, type: \"typing\", from} with no command.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t1_typing_arrives_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        await self.send_message({\n            \"command\": \"typing\",\n            \"from\": event[\"from\"],\n        })",
+        "new": "        await self.send(text_data=json.dumps({\n            \"command\": \"typing\",\n            \"from\": event[\"from\"],\n        }))"
+      }
+    },
+    {
+      "id": "T02a",
+      "since": "r1",
+      "rule": "On a v2 socket, the presence_snapshot sent on connect arrives typed.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t2a_the_connect_snapshot_is_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        await self.send_message({\n            \"command\": \"presence_snapshot\",\n            \"presence\": entries,\n        })",
+        "new": "        await self.send(text_data=json.dumps({\n            \"command\": \"presence_snapshot\",\n            \"presence\": entries,\n        }))"
+      }
+    },
+    {
+      "id": "T02b",
+      "since": "r1",
+      "rule": "On a v2 socket, the presence_snapshot a tick sends arrives typed.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t2b_a_tick_snapshot_is_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    await self.send_message({\n                        \"command\": \"presence_snapshot\",\n                        \"presence\": entries,\n                    })",
+        "new": "                    await self.send(text_data=json.dumps({\n                        \"command\": \"presence_snapshot\",\n                        \"presence\": entries,\n                    }))"
+      }
+    },
+    {
+      "id": "T02c",
+      "since": "r1",
+      "rule": "On a v2 socket, a presence update arrives typed.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t2c_a_presence_update_is_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        await self.send_message(payload)",
+        "new": "        await self.send(text_data=json.dumps(payload))"
+      }
+    },
+    {
+      "id": "T03a",
+      "since": "r1",
+      "rule": "On a v2 socket, user_quotas arrives typed.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t3a_user_quotas_arrive_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            await self.send_message({\n                'command': 'user_quotas',\n                'quotas': quotas\n            })",
+        "new": "            await self.send(text_data=json.dumps({\n                'command': 'user_quotas',\n                'quotas': quotas\n            }))"
+      }
+    },
+    {
+      "id": "T03b",
+      "since": "r1",
+      "rule": "On a v2 socket, ai_voice_ready arrives typed.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t3b_ai_voice_ready_arrives_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        await self.send_message({\n            \"command\": \"ai_voice_ready\",\n            \"message_id\": event[\"message_id\"],\n            \"audio_url\": event[\"audio_url\"]\n        })",
+        "new": "        await self.send(text_data=json.dumps({\n            \"command\": \"ai_voice_ready\",\n            \"message_id\": event[\"message_id\"],\n            \"audio_url\": event[\"audio_url\"]\n        }))"
+      }
+    },
+    {
+      "id": "T03c",
+      "since": "r1",
+      "rule": "On a v2 socket, voice_transcription_ready arrives typed.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t3c_voice_transcription_ready_arrives_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        await self.send_message({\n            \"command\": \"voice_transcription_ready\",\n            \"message_id\": event[\"message_id\"],\n            \"transcript\": event[\"transcript\"]\n        })",
+        "new": "        await self.send(text_data=json.dumps({\n            \"command\": \"voice_transcription_ready\",\n            \"message_id\": event[\"message_id\"],\n            \"transcript\": event[\"transcript\"]\n        }))"
+      }
+    },
+    {
+      "id": "T04a",
+      "since": "r1",
+      "rule": "On a v2 socket, a messages reply arrives typed.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t4a_a_messages_reply_is_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            await self.send_message({\n                'command': 'messages',\n                'messages': messages_json,\n                'has_more': result['has_more'],\n                'oldest_id': result['oldest_id']\n            })",
+        "new": "            await self.send(text_data=json.dumps({\n                'command': 'messages',\n                'messages': messages_json,\n                'has_more': result['has_more'],\n                'oldest_id': result['oldest_id']\n            }))"
+      }
+    },
+    {
+      "id": "T04b",
+      "since": "r1",
+      "rule": "On a v2 socket, each message in a messages reply carries its turn's id (request, reply and turn notice) or null when it has no turn.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t4b_each_reloaded_message_carries_its_turns_id_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    entry[\"turn_id\"] = str(message.turn_id) if message.turn_id else None",
+        "new": "                    pass"
+      }
+    },
+    {
+      "id": "T04c",
+      "since": "r1",
+      "rule": "A v1 socket's reloaded message keeps exactly id, member, content, timestamp and parent_id.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t4c_a_v1_reload_keeps_exactly_the_v1_message_keys",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            if getattr(self, \"stream_protocol\", 1) == 2:\n                for entry, message in zip(messages_json, messages):",
+        "new": "            if True:\n                for entry, message in zip(messages_json, messages):"
+      }
+    },
+    {
+      "id": "T05",
+      "since": "r1",
+      "rule": "An unexpected error in receive sends error {code: \"server_error\"} on v2, and the exception's text never reaches the socket.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t5_an_unexpected_receive_error_is_server_error_without_its_text",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                'content': \"An error occurred processing your request\",\n                'timestamp': str(timezone.now())\n            }, code=\"server_error\")",
+        "new": "                'content': \"An error occurred processing your request\",\n                'timestamp': str(timezone.now())\n            }, code=\"unknown_command\")"
+      }
+    },
+    {
+      "id": "T06",
+      "since": "r1",
+      "rule": "An unknown command sends error {code: \"unknown_command\"} on v2, and the client's command text never reaches the socket.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t6_an_unknown_command_is_unknown_command_without_the_clients_text",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': f\"Unknown command: {command}\",\n                    'timestamp': str(timezone.now())\n                }, code=\"unknown_command\")",
+        "new": "                    'content': f\"Unknown command: {command}\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-fetch-failed",
+      "since": "r1",
+      "rule": "A failed fetch_messages sends error {code: \"fetch_failed\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_fetch_failed",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                'content': 'Error fetching messages',\n                'timestamp': str(timezone.now())\n            }, code=\"fetch_failed\")",
+        "new": "                'content': 'Error fetching messages',\n                'timestamp': str(timezone.now())\n            })"
+      }
+    },
+    {
+      "id": "T07-new-invalid-sender",
+      "since": "r1",
+      "rule": "new_message refuses a sender that is not the socket's user with error {code: \"invalid_sender\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_invalid_sender",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"invalid_sender\")\n                return\n\n            member_user = self.scope.get(\"user\")",
+        "new": "})\n                return\n\n            member_user = self.scope.get(\"user\")"
+      }
+    },
+    {
+      "id": "T07-new-user-not-found",
+      "since": "r1",
+      "rule": "new_message refuses a sender whose user row is gone with error {code: \"user_not_found\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_user_not_found",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"user_not_found\")\n                return\n\n            # === NEW: Check if user is muted ===",
+        "new": "})\n                return\n\n            # === NEW: Check if user is muted ==="
+      }
+    },
+    {
+      "id": "T07-new-invalid-room",
+      "since": "r1",
+      "rule": "new_message refuses another room's id with error {code: \"invalid_room\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_invalid_room",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"invalid_room\")\n                return\n            logger.info(f\"Step 2: room_id={room_id}, checking mute status...\")",
+        "new": "})\n                return\n            logger.info(f\"Step 2: room_id={room_id}, checking mute status...\")"
+      }
+    },
+    {
+      "id": "T07-new-muted",
+      "since": "r1",
+      "rule": "new_message refuses a muted user with error {code: \"muted\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_muted",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"muted\")",
+        "new": "})"
+      }
+    },
+    {
+      "id": "T07-new-rate-limited",
+      "since": "r1",
+      "rule": "new_message refuses a user over the rate limit with error {code: \"rate_limited\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_rate_limited",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"rate_limited\")\n                return\n\n            logger.info(\"Step 5: Get member...\")",
+        "new": "})\n                return\n\n            logger.info(\"Step 5: Get member...\")"
+      }
+    },
+    {
+      "id": "T07-new-not-member",
+      "since": "r1",
+      "rule": "new_message refuses a user with no member row with error {code: \"not_member\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_not_member",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"not_member\")\n                return\n\n            # Sanitize and validate message content",
+        "new": "})\n                return\n\n            # Sanitize and validate message content"
+      }
+    },
+    {
+      "id": "T07-new-invalid-content",
+      "since": "r1",
+      "rule": "new_message refuses an empty or oversized message with error {code: \"invalid_content\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_invalid_content",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"invalid_content\")",
+        "new": "})"
+      }
+    },
+    {
+      "id": "T07-new-encryption-failed",
+      "since": "r1",
+      "rule": "new_message reports a failed encryption with error {code: \"encryption_failed\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_encryption_failed",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"encryption_failed\")\n                return\n\n            logger.info(\"Step 10: Creating message in DB...\")",
+        "new": "})\n                return\n\n            logger.info(\"Step 10: Creating message in DB...\")"
+      }
+    },
+    {
+      "id": "T07-new-room-not-found",
+      "since": "r1",
+      "rule": "new_message reports a missing room with error {code: \"room_not_found\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_room_not_found",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"room_not_found\")",
+        "new": "})"
+      }
+    },
+    {
+      "id": "T07-new-not-authorized",
+      "since": "r1",
+      "rule": "new_message refuses a user who is not in the room's participants with error {code: \"not_authorized\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_not_authorized",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"not_authorized\")\n        except Exception as e:\n            logger.error(f\"Error in new_message: {str(e)}\")",
+        "new": "})\n        except Exception as e:\n            logger.error(f\"Error in new_message: {str(e)}\")"
+      }
+    },
+    {
+      "id": "T07-new-server-error",
+      "since": "r1",
+      "rule": "An unexpected error in new_message sends error {code: \"server_error\"} on v2, and the exception's text never reaches the socket.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_server_error",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                'content': \"Error processing message\",\n                'timestamp': str(timezone.now())\n            }, code=\"server_error\")",
+        "new": "                'content': \"Error processing message\",\n                'timestamp': str(timezone.now())\n            }, code=\"unknown_command\")"
+      }
+    },
+    {
+      "id": "T07-file-invalid-sender",
+      "since": "r1",
+      "rule": "file_message refuses a sender that is not the socket's user with error {code: \"invalid_sender\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_invalid_sender",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    async def file_message(self, data):\n        try:\n            member_username = data['from']\n            if member_username != self.scope[\"user\"].username:\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid sender.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_sender\")",
+        "new": "    async def file_message(self, data):\n        try:\n            member_username = data['from']\n            if member_username != self.scope[\"user\"].username:\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid sender.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-file-user-not-found",
+      "since": "r1",
+      "rule": "file_message refuses a sender whose user row is gone with error {code: \"user_not_found\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_user_not_found",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"user_not_found\")\n                return\n\n            room_id = data.get('chatid')",
+        "new": "})\n                return\n\n            room_id = data.get('chatid')"
+      }
+    },
+    {
+      "id": "T07-file-invalid-room",
+      "since": "r1",
+      "rule": "file_message refuses another room's id with error {code: \"invalid_room\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_invalid_room",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"invalid_room\")\n                return\n\n            # Rate limiting check",
+        "new": "})\n                return\n\n            # Rate limiting check"
+      }
+    },
+    {
+      "id": "T07-file-rate-limited",
+      "since": "r1",
+      "rule": "file_message refuses a user over the rate limit with error {code: \"rate_limited\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_rate_limited",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"Rate limit exceeded for file uploads. Please wait.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"rate_limited\")",
+        "new": "                    'content': \"Rate limit exceeded for file uploads. Please wait.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-file-invalid-file-data",
+      "since": "r1",
+      "rule": "file_message refuses a missing file or name with error {code: \"invalid_file\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_invalid_file_data",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"Invalid file data.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_file\")",
+        "new": "                    'content': \"Invalid file data.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-file-invalid-file-encoding",
+      "since": "r1",
+      "rule": "file_message refuses a file that is not valid base64 with error {code: \"invalid_file\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_invalid_file_encoding",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"Invalid file encoding.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_file\")",
+        "new": "                    'content': \"Invalid file encoding.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-file-unsupported-file-type",
+      "since": "r1",
+      "rule": "file_message refuses an extension it does not allow with error {code: \"unsupported_file_type\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_unsupported_file_type",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"Unsupported file type.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"unsupported_file_type\")",
+        "new": "                    'content': \"Unsupported file type.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-file-file-too-large",
+      "since": "r1",
+      "rule": "file_message refuses a file over 5 MB with error {code: \"file_too_large\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_file_too_large",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"File too large. Maximum size is 5MB.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"file_too_large\")",
+        "new": "                    'content': \"File too large. Maximum size is 5MB.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-file-not-member",
+      "since": "r1",
+      "rule": "file_message refuses a user with no member row with error {code: \"not_member\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_not_member",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"not_member\")\n                return\n\n            current_chat = await self.get_chatroom_for_user(room_id, member_user)",
+        "new": "})\n                return\n\n            current_chat = await self.get_chatroom_for_user(room_id, member_user)"
+      }
+    },
+    {
+      "id": "T07-file-not-authorized",
+      "since": "r1",
+      "rule": "file_message refuses a user who is not in the room with error {code: \"not_authorized\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_not_authorized",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"not_authorized\")\n                return\n\n            upload_name = f\"chat_uploads/",
+        "new": "})\n                return\n\n            upload_name = f\"chat_uploads/"
+      }
+    },
+    {
+      "id": "T07-file-encryption-failed",
+      "since": "r1",
+      "rule": "file_message reports a failed encryption with error {code: \"encryption_failed\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_encryption_failed",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"encryption_failed\")\n                return\n\n            create_message = sync_to_async(Message.objects.create)\n            payload = json.dumps({\n                'data': encrypted_message['data'],",
+        "new": "})\n                return\n\n            create_message = sync_to_async(Message.objects.create)\n            payload = json.dumps({\n                'data': encrypted_message['data'],"
+      }
+    },
+    {
+      "id": "T07-file-server-error",
+      "since": "r1",
+      "rule": "An unexpected error in file_message sends error {code: \"server_error\"} on v2, and the exception's text never reaches the socket.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_server_error",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                'content': \"Error processing file\",\n                'timestamp': str(timezone.now())\n            }, code=\"server_error\")",
+        "new": "                'content': \"Error processing file\",\n                'timestamp': str(timezone.now())\n            }, code=\"unknown_command\")"
+      }
+    },
+    {
+      "id": "T07-voice-invalid-sender",
+      "since": "r1",
+      "rule": "voice_message refuses a sender that is not the socket's user with error {code: \"invalid_sender\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_invalid_sender",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        - file_name: filename (e.g., 'voice_123.webm')\n        \"\"\"\n        try:\n            member_username = data['from']\n            if member_username != self.scope[\"user\"].username:\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid sender.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_sender\")",
+        "new": "        - file_name: filename (e.g., 'voice_123.webm')\n        \"\"\"\n        try:\n            member_username = data['from']\n            if member_username != self.scope[\"user\"].username:\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid sender.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-voice-invalid-room",
+      "since": "r1",
+      "rule": "voice_message refuses another room's id with error {code: \"invalid_room\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_invalid_room",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"invalid_room\")\n                return\n\n            # Rate limit check",
+        "new": "})\n                return\n\n            # Rate limit check"
+      }
+    },
+    {
+      "id": "T07-voice-rate-limited",
+      "since": "r1",
+      "rule": "voice_message refuses a user over the rate limit with error {code: \"rate_limited\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_rate_limited",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"Rate limit exceeded. Please wait.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"rate_limited\")",
+        "new": "                    'content': \"Rate limit exceeded. Please wait.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-voice-invalid-audio-format",
+      "since": "r1",
+      "rule": "voice_message refuses an audio extension it does not allow with error {code: \"invalid_audio\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_invalid_audio_format",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"Invalid audio format.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_audio\")",
+        "new": "                    'content': \"Invalid audio format.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-voice-invalid-audio-encoding",
+      "since": "r1",
+      "rule": "voice_message refuses audio that is not valid base64 with error {code: \"invalid_audio\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_invalid_audio_encoding",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"Invalid audio encoding.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_audio\")",
+        "new": "                    'content': \"Invalid audio encoding.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-voice-audio-too-large",
+      "since": "r1",
+      "rule": "voice_message refuses audio over 10 MB with error {code: \"audio_too_large\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_audio_too_large",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    'content': \"Audio too large. Maximum size is 10MB.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"audio_too_large\")",
+        "new": "                    'content': \"Audio too large. Maximum size is 10MB.\",\n                    'timestamp': str(timezone.now())\n                })"
+      }
+    },
+    {
+      "id": "T07-voice-not-authorized",
+      "since": "r1",
+      "rule": "voice_message refuses a user who is not in the room with error {code: \"not_authorized\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_not_authorized",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"not_authorized\")\n                return\n\n            file_path = default_storage.save(",
+        "new": "})\n                return\n\n            file_path = default_storage.save("
+      }
+    },
+    {
+      "id": "T07-voice-encryption-failed",
+      "since": "r1",
+      "rule": "voice_message reports a failed encryption with error {code: \"encryption_failed\"} on v2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_encryption_failed",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "}, code=\"encryption_failed\")\n                return\n\n            create_message = sync_to_async(Message.objects.create)\n            payload = json.dumps({\n                'data': encrypted_content['data'],",
+        "new": "})\n                return\n\n            create_message = sync_to_async(Message.objects.create)\n            payload = json.dumps({\n                'data': encrypted_content['data'],"
+      }
+    },
+    {
+      "id": "T07-voice-server-error",
+      "since": "r1",
+      "rule": "An unexpected error in voice_message sends error {code: \"server_error\"} on v2, and the exception's text never reaches the socket.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_server_error",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                'content': \"Error processing voice message\",\n                'timestamp': str(timezone.now())\n            }, code=\"server_error\")",
+        "new": "                'content': \"Error processing voice message\",\n                'timestamp': str(timezone.now())\n            }, code=\"unknown_command\")"
+      }
+    },
+    {
+      "id": "T08",
+      "since": "r1",
+      "rule": "Across one scripted v2 session (connect, typing, quotas, fetch, an unknown command, a refusal, a plain turn, a reminder and the sender's echo) no frame lacks v: 2.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t8_no_v2_frame_in_a_whole_session_lacks_v",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code)",
+        "new": "        if False:\n            message = _v2_frame(message, code)"
+      }
+    },
+    {
+      "id": "T09",
+      "since": "r1",
+      "rule": "A v1 socket's frames are byte-identical for the same scripted session.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t9_a_v1_session_is_byte_identical",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code)",
+        "new": "        if True:\n            message = _v2_frame(message, code)"
+      }
+    },
+    {
+      "id": "T10",
+      "since": "r1",
+      "rule": "A v2 fetch_messages makes the same number of queries as v1, and each reloaded message still carries turn_id.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t10_a_v2_reload_costs_the_same_queries_as_v1",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    entry[\"turn_id\"] = str(message.turn_id) if message.turn_id else None",
+        "new": "                    entry[\"turn_id\"] = await sync_to_async(lambda: str(message.turn.pk) if message.turn else None)()"
+      }
+    },
+    {
+      "id": "T11",
+      "since": "r1",
+      "rule": "A frame with neither a command nor a code never reaches a v2 socket untyped; it becomes server_error with fixed text.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_an_untyped_frame_on_v2_fails_closed_as_server_error",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    if not command:\n        logger.warning(\"An untyped frame was turned into server_error for a v2 socket\")",
+        "new": "    if False:\n        logger.warning(\"An untyped frame was turned into server_error for a v2 socket\")"
+      }
+    },
+    {
+      "id": "T12",
+      "since": "r1",
+      "rule": "An error code that is not in the table is sent as server_error with its fixed text, never as the unknown code.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_an_unknown_error_code_is_server_error_with_fixed_text",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    if code not in V2_ERROR_MESSAGES:\n        logger.warning(\"Unknown v2 error code %r was sent as server_error\", code)\n        code = \"server_error\"",
+        "new": "    if False:\n        logger.warning(\"Unknown v2 error code %r was sent as server_error\", code)\n        code = \"server_error\""
+      }
+    },
+    {
+      "id": "E01",
+      "since": "r1",
+      "rule": "On a v2 socket the sender's own new_message echo arrives typed (interim; 2b-2 replaces it).",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_the_senders_own_echo_is_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        await self.send_message(message, code=code)",
+        "new": "        await self.send(text_data=json.dumps(message))"
+      }
+    },
+    {
+      "id": "E02",
+      "since": "r1",
+      "rule": "On a v2 socket a v1-shaped ai_message_saved arrives typed (interim; 2b-2 replaces it).",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_a_saved_kazi_message_is_typed_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        await self.send_message({\n            \"command\": \"ai_message_saved\",\n            \"message\": event.get('message')\n        })",
+        "new": "        await self.send(text_data=json.dumps({\n            \"command\": \"ai_message_saved\",\n            \"message\": event.get('message')\n        }))"
+      }
+    },
+    {
+      "id": "E03",
+      "since": "r1",
+      "rule": "The interim v2 ai_message_saved keeps command beside type, so the existing v2 tests that read command keep their asserts.",
+      "test": "chatbot.test_stream_v2.StreamV2Tests.test_the_budget_decline_loser_saves_the_line_in_a_v2_room",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    if command in _V2_KEEPS_COMMAND:\n        frame[\"command\"] = command",
+        "new": "    if False:\n        frame[\"command\"] = command"
+      }
+    },
+    {
+      "id": "T13",
+      "since": "r2",
+      "rule": "An error code that is not in the table is logged, without any client input, before it is sent as server_error.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_an_unknown_error_code_is_logged_without_client_input",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        logger.warning(\"Unknown v2 error code %r was sent as server_error\", code)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "C01",
+      "since": "r2",
+      "rule": "A refused turn.cancel on v2 carries the code cancel_denied and its fixed text from the shared table.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_a_refused_cancel_carries_its_fixed_text_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    \"cancel_denied\": \"That turn cannot be cancelled.\",\n    \"turn_ended\"",
+        "new": "    \"turn_ended\""
+      }
+    },
+    {
+      "id": "C02",
+      "since": "r2",
+      "rule": "A turn.cancel of an ended turn on v2 carries the code turn_ended, its fixed text from the shared table and the turn's id.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_a_cancel_of_an_ended_turn_carries_its_fixed_text_on_v2",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    \"turn_ended\": \"That turn has already ended.\",\n    \"server_error\"",
+        "new": "    \"server_error\""
+      }
+    },
+    {
+      "id": "K01",
+      "since": "r1",
+      "rule": "The test kit's ready wait skips a v2 presence frame by its type as well as a v1 one by its command.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_the_kit_skips_typed_presence_when_it_waits_for_ready",
+      "mutation": {
+        "file": "chatbot/stream_v2_testkit.py",
+        "old": "                if _is_presence(frame):\n                    if not want_ready:",
+        "new": "                if frame.get(\"command\") in {\"presence\", \"presence_snapshot\"}:\n                    if not want_ready:"
+      }
+    },
+    {
+      "id": "K02",
+      "since": "r1",
+      "rule": "The test kit's drain skips a v2 presence frame by its type as well as a v1 one by its command.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_the_kit_skips_typed_presence_when_it_drains",
+      "mutation": {
+        "file": "chatbot/stream_v2_testkit.py",
+        "old": "                if _is_presence(frame):\n                    continue\n                frames.append(frame)\n            if done is not None:",
+        "new": "                if frame.get(\"command\") in {\"presence\", \"presence_snapshot\"}:\n                    continue\n                frames.append(frame)\n            if done is not None:"
+      }
+    },
+    {
+      "id": "K03",
+      "since": "r1",
+      "rule": "The test kit's drain skips a v2 presence frame that arrives in its settle pass.",
+      "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_the_kit_skips_typed_presence_in_the_settle_pass",
+      "mutation": {
+        "file": "chatbot/stream_v2_testkit.py",
+        "old": "                        if _is_presence(frame):\n                            continue\n                        frames.append(frame)\n                    return frames",
+        "new": "                        if frame.get(\"command\") in {\"presence\", \"presence_snapshot\"}:\n                            continue\n                        frames.append(frame)\n                    return frames"
+      }
+    }
+  ]
+}

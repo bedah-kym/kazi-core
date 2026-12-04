@@ -20,3 +20,5 @@
 /.env*                                        @bedah-kym
 /.github/workflows/                           @bedah-kym
 /.claude/                                     @bedah-kym
+/scripts/gate.py                              @bedah-kym
+/scripts/boundary_baseline.json               @bedah-kym

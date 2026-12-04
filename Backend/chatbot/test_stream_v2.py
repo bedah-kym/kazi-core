@@ -4348,7 +4348,7 @@ class StreamV2Tests(StreamV2TestCase):
         entered = threading.Event()
         release = threading.Event()
 
-        def blocking_swap(placeholder, paused, message_id):
+        def blocking_swap(placeholder, paused, *, message_id=None):
             ref = real_continue(placeholder, paused, message_id=message_id)
             entered.set()
             release.wait(10)
@@ -4372,8 +4372,11 @@ class StreamV2Tests(StreamV2TestCase):
                     lambda: Turn.objects.get(state="paused")
                 )()
                 await self._drain(comm)
+                # Patch below _continue_in_thread so its connection close still
+                # runs; a worker-thread connection left open blocks the Postgres
+                # test-database drop at teardown.
                 with patch(
-                    "chatbot.turn_runner._continue_in_thread",
+                    "chatbot.turn_runner.continue_pause_turn",
                     side_effect=blocking_swap,
                 ):
                     await self._send(comm, "@kazi yes")

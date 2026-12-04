@@ -247,11 +247,10 @@ async def _stop_active_turn(
     ``cancelled(user_cancel)`` ending with its own version.
     """
     from orchestration.turn_leases import request_cancel
-    from orchestration.turns import request_stop_for_key
 
     try:
         result = await sync_to_async(
-            request_stop_for_key,
+            _request_stop_in_thread,
             thread_sensitive=_writes_are_thread_sensitive(),
         )(room_id, user_id)
     except Exception as exc:
@@ -527,6 +526,21 @@ def _active_read_in_thread(room_id: Any, user_id: Any) -> bool:
     """Read the active-turn flag on a worker thread; a read may overlap writes."""
     try:
         return _active_turn_exists(room_id, user_id)
+    finally:
+        try:
+            from django.db import connection
+
+            connection.close()
+        except Exception:
+            pass
+
+
+def _request_stop_in_thread(room_id: Any, user_id: Any):
+    """Run one stop lookup on a worker thread and close its DB connection."""
+    from orchestration.turns import request_stop_for_key
+
+    try:
+        return request_stop_for_key(room_id, user_id)
     finally:
         try:
             from django.db import connection

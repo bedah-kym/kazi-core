@@ -1905,7 +1905,7 @@ class TurnRunnerWebsocketTests(TransactionTestCase):
         entered = threading.Event()
         release = threading.Event()
 
-        def blocking_swap(placeholder, paused, message_id):
+        def blocking_swap(placeholder, paused, *, message_id=None):
             ref = real_continue(placeholder, paused, message_id=message_id)
             entered.set()
             release.wait(10)
@@ -1914,8 +1914,11 @@ class TurnRunnerWebsocketTests(TransactionTestCase):
         async def scenario():
             try:
                 comm, paused = await self._pause_for_blocks([tool])
+                # Patch below _continue_in_thread so its connection close still
+                # runs; a worker-thread connection left open blocks the Postgres
+                # test-database drop at teardown.
                 with patch(
-                    "chatbot.turn_runner._continue_in_thread",
+                    "chatbot.turn_runner.continue_pause_turn",
                     side_effect=blocking_swap,
                 ):
                     await self._send(comm, "@kazi yes")

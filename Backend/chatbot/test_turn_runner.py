@@ -19,7 +19,7 @@ from channels.routing import URLRouter
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import connection
-from django.test import TransactionTestCase, override_settings
+from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 import chatbot.routing
@@ -34,6 +34,7 @@ from chatbot.turn_runner import (
     RECORD_FAILED_NOTICE,
     STOP_NOTICE,
     TurnRunner,
+    _request_stop_in_thread,
 )
 from orchestration import turn_leases
 from orchestration import turns as turns_mod
@@ -1905,7 +1906,7 @@ class TurnRunnerWebsocketTests(TransactionTestCase):
         entered = threading.Event()
         release = threading.Event()
 
-        def blocking_swap(placeholder, paused, message_id):
+        def blocking_swap(placeholder, paused, *, message_id=None):
             ref = real_continue(placeholder, paused, message_id=message_id)
             entered.set()
             release.wait(10)
@@ -1914,8 +1915,11 @@ class TurnRunnerWebsocketTests(TransactionTestCase):
         async def scenario():
             try:
                 comm, paused = await self._pause_for_blocks([tool])
+                # Patch below _continue_in_thread so its connection close still
+                # runs; a worker-thread connection left open blocks the Postgres
+                # test-database drop at teardown.
                 with patch(
-                    "chatbot.turn_runner._continue_in_thread",
+                    "chatbot.turn_runner.continue_pause_turn",
                     side_effect=blocking_swap,
                 ):
                     await self._send(comm, "@kazi yes")
@@ -2132,3 +2136,27 @@ class TurnRunnerWebsocketTests(TransactionTestCase):
             self.assertEqual(self.execute_tool.await_count, 1)
 
         self._run(scenario())
+
+
+class StopLookupClosesItsConnectionTests(SimpleTestCase):
+    """On Postgres the stop lookup runs on a loop executor thread; its connection must not outlive it."""
+
+    def test_the_stop_lookup_closes_its_connection_after_a_result(self):
+        result = object()
+        with patch(
+            "orchestration.turns.request_stop_for_key", return_value=result,
+        ) as lookup, patch.object(connection, "close") as close:
+            self.assertIs(_request_stop_in_thread(7, 9), result)
+
+        lookup.assert_called_once_with(7, 9)
+        close.assert_called_once_with()
+
+    def test_the_stop_lookup_closes_its_connection_after_an_error(self):
+        with patch(
+            "orchestration.turns.request_stop_for_key",
+            side_effect=RuntimeError("lookup failed"),
+        ), patch.object(connection, "close") as close:
+            with self.assertRaisesRegex(RuntimeError, "lookup failed"):
+                _request_stop_in_thread(7, 9)
+
+        close.assert_called_once_with()

@@ -55,6 +55,11 @@ Prefer tasks that are hard to solve and easy to verify. Every change ships its v
   singletons. (#303: one test left a tool's circuit breaker open and broke a later module, but only in
   the full-suite order.)
 - DO run every touched test module alone and in the full suite. Order-dependent failures hide in both.
+- DO close every DB connection a worker thread opens (`connection.close()` in a `finally`). When you
+  stall a helper that already closes, patch below it, not the helper itself. In a serial run (as in
+  CI) the test runner fails a test that leaves one open. (Until it did, the leak only showed on the
+  Postgres lane, after every test had passed: "test_kazi_test is being accessed by other users". On
+  SQLite, Django ignores `close()`, so the hermetic lane never sees it.)
 
 ## Failure paths and honesty
 - DO test failure paths: provider timeout, Redis eviction, approval expired, circuit breaker open,
@@ -93,7 +98,8 @@ each review read only the round's delta.
   add entries. The allowed edits are both to the `mutation`: re-anchor it to the same behaviour when
   the code has moved (a broken anchor fails the gate on purpose), or make it stronger when it survives
   against a sound test. Retire an entry only when its behaviour is removed on purpose, with the
-  maintainer's OK quoted in the PR.
+  maintainer's OK quoted in the PR, by marking it in place (`"retired": {"pr": ..., "ok": "..."}`,
+  see `scripts/ledgers/README.md`), never by deleting it.
 - DON'T rewrite code that an existing entry covers unless the finding you are fixing needs it. When
   you must, say which entries you re-proved.
 - DO run `python scripts/gate.py --touching origin/main` before opening any PR, so earlier PRs'

@@ -444,6 +444,24 @@ class OutOfTurnTests(MessageCreatedTestCase):
         self.assertEqual(stalled.matches, 1)
         self.assertLess(elapsed, 2.0)
 
+    def test_an_in_turn_save_is_bounded_with_a_stalled_layer(self):
+        message = persist_kazi_message(
+            self.room, content="in-turn reply", origin=ORIGIN_TURN_NOTICE,
+            broadcast=False,
+        )
+        stalled = GatedLayer(get_channel_layer()).gate(
+            mode="stall", stall_seconds=4.0,
+        )
+        with patch("chatbot.stream_protocol.TRANSPORT_SEND_SECONDS", 0.3):
+            started = time.monotonic()
+            broadcast_kazi_message(
+                self.room, message, "in-turn reply", channel_layer=stalled,
+                in_turn=True,
+            )
+            elapsed = time.monotonic() - started
+        self.assertEqual(stalled.matches, 1)
+        self.assertLess(elapsed, 2.0)
+
 
 class InTurnTests(MessageCreatedTestCase):
     """A turn's own saves keep the interim v2 ``ai_message_saved``."""
@@ -689,6 +707,7 @@ class EchoTests(MessageCreatedTestCase):
                         await cancel_while_sending(
                             sender.future, gated.started, release=gated.release,
                         )
+                    self.assertTrue(sender.future.cancelled())
                     await self._flush(peer)
                     return team, peer
 
@@ -718,6 +737,43 @@ class EchoTests(MessageCreatedTestCase):
         echoes = self._of(peer._seen, "message.created")
         self.assertEqual(len(echoes), 1, peer._seen.frames)
         self.assertEqual(echoes[0]["message"]["content"], "hi team")
+
+    def test_a_v1_socket_never_joins_the_v2_group(self):
+        async def scenario():
+            layer = get_channel_layer()
+            group = f"chat_{self.room.id}_v2"
+            await self._open(v2=False)
+            after_v1 = len(layer.groups.get(group, {}))
+            await self._open(v2=True)
+            return after_v1, len(layer.groups.get(group, {}))
+
+        self.assertEqual(self._run(scenario()), (0, 1))
+
+    def test_a_v2_sender_that_could_not_join_the_v2_group_still_gets_its_echo(self):
+        async def scenario():
+            layer = get_channel_layer()
+            real = layer.group_add
+
+            async def failing_add(group, channel):
+                if group.endswith("_v2"):
+                    raise RuntimeError("layer down")
+                return await real(group, channel)
+
+            team = await sync_to_async(self._team_room)()
+            with patch.object(layer, "group_add", failing_add):
+                sender = await self._open(v2=True, room=team)
+            await sender.send_json_to(self._echo_payload("text", team))
+            await self._collect(
+                sender, lambda seen: bool(self._of(seen, "message.created")),
+            )
+            await self._flush(sender)
+            return sender
+
+        sender = self._run(scenario())
+        echoes = self._of(sender._seen, "message.created")
+        self.assertEqual(len(echoes), 1, sender._seen.frames)
+        self.assertEqual(echoes[0]["message"]["content"], "hi team")
+        self.assertEqual(self._of(sender._seen, "new_message"), [])
 
     def test_a_closed_v2_socket_leaves_the_v2_group(self):
         async def scenario():

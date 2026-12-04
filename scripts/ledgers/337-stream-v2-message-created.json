@@ -19,8 +19,8 @@
       "test": "chatbot.test_stream_v2_message_created.OutOfTurnTests.test_a_reminder_mid_stream_is_message_created_and_seq_stays_contiguous",
       "mutation": {
         "file": "chatbot/kazi_messages.py",
-        "old": "        if in_turn:\n            async_to_sync(layer.group_send)(",
-        "new": "        if True:\n            async_to_sync(layer.group_send)("
+        "old": "        if not in_turn:\n            event[\"v2\"] = [",
+        "new": "        if False:\n            event[\"v2\"] = ["
       }
     },
     {
@@ -104,7 +104,7 @@
       "mutation": {
         "file": "chatbot/kazi_messages.py",
         "old": "        send_group_sync(\n            layer,",
-        "new": "        (lambda layer, group, message, **kw: async_to_sync(layer.group_send)(group, message))(\n            layer,"
+        "new": "        (lambda layer, group, message, **kw: __import__('asgiref.sync', fromlist=['x']).async_to_sync(layer.group_send)(group, message))(\n            layer,"
       }
     },
     {
@@ -136,8 +136,41 @@
       "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_closed_v2_socket_leaves_the_v2_group",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "            await self._leave_v2_group()\n\n            # 2. The user is offline",
-        "new": "            # 2. The user is offline"
+        "old": "            await self._leave_v2_group()\n\n            # 1. Leave the chat group with timeout",
+        "new": "            # 1. Leave the chat group with timeout"
+      }
+    },
+    {
+      "id": "M12",
+      "since": "r1",
+      "rule": "A v1 socket never joins the room's v2-only group, so a v2-only frame never lands in a v1 socket's own layer queue.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v1_socket_never_joins_the_v2_group",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if self.stream_protocol == 2:\n            await self._join_v2_group()\n\n        room_id = getattr(current_chat, \"id\", None)",
+        "new": "        if True:\n            await self._join_v2_group()\n\n        room_id = getattr(current_chat, \"id\", None)"
+      }
+    },
+    {
+      "id": "M13",
+      "since": "r1",
+      "rule": "A v2 sender that could not join the v2 group (a degraded layer at connect) still gets its own echo, once, as message.created.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_that_could_not_join_the_v2_group_still_gets_its_echo",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2 and not getattr(self, \"_in_v2_group\", False):",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "M14",
+      "since": "r1",
+      "rule": "An in-turn save's group send is bounded too: with a stalled layer, broadcast_kazi_message(in_turn=True) returns within TRANSPORT_SEND_SECONDS.",
+      "test": "chatbot.test_stream_v2_message_created.OutOfTurnTests.test_an_in_turn_save_is_bounded_with_a_stalled_layer",
+      "mutation": {
+        "file": "chatbot/kazi_messages.py",
+        "old": "        send_group_sync(\n            layer,",
+        "new": "        if in_turn:\n            __import__('asgiref.sync', fromlist=['x']).async_to_sync(layer.group_send)(f\"chat_{room.id}\", event)\n            return\n        send_group_sync(\n            layer,"
       }
     }
   ]

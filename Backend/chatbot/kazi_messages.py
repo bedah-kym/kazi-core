@@ -2,7 +2,8 @@
 
 A message the assistant writes is persisted with the room key, labelled with
 where it came from, linked to its Turn when there is one, and broadcast as
-``ai_message_saved`` (and ``message.created`` for a v2 socket, out of a turn). Callers never build a Kazi ``Message`` themselves.
+``ai_message_saved`` (and ``message.created`` for a v2 socket, out of a turn).
+Callers never build a Kazi ``Message`` themselves.
 
 ``origin`` tells the transcript how to replay the row: ``turn`` is the
 assistant speaking, everything else (a reminder, an idle nudge, an ``@admin``
@@ -16,7 +17,6 @@ import os
 from base64 import b64decode, b64encode
 from typing import Any, Dict, Optional
 
-from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.contrib.auth import get_user_model
@@ -149,21 +149,15 @@ def broadcast_kazi_message(
         if layer is None:
             return
         frame = _default_frame(message, content, turn_continues)
-        if in_turn:
-            async_to_sync(layer.group_send)(
-                f"chat_{room.id}", {"type": "ai_message_saved", "message": frame},
-            )
-            return
+        event: Dict[str, Any] = {"type": "ai_message_saved", "message": frame}
+        if not in_turn:
+            event["v2"] = [message_created_frame(frame, message.turn_id)]
+            event["v2_pass"] = False  # nosec B105 - a v2 render flag, not a password
         send_group_sync(
             layer,
             f"chat_{room.id}",
-            {
-                "type": "ai_message_saved",
-                "message": frame,
-                "v2": [message_created_frame(frame, message.turn_id)],
-                "v2_pass": False,  # nosec B105 - a v2 render flag, not a password
-            },
-            kind="message.created",
+            event,
+            kind="ai_message_saved" if in_turn else "message.created",
             room_id=room.id,
             turn_id=str(message.turn_id or ""),
         )

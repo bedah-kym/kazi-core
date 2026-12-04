@@ -632,6 +632,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         await self._stop_presence()
 
         try:
+            await self._leave_v2_group()
+
             # 1. Leave the chat group with timeout
             try:
                 await asyncio.wait_for(
@@ -640,8 +642,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 )
             except asyncio.TimeoutError:
                 logger.warning(f"Group discard timed out for {self.channel_name}")
-
-            await self._leave_v2_group()
 
             # 2. The user is offline only when this was their last connection.
             room_id = getattr(self, "_presence_room_id", None)
@@ -704,7 +704,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def _join_v2_group(self) -> None:
         """Join the room's v2-only group, which carries frames a v1 socket must never queue."""
         try:
-            await self.channel_layer.group_add(self.v2_group_name, self.channel_name)
+            await asyncio.wait_for(
+                self.channel_layer.group_add(self.v2_group_name, self.channel_name),
+                timeout=2.0,
+            )
             self._in_v2_group = True
         except Exception as exc:
             logger.warning("Channel layer unavailable for the v2 group (%s)", exc)
@@ -1840,12 +1843,17 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 "command": "new_message",
                 "message": message_json,
             })
+        frame = message_created_frame(message_json, message.turn_id)
+        if getattr(self, "stream_protocol", 1) == 2 and not getattr(self, "_in_v2_group", False):
+            # Never joined the v2 group (a degraded layer at connect): the sender
+            # still sees its own message.
+            await self._send_v2_frames([frame])
         await send_group(
             self.channel_layer,
             self.v2_group_name,
             {
                 "type": "stream_v2",
-                "frames": [message_created_frame(message_json, message.turn_id)],
+                "frames": [frame],
             },
             kind="message.created",
             room_id=self.room_name,

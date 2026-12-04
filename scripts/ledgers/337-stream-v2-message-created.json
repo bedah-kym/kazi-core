@@ -158,8 +158,8 @@
       "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_that_could_not_join_the_v2_group_still_gets_its_echo",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "        if getattr(self, \"stream_protocol\", 1) == 2 and (not sent or not getattr(self, \"_in_v2_group\", False)):",
-        "new": "        if False:"
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            # Direct, never through the layer",
+        "new": "        if False:\n            # Direct, never through the layer"
       }
     },
     {
@@ -202,8 +202,8 @@
       "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_whose_room_send_fails_still_gets_its_echo_once_at_every_site",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "(not sent or not getattr(self, \"_in_v2_group\", False))",
-        "new": "(not getattr(self, \"_in_v2_group\", False))"
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            # Direct, never through the layer",
+        "new": "        if getattr(self, \"stream_protocol\", 1) == 2 and not getattr(self, \"_in_v2_group\", False):\n            # Direct, never through the layer"
       }
     },
     {
@@ -237,6 +237,28 @@
         "file": "chatbot/consumers.py",
         "old": "            if is_muted:\n                await self.send_message({",
         "new": "            if False:\n                await self.send_message({"
+      }
+    },
+    {
+      "id": "M21",
+      "since": "r4",
+      "rule": "A v2 sender whose own channel is full (the layer drops the group echo silently and the send returns) still gets its own echo, once, as message.created, at all 3 echo sites; the peer gets it once.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_whose_own_queue_is_full_still_gets_its_echo_once_at_every_site",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            # Direct, never through the layer",
+        "new": "        if getattr(self, \"stream_protocol\", 1) == 2 and not getattr(self, \"_in_v2_group\", False):\n            # Direct, never through the layer"
+      }
+    },
+    {
+      "id": "M22",
+      "since": "r4",
+      "rule": "The room's group echo skips the sender's own channel, so a v2 sender that is in the v2 group still gets its echo exactly once.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_gets_its_echo_exactly_once",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if event.get(\"skip_channel\") == self.channel_name:\n            return\n        if frames is None",
+        "new": "        if frames is None"
       }
     }
   ]

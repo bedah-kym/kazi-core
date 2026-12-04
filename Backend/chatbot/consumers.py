@@ -1850,22 +1850,22 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 "message": message_json,
             })
         frame = message_created_frame(message_json, message.turn_id)
-        sent = await send_group(
+        if getattr(self, "stream_protocol", 1) == 2:
+            # Direct, never through the layer: a full channel drops a group
+            # message silently, so a group send that returns is no receipt.
+            await self._send_v2_frames([frame])
+        await send_group(
             self.channel_layer,
             self.v2_group_name,
             {
                 "type": "stream_v2",
                 "frames": [frame],
+                "skip_channel": self.channel_name,
             },
             kind="message.created",
             room_id=self.room_name,
             user_id=self.scope["user"].id,
         )
-        if getattr(self, "stream_protocol", 1) == 2 and (not sent or not getattr(self, "_in_v2_group", False)):
-            # The room send failed or timed out, or this socket is not in the v2
-            # group: the sender still sees its own message. A send that timed out
-            # but landed makes a duplicate; the frame carries the message id.
-            await self._send_v2_frames([frame])
 
     async def _send_v2_frames(self, frames) -> None:
         for frame in frames or []:
@@ -1927,6 +1927,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if getattr(self, "stream_protocol", 1) != 2:
             return
         frames = event.get("frames")
+        if event.get("skip_channel") == self.channel_name:
+            return
         if frames is None and event.get("frame") is not None:
             frames = [event["frame"]]
         await self._send_v2_frames(frames)

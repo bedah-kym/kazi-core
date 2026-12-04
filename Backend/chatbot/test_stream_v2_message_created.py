@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from asgiref.sync import sync_to_async
+from channels.exceptions import ChannelFull
 from channels.layers import get_channel_layer
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
@@ -842,6 +843,40 @@ class EchoTests(MessageCreatedTestCase):
         self.assertEqual(
             len(self._of(sender._seen, "message.created")), 1, sender._seen.frames,
         )
+
+    def test_a_v2_sender_whose_own_queue_is_full_still_gets_its_echo_once_at_every_site(self):
+        # A full channel drops a group message silently and group_send returns
+        # normally (channel layer spec), so a successful room send is no receipt.
+        for site in SITES:
+            with self.subTest(site=site):
+                self._storage()
+
+                async def scenario():
+                    layer = get_channel_layer()
+                    team = await sync_to_async(self._team_room)()
+                    group = f"chat_{team.id}_v2"
+                    sender = await self._open(v2=True, room=team)
+                    (sender_channel,) = layer.groups[group].keys()
+                    peer = await self._open(v2=True, user=self.other, room=team)
+                    sender._is_v2 = peer._is_v2 = True
+                    real = layer.send
+
+                    async def sender_queue_full(channel, message):
+                        if channel == sender_channel and message.get("type") == "stream_v2":
+                            raise ChannelFull()
+                        return await real(channel, message)
+
+                    with patch.object(layer, "send", sender_queue_full):
+                        await self._send_echo(sender, site, team, [peer])
+                    return sender, peer
+
+                sender, peer = self._run(scenario())
+                echoes = self._of(sender._seen, "message.created")
+                self.assertEqual(len(echoes), 1, sender._seen.frames)
+                self.assertEqual(self._of(sender._seen, "new_message"), [])
+                self.assertEqual(
+                    len(self._of(peer._seen, "message.created")), 1, peer._seen.frames,
+                )
 
     def test_a_close_discards_a_join_whose_own_discard_failed(self):
         async def scenario():

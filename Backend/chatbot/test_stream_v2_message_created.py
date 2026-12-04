@@ -31,7 +31,7 @@ from chatbot.kazi_messages import (
     get_kazi_member,
     persist_kazi_message,
 )
-from chatbot.models import Chatroom, Message, Reminder
+from chatbot.models import Chatroom, Message, Reminder, UserModerationStatus
 from chatbot.stream_protocol import TurnEvent, _broadcast_saved
 from chatbot.stream_v2_testkit import (
     GatedLayer,
@@ -785,3 +785,126 @@ class EchoTests(MessageCreatedTestCase):
             return joined, len(layer.groups.get(group, {}))
 
         self.assertEqual(self._run(scenario()), (1, 0))
+
+    def test_a_v2_sender_whose_room_send_fails_still_gets_its_echo_once_at_every_site(self):
+        for site in SITES:
+            with self.subTest(site=site):
+                self._storage()
+
+                async def scenario():
+                    team = await sync_to_async(self._team_room)()
+                    sender = await self._open(v2=True, room=team)
+                    layer = get_channel_layer()
+                    real = layer.group_send
+
+                    async def failing_send(group, message):
+                        if group.endswith("_v2"):
+                            raise RuntimeError("layer down")
+                        return await real(group, message)
+
+                    with patch.object(layer, "group_send", failing_send):
+                        await sender.send_json_to(self._echo_payload(site, team))
+                        await self._collect(sender, lambda seen: bool(
+                            self._of(seen, "message.created")
+                        ))
+                        await self._flush(sender)
+                    return sender
+
+                sender = self._run(scenario())
+                echoes = self._of(sender._seen, "message.created")
+                self.assertEqual(len(echoes), 1, sender._seen.frames)
+                self.assertEqual(self._of(sender._seen, "new_message"), [])
+
+    def test_a_join_that_landed_before_it_failed_is_discarded_and_echoes_once(self):
+        async def scenario():
+            layer = get_channel_layer()
+            real = layer.group_add
+            team = await sync_to_async(self._team_room)()
+            group = f"chat_{team.id}_v2"
+
+            async def add_then_time_out(name, channel):
+                await real(name, channel)
+                if name.endswith("_v2"):
+                    raise asyncio.TimeoutError()
+
+            with patch.object(layer, "group_add", add_then_time_out):
+                sender = await self._open(v2=True, room=team)
+            after_open = len(layer.groups.get(group, {}))
+            await sender.send_json_to(self._echo_payload("text", team))
+            await self._collect(
+                sender, lambda seen: bool(self._of(seen, "message.created")),
+            )
+            await self._flush(sender)
+            return sender, after_open
+
+        sender, after_open = self._run(scenario())
+        self.assertEqual(after_open, 0)
+        self.assertEqual(
+            len(self._of(sender._seen, "message.created")), 1, sender._seen.frames,
+        )
+
+    def test_a_close_discards_a_join_whose_own_discard_failed(self):
+        async def scenario():
+            layer = get_channel_layer()
+            real_add = layer.group_add
+            group = f"chat_{self.room.id}_v2"
+
+            async def add_then_time_out(name, channel):
+                await real_add(name, channel)
+                if name.endswith("_v2"):
+                    raise asyncio.TimeoutError()
+
+            async def failing_discard(name, channel):
+                raise RuntimeError("layer down")
+
+            with patch.object(layer, "group_add", add_then_time_out), patch.object(
+                layer, "group_discard", failing_discard,
+            ):
+                comm = await self._open(v2=True)
+            after_open = len(layer.groups.get(group, {}))
+            await comm.disconnect()
+            return after_open, len(layer.groups.get(group, {}))
+
+        self.assertEqual(self._run(scenario()), (1, 0))
+
+    def test_a_refused_message_never_reaches_another_member(self):
+        team = self._team_room()
+        cases = [
+            ("invalid_sender", {"from": "mallory"}, None),
+            ("invalid_room", {"chatid": "999999"}, None),
+            ("muted", {}, lambda: UserModerationStatus.objects.create(
+                user=self.user, room=team, is_muted=True,
+            )),
+        ]
+        for code, override, setup in cases:
+            with self.subTest(code=code):
+                if setup is not None:
+                    setup()
+
+                async def scenario():
+                    sender = await self._open(v2=True, room=team)
+                    peer = await self._open(v2=True, user=self.other, room=team)
+                    payload = {**self._echo_payload("text", team), **override}
+                    await sender.send_json_to(payload)
+                    await self._collect(
+                        sender, lambda seen: any(
+                            f.get("type") == "error" for f in seen.frames
+                        ),
+                    )
+                    await self._flush(sender, peer)
+                    return sender, peer
+
+                sender, peer = self._run(scenario())
+                refusals = [
+                    f for f in sender._seen.frames if f.get("type") == "error"
+                ]
+                self.assertEqual([f["code"] for f in refusals], [code])
+                self.assertEqual(
+                    self._of(peer._seen, "message.created"), [], peer._seen.frames,
+                )
+                self.assertEqual(self._of(sender._seen, "message.created"), [])
+                self.assertFalse(
+                    Message.objects.filter(
+                        chatroom=team, member=self.member,
+                    ).exists(),
+                )

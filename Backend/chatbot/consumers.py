@@ -703,6 +703,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     async def _join_v2_group(self) -> None:
         """Join the room's v2-only group, which carries frames a v1 socket must never queue."""
+        self._v2_join_attempted = True
         try:
             await asyncio.wait_for(
                 self.channel_layer.group_add(self.v2_group_name, self.channel_name),
@@ -711,10 +712,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
             self._in_v2_group = True
         except Exception as exc:
             logger.warning("Channel layer unavailable for the v2 group (%s)", exc)
+            # A timed-out add may still have landed: undo it, so the socket is
+            # either in the group (and echoed through it) or not in it at all.
+            await self._discard_v2_group()
 
-    async def _leave_v2_group(self) -> None:
-        if not getattr(self, "_in_v2_group", False):
-            return
+    async def _discard_v2_group(self) -> None:
         try:
             await asyncio.wait_for(
                 self.channel_layer.group_discard(self.v2_group_name, self.channel_name),
@@ -722,6 +724,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
             )
         except Exception as exc:
             logger.warning("V2 group discard failed for %s (%s)", self.channel_name, exc)
+
+    async def _leave_v2_group(self) -> None:
+        if getattr(self, "_v2_join_attempted", False):
+            await self._discard_v2_group()
 
     async def _handle_turn_cancel(self, data) -> None:
         """Refuse or run a turn.cancel exactly as the contract states.
@@ -1844,11 +1850,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 "message": message_json,
             })
         frame = message_created_frame(message_json, message.turn_id)
-        if getattr(self, "stream_protocol", 1) == 2 and not getattr(self, "_in_v2_group", False):
-            # Never joined the v2 group (a degraded layer at connect): the sender
-            # still sees its own message.
-            await self._send_v2_frames([frame])
-        await send_group(
+        sent = await send_group(
             self.channel_layer,
             self.v2_group_name,
             {
@@ -1859,6 +1861,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
             room_id=self.room_name,
             user_id=self.scope["user"].id,
         )
+        if getattr(self, "stream_protocol", 1) == 2 and (not sent or not getattr(self, "_in_v2_group", False)):
+            # The room send failed or timed out, or this socket is not in the v2
+            # group: the sender still sees its own message. A send that timed out
+            # but landed makes a duplicate; the frame carries the message id.
+            await self._send_v2_frames([frame])
 
     async def _send_v2_frames(self, frames) -> None:
         for frame in frames or []:

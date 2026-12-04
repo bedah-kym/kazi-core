@@ -158,7 +158,7 @@
       "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_that_could_not_join_the_v2_group_still_gets_its_echo",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "        if getattr(self, \"stream_protocol\", 1) == 2 and not getattr(self, \"_in_v2_group\", False):",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2 and (not sent or not getattr(self, \"_in_v2_group\", False)):",
         "new": "        if False:"
       }
     },
@@ -171,6 +171,72 @@
         "file": "chatbot/kazi_messages.py",
         "old": "        send_group_sync(\n            layer,",
         "new": "        if in_turn:\n            __import__('asgiref.sync', fromlist=['x']).async_to_sync(layer.group_send)(f\"chat_{room.id}\", event)\n            return\n        send_group_sync(\n            layer,"
+      }
+    },
+    {
+      "id": "M15",
+      "since": "r3",
+      "rule": "persist_kazi_message marks a turn-origin save in_turn, so a turn's own reply saved through the door is never a message.created (the door-derived caller of M03's rule).",
+      "test": "chatbot.test_stream_v2_message_created.InTurnTests.test_a_turns_own_reply_is_never_message_created_at_every_door_caller",
+      "mutation": {
+        "file": "chatbot/kazi_messages.py",
+        "old": "turn_continues=turn_continues, in_turn=origin == ORIGIN_TURN,",
+        "new": "turn_continues=turn_continues, in_turn=False,"
+      }
+    },
+    {
+      "id": "M16",
+      "since": "r3",
+      "rule": "The sink fallback _broadcast_saved marks its save in_turn, so a turn's own reply sent through it is never a message.created (the sink caller of M03's rule).",
+      "test": "chatbot.test_stream_v2_message_created.InTurnTests.test_a_turns_own_reply_is_never_message_created_at_every_door_caller",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        turn_continues=bool(data.get(\"turn_continues\", False)),\n        in_turn=True,\n    )",
+        "new": "        turn_continues=bool(data.get(\"turn_continues\", False)),\n    )"
+      }
+    },
+    {
+      "id": "M17",
+      "since": "r3",
+      "rule": "A v2 sender whose room send fails or times out after a clean connect still gets its own echo, once, as message.created, at all 3 echo sites (text, file, voice).",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_whose_room_send_fails_still_gets_its_echo_once_at_every_site",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "(not sent or not getattr(self, \"_in_v2_group\", False))",
+        "new": "(not getattr(self, \"_in_v2_group\", False))"
+      }
+    },
+    {
+      "id": "M18",
+      "since": "r3",
+      "rule": "A v2 join that timed out after it landed is discarded at once, so the socket is not left in the v2 group and is echoed once.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_join_that_landed_before_it_failed_is_discarded_and_echoes_once",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            # A timed-out add may still have landed: undo it, so the socket is\n            # either in the group (and echoed through it) or not in it at all.\n            await self._discard_v2_group()",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "M19",
+      "since": "r3",
+      "rule": "A close discards the v2 group whenever a join was attempted, even when the join looked failed and its own discard failed too.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_close_discards_a_join_whose_own_discard_failed",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"_v2_join_attempted\", False):\n            await self._discard_v2_group()",
+        "new": "        if getattr(self, \"_in_v2_group\", False):\n            await self._discard_v2_group()"
+      }
+    },
+    {
+      "id": "M20",
+      "since": "r3",
+      "rule": "Guard: a message refused for invalid_sender, invalid_room or muted (3 refusals) never reaches another v2 member in the room and is never saved.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_refused_message_never_reaches_another_member",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            if is_muted:\n                await self.send_message({",
+        "new": "            if False:\n                await self.send_message({"
       }
     }
   ]

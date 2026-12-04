@@ -786,7 +786,13 @@ class TypedFrameTests(StreamV2TestCase):
                 self._new_message("x", **{"from": "mallory"}),
                 "error" if v2 else None,
             )
-            await step(self._new_message("@kazi hello"), "new_message")
+            echo_name = "message.created" if v2 else "new_message"
+            await step(self._new_message("@kazi hello"), echo_name)
+            self.assertTrue(any(
+                (f.get("type") or f.get("command")) == echo_name
+                and f["message"]["content"] == "@kazi hello"
+                for f in seen.frames
+            ), seen.frames)
             self.assertTrue(await self._wait_for(
                 lambda: Turn.objects.filter(state="completed").exists(),
             ))

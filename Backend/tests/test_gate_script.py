@@ -194,7 +194,13 @@ class GateTests(unittest.TestCase):
     def test_every_site_counts_as_a_ledger_file(self):
         _, wall_a, wall_b, _ = self._two_walls()
         ledger = {"entries": [dict(_entry("L1"), mutation=[wall_a, wall_b])]}
-        self.assertEqual(G.ledger_files(ledger), {"pkg/mod.py", "pkg/wall.py"})
+        # Mutation sites, plus every module the entry's test label could live in.
+        self.assertEqual(G.ledger_files(ledger), {
+            "pkg/mod.py", "pkg/wall.py",
+            "pkg.py", "pkg/tests.py", "pkg/tests/T.py", "pkg/tests/T/test_bound.py",
+            "pkg/__init__.py", "pkg/tests/__init__.py", "pkg/tests/T/__init__.py",
+            "pkg/tests/T/test_bound/__init__.py",
+        })
 
     def test_a_mutation_that_cannot_be_written_is_undone_and_reported(self):
         real_write = Path.write_bytes
@@ -282,8 +288,70 @@ class GateTests(unittest.TestCase):
             found = G.touching_ledgers("origin/main", changed=["Backend/chatbot/consumers.py", "docs/x.md"])
         self.assertEqual([p.name for p in found], ["a.json"])
 
+    def test_touching_selects_a_ledger_whose_test_module_changed(self):
+        ledgers = Path(tempfile.mkdtemp(prefix="gate-ledgers-"))
+        self.addCleanup(shutil.rmtree, ledgers, True)
+        (ledgers / "a.json").write_text(json.dumps({"entries": [
+            _entry(file="chatbot/consumers.py", test="chatbot.test_frames.FrameTests.test_typed")]}))
+        with patch.object(G, "LEDGER_DIR", ledgers):
+            found = G.touching_ledgers("origin/main", changed=["Backend/chatbot/test_frames.py"])
+        self.assertEqual([p.name for p in found], ["a.json"])
+
+    def test_touching_selects_a_ledger_whose_test_package_init_changed(self):
+        ledgers = Path(tempfile.mkdtemp(prefix="gate-ledgers-"))
+        self.addCleanup(shutil.rmtree, ledgers, True)
+        (ledgers / "a.json").write_text(json.dumps({"entries": [
+            _entry(file="chatbot/consumers.py", test="chatbot.tests.FrameTests.test_typed")]}))
+        with patch.object(G, "LEDGER_DIR", ledgers):
+            found = G.touching_ledgers("origin/main", changed=["Backend/chatbot/tests/__init__.py"])
+        self.assertEqual([p.name for p in found], ["a.json"])
+
+    def _frozen(self, base, now):
+        ledgers = Path(tempfile.mkdtemp(prefix="gate-ledgers-"))
+        self.addCleanup(shutil.rmtree, ledgers, True)
+        for name, data in now.items():
+            (ledgers / name).write_text(json.dumps(data))
+        with patch.object(G, "LEDGER_DIR", ledgers):
+            return G.frozen_failures(base)
+
+    def test_a_merged_ledger_that_is_unchanged_holds(self):
+        base = {"328-a.json": {"entries": [_entry()]}}
+        now = {"328-a.json": {"entries": [_entry(), _entry(id_="L2")]}}
+        self.assertEqual(self._frozen(base, now), [])
+
+    def test_a_deleted_or_renamed_merged_ledger_fails(self):
+        base = {"328-a.json": {"entries": [_entry()]}}
+        self.assertEqual(self._frozen(base, {"328-b.json": {"entries": [_entry()]}}),
+                         ["328-a.json is gone (a merged ledger is never deleted or renamed)"])
+
+    def test_a_merged_ledger_that_drops_an_entry_fails(self):
+        base = {"328-a.json": {"entries": [_entry(), _entry(id_="L2")]}}
+        self.assertEqual(self._frozen(base, {"328-a.json": {"entries": [_entry()]}}),
+                         ["328-a.json L2 was removed"])
+
+    def test_a_merged_entry_whose_rule_or_test_changed_fails(self):
+        base = {"328-a.json": {"entries": [_entry(), _entry(id_="L2")]}}
+        weaker = dict(_entry(), rule="sends are mostly bounded")
+        other = _entry(id_="L2", test="pkg.tests.T.test_other")
+        self.assertEqual(self._frozen(base, {"328-a.json": {"entries": [weaker, other]}}),
+                         ["328-a.json L1 rule changed", "328-a.json L2 test changed"])
+
+    def test_touching_fails_on_a_frozen_ledger_change_even_with_nothing_to_run(self):
+        base = {"328-a.json": {"entries": [_entry()]}}
+        empty = Path(tempfile.mkdtemp(prefix="gate-empty-"))
+        self.addCleanup(shutil.rmtree, empty, True)
+        with (
+            patch.object(G, "touching_ledgers", return_value=[]),
+            patch.object(G, "base_ledgers", return_value=base),
+            patch.object(G, "LEDGER_DIR", empty),
+        ):
+            self.assertEqual(G.main(["--touching", "origin/main", "--no-lint"]), 1)
+
     def test_touching_with_no_covering_ledger_passes(self):
-        with patch.object(G, "touching_ledgers", return_value=[]):
+        with (
+            patch.object(G, "touching_ledgers", return_value=[]),
+            patch.object(G, "base_ledgers", return_value={}),
+        ):
             self.assertEqual(G.main(["--touching", "origin/main", "--no-lint"]), 0)
 
     def test_main_without_any_ledger_fails(self):

@@ -1,0 +1,53 @@
+name: Ledger gate
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "0 23 * * *" # 02:00 EAT: every merged ledger must still hold on main
+  workflow_dispatch:
+
+concurrency:
+  group: ledger-gate-${{ github.event.pull_request.number || github.ref }}
+  # A newer push supersedes a PR run; a scheduled or manual run on main always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ledger-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements.lock
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+
+      # AGENTS.md non-negotiable 10: a PR never undoes an earlier round, its own or a merged PR's.
+      - name: Gate this PR's ledgers and every ledger its files touch
+        if: github.event_name == 'pull_request'
+        run: |
+          # NUL-separated and after --, so a file name can never become an option. Deleted, renamed or
+          # edited merged ledgers fail inside the gate (--touching checks them against the merge base).
+          mapfile -d '' mine < <(git diff -z --name-only --diff-filter=AM origin/main...HEAD -- 'scripts/ledgers/*.json')
+          python scripts/gate.py --no-suites --no-lint --touching origin/main -- "${mine[@]}"
+
+      - name: Gate every ledger on main
+        if: github.event_name != 'pull_request'
+        run: python scripts/gate.py --no-suites --no-lint scripts/ledgers/*.json

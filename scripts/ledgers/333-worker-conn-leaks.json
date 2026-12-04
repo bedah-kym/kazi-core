@@ -1,0 +1,107 @@
+{
+  "pr": 333,
+  "branch": "fix/worker-conn-leaks",
+  "note": "Worker-thread DB connections that outlive their thread fail the Postgres test-database drop. L01 is the production fix; L02-L08 pin the runner guard that fails the test that leaks one.",
+  "suites": [
+    "tests.test_runner_connections",
+    "chatbot.test_turn_runner",
+    "chatbot.test_stream_v2"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "The stop lookup closes its worker-thread DB connection, after a result and after an error.",
+      "test": "chatbot.test_turn_runner.StopLookupClosesItsConnectionTests",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        return request_stop_for_key(room_id, user_id)\n    finally:\n        try:\n            from django.db import connection\n\n            connection.close()",
+        "new": "        return request_stop_for_key(room_id, user_id)\n    finally:\n        try:\n            from django.db import connection\n\n            connection"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A test that leaves a worker-thread connection open fails, and the failure names the thread and where it connected.",
+      "test": "tests.test_runner_connections.LeakFailsTheTestTests.test_a_leaking_test_fails_and_names_the_thread",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "                test.addCleanup(_leak_check(tracker))",
+        "new": "                pass"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The connection on asgiref's shared sync thread is exempt: it is long-lived by design and closed at teardown.",
+      "test": "tests.test_runner_connections.WorkerConnectionTrackerTests.test_the_shared_sync_to_async_thread_is_left_alone",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "            if thread in shared or _close_is_ignored(wrapper):",
+        "new": "            if _close_is_ignored(wrapper):"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "An in-memory SQLite connection is exempt: Django ignores close() there, so the hermetic lane cannot leak.",
+      "test": "tests.test_runner_connections.WorkerConnectionTrackerTests.test_an_in_memory_sqlite_connection_is_exempt",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "    return wrapper.vendor == 'sqlite' and wrapper.is_in_memory_db()",
+        "new": "    return False"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "A live thread still on its way to closing is waited for, so a helper that closes in its finally is not reported.",
+      "test": "tests.test_runner_connections.WorkerConnectionTrackerTests.test_a_worker_still_on_its_way_to_closing_is_waited_for",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "            while _is_open(wrapper) and thread.is_alive() and time.monotonic() < deadline:",
+        "new": "            while False:"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A thread that has exited is not waited for: nothing can still close its connection.",
+      "test": "tests.test_runner_connections.WorkerConnectionTrackerTests.test_a_thread_that_has_exited_is_not_waited_for",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "            while _is_open(wrapper) and thread.is_alive() and time.monotonic() < deadline:",
+        "new": "            while _is_open(wrapper) and time.monotonic() < deadline:"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A leaked connection is never closed under a live thread, which may be mid-query; it is reported only.",
+      "test": "tests.test_runner_connections.WorkerConnectionTrackerTests.test_a_live_threads_connection_is_reported_but_not_closed_under_it",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "            if not thread.is_alive():\n                try:\n                    _close_from_here(wrapper)",
+        "new": "            if True:\n                try:\n                    _close_from_here(wrapper)"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "Nothing is recorded outside a test, so the tracker holds no connection between tests or after the last one.",
+      "test": "tests.test_runner_connections.WorkerConnectionTrackerTests.test_nothing_is_recorded_outside_a_test",
+      "mutation": [
+        {
+          "file": "tests/runner.py",
+          "old": "            if tracker._recording and thread is not threading.main_thread():",
+          "new": "            if thread is not threading.main_thread():"
+        },
+        {
+          "file": "tests/runner.py",
+          "old": "                    if tracker._recording:\n                        tracker._opened.append((wrapper, thread, where))",
+          "new": "                    if True:\n                        tracker._opened.append((wrapper, thread, where))"
+        }
+      ]
+    }
+  ]
+}

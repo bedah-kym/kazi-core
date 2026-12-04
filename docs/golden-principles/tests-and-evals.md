@@ -55,6 +55,11 @@ Prefer tasks that are hard to solve and easy to verify. Every change ships its v
   singletons. (#303: one test left a tool's circuit breaker open and broke a later module, but only in
   the full-suite order.)
 - DO run every touched test module alone and in the full suite. Order-dependent failures hide in both.
+- DO close every DB connection a worker thread opens (`connection.close()` in a `finally`). When you
+  stall a helper that already closes, patch below it, not the helper itself. In a serial run (as in
+  CI) the test runner fails a test that leaves one open. (Until it did, the leak only showed on the
+  Postgres lane, after every test had passed: "test_kazi_test is being accessed by other users". On
+  SQLite, Django ignores `close()`, so the hermetic lane never sees it.)
 
 ## Failure paths and honesty
 - DO test failure paths: provider timeout, Redis eviction, approval expired, circuit breaker open,

@@ -576,7 +576,7 @@
         "new": "        await self.send(text_data=json.dumps(message))"
       },
       "retired": {
-        "pr": 0,
+        "pr": 337,
         "ok": "Bedan, 2026-12-04: \"Add a retired marker\""
       }
     },

@@ -91,7 +91,7 @@ scripts/
   check_boundaries.py      # Architecture boundary ratchet (CI: new violations fail)
   boundary_baseline.json   # Known violations; may only shrink. Never edit to hide a new one.
   gate.py                  # Fix-round gate: ledger tests + mutations + suites + lint (non-negotiable 10)
-  ledgers/                 # One invariant ledger per PR in review rounds; entries are never edited or removed
+  ledgers/                 # One invariant ledger per PR in review rounds; entries are never edited or removed (a removed behaviour's entry is marked retired in place)
 ```
 
 When in doubt, read `Backend/orchestration/agent_loop.py` first — that's where the ReAct loop lives. Tool dispatch is handled by `Backend/orchestration/connector_registry.py` (the single source of truth — collapsed in v0.4 M2-1) and routed by `Backend/orchestration/tool_router.py` (renamed from `mcp_router.py` in v0.5; the old name remains as a deprecation shim).

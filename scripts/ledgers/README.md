@@ -49,7 +49,11 @@ an earlier one. The rules and the incident behind them are in
   allowed edits are both to the `mutation`, never the test: re-anchor it when code moves and the anchor
   breaks, or make it stronger when it survives against a sound test.
   Retire an entry only when its behaviour is removed on purpose, with the maintainer's OK quoted in
-  the PR.
+  the PR. Retire it in place, never delete it: add
+  `"retired": {"pr": <the PR that removes the behaviour>, "ok": "<the maintainer's OK, quoted>"}` and
+  leave its id, rule, test and mutation as they were. The gate then neither tests nor mutates it, logs
+  it with its quoted OK, and fails a retirement without both fields or of an entry that was never
+  merged. Within a PR, a merged retirement keeps its record; removing the record brings the entry back.
 - A mutation must make its test fail (an assertion or an exception in the code under test). One that
   only breaks an import or the syntax is reported as broken, not caught.
 - Use the strongest one-line break: remove the guard (`if guard:` to `if False:`), don't nudge a

@@ -13,6 +13,11 @@ test fail. This gate runs, in order:
 
 It exits 1 on any failure, including a ledger or ``--only`` selection that checks nothing.
 
+An entry whose behaviour was removed on purpose is retired in place, never deleted:
+``"retired": {"pr": <number>, "ok": "<the maintainer's OK, quoted>"}``. A retired entry is neither
+tested nor mutated, and it does not make its ledger touch a file. Its id, rule and test stay frozen,
+and once merged its retirement record may only stay as it is or be removed (the entry comes back).
+
 Usage (repo root, project venv, in a checkout with no env file):
     python scripts/gate.py scripts/ledgers/<pr>-<slug>.json [more ledgers ...]
     python scripts/gate.py --touching origin/main    # every ledger whose files this branch changes
@@ -223,6 +228,18 @@ def load_ledgers(paths):
     return ledgers
 
 
+def retired(entry):
+    """Whether ``entry`` is retired. Any ``retired`` key counts, so a malformed one is never run."""
+    return "retired" in entry
+
+
+def retirement_ok(entry):
+    """A retirement names the PR that removed the behaviour and quotes the maintainer's OK."""
+    record = entry.get("retired")
+    return (isinstance(record, dict) and type(record.get("pr")) is int
+            and isinstance(record.get("ok"), str) and bool(record["ok"].strip()))
+
+
 def test_files(label):
     """Every file a Django test label could live in: ``a.b.C.t`` -> ``a.py``, ``a/b.py``, ... and each
     prefix as a package (``a/__init__.py``, ``a/b/__init__.py``, ...)."""
@@ -235,6 +252,8 @@ def ledger_files(ledger):
     """The files a ledger covers: its mutation sites and its tests' modules (a weakened test counts)."""
     files = set()
     for e in ledger.get("entries", []):
+        if retired(e):
+            continue
         files |= {site["file"].replace("\\", "/") for site in mutation_sites(e.get("mutation"))}
         if e.get("test"):
             files |= test_files(e["test"])
@@ -256,8 +275,17 @@ def base_ledgers(ref):
 
 
 def frozen_failures(base):
-    """A merged ledger is never deleted or renamed, and its entries keep their id, rule and test."""
+    """A merged ledger is never deleted or renamed, and its entries keep their id, rule and test.
+
+    An entry may be retired in place, and only a merged one: retiring an entry of an unmerged ledger
+    would let a later round undo an earlier one. Within a PR a merged retirement keeps its record or is
+    removed (the entry comes back)."""
     failures = []
+    for path in sorted(LEDGER_DIR.glob("*.json")):
+        merged = {e.get("id") for e in base.get(path.name, {}).get("entries", [])}
+        failures += [f"{path.name} {e.get('id')} is retired but was never merged (only a merged entry is retired)"
+                     for e in json.loads(path.read_text(encoding="utf-8")).get("entries", [])
+                     if retired(e) and e.get("id") not in merged]
     for name, old in sorted(base.items()):
         path = LEDGER_DIR / name
         if not path.exists():
@@ -271,6 +299,10 @@ def frozen_failures(base):
                 continue
             failures += [f"{name} {entry.get('id')} {key} changed" for key in ("rule", "test")
                          if current.get(key) != entry.get(key)]
+            if retired(current) and not retirement_ok(current):
+                failures.append(f"{name} {entry.get('id')} retired without its PR number and the maintainer's quoted OK")
+            elif retired(entry) and retired(current) and current["retired"] != entry["retired"]:
+                failures.append(f"{name} {entry.get('id')} retired changed")
     return failures
 
 
@@ -302,14 +334,41 @@ def env_file_present(backend):
 
 def select_entries(ledgers, only):
     entries = [e for ledger in ledgers for e in ledger.get("entries", [])]
+    malformed = [e["id"] for e in entries if retired(e) and not retirement_ok(e)]
+    if malformed:
+        raise ValueError(f"{', '.join(malformed)} retired without its PR number and the maintainer's quoted OK")
     if only is not None:
         unknown = sorted(only - {e["id"] for e in entries})
         if unknown:
             raise ValueError(f"--only names unknown entries: {', '.join(unknown)}")
+        named_retired = sorted(e["id"] for e in entries if e["id"] in only and retired(e))
+        if named_retired:
+            raise ValueError(f"--only names retired entries: {', '.join(named_retired)}")
         entries = [e for e in entries if e["id"] in only]
     if not entries:
         raise ValueError("the selection has no entries, so it checks nothing")
-    return entries
+    return [e for e in entries if not retired(e)]
+
+
+def run_ledger_tests(backend, entries, runner, log):
+    """Every live entry's test must pass; nothing runs when every selected entry is retired."""
+    labels = sorted({e["test"] for e in entries})
+    if not labels:
+        return []
+    kind, tail, out = runner(backend, labels)
+    log(f"[tests] {len(labels)} ledger tests: {kind.upper()} | {tail}")
+    if kind != "pass":
+        log("   " + first_failure(out))
+        return ["ledger tests"]
+    return []
+
+
+def log_retired(ledgers, only, log):
+    """Name each retired entry and its quoted OK once per full run, so the log shows what is not checked."""
+    if only is not None:
+        return
+    for entry in (e for ledger in ledgers for e in ledger.get("entries", []) if retired(e)):
+        log(f"[retired] {entry['id']} (PR {entry['retired']['pr']}): {entry['retired']['ok']}")
 
 
 def gate(ledgers, backend, *, mutations=True, suites=True, only=None, runner=run_tests, log=print):
@@ -324,13 +383,12 @@ def gate(ledgers, backend, *, mutations=True, suites=True, only=None, runner=run
     except ValueError as exc:
         log(f"[ledger] {exc}")
         return [str(exc)]
+    log_retired(ledgers, only, log)
+    if not entries:
+        log("[ledger] every selected entry is retired: no ledger test or mutation to run")
+        mutations = False
     failures = []
-    labels = sorted({e["test"] for e in entries})
-    kind, tail, out = runner(backend, labels)
-    log(f"[tests] {len(labels)} ledger tests: {kind.upper()} | {tail}")
-    if kind != "pass":
-        failures.append("ledger tests")
-        log("   " + first_failure(out))
+    failures += run_ledger_tests(backend, entries, runner, log)
     if mutations:
         for entry in entries:
             reason = check_mutation(backend, entry, runner)

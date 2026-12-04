@@ -223,23 +223,61 @@ def load_ledgers(paths):
     return ledgers
 
 
+def test_files(label):
+    """Every file a Django test label could live in (``a.b.C.t`` -> ``a.py``, ``a/b.py``, ...)."""
+    parts = label.split(".")
+    return {"/".join(parts[:i]) + ".py" for i in range(1, len(parts) + 1)}
+
+
 def ledger_files(ledger):
-    return {
-        site["file"].replace("\\", "/")
-        for e in ledger.get("entries", []) for site in mutation_sites(e.get("mutation"))
-    }
+    """The files a ledger covers: its mutation sites and its tests' modules (a weakened test counts)."""
+    files = set()
+    for e in ledger.get("entries", []):
+        files |= {site["file"].replace("\\", "/") for site in mutation_sites(e.get("mutation"))}
+        if e.get("test"):
+            files |= test_files(e["test"])
+    return files
+
+
+def _git(*args):
+    return subprocess.run(  # nosec B603 B607 - list argv; git comes from PATH
+        ["git", *args], cwd=str(REPO), capture_output=True, text=True, check=True,
+    ).stdout
+
+
+def base_ledgers(ref):
+    """Every ledger as it stands at this branch's merge base with ``ref``: {file name: data}."""
+    base = _git("merge-base", ref, "HEAD").strip()
+    rel = LEDGER_DIR.relative_to(REPO).as_posix()
+    names = [n for n in _git("ls-tree", "--name-only", base, rel + "/").splitlines() if n.endswith(".json")]
+    return {Path(n).name: json.loads(_git("show", f"{base}:{n}")) for n in names}
+
+
+def frozen_failures(base):
+    """A merged ledger is never deleted or renamed, and its entries keep their id, rule and test."""
+    failures = []
+    for name, old in sorted(base.items()):
+        path = LEDGER_DIR / name
+        if not path.exists():
+            failures.append(f"{name} is gone (a merged ledger is never deleted or renamed)")
+            continue
+        now = {e.get("id"): e for e in json.loads(path.read_text(encoding="utf-8")).get("entries", [])}
+        for entry in old.get("entries", []):
+            current = now.get(entry.get("id"))
+            if current is None:
+                failures.append(f"{name} {entry.get('id')} was removed")
+                continue
+            failures += [f"{name} {entry.get('id')} {key} changed" for key in ("rule", "test")
+                         if current.get(key) != entry.get(key)]
+    return failures
 
 
 def changed_files(ref):
     """Files changed on this branch since its merge base with ``ref``, committed or not."""
-    def git(*args):
-        return subprocess.run(  # nosec B603 B607 - list argv; git comes from PATH
-            ["git", *args], cwd=str(REPO), capture_output=True, text=True, check=True,
-        ).stdout
-    base = git("merge-base", ref, "HEAD").strip()
+    base = _git("merge-base", ref, "HEAD").strip()
     # --no-renames lists a renamed file under its old path too, which is the one ledgers name.
-    tracked = git("diff", "--name-only", "--no-renames", base).splitlines()
-    untracked = git("ls-files", "--others", "--exclude-standard").splitlines()
+    tracked = _git("diff", "--name-only", "--no-renames", base).splitlines()
+    untracked = _git("ls-files", "--others", "--exclude-standard").splitlines()
     return tracked + untracked
 
 
@@ -343,6 +381,10 @@ def main(argv=None):
 
     paths = [Path(p) for p in args.ledgers]
     if args.touching:
+        frozen = frozen_failures(base_ledgers(args.touching))
+        if frozen:
+            print("GATE: FAIL -> " + ", ".join(frozen))
+            return 1
         for path in touching_ledgers(args.touching):
             if path.resolve() not in {p.resolve() for p in paths}:
                 paths.append(path)

@@ -86,7 +86,8 @@ each review read only the round's delta.
   a line number.
 - DO run the gate at the start of a fix round, before touching code (the health check), and again
   on the round's final commit. Paste both outputs in the PR. The `Ledger gate` CI check (on every PR,
-  and nightly on `main`) counts as the final run when it is green on the pushed final commit. A mutation from an earlier round that
+  and nightly on `main`) counts as the final run only when it is green on the pushed final commit, its
+  log lists this PR's ledger, and the rest of CI is green on that commit. Link that run. A mutation from an earlier round that
   now survives is a regression, whatever the new tests say.
 - DON'T change an entry's `rule` or `test`, and never remove an entry, to get the gate green. You may
   add entries. The allowed edits are both to the `mutation`: re-anchor it to the same behaviour when
@@ -96,7 +97,9 @@ each review read only the round's delta.
 - DON'T rewrite code that an existing entry covers unless the finding you are fixing needs it. When
   you must, say which entries you re-proved.
 - DO run `python scripts/gate.py --touching origin/main` before opening any PR, so earlier PRs'
-  promises keep holding after merge. It passes at once when no ledger covers your files, and it sees
+  promises keep holding after merge. It picks every ledger whose mutation files or test modules the
+  branch changes, and fails if a merged ledger was deleted or renamed, or an entry was removed or had
+  its rule or test changed. It passes at once when no ledger covers your files, and it sees
   uncommitted changes too.
 - DO review the whole PR against its base with the ledger in hand, never only the latest round's diff.
   Check that each entry is still true in the code, not only that its test passes.

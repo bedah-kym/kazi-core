@@ -12,7 +12,8 @@ on:
 
 concurrency:
   group: ledger-gate-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A newer push supersedes a PR run; a scheduled or manual run on main always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ledger-gate:
@@ -42,8 +43,10 @@ jobs:
       - name: Gate this PR's ledgers and every ledger its files touch
         if: github.event_name == 'pull_request'
         run: |
-          mine=$(git diff --name-only --diff-filter=AM origin/main...HEAD -- 'scripts/ledgers/*.json')
-          python scripts/gate.py --no-suites --no-lint --touching origin/main $mine
+          # NUL-separated and after --, so a file name can never become an option. Deleted, renamed or
+          # edited merged ledgers fail inside the gate (--touching checks them against the merge base).
+          mapfile -d '' mine < <(git diff -z --name-only --diff-filter=AM origin/main...HEAD -- 'scripts/ledgers/*.json')
+          python scripts/gate.py --no-suites --no-lint --touching origin/main -- "${mine[@]}"
 
       - name: Gate every ledger on main
         if: github.event_name != 'pull_request'

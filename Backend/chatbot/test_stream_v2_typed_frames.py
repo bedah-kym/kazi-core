@@ -697,7 +697,7 @@ class TypedFrameTests(StreamV2TestCase):
 
     # --- interim frames 2b-2 replaces ---------------------------------------
 
-    def test_the_senders_own_echo_is_typed_on_v2(self):
+    def test_the_senders_own_echo_is_one_message_created_on_v2(self):
         async def scenario():
             team = await sync_to_async(self._team_room)()
             comm = await self._open(room=team)
@@ -706,23 +706,29 @@ class TypedFrameTests(StreamV2TestCase):
                 "message": "hi team", "chatid": str(team.id),
             })
             return await self._collect(
-                comm, lambda s: bool(self._of(s, "new_message")),
+                comm, lambda s: bool(self._of(s, "message.created")),
             )
 
         seen = self._run(scenario())
-        echoes = self._of(seen, "new_message")
+        echoes = self._of(seen, "message.created")
         self.assertEqual(len(echoes), 1, seen.frames)
         self.assertEqual(echoes[0].get("v"), 2)
-        self.assertEqual(echoes[0].get("type"), "new_message")
+        self.assertEqual(echoes[0].get("type"), "message.created")
         self.assertNotIn("command", echoes[0])
         self.assertEqual(echoes[0]["message"]["content"], "hi team")
+        self.assertEqual(self._of(seen, "new_message"), [], seen.frames)
 
     def test_a_saved_kazi_message_is_typed_on_v2(self):
+        # A v1-only saved event (an in-turn door caller's shape) still passes through typed.
         async def scenario():
             comm = await self._open()
-            await sync_to_async(persist_kazi_message)(
-                self.room, content="a reminder", origin=ORIGIN_REMINDER,
-            )
+            await get_channel_layer().group_send(f"chat_{self.room.id}", {
+                "type": "ai_message_saved",
+                "message": {
+                    "id": 1, "member": "kazi", "content": "a reminder",
+                    "timestamp": "2026-12-04T00:00:00+00:00", "parent_id": None,
+                },
+            })
             return await self._collect(
                 comm, lambda s: bool(self._of(s, "ai_message_saved")),
             )
@@ -733,6 +739,25 @@ class TypedFrameTests(StreamV2TestCase):
         self.assertEqual(saved[0].get("v"), 2)
         self.assertEqual(saved[0].get("type"), "ai_message_saved")
         self.assertEqual(saved[0]["message"]["content"], "a reminder")
+
+    def test_a_reminder_is_message_created_on_v2(self):
+        async def scenario():
+            comm = await self._open()
+            await sync_to_async(persist_kazi_message)(
+                self.room, content="a reminder", origin=ORIGIN_REMINDER,
+            )
+            return await self._collect(
+                comm, lambda s: bool(self._of(s, "message.created")),
+            )
+
+        seen = self._run(scenario())
+        created = self._of(seen, "message.created")
+        self.assertEqual(len(created), 1, seen.frames)
+        self.assertEqual(created[0].get("v"), 2)
+        self.assertNotIn("command", created[0])
+        self.assertEqual(created[0]["message"]["content"], "a reminder")
+        self.assertIsNone(created[0]["message"]["turn_id"])
+        self.assertEqual(self._of(seen, "ai_message_saved"), [], seen.frames)
 
     # --- T8, T9: one scripted session ---------------------------------------
 
@@ -787,9 +812,10 @@ class TypedFrameTests(StreamV2TestCase):
         kinds = {f.get("type") for f in seen.frames}
         self.assertGreaterEqual(kinds, {
             "session.ready", "presence_snapshot", "typing", "user_quotas",
-            "messages", "error", "new_message", "turn.started",
+            "messages", "error", "message.created", "turn.started",
             "turn.completed", "ai_message_saved",
         })
+        self.assertNotIn("new_message", kinds)
         self.assertEqual(
             sorted(f["code"] for f in seen.frames if f.get("type") == "error"),
             ["invalid_sender", "unknown_command"],

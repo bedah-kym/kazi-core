@@ -198,6 +198,8 @@ class GateTests(unittest.TestCase):
         self.assertEqual(G.ledger_files(ledger), {
             "pkg/mod.py", "pkg/wall.py",
             "pkg.py", "pkg/tests.py", "pkg/tests/T.py", "pkg/tests/T/test_bound.py",
+            "pkg/__init__.py", "pkg/tests/__init__.py", "pkg/tests/T/__init__.py",
+            "pkg/tests/T/test_bound/__init__.py",
         })
 
     def test_a_mutation_that_cannot_be_written_is_undone_and_reported(self):
@@ -293,6 +295,15 @@ class GateTests(unittest.TestCase):
             _entry(file="chatbot/consumers.py", test="chatbot.test_frames.FrameTests.test_typed")]}))
         with patch.object(G, "LEDGER_DIR", ledgers):
             found = G.touching_ledgers("origin/main", changed=["Backend/chatbot/test_frames.py"])
+        self.assertEqual([p.name for p in found], ["a.json"])
+
+    def test_touching_selects_a_ledger_whose_test_package_init_changed(self):
+        ledgers = Path(tempfile.mkdtemp(prefix="gate-ledgers-"))
+        self.addCleanup(shutil.rmtree, ledgers, True)
+        (ledgers / "a.json").write_text(json.dumps({"entries": [
+            _entry(file="chatbot/consumers.py", test="chatbot.tests.FrameTests.test_typed")]}))
+        with patch.object(G, "LEDGER_DIR", ledgers):
+            found = G.touching_ledgers("origin/main", changed=["Backend/chatbot/tests/__init__.py"])
         self.assertEqual([p.name for p in found], ["a.json"])
 
     def _frozen(self, base, now):

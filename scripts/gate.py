@@ -224,9 +224,11 @@ def load_ledgers(paths):
 
 
 def test_files(label):
-    """Every file a Django test label could live in (``a.b.C.t`` -> ``a.py``, ``a/b.py``, ...)."""
+    """Every file a Django test label could live in: ``a.b.C.t`` -> ``a.py``, ``a/b.py``, ... and each
+    prefix as a package (``a/__init__.py``, ``a/b/__init__.py``, ...)."""
     parts = label.split(".")
-    return {"/".join(parts[:i]) + ".py" for i in range(1, len(parts) + 1)}
+    prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+    return {p + ".py" for p in prefixes} | {p + "/__init__.py" for p in prefixes}
 
 
 def ledger_files(ledger):

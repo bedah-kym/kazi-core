@@ -179,7 +179,7 @@ def save_turn_reply(room, result, *, user_id):
             logger.warning("AI reply not saved: room key unavailable")
             return None
     if broadcast:
-        broadcast_kazi_message(room, message, result.full_response)
+        broadcast_kazi_message(room, message, result.full_response, in_turn=True)
     return message
 
 

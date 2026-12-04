@@ -35,7 +35,7 @@ cryptography==50.0.2
 daphne==4.2.3
 diff-match-patch==20241021
 dj-database-url==3.1.2
-django==5.2.17
+django==5.2.20
 django-allauth==65.19.1
 django-auditlog==3.4.1
 django-axes==8.3.1
@@ -49,7 +49,7 @@ django-ratelimit==4.1.0
 django-redis==7.0.0
 django-storages==1.14.6
 django-timezone-field==7.2.2
-djangorestframework==3.18.0
+djangorestframework==3.18.3
 docstring-parser==0.18.0
 et-xmlfile==2.0.0
 filelock==3.32.4
@@ -128,7 +128,7 @@ uvicorn==0.54.0
 vine==5.1.0
 wcwidth==0.8.2
 webencodings==0.6.1
-websockets==17.1
+websockets==17.4
 whitenoise==6.12.0
 yarl==1.24.5
 zope-interface==8.6

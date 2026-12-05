@@ -22,6 +22,14 @@ any of them is a misconfiguration; the runtime should not boot.
 | `REDIS_URL` | Real Redis (Upstash `rediss://` works). Channels + Celery require it. |
 | `CELERY_BROKER_URL` | Usually the same `REDIS_URL`. |
 | `CELERY_RESULT_BACKEND` | Usually the same `REDIS_URL`. |
+| `CHANNEL_LAYER_ENCRYPTION_KEYS` | Encrypts every message on the Redis channel layer. One or more random keys of at least 32 characters, comma-separated: the first encrypts, all decrypt. Every Django process (web, Celery worker and beat, Temporal worker) needs the same value; the shell sidecar does not. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. To rotate: add the new key second on every process, then move it first on every process, then wait at least 70 s (the layer's message expiry plus 10 s) and drop the old one. Finish each step on every process before starting the next. Hosts must keep their clocks in sync (NTP): a message from a host whose clock is more than about a minute off is dropped. |
+
+**Turning channel-layer encryption on for the first time** is a cutover, not a
+rolling change: a process from the previous release ignores the key and sends
+plain messages, which an upgraded process cannot read. Stop every Django
+process, wait at least 70 s so queued layer messages expire, then start every
+process on the new release with the key. Open pages reconnect on their own;
+saved messages are unaffected. Later key changes use the staged rotation above.
 
 Plus per-connector credentials for whichever connectors you actually
 use (`ANTHROPIC_API_KEY`, `OPENWEATHER_API_KEY`, `CALENDLY_CLIENT_*`,

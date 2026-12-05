@@ -461,25 +461,9 @@ else:
     }
     DJANGO_REDIS_LOG_IGNORED_EXCEPTIONS = True
 
-    # Channels Layer with local Redis
-    CHANNEL_LAYERS = {
-        "default": {
-            "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {
-                "hosts": [
-                    {
-                        "address": REDIS_URL,
-                        # redis-py 8.0.0 defaults socket_timeout to 5s, which
-                        # collides with channels_redis's 5s bzpopmin poll and
-                        # tears down otherwise-idle WebSockets. None restores the
-                        # pre-8.0 behaviour; bzpopmin still returns on its own
-                        # 5s poll without raising.
-                        "socket_timeout": None,
-                    }
-                ],
-            },
-        },
-    }
+    # Channels Layer with Redis, encrypted (Backend/channel_layer.py)
+    from Backend.channel_layer import KEYS_ENV as _LAYER_KEYS_ENV, redis_channel_layers
+    CHANNEL_LAYERS = redis_channel_layers(REDIS_URL, os.environ.get(_LAYER_KEYS_ENV), debug=DEBUG)
 
 # Presence: the server keeps the heartbeat. A connection beats every
 # PRESENCE_BEAT_SECONDS and a user is online while a beat is inside the window.

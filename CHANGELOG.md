@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — the Redis channel layer is encrypted (upgrade step)
+
+- Every message on the Redis channel layer is now encrypted with
+  `CHANNEL_LAYER_ENCRYPTION_KEYS` (one or more keys of at least 32 characters,
+  comma-separated; the first encrypts, all decrypt).
+- **Upgrade step:** a full install with `DEBUG` off refuses to boot without the
+  key. Add it to the deploy environment of every process (web, Celery worker
+  and beat, Temporal worker) in the same release. `kazi doctor` reports it
+  missing, also when settings fail to load. Generating and rotating keys:
+  `docs/deploy-safely.md`.
+- **Deploy this release as a cutover, not a rolling update:** stop every Django
+  process, wait at least 70 s, then start them all with the key. An old process
+  sends plain messages that an upgraded one cannot read.
+- With `DEBUG` on and no key, the layer runs unencrypted and logs a warning.
+  The lite profile is unchanged.
+
 ### Changed — Content-Security-Policy header
 
 - Every response now sends the configured `Content-Security-Policy` header.

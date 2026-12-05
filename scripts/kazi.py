@@ -69,6 +69,7 @@ REQUIRED_ENV_KEYS = (
     "CELERY_RESULT_BACKEND",
 )
 LITE_REQUIRED_ENV_KEYS = ("DJANGO_SECRET_KEY",)
+CHANNEL_LAYER_KEYS_ENV = "CHANNEL_LAYER_ENCRYPTION_KEYS"
 WORKER_COUNT_KEYS = (
     "KAZI_WEB_WORKERS",
     "WEB_CONCURRENCY",
@@ -1312,15 +1313,30 @@ def check_lockfile(
     return Check("Lock file", "OK", f"All {checked} applicable locked packages are installed.")
 
 
-def required_env_keys(settings: Optional[dict]) -> Sequence[str]:
-    """What this install actually needs, from the effective profile."""
-    if settings and settings.get("profile", {}).get("lite"):
+def required_env_keys(settings: Optional[dict], values: Optional[dict] = None) -> Sequence[str]:
+    """What this install actually needs, from the effective profile.
+
+    When settings could not load, ``values`` (the env with .env on top, as settings reads it) stands in:
+    production settings refuse to load without the channel layer key, so that is the case to name.
+    """
+    if settings:
+        lite = bool(settings.get("profile", {}).get("lite"))
+        debug = settings.get("profile", {}).get("debug") is not False
+    else:
+        values = values or {}
+        lite = str(values.get("KAZI_LITE_PROFILE", "")).lower() in ("1", "true", "yes", "on")
+        debug = str(values.get("DJANGO_DEBUG", "False")).lower() in ("1", "true", "yes")
+    if lite:
         return LITE_REQUIRED_ENV_KEYS
+    if not debug:
+        # Production refuses to boot without it (Backend/Backend/channel_layer.py).
+        return REQUIRED_ENV_KEYS + (CHANNEL_LAYER_KEYS_ENV,)
     return REQUIRED_ENV_KEYS
 
 
 def check_required_keys(dotenv: dict, env: dict, required: Sequence[str] = REQUIRED_ENV_KEYS) -> Check:
-    missing = [name for name in required if not (dotenv.get(name) or env.get(name))]
+    # Settings load the env file with override=True: an empty value there wins over the process env.
+    missing = [name for name in required if not (dotenv[name] if name in dotenv else env.get(name))]
     if missing:
         return Check(
             "Required settings", "FAIL",
@@ -1567,7 +1583,7 @@ def collect_checks(
         check_lockfile(root),
     ]
     checks.append(check_env_file(root / ".env", dotenv))
-    checks.append(check_required_keys(dotenv, env, required_env_keys(settings)))
+    checks.append(check_required_keys(dotenv, env, required_env_keys(settings, {**env, **dotenv})))
     checks.append(check_process_overrides(env, dotenv))
     if settings is None:
         checks.append(Check(

@@ -254,6 +254,59 @@ class ProfileRequiredSettingsTests(unittest.TestCase):
         for name in ("DATABASE_URL", "REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
             self.assertIn(name, check.message)
 
+    def test_a_production_full_stack_needs_the_channel_layer_key_and_debug_does_not(self):
+        service = {
+            "DJANGO_SECRET_KEY": "x", "DATABASE_URL": "x", "REDIS_URL": "x",  # nosec B105 - fake values
+            "CELERY_BROKER_URL": "x", "CELERY_RESULT_BACKEND": "x",
+        }
+        production = K.check_required_keys({}, service, K.required_env_keys(_settings(debug=False)))
+        self.assertEqual(
+            (production.level, production.message),
+            ("FAIL", "Missing required settings: CHANNEL_LAYER_ENCRYPTION_KEYS."),
+        )
+        debug = K.check_required_keys({}, service, K.required_env_keys(_settings(debug=True)))
+        self.assertEqual(debug.level, "OK")
+        lite = K.required_env_keys(_settings(lite=True, debug=False))
+        self.assertEqual(list(lite), ["DJANGO_SECRET_KEY"])
+
+    def test_an_empty_env_file_value_is_missing_even_when_the_process_env_has_one(self):
+        # Settings load the env file with override=True, so its empty value is what Django sees.
+        check = K.check_required_keys(
+            {"DJANGO_SECRET_KEY": ""}, {"DJANGO_SECRET_KEY": "x"}, ["DJANGO_SECRET_KEY"]  # nosec B105 - fake values
+        )
+        self.assertEqual(
+            (check.level, check.message), ("FAIL", "Missing required settings: DJANGO_SECRET_KEY."),
+        )
+        kept = K.check_required_keys({}, {"DJANGO_SECRET_KEY": "x"}, ["DJANGO_SECRET_KEY"])  # nosec B105 - fake value
+        self.assertEqual(kept.level, "OK")
+
+    def test_doctor_names_the_missing_channel_layer_key_when_settings_fail_to_load(self):
+        # Production settings refuse to load without the key, so doctor must read the profile from the env.
+        service = {
+            "DJANGO_SECRET_KEY": "x", "DATABASE_URL": "x", "REDIS_URL": "x",  # nosec B105 - fake values
+            "CELERY_BROKER_URL": "x", "CELERY_RESULT_BACKEND": "x",
+        }
+        checks = K.collect_checks(
+            None, service, {"DJANGO_DEBUG": "False"},
+            connector=lambda host, port: True, binder=lambda host, port: True,
+        )
+        required = [item for item in checks if item.name == "Required settings"][0]
+        self.assertEqual(
+            (required.level, required.message),
+            ("FAIL", "Missing required settings: CHANNEL_LAYER_ENCRYPTION_KEYS."),
+        )
+        for values, expected in (
+            ({"DJANGO_DEBUG": "true"}, "OK"),
+            ({"DJANGO_DEBUG": "false", "KAZI_LITE_PROFILE": "1"}, "OK"),
+        ):
+            with self.subTest(values=values):
+                checks = K.collect_checks(
+                    None, service, values,
+                    connector=lambda host, port: True, binder=lambda host, port: True,
+                )
+                required = [item for item in checks if item.name == "Required settings"][0]
+                self.assertEqual(required.level, expected, required.message)
+
 
 class DoctorTests(unittest.TestCase):
     def test_python_version(self):

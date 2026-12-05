@@ -63,7 +63,11 @@ function parseArgs(argv) {
     };
     for (let i = 0; i < argv.length; i += 1) {
         const a = argv[i];
-        const next = () => argv[++i];
+        const next = () => {
+            const v = argv[++i];
+            if (v === undefined || v === '' || v.startsWith('--')) throw new Error(`${a} needs a value`);
+            return v;
+        };
         if (a === '--check') args.check = true;
         else if (a === '--update') args.update = true;
         else if (a === '--strict') args.strict = true;
@@ -269,7 +273,11 @@ async function main() {
     process.exit(exit);
 }
 
-main().catch((err) => {
-    console.error(err.message || err);
-    process.exit(2);
-});
+module.exports = { parseArgs };
+
+if (require.main === module) {
+    main().catch((err) => {
+        console.error(err.message || err);
+        process.exit(2);
+    });
+}

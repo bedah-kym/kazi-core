@@ -23,6 +23,9 @@ function compareToBaseline(baseline, current) {
         }
         for (const [metric, was] of Object.entries(counts)) {
             const now = cur[metric];
+            for (const n of now === undefined ? [was] : [was, now]) {
+                if (!Number.isInteger(n) || n < 0) throw new Error(`invalid count ${page}@${viewport} ${metric}: ${JSON.stringify(n)}`);
+            }
             if (now === undefined) missing.push({ page, viewport, metric });
             else if (now > was) rises.push({ page, viewport, metric, baseline: was, current: now });
             else if (now < was) lowered.push({ page, viewport, metric, baseline: was, current: now });

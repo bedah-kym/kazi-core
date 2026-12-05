@@ -9,7 +9,8 @@ const METRICS = ['overflowRight', 'smallTapTargets', 'smallInputs', 'smallText']
 //                   overflow counts once and children that only ride along with
 //                   it do not. Content inside a box that scrolls (overflow auto
 //                   or scroll) is reachable and belongs to that box; content a
-//                   box hides or clips is lost, so it still counts. A fixed box
+//                   box hides or clips is lost, so it still counts, even when a
+//                   box further out scrolls. A fixed box
 //                   escapes its ancestors' scrolling. An element wholly past the
 //                   edge counts only when it and its ancestors are in normal
 //                   flow (no fixed/absolute position, no transform): positioned
@@ -82,6 +83,8 @@ function collectPageMetrics() {
         for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
             const cs = styleOf(a);
             if (cs.overflowX === 'auto' || cs.overflowX === 'scroll') return true;
+            // Clipped before any scroller is reached: lost, whatever scrolls further out.
+            if (cs.overflowX === 'hidden' || cs.overflowX === 'clip') return false;
             if (cs.position === 'fixed') return false;
         }
         return false;

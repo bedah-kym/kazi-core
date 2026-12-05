@@ -17,7 +17,7 @@ if [ -e "$ROOT/.env" ]; then
     echo "Run the harness from a clean checkout (or a worktree) without an env file." >&2
     exit 2
 fi
-if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; then
+if curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; then
     echo "run.sh: something is already listening on port $PORT; set HARNESS_PORT." >&2
     exit 2
 fi
@@ -47,9 +47,10 @@ python Backend/manage.py runserver "127.0.0.1:$PORT" --noreload > "$WORK/server.
 SERVER_PID=$!
 
 ready=""
-for _ in $(seq 1 60); do
+deadline=$((SECONDS + 60))
+while [ "$SECONDS" -lt "$deadline" ]; do
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then cat "$WORK/server.log" >&2; exit 1; fi
-    if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/accounts/login/"; then ready=1; break; fi
+    if curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:$PORT/accounts/login/"; then ready=1; break; fi
     sleep 1
 done
 if [ -z "$ready" ]; then

@@ -9,6 +9,7 @@ const path = require('path');
 const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
+const { parseArgs } = require('./run');
 
 const results = [];
 async function check(name, fn) {
@@ -41,7 +42,7 @@ async function main() {
         const defectsWide = await metricsFor(browser, 'defects.html', 1440);
 
         await check('overflowRight counts the boxes that stick out past 390, not their passengers', () => {
-            assert.deepStrictEqual(ids(defects.overflowRight), ['clipped', 'deeper', 'fixed-child', 'fixed-pop', 'flex-spacer', 'nested-wide', 'pushed', 'wide', 'wide-box']);
+            assert.deepStrictEqual(ids(defects.overflowRight), ['clipped', 'clipped-in-scroller', 'deeper', 'fixed-child', 'fixed-pop', 'flex-spacer', 'nested-wide', 'pushed', 'wide', 'wide-box']);
         });
         await check('overflowRight is empty at 1440, where the table fits', () => {
             assert.deepStrictEqual(ids(defectsWide.overflowRight), []);
@@ -94,6 +95,21 @@ async function main() {
     });
     await check('update refuses to drop a measured page', () => {
         assert.throws(() => updatedBaseline(base, {}), /refusing to drop chat@390/);
+    });
+    await check('compare rejects a count that is not a nonnegative integer, on either side', () => {
+        for (const bad of ['6', null, -1, 1.5, NaN]) {
+            const cur = { chat: { 390: { smallTapTargets: bad, overflowRight: 0 } } };
+            assert.throws(() => compareToBaseline(base, cur), /invalid count chat@390 smallTapTargets/, String(bad));
+            const odd = { pages: { chat: { 390: { smallTapTargets: bad, overflowRight: 0 } } } };
+            assert.throws(() => compareToBaseline(odd, { chat: { 390: { smallTapTargets: 1, overflowRight: 0 } } }),
+                /invalid count chat@390 smallTapTargets/, String(bad));
+        }
+    });
+    await check('a flag missing its value is an error, not a swallowed flag or a skipped check', () => {
+        assert.throws(() => parseArgs(['--baseline', '--check']), /--baseline needs a value/);
+        assert.throws(() => parseArgs(['--check', '--base-ref']), /--base-ref needs a value/);
+        assert.throws(() => parseArgs(['--only', '']), /--only needs a value/);
+        assert.strictEqual(parseArgs(['--check', '--base-ref', 'origin/main']).baseRef, 'origin/main');
     });
 
     let failed = 0;

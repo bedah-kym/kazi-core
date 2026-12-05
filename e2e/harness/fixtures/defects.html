@@ -23,7 +23,7 @@
 </style>
 </head>
 <body>
-  <!-- overflowRight = 9 at 390 (4 here, 5 below). The table is cut off; its cells only ride along with it, so
+  <!-- overflowRight = 10 at 390 (4 here, 6 below). The table is cut off; its cells only ride along with it, so
        they are not counted again. A box that sticks out of its parent is counted, whether that
        parent fits (nested-wide) or is itself cut off (deeper inside wide-box). -->
   <table class="wide-table" id="wide"><tr><td>a</td><td>b</td><td>c</td><td>d</td></tr></table>
@@ -32,6 +32,8 @@
 
   <!-- Counted: a wrapper that hides overflow does not save its content; it is lost. -->
   <div style="overflow-x: hidden"><div id="clipped" style="width: 600px">clipped and lost</div></div>
+  <!-- Counted: an outer scroller does not rescue content an inner box clips away. -->
+  <div style="overflow-x: auto"><div style="overflow-x: hidden"><div id="clipped-in-scroller" style="width: 600px">clipped inside a scroller</div></div></div>
   <!-- Counted: a fixed box escapes its scrolling ancestor, so the ancestor does not contain it. -->
   <div style="overflow-x: auto; width: 300px"><div id="fixed-pop" style="position: fixed; top: 300px; left: 300px; width: 200px">popover<div id="fixed-child" style="width: 300px">wider than the popover</div></div></div>
   <!-- Counted twice: a flex row pushes its button wholly past the edge. The spacer sticks out,

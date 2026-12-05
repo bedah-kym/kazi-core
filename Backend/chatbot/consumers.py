@@ -37,6 +37,7 @@ from .turn_runner import (
 )
 from .stream_protocol import (
     finish_won_ending,
+    message_created_frame,
     send_group,
     won_terminal_timeout,
 )
@@ -127,8 +128,9 @@ def _v2_error_frame(code, turn_id=None) -> dict:
     return frame
 
 
-# Interim (217a-2b-2 replaces the frame with ``message.created``): these keep
-# ``command`` beside ``type`` because existing v2 tests read ``command``.
+# Interim: a turn's own save still reaches v2 as ``ai_message_saved`` (its
+# terminal names it), and keeps ``command`` beside ``type`` because existing v2
+# tests read ``command``. Out-of-turn saves are ``message.created`` (217a-2b-2).
 _V2_KEEPS_COMMAND = frozenset({"ai_message_saved"})
 
 
@@ -257,6 +259,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self.channel_layer.group_add(self.room_group_name, self.channel_name)
         except Exception as exc:
             logger.warning("Channel layer unavailable on connect (%s); joining room degraded", exc)
+
+        if self.stream_protocol == 2:
+            await self._join_v2_group()
 
         room_id = getattr(current_chat, "id", None)
         user_id = self.scope["user"].id
@@ -627,6 +632,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         await self._stop_presence()
 
         try:
+            await self._leave_v2_group()
+
             # 1. Leave the chat group with timeout
             try:
                 await asyncio.wait_for(
@@ -686,7 +693,41 @@ class ChatConsumer(AsyncWebsocketConsumer):
             if candidate == 1:
                 self.stream_protocol = 1
                 break
+        if self.stream_protocol == 2:
+            await self._join_v2_group()
         await self._send_session_ready()
+
+    @property
+    def v2_group_name(self) -> str:
+        return f"{self.room_group_name}_v2"
+
+    async def _join_v2_group(self) -> None:
+        """Join the room's v2-only group, which carries frames a v1 socket must never queue."""
+        self._v2_join_attempted = True
+        try:
+            await asyncio.wait_for(
+                self.channel_layer.group_add(self.v2_group_name, self.channel_name),
+                timeout=2.0,
+            )
+            self._in_v2_group = True
+        except Exception as exc:
+            logger.warning("Channel layer unavailable for the v2 group (%s)", exc)
+            # A timed-out add may still have landed: undo it, so the socket is
+            # either in the group (and echoed through it) or not in it at all.
+            await self._discard_v2_group()
+
+    async def _discard_v2_group(self) -> None:
+        try:
+            await asyncio.wait_for(
+                self.channel_layer.group_discard(self.v2_group_name, self.channel_name),
+                timeout=2.0,
+            )
+        except Exception as exc:
+            logger.warning("V2 group discard failed for %s (%s)", self.channel_name, exc)
+
+    async def _leave_v2_group(self) -> None:
+        if getattr(self, "_v2_join_attempted", False):
+            await self._discard_v2_group()
 
     async def _handle_turn_cancel(self, data) -> None:
         """Refuse or run a turn.cancel exactly as the contract states.
@@ -1360,11 +1401,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
                 logger.info("Step 15: Sending to clients...")
                 message_json = await self.message_to_json(message)
-                content = {
-                    "command": "new_message",
-                    "message": message_json
-                }
-                await self.send_chat_message(content)
+                await self._echo_new_message(message, message_json)
                 logger.info("=== NEW MESSAGE SUCCESS ===")
 
                 # Notify offline room participants
@@ -1597,11 +1634,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await sync_to_async(current_chat.save)()
 
             message_json = await self.message_to_json(message)
-            content = {
-                "command": "new_message",
-                "message": message_json
-            }
-            await self.send_chat_message(content)
+            await self._echo_new_message(message, message_json)
 
             # Notify offline room participants
             try:
@@ -1757,11 +1790,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             message_json['audio_url'] = file_url
             message_json['is_voice'] = True
 
-            content = {
-                "command": "new_message",
-                "message": message_json
-            }
-            await self.send_chat_message(content)
+            await self._echo_new_message(message, message_json)
 
             # Notify offline room participants
             try:
@@ -1812,6 +1841,31 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def send_chat_message(self, message, code=None):
         """Helper to send message to group"""
         await self.send_message(message, code=code)
+
+    async def _echo_new_message(self, message, message_json) -> None:
+        """Echo a saved human message: v1 to the sender, ``message.created`` to every v2 socket."""
+        if getattr(self, "stream_protocol", 1) != 2:
+            await self.send_chat_message({
+                "command": "new_message",
+                "message": message_json,
+            })
+        frame = message_created_frame(message_json, message.turn_id)
+        if getattr(self, "stream_protocol", 1) == 2:
+            # Direct, never through the layer: a full channel drops a group
+            # message silently, so a group send that returns is no receipt.
+            await self._send_v2_frames([frame])
+        await send_group(
+            self.channel_layer,
+            self.v2_group_name,
+            {
+                "type": "stream_v2",
+                "frames": [frame],
+                "skip_channel": getattr(self, "channel_name", None),
+            },
+            kind="message.created",
+            room_id=self.room_name,
+            user_id=self.scope["user"].id,
+        )
 
     async def _send_v2_frames(self, frames) -> None:
         for frame in frames or []:
@@ -1873,6 +1927,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if getattr(self, "stream_protocol", 1) != 2:
             return
         frames = event.get("frames")
+        if event.get("skip_channel") == self.channel_name:
+            return
         if frames is None and event.get("frame") is not None:
             frames = [event["frame"]]
         await self._send_v2_frames(frames)

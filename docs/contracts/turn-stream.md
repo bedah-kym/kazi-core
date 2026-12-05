@@ -241,7 +241,21 @@ Every frame a v2 socket receives has `v: 2` and a `type`. A frame that v1 sends 
 
 A socket that negotiates v2 with `hello` (not the subprotocol) may get its first `presence_snapshot` in the v1 shape, sent before the hello.
 
-Until 217a-2b-2 replaces them with `message.created`, two more arrive in this shape: the sender's own `new_message` echo (`{"v": 2, "type": "new_message", "message": {...}}`) and `ai_message_saved` (`{"v": 2, "type": "ai_message_saved", "command": "ai_message_saved", "message": {...}}`, which still carries `command`). `ai_stream` and `orchestration_step` are never sent to a v2 socket.
+A turn's own saved reply still arrives in this shape: `ai_message_saved` (`{"v": 2, "type": "ai_message_saved", "command": "ai_message_saved", "message": {...}}`, which still carries `command`), and the turn's terminal names it. A v2 socket never gets `new_message`: the echo of a saved human message is a `message.created` (below). `ai_stream` and `orchestration_step` are never sent to a v2 socket.
+
+### `message.created`
+
+```json
+{"v": 2, "type": "message.created", "message": {"id": 123, "member": "amina", "content": "…", "timestamp": "…", "parent_id": null, "turn_id": null}}
+```
+
+A message was saved in the room and no turn's terminal names it. `message` has the fields v1 sends for the same message (a file or voice message keeps its file or audio fields), plus `turn_id`. It has no `seq`, and it never breaks a running turn's `seq`: a reminder that lands mid-turn arrives between that turn's frames.
+
+- **Human messages.** Every saved text, file or voice message reaches every v2 socket in the room, the sender's included, exactly once. `turn_id` is null, also for a message that starts a turn: the `turn.started` that follows carries the turn.
+- **Kazi messages outside a turn:** reminders, idle nudges, `@admin` acknowledgements and out-of-turn notices. `turn_id` is null.
+- **Never:** a turn's own reply, and a message the server refused (see `error`).
+
+If the room's channel is unavailable, the sender still gets its own `message.created`; other sockets may miss it until they reload. v1 is unchanged: a v1 sender gets its own `new_message` echo, other v1 sockets get none, and Kazi messages arrive as `ai_message_saved`.
 
 ## Client commands
 

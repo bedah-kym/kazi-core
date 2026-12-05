@@ -73,6 +73,15 @@ class TurnEvent:
     data: Dict[str, Any] = field(default_factory=dict)
 
 
+def message_created_frame(message: Dict[str, Any], turn_id: Any = None) -> Dict[str, Any]:
+    """The v2 ``message.created`` frame: a saved message that no turn's terminal names."""
+    return {
+        "v": 2,
+        "type": "message.created",
+        "message": {**message, "turn_id": str(turn_id) if turn_id else None},
+    }
+
+
 async def _broadcast_saved(event: TurnEvent) -> None:
     """The default ``ai_message_saved`` sender for a built sink.
 
@@ -91,6 +100,7 @@ async def _broadcast_saved(event: TurnEvent) -> None:
         message,
         data.get("content", ""),
         turn_continues=bool(data.get("turn_continues", False)),
+        in_turn=True,
     )
 
 

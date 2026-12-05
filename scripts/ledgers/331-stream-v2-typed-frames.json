@@ -574,6 +574,10 @@
         "file": "chatbot/consumers.py",
         "old": "        await self.send_message(message, code=code)",
         "new": "        await self.send(text_data=json.dumps(message))"
+      },
+      "retired": {
+        "pr": 337,
+        "ok": "Bedan, 2026-12-04: \"Add a retired marker\""
       }
     },
     {

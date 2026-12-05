@@ -1,0 +1,265 @@
+{
+  "pr": 337,
+  "branch": "feat/stream-v2-message-created",
+  "suites": [
+    "chatbot.test_stream_v2_message_created",
+    "chatbot.test_kazi_messages",
+    "chatbot.test_stream_v2_typed_frames",
+    "chatbot.test_stream_v2",
+    "chatbot.test_stream_endings",
+    "chatbot.test_turn_runner",
+    "chatbot.test_admin_escalation",
+    "tests.test_process_weight"
+  ],
+  "entries": [
+    {
+      "id": "M01",
+      "since": "r1",
+      "rule": "A reminder that lands mid-stream arrives on a v2 socket as one message.created with turn_id null, and the running turn's seq stays contiguous to its terminal.",
+      "test": "chatbot.test_stream_v2_message_created.OutOfTurnTests.test_a_reminder_mid_stream_is_message_created_and_seq_stays_contiguous",
+      "mutation": {
+        "file": "chatbot/kazi_messages.py",
+        "old": "        if not in_turn:\n            event[\"v2\"] = [",
+        "new": "        if False:\n            event[\"v2\"] = ["
+      }
+    },
+    {
+      "id": "M02",
+      "since": "r1",
+      "rule": "All 6 out-of-turn caller kinds (9 sites: reminder, idle nudge, admin ack, consumer notice at turn.cancel, stop directive, record-failed and queue-full, runner notice, reaper notice) render message.created on v2 and byte-identical ai_message_saved on v1, in one group message.",
+      "test": "chatbot.test_stream_v2_message_created.OutOfTurnTests.test_every_out_of_turn_caller_kind_renders_both_protocols_in_one_group_message",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "            content=_notice_text(expired_queued, completed=completed),\n            origin=ORIGIN_TURN_NOTICE,\n        )",
+        "new": "            content=_notice_text(expired_queued, completed=completed),\n            origin=ORIGIN_TURN_NOTICE,\n            broadcast=False,\n        )"
+      }
+    },
+    {
+      "id": "M03",
+      "since": "r1",
+      "rule": "A turn's own reply is never a message.created at all 3 in-turn door callers (save_turn_reply without rows, save_turn_reply with linked rows, the sink fallback); a v2 socket gets the interim ai_message_saved once and the group message has no v2 render.",
+      "test": "chatbot.test_stream_v2_message_created.InTurnTests.test_a_turns_own_reply_is_never_message_created_at_every_door_caller",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        broadcast_kazi_message(room, message, result.full_response, in_turn=True)",
+        "new": "        broadcast_kazi_message(room, message, result.full_response)"
+      }
+    },
+    {
+      "id": "M04",
+      "since": "r1",
+      "rule": "In a real turn the only message.created a v2 socket gets is the human request; the turn's reply is never one.",
+      "test": "chatbot.test_stream_v2_message_created.InTurnTests.test_a_real_turns_reply_is_never_message_created_on_v2",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        return await self._send(\"ai_message_saved\", {\n            \"message\": _default_frame(",
+        "new": "        self.v2 = [message_created_frame({\"id\": 0, \"member\": \"kazi\", \"content\": data.get(\"content\", \"\")})]\n        return await self._send(\"ai_message_saved\", {\n            \"message\": _default_frame("
+      }
+    },
+    {
+      "id": "M05",
+      "since": "r1",
+      "rule": "The human echo reaches a second v2 socket in the room as message.created at all 3 echo sites (text, file, voice), carrying the v1 message fields plus turn_id null (voice adds audio_url and is_voice).",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_the_echo_reaches_a_second_v2_socket_at_every_site",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            message_json['is_voice'] = True\n\n            await self._echo_new_message(message, message_json)",
+        "new": "            message_json['is_voice'] = True\n\n            await self.send_chat_message({\"command\": \"new_message\", \"message\": message_json})"
+      }
+    },
+    {
+      "id": "M06",
+      "since": "r1",
+      "rule": "A v2 sender gets its own echo exactly once as message.created, with no separate new_message, at all 3 echo sites.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_gets_its_echo_exactly_once",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) != 2:\n            await self.send_chat_message({\n                \"command\": \"new_message\",",
+        "new": "        if True:\n            await self.send_chat_message({\n                \"command\": \"new_message\","
+      }
+    },
+    {
+      "id": "M07",
+      "since": "r1",
+      "rule": "Guard: at all 3 echo sites a second v1 socket gets no echo and the v1 sender's new_message echo is byte for byte what it was.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_second_v1_socket_gets_no_echo_and_the_v1_senders_echo_is_byte_identical",
+      "mutation": [
+        {
+          "file": "chatbot/consumers.py",
+          "old": "        if self.stream_protocol == 2:\n            await self._join_v2_group()\n\n        room_id = getattr(current_chat, \"id\", None)",
+          "new": "        if True:\n            await self._join_v2_group()\n\n        room_id = getattr(current_chat, \"id\", None)"
+        },
+        {
+          "file": "chatbot/consumers.py",
+          "old": "        if getattr(self, \"stream_protocol\", 1) != 2:\n            return\n        frames = event.get(\"frames\")",
+          "new": "        if False:\n            return\n        frames = event.get(\"frames\")"
+        }
+      ]
+    },
+    {
+      "id": "M08",
+      "since": "r1",
+      "rule": "The out-of-turn send is bounded: with a stalled layer, broadcast_kazi_message returns within TRANSPORT_SEND_SECONDS.",
+      "test": "chatbot.test_stream_v2_message_created.OutOfTurnTests.test_an_out_of_turn_send_is_bounded_with_a_stalled_layer",
+      "mutation": {
+        "file": "chatbot/kazi_messages.py",
+        "old": "        send_group_sync(\n            layer,",
+        "new": "        (lambda layer, group, message, **kw: __import__('asgiref.sync', fromlist=['x']).async_to_sync(layer.group_send)(group, message))(\n            layer,"
+      }
+    },
+    {
+      "id": "M09",
+      "since": "r1",
+      "rule": "A shutdown cancel while the echo's send_group is awaiting (all 3 echo sites) propagates: the human message stays saved and no message.created is sent.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_shutdown_cancel_while_sending_the_echo_keeps_the_saved_message_and_sends_none",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if current is not None and current.cancelling():\n            raise",
+        "new": "        if False:\n            raise"
+      }
+    },
+    {
+      "id": "M10",
+      "since": "r1",
+      "rule": "A socket that negotiates v2 with hello (not the subprotocol) joins the v2 group and gets the echo another member sends.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_socket_that_negotiates_v2_with_hello_gets_the_echo",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if self.stream_protocol == 2:\n            await self._join_v2_group()\n        await self._send_session_ready()",
+        "new": "        await self._send_session_ready()"
+      }
+    },
+    {
+      "id": "M11",
+      "since": "r1",
+      "rule": "A closed v2 socket leaves the room's v2 group.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_closed_v2_socket_leaves_the_v2_group",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            await self._leave_v2_group()\n\n            # 1. Leave the chat group with timeout",
+        "new": "            # 1. Leave the chat group with timeout"
+      }
+    },
+    {
+      "id": "M12",
+      "since": "r1",
+      "rule": "A v1 socket never joins the room's v2-only group, so a v2-only frame never lands in a v1 socket's own layer queue.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v1_socket_never_joins_the_v2_group",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if self.stream_protocol == 2:\n            await self._join_v2_group()\n\n        room_id = getattr(current_chat, \"id\", None)",
+        "new": "        if True:\n            await self._join_v2_group()\n\n        room_id = getattr(current_chat, \"id\", None)"
+      }
+    },
+    {
+      "id": "M13",
+      "since": "r1",
+      "rule": "A v2 sender that could not join the v2 group (a degraded layer at connect) still gets its own echo, once, as message.created.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_that_could_not_join_the_v2_group_still_gets_its_echo",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            # Direct, never through the layer",
+        "new": "        if False:\n            # Direct, never through the layer"
+      }
+    },
+    {
+      "id": "M14",
+      "since": "r1",
+      "rule": "An in-turn save's group send is bounded too: with a stalled layer, broadcast_kazi_message(in_turn=True) returns within TRANSPORT_SEND_SECONDS.",
+      "test": "chatbot.test_stream_v2_message_created.OutOfTurnTests.test_an_in_turn_save_is_bounded_with_a_stalled_layer",
+      "mutation": {
+        "file": "chatbot/kazi_messages.py",
+        "old": "        send_group_sync(\n            layer,",
+        "new": "        if in_turn:\n            __import__('asgiref.sync', fromlist=['x']).async_to_sync(layer.group_send)(f\"chat_{room.id}\", event)\n            return\n        send_group_sync(\n            layer,"
+      }
+    },
+    {
+      "id": "M15",
+      "since": "r3",
+      "rule": "persist_kazi_message marks a turn-origin save in_turn, so a turn's own reply saved through the door is never a message.created (the door-derived caller of M03's rule).",
+      "test": "chatbot.test_stream_v2_message_created.InTurnTests.test_a_turns_own_reply_is_never_message_created_at_every_door_caller",
+      "mutation": {
+        "file": "chatbot/kazi_messages.py",
+        "old": "turn_continues=turn_continues, in_turn=origin == ORIGIN_TURN,",
+        "new": "turn_continues=turn_continues, in_turn=False,"
+      }
+    },
+    {
+      "id": "M16",
+      "since": "r3",
+      "rule": "The sink fallback _broadcast_saved marks its save in_turn, so a turn's own reply sent through it is never a message.created (the sink caller of M03's rule).",
+      "test": "chatbot.test_stream_v2_message_created.InTurnTests.test_a_turns_own_reply_is_never_message_created_at_every_door_caller",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        turn_continues=bool(data.get(\"turn_continues\", False)),\n        in_turn=True,\n    )",
+        "new": "        turn_continues=bool(data.get(\"turn_continues\", False)),\n    )"
+      }
+    },
+    {
+      "id": "M17",
+      "since": "r3",
+      "rule": "A v2 sender whose room send fails or times out after a clean connect still gets its own echo, once, as message.created, at all 3 echo sites (text, file, voice).",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_whose_room_send_fails_still_gets_its_echo_once_at_every_site",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            # Direct, never through the layer",
+        "new": "        if getattr(self, \"stream_protocol\", 1) == 2 and not getattr(self, \"_in_v2_group\", False):\n            # Direct, never through the layer"
+      }
+    },
+    {
+      "id": "M18",
+      "since": "r3",
+      "rule": "A v2 join that timed out after it landed is discarded at once, so the socket is not left in the v2 group and is echoed once.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_join_that_landed_before_it_failed_is_discarded_and_echoes_once",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            # A timed-out add may still have landed: undo it, so the socket is\n            # either in the group (and echoed through it) or not in it at all.\n            await self._discard_v2_group()",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "M19",
+      "since": "r3",
+      "rule": "A close discards the v2 group whenever a join was attempted, even when the join looked failed and its own discard failed too.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_close_discards_a_join_whose_own_discard_failed",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"_v2_join_attempted\", False):\n            await self._discard_v2_group()",
+        "new": "        if getattr(self, \"_in_v2_group\", False):\n            await self._discard_v2_group()"
+      }
+    },
+    {
+      "id": "M20",
+      "since": "r3",
+      "rule": "Guard: a message refused for invalid_sender, invalid_room or muted (3 refusals) never reaches another v2 member in the room and is never saved.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_refused_message_never_reaches_another_member",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            if is_muted:\n                await self.send_message({",
+        "new": "            if False:\n                await self.send_message({"
+      }
+    },
+    {
+      "id": "M21",
+      "since": "r4",
+      "rule": "A v2 sender whose own channel is full (the layer drops the group echo silently and the send returns) still gets its own echo, once, as message.created, at all 3 echo sites; the peer gets it once.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_whose_own_queue_is_full_still_gets_its_echo_once_at_every_site",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            # Direct, never through the layer",
+        "new": "        if getattr(self, \"stream_protocol\", 1) == 2 and not getattr(self, \"_in_v2_group\", False):\n            # Direct, never through the layer"
+      }
+    },
+    {
+      "id": "M22",
+      "since": "r4",
+      "rule": "The room's group echo skips the sender's own channel, so a v2 sender that is in the v2 group still gets its echo exactly once.",
+      "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_gets_its_echo_exactly_once",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if event.get(\"skip_channel\") == self.channel_name:\n            return\n        if frames is None",
+        "new": "        if frames is None"
+      }
+    }
+  ]
+}

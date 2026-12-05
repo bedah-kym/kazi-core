@@ -2,6 +2,7 @@
   "pr": 343,
   "branch": "perf/test-fast-hasher",
   "suites": [
+    "tests.test_fast_flush",
     "tests.test_password_hasher_settings"
   ],
   "entries": [
@@ -36,6 +37,138 @@
         "file": "Backend/settings.py",
         "old": "if sys.argv[1:2] == ['test']:",
         "new": "if 'test' in sys.argv:"
+      }
+    },
+    {
+      "id": "F01",
+      "since": "r2",
+      "rule": "A fast flush leaves every table exactly as the real flush left it: the tables a test filled are emptied, the baseline rows stay.",
+      "test": "tests.test_fast_flush.FastFlushTests.test_a_fast_flush_leaves_exactly_what_the_real_flush_left",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "                    if table not in baseline:",
+        "new": "                    if False:"
+      }
+    },
+    {
+      "id": "F02",
+      "since": "r2",
+      "rule": "When a baseline table (content types, permissions, sites) differs from what the real flush left, the fast flush declines and deletes nothing.",
+      "test": "tests.test_fast_flush.FastFlushTests.test_a_changed_baseline_table_leaves_the_flush_to_django",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "if any(_rows(connection, table) != rows for table, rows in baseline.items()):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "F03",
+      "since": "r2",
+      "rule": "With no baseline recorded yet, the fast flush declines.",
+      "test": "tests.test_fast_flush.FastFlushTests.test_no_baseline_yet_leaves_the_flush_to_django",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "        if baseline is None:\n            return False",
+        "new": "        if baseline is None:\n            baseline = {}"
+      }
+    },
+    {
+      "id": "F04",
+      "since": "r2",
+      "rule": "The deletes run in one transaction: a failed delete rolls them all back and the fast flush declines.",
+      "test": "tests.test_fast_flush.FastFlushTests.test_a_delete_that_fails_rolls_back_and_leaves_the_flush_to_django",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "with transaction.atomic(using=alias), connection.cursor() as cursor:",
+        "new": "with connection.cursor() as cursor:"
+      }
+    },
+    {
+      "id": "F05",
+      "since": "r2",
+      "rule": "A teardown whose fast flush succeeds runs no real flush.",
+      "test": "tests.test_fast_flush.FastFlushInstallTests.test_a_fast_flush_that_succeeds_skips_the_real_flush",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "if all(fast.flush(alias) for alias in aliases):",
+        "new": "if all(fast.flush(alias) for alias in aliases) and False:"
+      }
+    },
+    {
+      "id": "F06",
+      "since": "r2",
+      "rule": "A teardown whose fast flush declines runs Django's real flush and records what it left as the new baseline.",
+      "test": "tests.test_fast_flush.FastFlushInstallTests.test_a_fast_flush_that_declines_runs_the_real_flush_and_records_its_result",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "                fast.snapshot(alias)",
+        "new": "                pass"
+      }
+    },
+    {
+      "id": "F07",
+      "since": "r2",
+      "rule": "A test with available_apps or serialized_rollback always gets Django's real flush.",
+      "test": "tests.test_fast_flush.FastFlushInstallTests.test_available_apps_or_serialized_rollback_always_get_the_real_flush",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "if test.available_apps is not None or test.serialized_rollback:",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "F08",
+      "since": "r2",
+      "rule": "The project test runner installs the fast flush for the whole run.",
+      "test": "tests.test_fast_flush.FastFlushInstallTests.test_the_test_runner_installs_it_for_the_whole_run",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "        self.connection_tracker.install()\n        self.fast_flush.install()",
+        "new": "        self.connection_tracker.install()"
+      }
+    },
+    {
+      "id": "F09",
+      "since": "r2",
+      "rule": "A parallel test worker installs the fast flush, so spawned workers (Windows, macOS) get it as forked ones do.",
+      "test": "tests.test_fast_flush.FastFlushInstallTests.test_a_parallel_worker_installs_it_once",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "        FastFlush().install()",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "F10",
+      "since": "r2",
+      "rule": "A worker that already has the fast flush (forked) does not install it a second time.",
+      "test": "tests.test_fast_flush.FastFlushInstallTests.test_a_parallel_worker_installs_it_once",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "    if not getattr(TransactionTestCase._fixture_teardown, 'installed_by_fast_flush', False):",
+        "new": "    if True:"
+      }
+    },
+    {
+      "id": "F11",
+      "since": "r2",
+      "rule": "A fast teardown clears the ContentType cache, as the real flush's post_migrate does.",
+      "test": "tests.test_fast_flush.FastFlushInstallTests.test_a_fast_teardown_clears_the_content_type_cache_as_the_real_flush_does",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "                _clear_content_type_cache()\n",
+        "new": "                pass\n"
+      }
+    },
+    {
+      "id": "F12",
+      "since": "r2",
+      "rule": "Through the installed teardown: the first runs the real flush and records it, the next is fast and leaves what the real flush left.",
+      "test": "tests.test_fast_flush.FastFlushTests.test_the_installed_teardown_runs_the_real_flush_once_then_matches_it",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "            fast._original(test)\n            for alias in aliases:\n                fast.snapshot(alias)\n",
+        "new": "            for alias in aliases:\n                fast.snapshot(alias)\n            fast._original(test)\n"
       }
     }
   ]

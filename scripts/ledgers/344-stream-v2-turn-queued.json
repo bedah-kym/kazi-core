@@ -1,0 +1,159 @@
+{
+  "pr": 344,
+  "branch": "claude/sleepy-gates-n6yw0b",
+  "suites": [
+    "chatbot.test_stream_v2_turn_queued",
+    "chatbot.test_stream_v2_message_created",
+    "chatbot.test_stream_v2_typed_frames",
+    "chatbot.test_stream_v2",
+    "chatbot.test_stream_endings",
+    "chatbot.test_turn_runner",
+    "chatbot.test_turn_db_hops",
+    "orchestration.test_directive_cost"
+  ],
+  "entries": [
+    {
+      "id": "M01",
+      "since": "r1",
+      "rule": "A turn that waits is announced once to every v2 socket in the room as turn.queued {turn_id, position, depth, request_message_id, user}, riding the v1 queued chunk's group message.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_queued_turn_is_announced_once_to_every_v2_socket_with_its_owner",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "\"v2\": [turn_queued_frame(",
+        "new": "\"v2_off\": [turn_queued_frame("
+      }
+    },
+    {
+      "id": "M02",
+      "since": "r1",
+      "rule": "A queued turn never renders as a frame of another turn's stream on v2: it is its own turn.queued, first for its turn_id, and the running turn's frames stay contiguous.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_queued_turn_never_writes_into_another_turns_stream_on_v2",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "\"type\": \"turn.queued\",",
+        "new": "\"type\": \"text.delta\","
+      }
+    },
+    {
+      "id": "M03",
+      "since": "r1",
+      "rule": "depth counts the owner's turns ahead, the running one included (position - 1 + active), so it differs from position when none runs.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_depth_counts_the_owners_turns_ahead_with_none_running",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "depth = position - 1 + (1 if active else 0)",
+        "new": "depth = position"
+      }
+    },
+    {
+      "id": "M04",
+      "since": "r1",
+      "rule": "A v1 socket still gets the queued harness chunk byte for byte and never a turn.queued.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_v1_socket_still_gets_the_queued_chunk_byte_for_byte",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "\"chunk\": QUEUED_NOTICE.format(position=position) + \"\\n\\n\",\n                    \"is_final\": False,\n                    \"correlation_id\": \"\",\n                    \"v2\"",
+        "new": "\"chunk\": QUEUED_NOTICE.format(position=position) + \"\\n\",\n                    \"is_final\": False,\n                    \"correlation_id\": \"\",\n                    \"v2\""
+      }
+    },
+    {
+      "id": "M05",
+      "since": "r1",
+      "rule": "turn.queued's turn_id is the waiting Turn row's id, and turn.cancel with it cancels that turn alone (turn.cancelled at seq 0).",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_the_queued_turn_id_cancels_the_waiting_turn",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "\"turn_id\": str(turn_id),\n        \"position\"",
+        "new": "\"turn_id\": str(request_message_id),\n        \"position\""
+      }
+    },
+    {
+      "id": "M06",
+      "since": "r1",
+      "rule": "When a running drainer starts the turn before its turn.queued lands, the late turn.queued carries the same turn_id, once.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_turn_that_starts_before_its_queued_frame_lands_keeps_one_turn_id",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    if active or position > 1:\n                        await self._send_queued_frame(",
+        "new": "                    if False:\n                        await self._send_queued_frame("
+      }
+    },
+    {
+      "id": "M07",
+      "since": "r1",
+      "rule": "A shutdown cancel while sending the queued frame propagates, sends no turn.queued, and leaves the Turn queued for the drainer.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_shutdown_cancel_while_sending_the_queued_frame_leaves_the_row_queued",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        except Exception as exc:\n            logger.debug(\"Queued frame skipped: %s\", exc)",
+        "new": "        except BaseException as exc:\n            logger.debug(\"Queued frame skipped: %s\", exc)"
+      }
+    },
+    {
+      "id": "M08",
+      "since": "r1",
+      "rule": "turn.started names the owner's username as user, and persona null when the room has none.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnStartedOwnerTests.test_turn_started_names_the_owner_and_a_null_persona",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            user=self._user,\n",
+        "new": "            user=None,\n"
+      }
+    },
+    {
+      "id": "M09",
+      "since": "r1",
+      "rule": "turn.started names the owner's active room persona as {name}.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnStartedOwnerTests.test_turn_started_names_the_owners_active_persona",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "    return {\"name\": persona.name}",
+        "new": "    return None"
+      }
+    },
+    {
+      "id": "M10",
+      "since": "r1",
+      "rule": "Another member's turn names that member and never the persona owned by someone else.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnStartedOwnerTests.test_another_members_turn_names_that_member_and_not_the_rooms_persona_owner",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": " or persona.user_id != user_id:",
+        "new": ":"
+      }
+    },
+    {
+      "id": "M11",
+      "since": "r1",
+      "rule": "An inactive persona is never named.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnStartedOwnerTests.test_an_inactive_persona_is_never_named",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": " or persona.status != \"active\"",
+        "new": ""
+      }
+    },
+    {
+      "id": "M12",
+      "since": "r1",
+      "rule": "turn.started model stays \"\" when no model is chosen before the turn starts (documented, pinned).",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnStartedOwnerTests.test_turn_started_model_is_empty_when_no_model_is_chosen_before_it",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "model=state[\"model\"] or \"\",\n            user=",
+        "new": "model=state[\"model\"] or \"unknown\",\n            user="
+      }
+    },
+    {
+      "id": "M13",
+      "since": "r1",
+      "rule": "A turn that starts at once (position 1, nothing running) gets no turn.queued on v2.",
+      "test": "chatbot.test_stream_v2_turn_queued.TurnStartedOwnerTests.test_a_turn_that_starts_at_once_gets_no_turn_queued",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    if active or position > 1:\n                        await self._send_queued_frame(",
+        "new": "                    if True:\n                        await self._send_queued_frame("
+      }
+    }
+  ]
+}

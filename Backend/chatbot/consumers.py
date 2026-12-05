@@ -39,6 +39,7 @@ from .stream_protocol import (
     finish_won_ending,
     message_created_frame,
     send_group,
+    turn_queued_frame,
     won_terminal_timeout,
 )
 from .tasks import moderate_message_batch
@@ -1228,8 +1229,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
         except Exception as exc:
             logger.warning("Turn notice not saved: %s", type(exc).__name__)
 
-    async def _send_queued_frame(self, position: int) -> None:
-        """A transient harness frame: the message is waiting, not lost."""
+    async def _send_queued_frame(
+        self, turn, request_message_id: int, position: int, active: bool,
+        user: str,
+    ) -> None:
+        """The message is waiting, not lost: v1's harness chunk and v2's
+        ``turn.queued`` ride one group message."""
+        depth = position - 1 + (1 if active else 0)
         try:
             await send_group(
                 self.channel_layer,
@@ -1239,8 +1245,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     "chunk": QUEUED_NOTICE.format(position=position) + "\n\n",
                     "is_final": False,
                     "correlation_id": "",
+                    "v2": [turn_queued_frame(
+                        turn.pk, position=position, depth=depth,
+                        request_message_id=request_message_id, user=user,
+                    )],
                 },
                 kind="ai_stream_chunk",
+                turn_id=str(turn.pk),
             )
         except Exception as exc:
             logger.debug("Queued frame skipped: %s", exc)
@@ -1476,9 +1487,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
                             room_id, QUEUE_FULL_NOTICE.format(cap=cap),
                         )
                         return
-                    _turn, position, active = queued
+                    turn, position, active = queued
                     if active or position > 1:
-                        await self._send_queued_frame(position)
+                        await self._send_queued_frame(
+                            turn, message.id, position, active,
+                            member_user.username,
+                        )
                     await get_turn_runner().submit(room_id, member_user.id)
                     return
 

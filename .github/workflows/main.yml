@@ -148,6 +148,15 @@ jobs:
           # Floor = measured 45% (2026-08) minus margin; ratchet upward as suites mature.
           coverage report --skip-covered --fail-under=43
 
+      # Only main's numbers go to Codecov (the README badge); hand this lane's report to that job.
+      - name: Keep the coverage report for Codecov
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 1
+
   # Proves the suite runs hermetically (SQLite + LocMem cache, no service
   # containers). Guards against tests silently requiring external infra.
   hermetic-tests:
@@ -193,14 +202,34 @@ jobs:
         continue-on-error: true
         run: python Backend/manage.py run_golden_eval
 
+  # Codecov shows main only. Its own job, so only it can mint an OIDC token, and a failed upload
+  # turns main red instead of passing silently (the upload sat in the wrong job from 2026-08 to 2026-12).
+  codecov:
+    needs: lint-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch the coverage report
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-xml
+
       - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.11'
         uses: codecov/codecov-action@v7
         with:
           files: ./coverage.xml
           flags: backend
-          fail_ci_if_error: false
-          verbose: false
+          use_oidc: true
+          fail_ci_if_error: true
 
   # Architecture boundary ratchet: only NEW violations fail; the committed
   # baseline (scripts/boundary_baseline.json) may only shrink. Pure stdlib,

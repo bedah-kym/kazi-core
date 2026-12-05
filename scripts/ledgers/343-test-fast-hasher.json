@@ -1,0 +1,42 @@
+{
+  "pr": 343,
+  "branch": "perf/test-fast-hasher",
+  "suites": [
+    "tests.test_password_hasher_settings"
+  ],
+  "entries": [
+    {
+      "id": "H01",
+      "since": "r1",
+      "rule": "Test runs hash passwords with Django's MD5 hasher, so creating a test user costs microseconds, not the production work factor.",
+      "test": "tests.test_password_hasher_settings.TestRunHasherTests.test_a_test_run_hashes_passwords_with_the_fast_hasher",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']",
+        "new": "PASSWORD_HASHERS = ['django.contrib.auth.hashers.PBKDF2PasswordHasher']"
+      }
+    },
+    {
+      "id": "H02",
+      "since": "r1",
+      "rule": "Only a test run swaps the hasher: a server or any other command leaves PASSWORD_HASHERS to Django's production default.",
+      "test": "tests.test_password_hasher_settings.OtherRunsKeepTheProductionHasherTests.test_a_server_run_leaves_the_hasher_to_django_and_a_test_run_does_not",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "if sys.argv[1:2] == ['test']:",
+        "new": "if True:"
+      }
+    },
+    {
+      "id": "H03",
+      "since": "r1",
+      "rule": "The test-run settings key on the subcommand only: a command that merely names something 'test' (createsuperuser --username test, changepassword test) keeps the production hasher.",
+      "test": "tests.test_password_hasher_settings.OtherRunsKeepTheProductionHasherTests.test_a_command_that_only_names_something_test_keeps_the_production_hasher",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "if sys.argv[1:2] == ['test']:",
+        "new": "if 'test' in sys.argv:"
+      }
+    }
+  ]
+}

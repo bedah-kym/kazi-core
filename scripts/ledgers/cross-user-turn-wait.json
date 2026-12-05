@@ -1,0 +1,22 @@
+{
+  "pr": 0,
+  "branch": "claude/cross-user-turn-wait",
+  "suites": [
+    "chatbot.test_cross_user_turns",
+    "chatbot.test_turn_runner",
+    "chatbot.test_turn_queries"
+  ],
+  "entries": [
+    {
+      "id": "M01",
+      "since": "r1",
+      "rule": "In a team room, a second member's turn claims and runs while the first member's turn is still running: the queue is keyed on (room, user), never the room alone.",
+      "test": "chatbot.test_cross_user_turns.CrossUserTurnTests.test_a_second_members_turn_runs_while_the_first_members_turn_is_held",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "                active_exists=Exists(\n                    Turn.objects.filter(\n                        room_id=room_id,\n                        user_id=user_id,\n                        state__in=(\"running\", \"committing\"),",
+        "new": "                active_exists=Exists(\n                    Turn.objects.filter(\n                        room_id=room_id,\n                        state__in=(\"running\", \"committing\"),"
+      }
+    }
+  ]
+}

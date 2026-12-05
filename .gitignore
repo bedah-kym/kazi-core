@@ -152,7 +152,9 @@ Backend/venv/
 Backend/staticfiles/
 Backend/mediafiles/
 mathia/
-e2e/
+e2e/*
+!e2e/harness/
+e2e/harness/out/
 Backend/celerybeat-schedule
 Backend/telemetry/*.jsonl
 /tests/
@@ -161,7 +163,6 @@ Backend/tests/manual_*.py
 Security-docs/
 ssh-key-2026-02-01.key
 Backend/chatbot/static/spa/
-e2e/
 Security-docs/
 TEMP_ANALYSIS/
 chat-room-4.2.md

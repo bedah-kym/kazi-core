@@ -1,0 +1,115 @@
+'use strict';
+// Self-test for the harness: the metric functions against two fixture pages
+// (one with known defects, one clean) and the shrink-only baseline rules.
+// Run: node e2e/harness/selftest.js
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const { launchBrowser } = require('./browser');
+const { collectPageMetrics } = require('./metrics');
+const { compareToBaseline, updatedBaseline } = require('./baseline');
+
+const results = [];
+async function check(name, fn) {
+    try {
+        await fn();
+        results.push([name, null]);
+    } catch (err) {
+        results.push([name, err]);
+    }
+}
+
+async function metricsFor(browser, fixture, width) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    await page.route('**/*', (route) => route.abort());
+    const html = fs.readFileSync(path.join(__dirname, 'fixtures', fixture), 'utf8');
+    await page.setContent(html, { waitUntil: 'load' });
+    const metrics = await page.evaluate(collectPageMetrics);
+    await context.close();
+    return metrics;
+}
+
+const ids = (items) => items.map((item) => item.id).sort();
+
+async function main() {
+    const browser = await launchBrowser();
+    try {
+        const defects = await metricsFor(browser, 'defects.html', 390);
+        const clean = await metricsFor(browser, 'clean.html', 390);
+        const defectsWide = await metricsFor(browser, 'defects.html', 1440);
+
+        await check('overflowRight counts the boxes that stick out past 390, not their passengers', () => {
+            assert.deepStrictEqual(ids(defects.overflowRight), ['deeper', 'nested-wide', 'wide', 'wide-box']);
+        });
+        await check('overflowRight is empty at 1440, where the table fits', () => {
+            assert.deepStrictEqual(ids(defectsWide.overflowRight), []);
+        });
+        await check('smallTapTargets counts the two visible 30 px controls only', () => {
+            assert.deepStrictEqual(ids(defects.smallTapTargets), ['tiny1', 'tiny2']);
+        });
+        await check('smallInputs counts the 14 px text input and select, not the checkbox', () => {
+            assert.deepStrictEqual(ids(defects.smallInputs), ['small-in', 'small-sel']);
+        });
+        await check('smallText counts the one 10 px paragraph', () => {
+            assert.deepStrictEqual(ids(defects.smallText), ['fine']);
+        });
+        await check('clean page has zero on every metric', () => {
+            assert.deepStrictEqual(
+                Object.fromEntries(Object.entries(clean).map(([k, v]) => [k, v.length])),
+                { overflowRight: 0, smallTapTargets: 0, smallInputs: 0, smallText: 0 },
+            );
+        });
+    } finally {
+        await browser.close();
+    }
+
+    const base = { pages: { chat: { 390: { smallTapTargets: 5, overflowRight: 0 } } } };
+
+    await check('compare flags a rise and nothing else', () => {
+        const cur = { chat: { 390: { smallTapTargets: 6, overflowRight: 0 } } };
+        const diff = compareToBaseline(base, cur);
+        assert.deepStrictEqual(diff.rises, [{ page: 'chat', viewport: '390', metric: 'smallTapTargets', baseline: 5, current: 6 }]);
+        assert.deepStrictEqual([diff.missing, diff.added, diff.lowered], [[], [], []]);
+    });
+    await check('compare reports a page the baseline has but the run lacks as missing', () => {
+        const diff = compareToBaseline(base, {});
+        assert.deepStrictEqual(diff.missing, [{ page: 'chat', viewport: '390' }]);
+    });
+    await check('compare reports a lowered count so it can be locked in', () => {
+        const diff = compareToBaseline(base, { chat: { 390: { smallTapTargets: 3, overflowRight: 0 } } });
+        assert.deepStrictEqual(diff.lowered, [{ page: 'chat', viewport: '390', metric: 'smallTapTargets', baseline: 5, current: 3 }]);
+        assert.deepStrictEqual(diff.rises, []);
+    });
+    await check('update lowers a count', () => {
+        const next = updatedBaseline(base, { chat: { 390: { smallTapTargets: 3, overflowRight: 0 } } });
+        assert.strictEqual(next.pages.chat['390'].smallTapTargets, 3);
+    });
+    await check('update refuses to raise a count', () => {
+        assert.throws(
+            () => updatedBaseline(base, { chat: { 390: { smallTapTargets: 6, overflowRight: 0 } } }),
+            /refusing to raise chat@390 smallTapTargets 5 -> 6/,
+        );
+    });
+    await check('update refuses to drop a measured page', () => {
+        assert.throws(() => updatedBaseline(base, {}), /refusing to drop chat@390/);
+    });
+
+    let failed = 0;
+    for (const [name, err] of results) {
+        if (err) {
+            failed += 1;
+            console.log(`FAIL ${name}\n  ${String(err.message).split('\n').join('\n  ')}`);
+        } else {
+            console.log(`ok   ${name}`);
+        }
+    }
+    console.log(`${results.length - failed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+    console.error(err);
+    process.exit(2);
+});

@@ -1,0 +1,492 @@
+{
+  "version": 1,
+  "metrics": [
+    "overflowRight",
+    "smallTapTargets",
+    "smallInputs",
+    "smallText",
+    "externalRequests"
+  ],
+  "pages": {
+    "dashboard": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 5,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 5,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 15,
+        "smallInputs": 0,
+        "smallText": 14,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 15,
+        "smallInputs": 0,
+        "smallText": 14,
+        "externalRequests": 3
+      }
+    },
+    "chat-ai": {
+      "390": {
+        "overflowRight": 0,
+        "smallTapTargets": 42,
+        "smallInputs": 6,
+        "smallText": 12,
+        "externalRequests": 15
+      },
+      "820": {
+        "overflowRight": 0,
+        "smallTapTargets": 52,
+        "smallInputs": 6,
+        "smallText": 10,
+        "externalRequests": 15
+      },
+      "1280": {
+        "overflowRight": 0,
+        "smallTapTargets": 52,
+        "smallInputs": 6,
+        "smallText": 10,
+        "externalRequests": 15
+      },
+      "1440": {
+        "overflowRight": 0,
+        "smallTapTargets": 52,
+        "smallInputs": 6,
+        "smallText": 10,
+        "externalRequests": 15
+      }
+    },
+    "chat-team": {
+      "390": {
+        "overflowRight": 0,
+        "smallTapTargets": 43,
+        "smallInputs": 6,
+        "smallText": 6,
+        "externalRequests": 15
+      },
+      "820": {
+        "overflowRight": 0,
+        "smallTapTargets": 50,
+        "smallInputs": 6,
+        "smallText": 8,
+        "externalRequests": 15
+      },
+      "1280": {
+        "overflowRight": 0,
+        "smallTapTargets": 50,
+        "smallInputs": 6,
+        "smallText": 8,
+        "externalRequests": 15
+      },
+      "1440": {
+        "overflowRight": 0,
+        "smallTapTargets": 50,
+        "smallInputs": 6,
+        "smallText": 8,
+        "externalRequests": 15
+      }
+    },
+    "settings": {
+      "390": {
+        "overflowRight": 15,
+        "smallTapTargets": 101,
+        "smallInputs": 31,
+        "smallText": 14,
+        "externalRequests": 6
+      },
+      "820": {
+        "overflowRight": 14,
+        "smallTapTargets": 103,
+        "smallInputs": 31,
+        "smallText": 14,
+        "externalRequests": 6
+      },
+      "1280": {
+        "overflowRight": 14,
+        "smallTapTargets": 113,
+        "smallInputs": 31,
+        "smallText": 20,
+        "externalRequests": 6
+      },
+      "1440": {
+        "overflowRight": 14,
+        "smallTapTargets": 113,
+        "smallInputs": 31,
+        "smallText": 20,
+        "externalRequests": 6
+      }
+    },
+    "reminders": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 10,
+        "smallInputs": 2,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 10,
+        "smallInputs": 2,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 20,
+        "smallInputs": 2,
+        "smallText": 8,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 20,
+        "smallInputs": 2,
+        "smallText": 8,
+        "externalRequests": 3
+      }
+    },
+    "personas": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 4,
+        "smallInputs": 0,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 4,
+        "smallInputs": 0,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 14,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 14,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      }
+    },
+    "skills": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 28,
+        "smallInputs": 9,
+        "smallText": 5,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 28,
+        "smallInputs": 9,
+        "smallText": 5,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 38,
+        "smallInputs": 9,
+        "smallText": 11,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 38,
+        "smallInputs": 9,
+        "smallText": 11,
+        "externalRequests": 3
+      }
+    },
+    "workflows": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 5,
+        "smallInputs": 0,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 5,
+        "smallInputs": 0,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 15,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 15,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      }
+    },
+    "workflows-inbox": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 6,
+        "smallInputs": 0,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 6,
+        "smallInputs": 0,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 16,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 16,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      }
+    },
+    "travel-plan": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 9,
+        "smallInputs": 4,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 9,
+        "smallInputs": 4,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 19,
+        "smallInputs": 4,
+        "smallText": 8,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 19,
+        "smallInputs": 4,
+        "smallText": 8,
+        "externalRequests": 3
+      }
+    },
+    "travel-itineraries": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 4,
+        "smallInputs": 0,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 4,
+        "smallInputs": 0,
+        "smallText": 2,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 14,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 14,
+        "smallInputs": 0,
+        "smallText": 8,
+        "externalRequests": 3
+      }
+    },
+    "payments-wallet": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 8,
+        "smallInputs": 2,
+        "smallText": 1,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 8,
+        "smallInputs": 2,
+        "smallText": 1,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 18,
+        "smallInputs": 2,
+        "smallText": 7,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 18,
+        "smallInputs": 2,
+        "smallText": 7,
+        "externalRequests": 3
+      }
+    },
+    "payments-transactions": {
+      "390": {
+        "overflowRight": 2,
+        "smallTapTargets": 3,
+        "smallInputs": 0,
+        "smallText": 1,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 3,
+        "smallInputs": 0,
+        "smallText": 1,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 13,
+        "smallInputs": 0,
+        "smallText": 7,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 13,
+        "smallInputs": 0,
+        "smallText": 7,
+        "externalRequests": 3
+      }
+    },
+    "notifications": {
+      "390": {
+        "overflowRight": 1,
+        "smallTapTargets": 6,
+        "smallInputs": 1,
+        "smallText": 4,
+        "externalRequests": 3
+      },
+      "820": {
+        "overflowRight": 1,
+        "smallTapTargets": 6,
+        "smallInputs": 1,
+        "smallText": 4,
+        "externalRequests": 3
+      },
+      "1280": {
+        "overflowRight": 1,
+        "smallTapTargets": 16,
+        "smallInputs": 1,
+        "smallText": 10,
+        "externalRequests": 3
+      },
+      "1440": {
+        "overflowRight": 1,
+        "smallTapTargets": 16,
+        "smallInputs": 1,
+        "smallText": 10,
+        "externalRequests": 3
+      }
+    },
+    "login": {
+      "390": {
+        "overflowRight": 0,
+        "smallTapTargets": 6,
+        "smallInputs": 2,
+        "smallText": 0,
+        "externalRequests": 2
+      },
+      "820": {
+        "overflowRight": 0,
+        "smallTapTargets": 6,
+        "smallInputs": 2,
+        "smallText": 0,
+        "externalRequests": 2
+      },
+      "1280": {
+        "overflowRight": 0,
+        "smallTapTargets": 6,
+        "smallInputs": 2,
+        "smallText": 0,
+        "externalRequests": 2
+      },
+      "1440": {
+        "overflowRight": 0,
+        "smallTapTargets": 6,
+        "smallInputs": 2,
+        "smallText": 0,
+        "externalRequests": 2
+      }
+    },
+    "register": {
+      "390": {
+        "overflowRight": 0,
+        "smallTapTargets": 8,
+        "smallInputs": 5,
+        "smallText": 0,
+        "externalRequests": 2
+      },
+      "820": {
+        "overflowRight": 0,
+        "smallTapTargets": 8,
+        "smallInputs": 5,
+        "smallText": 0,
+        "externalRequests": 2
+      },
+      "1280": {
+        "overflowRight": 0,
+        "smallTapTargets": 8,
+        "smallInputs": 5,
+        "smallText": 0,
+        "externalRequests": 2
+      },
+      "1440": {
+        "overflowRight": 0,
+        "smallTapTargets": 8,
+        "smallInputs": 5,
+        "smallText": 0,
+        "externalRequests": 2
+      }
+    }
+  }
+}

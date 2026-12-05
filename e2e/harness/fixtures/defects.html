@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; font: 16px/1.4 sans-serif; }
+  .wide-table { width: 600px; border-collapse: collapse; }
+  .wide-table td { width: 150px; }
+  .tiny-btn { width: 30px; height: 30px; font-size: 16px; }
+  .scroller { overflow-x: auto; width: 300px; }
+  .scroller-inner { width: 900px; }
+  .narrow { width: 300px; }
+  .nested-wide { width: 500px; }
+  .wide-box { width: 450px; }
+  .deeper { width: 600px; }
+  .sliver { position: fixed; top: 200px; left: calc(100% - 1px); width: 300px; height: 40px; }
+  .drawer { position: fixed; top: 0; left: 100%; width: 280px; height: 100px; }
+  .small-input { font-size: 14px; width: 200px; height: 48px; }
+  .fine-print { font-size: 10px; }
+  .big-btn { width: 48px; height: 48px; font-size: 16px; }
+  .ok-input { font-size: 16px; width: 200px; height: 48px; }
+</style>
+</head>
+<body>
+  <!-- overflowRight = 4 at 390. The table is cut off; its cells only ride along with it, so
+       they are not counted again. A box that sticks out of its parent is counted, whether that
+       parent fits (nested-wide) or is itself cut off (deeper inside wide-box). -->
+  <table class="wide-table" id="wide"><tr><td>a</td><td>b</td><td>c</td><td>d</td></tr></table>
+  <div class="narrow"><div class="nested-wide" id="nested-wide">sticks out of its parent</div></div>
+  <div class="wide-box" id="wide-box"><div class="deeper" id="deeper">wider than its wide parent</div></div>
+
+  <!-- Not counted: a panel parked one pixel inside the edge is off-canvas, not cut off. -->
+  <aside class="sliver">parked panel</aside>
+
+  <!-- Not counted: content inside a horizontal scroll container that itself fits. -->
+  <div class="scroller"><div class="scroller-inner">scrolls inside its own box</div></div>
+
+  <!-- Not counted anywhere: an off-canvas drawer, entirely past the right edge. -->
+  <nav class="drawer"><a href="#x">hidden drawer link</a></nav>
+
+  <!-- smallTapTargets = 2: a 30 px button and a 30 px role=button div. -->
+  <button class="tiny-btn" id="tiny1">x</button>
+  <div role="button" tabindex="0" class="tiny-btn" id="tiny2">y</div>
+  <!-- Not counted: hidden controls. -->
+  <button class="tiny-btn" style="display:none">hidden</button>
+  <input type="hidden" name="csrf" value="z">
+  <button class="big-btn" id="big">ok</button>
+
+  <!-- smallInputs = 2: a 14 px text input and a 14 px select. Checkbox is not a typing input. -->
+  <input class="small-input" id="small-in" type="text">
+  <select class="small-input" id="small-sel"><option>one</option></select>
+  <input class="ok-input" type="email">
+  <input type="checkbox" style="font-size:10px; width:48px; height:48px">
+
+  <!-- smallText = 1: one element whose own text is 10 px. -->
+  <p class="fine-print" id="fine">terms and conditions</p>
+  <p>Normal size text</p>
+</body>
+</html>

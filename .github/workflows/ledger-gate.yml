@@ -16,9 +16,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ledger-gate:
+  # The mutations are split across shards that run side by side: each shard has its own checkout, so
+  # one shard's mutated file is never another shard's input. Shard 1 also runs the ledger tests. The
+  # shard numbers come from the matrix itself, so resizing it can never leave a share unchecked.
+  ledger-gate-shard:
+    name: ledger-gate shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     steps:
       - name: Checkout
@@ -46,8 +54,22 @@ jobs:
           # NUL-separated and after --, so a file name can never become an option. Deleted, renamed or
           # edited merged ledgers fail inside the gate (--touching checks them against the merge base).
           mapfile -d '' mine < <(git diff -z --name-only --diff-filter=AM origin/main...HEAD -- 'scripts/ledgers/*.json')
-          python scripts/gate.py --no-suites --no-lint --touching origin/main -- "${mine[@]}"
+          python scripts/gate.py --no-suites --no-lint --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}" --touching origin/main -- "${mine[@]}"
 
       - name: Gate every ledger on main
         if: github.event_name != 'pull_request'
-        run: python scripts/gate.py --no-suites --no-lint scripts/ledgers/*.json
+        run: python scripts/gate.py --no-suites --no-lint --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}" scripts/ledgers/*.json
+
+  # One stable check name: it passes only when every shard passed (a skipped or cancelled shard fails it).
+  ledger-gate:
+    needs: ledger-gate-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.ledger-gate-shard.result }}
+        run: |
+          echo "shards: $SHARDS"
+          test "$SHARDS" = success

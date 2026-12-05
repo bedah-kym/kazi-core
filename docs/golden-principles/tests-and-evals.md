@@ -92,7 +92,9 @@ each review read only the round's delta.
 - DO run the gate at the start of a fix round, before touching code (the health check), and again
   on the round's final commit. Paste both outputs in the PR. The `Ledger gate` CI check (on every PR,
   and nightly on `main`) counts as the final run only when it is green on the pushed final commit, its
-  log lists this PR's ledger, and the rest of CI is green on that commit. Link that run. A mutation from an earlier round that
+  log lists this PR's ledger, and the rest of CI is green on that commit. Link that run. CI splits the
+  mutations across four shard jobs, so the evidence is the whole run: every shard job and the
+  `ledger-gate` job green. A local `--shard I/N` run is never the final run. A mutation from an earlier round that
   now survives is a regression, whatever the new tests say.
 - DON'T change an entry's `rule` or `test`, and never remove an entry, to get the gate green. You may
   add entries. The allowed edits are both to the `mutation`: re-anchor it to the same behaviour when

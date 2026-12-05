@@ -1,0 +1,110 @@
+{
+  "pr": 341,
+  "branch": "feat/channel-layer-encryption",
+  "suites": [
+    "tests.test_channel_layer_encryption",
+    "tests.test_celery_wiring",
+    "tests.test_kazi_command"
+  ],
+  "entries": [
+    {
+      "id": "C01",
+      "since": "r1",
+      "rule": "With the Redis layer and DEBUG off, a missing or empty CHANNEL_LAYER_ENCRYPTION_KEYS refuses to build the layer config, naming the env key.",
+      "test": "tests.test_channel_layer_encryption.RedisChannelLayersTests.test_production_refuses_to_start_without_a_key",
+      "mutation": {
+        "file": "Backend/channel_layer.py",
+        "old": "    if not keys and not debug:",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "C02",
+      "since": "r1",
+      "rule": "A key shorter than 32 characters is refused in every mode, and the error never repeats it.",
+      "test": "tests.test_channel_layer_encryption.RedisChannelLayersTests.test_a_short_key_is_refused_in_every_mode",
+      "mutation": {
+        "file": "Backend/channel_layer.py",
+        "old": "    if any(len(key) < MIN_KEY_LENGTH for key in keys):",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "C03",
+      "since": "r1",
+      "rule": "Every configured key reaches the layer in order (the first encrypts, all decrypt), so keys rotate without dropping messages.",
+      "test": "tests.test_channel_layer_encryption.RedisChannelLayersTests.test_every_key_reaches_the_layer_the_first_one_encrypting",
+      "mutation": {
+        "file": "Backend/channel_layer.py",
+        "old": "        config[\"symmetric_encryption_keys\"] = keys",
+        "new": "        config[\"symmetric_encryption_keys\"] = keys[-1:]"
+      }
+    },
+    {
+      "id": "C04",
+      "since": "r1",
+      "rule": "With DEBUG on and no key the layer runs unencrypted and logs a warning that names the env key.",
+      "test": "tests.test_channel_layer_encryption.RedisChannelLayersTests.test_debug_without_a_key_runs_unencrypted_and_says_so",
+      "mutation": {
+        "file": "Backend/channel_layer.py",
+        "old": "        logger.warning(\"%s is not set: the Redis channel layer is unencrypted (DEBUG only).\", KEYS_ENV)",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "C05",
+      "since": "r1",
+      "rule": "A message the layer writes holds no plaintext, decrypts with its key, and a different key cannot read it.",
+      "test": "tests.test_channel_layer_encryption.RedisChannelLayersTests.test_a_message_on_the_wire_is_encrypted_and_only_its_key_reads_it",
+      "mutation": {
+        "file": "Backend/channel_layer.py",
+        "old": "        config[\"symmetric_encryption_keys\"] = keys",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "C06",
+      "since": "r1",
+      "rule": "Production settings (Redis, DEBUG off) refuse to load without the key.",
+      "test": "tests.test_channel_layer_encryption.SettingsUseTheEncryptedLayerTests.test_production_settings_refuse_to_load_without_a_key",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get(_LAYER_KEYS_ENV), debug=DEBUG)",
+        "new": "os.environ.get(_LAYER_KEYS_ENV), debug=True)"
+      }
+    },
+    {
+      "id": "C07",
+      "since": "r1",
+      "rule": "Production settings pass the configured key to the channel layer.",
+      "test": "tests.test_channel_layer_encryption.SettingsUseTheEncryptedLayerTests.test_production_settings_carry_the_key_to_the_layer",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "CHANNEL_LAYERS = redis_channel_layers(REDIS_URL, os.environ.get(_LAYER_KEYS_ENV), debug=DEBUG)",
+        "new": "CHANNEL_LAYERS = redis_channel_layers(REDIS_URL, None, debug=True)"
+      }
+    },
+    {
+      "id": "C08",
+      "since": "r1",
+      "rule": "The lite profile keeps the in-memory channel layer and loads with DEBUG off and no key.",
+      "test": "tests.test_channel_layer_encryption.SettingsUseTheEncryptedLayerTests.test_lite_settings_keep_the_in_memory_layer_and_need_no_key",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "        \"default\": {\"BACKEND\": \"channels.layers.InMemoryChannelLayer\"},",
+        "new": "        \"default\": __import__(\"Backend.channel_layer\", fromlist=[\"x\"]).redis_channel_layers(REDIS_URL, None, debug=DEBUG)[\"default\"],"
+      }
+    },
+    {
+      "id": "C09",
+      "since": "r1",
+      "rule": "kazi doctor requires CHANNEL_LAYER_ENCRYPTION_KEYS for a full install with DEBUG off, not with DEBUG on, and never for lite.",
+      "test": "tests.test_kazi_command.ProfileRequiredSettingsTests.test_a_production_full_stack_needs_the_channel_layer_key_and_debug_does_not",
+      "mutation": {
+        "file": "../scripts/kazi.py",
+        "old": "    if settings and settings.get(\"profile\", {}).get(\"debug\") is False:",
+        "new": "    if False:"
+      }
+    }
+  ]
+}

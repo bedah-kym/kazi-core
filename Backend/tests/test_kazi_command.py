@@ -254,6 +254,21 @@ class ProfileRequiredSettingsTests(unittest.TestCase):
         for name in ("DATABASE_URL", "REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
             self.assertIn(name, check.message)
 
+    def test_a_production_full_stack_needs_the_channel_layer_key_and_debug_does_not(self):
+        service = {
+            "DJANGO_SECRET_KEY": "x", "DATABASE_URL": "x", "REDIS_URL": "x",  # nosec B105 - fake values
+            "CELERY_BROKER_URL": "x", "CELERY_RESULT_BACKEND": "x",
+        }
+        production = K.check_required_keys({}, service, K.required_env_keys(_settings(debug=False)))
+        self.assertEqual(
+            (production.level, production.message),
+            ("FAIL", "Missing required settings: CHANNEL_LAYER_ENCRYPTION_KEYS."),
+        )
+        debug = K.check_required_keys({}, service, K.required_env_keys(_settings(debug=True)))
+        self.assertEqual(debug.level, "OK")
+        lite = K.required_env_keys(_settings(lite=True, debug=False))
+        self.assertEqual(list(lite), ["DJANGO_SECRET_KEY"])
+
 
 class DoctorTests(unittest.TestCase):
     def test_python_version(self):

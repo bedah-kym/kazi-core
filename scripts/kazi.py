@@ -69,6 +69,7 @@ REQUIRED_ENV_KEYS = (
     "CELERY_RESULT_BACKEND",
 )
 LITE_REQUIRED_ENV_KEYS = ("DJANGO_SECRET_KEY",)
+CHANNEL_LAYER_KEYS_ENV = "CHANNEL_LAYER_ENCRYPTION_KEYS"
 WORKER_COUNT_KEYS = (
     "KAZI_WEB_WORKERS",
     "WEB_CONCURRENCY",
@@ -1316,6 +1317,9 @@ def required_env_keys(settings: Optional[dict]) -> Sequence[str]:
     """What this install actually needs, from the effective profile."""
     if settings and settings.get("profile", {}).get("lite"):
         return LITE_REQUIRED_ENV_KEYS
+    if settings and settings.get("profile", {}).get("debug") is False:
+        # Production refuses to boot without it (Backend/Backend/channel_layer.py).
+        return REQUIRED_ENV_KEYS + (CHANNEL_LAYER_KEYS_ENV,)
     return REQUIRED_ENV_KEYS
 
 

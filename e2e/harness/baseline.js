@@ -9,8 +9,20 @@ function entries(pages) {
     return out;
 }
 
+// Every count, matched or added, must be a nonnegative integer; anything else
+// would compare as "unchanged" and let a rise through.
+function validateCounts(pages) {
+    for (const [page, viewport, counts] of entries(pages)) {
+        for (const [metric, n] of Object.entries(counts || {})) {
+            if (!Number.isInteger(n) || n < 0) throw new Error(`invalid count ${page}@${viewport} ${metric}: ${JSON.stringify(n)}`);
+        }
+    }
+}
+
 function compareToBaseline(baseline, current) {
     const base = (baseline && baseline.pages) || {};
+    validateCounts(base);
+    validateCounts(current);
     const rises = [];
     const lowered = [];
     const missing = [];
@@ -23,9 +35,6 @@ function compareToBaseline(baseline, current) {
         }
         for (const [metric, was] of Object.entries(counts)) {
             const now = cur[metric];
-            for (const n of now === undefined ? [was] : [was, now]) {
-                if (!Number.isInteger(n) || n < 0) throw new Error(`invalid count ${page}@${viewport} ${metric}: ${JSON.stringify(n)}`);
-            }
             if (now === undefined) missing.push({ page, viewport, metric });
             else if (now > was) rises.push({ page, viewport, metric, baseline: was, current: now });
             else if (now < was) lowered.push({ page, viewport, metric, baseline: was, current: now });

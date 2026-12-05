@@ -105,6 +105,15 @@ async function main() {
                 /invalid count chat@390 smallTapTargets/, String(bad));
         }
     });
+    await check('compare rejects an invalid count in an added page or metric too', () => {
+        const addedPage = { chat: { 390: { smallTapTargets: 5, overflowRight: 0 } }, login: { 390: { smallText: 'disabled' } } };
+        assert.throws(() => compareToBaseline(base, addedPage), /invalid count login@390 smallText/);
+        const addedMetric = { chat: { 390: { smallTapTargets: 5, overflowRight: 0, smallText: -2 } } };
+        assert.throws(() => compareToBaseline(base, addedMetric), /invalid count chat@390 smallText/);
+        const addedInBase = { pages: { chat: { 390: { smallTapTargets: 5, overflowRight: 0 } }, login: { 390: { smallText: null } } } };
+        assert.throws(() => compareToBaseline(addedInBase, { chat: { 390: { smallTapTargets: 5, overflowRight: 0 } } }),
+            /invalid count login@390 smallText/);
+    });
     await check('a flag missing its value is an error, not a swallowed flag or a skipped check', () => {
         assert.throws(() => parseArgs(['--baseline', '--check']), /--baseline needs a value/);
         assert.throws(() => parseArgs(['--check', '--base-ref']), /--base-ref needs a value/);

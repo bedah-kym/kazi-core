@@ -59,6 +59,39 @@
         "old": "only: not a full run)\" if args.shard else \"\"",
         "new": "only: not a full run)\" if False else \"\""
       }
+    },
+    {
+      "id": "S06",
+      "since": "r2",
+      "rule": "A killed gate run is restored anywhere in the checkout, including ../scripts files, before anything runs.",
+      "test": "tests.test_gate_script.GateTests.test_a_script_left_mutated_outside_backend_is_restored_first",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "for backup in sorted(_backups(Path(backend).resolve().parent)):",
+        "new": "for backup in sorted(_backups(Path(backend))):"
+      }
+    },
+    {
+      "id": "S07",
+      "since": "r2",
+      "rule": "A mutation whose file lies outside the checkout is refused as a broken anchor and never applied.",
+      "test": "tests.test_gate_script.GateTests.test_a_mutation_outside_the_checkout_is_refused",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if not path.resolve().is_relative_to(Path(backend).resolve().parent):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "S08",
+      "since": "r2",
+      "rule": "Every result line of a sharded run names its shard, the early ones included (no covering ledger, no ledger given, frozen ledger).",
+      "test": "tests.test_gate_script.GateTests.test_an_early_result_line_of_a_sharded_run_names_its_shard_too",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "no ledger covers the files this branch changes{scope}",
+        "new": "no ledger covers the files this branch changes"
+      }
     }
   ]
 }

@@ -132,10 +132,25 @@ def first_failure(out):
     return ""
 
 
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__"}
+
+
+def _backups(root):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            if name.endswith(BACKUP_SUFFIX):
+                yield Path(dirpath) / name
+
+
 def restore_leftovers(backend, log=print):
-    """Put back any file a killed gate run left mutated (its pristine copy sits beside it)."""
+    """Put back any file a killed gate run left mutated (its pristine copy sits beside it).
+
+    It looks through the whole checkout, since a mutation may name ``../scripts/...``;
+    ``apply_mutation`` keeps every mutation inside the checkout.
+    """
     restored = []
-    for backup in Path(backend).rglob("*" + BACKUP_SUFFIX):
+    for backup in sorted(_backups(Path(backend).resolve().parent)):
         target = backup.with_name(backup.name[: -len(BACKUP_SUFFIX)])
         target.write_bytes(backup.read_bytes())
         backup.unlink()
@@ -151,6 +166,8 @@ def apply_mutation(backend, mutation):
     is written beside the file first, so a killed run can be undone by ``restore_leftovers``.
     """
     path = Path(backend) / mutation["file"].replace("\\", "/")
+    if not path.resolve().is_relative_to(Path(backend).resolve().parent):
+        raise ValueError(f"{mutation['file']} is outside the checkout")
     try:
         raw = path.read_bytes()
     except OSError as exc:
@@ -467,21 +484,22 @@ def main(argv=None):
     parser.add_argument("--shard", type=parse_shard, metavar="I/N",
                         help="run only this share of the mutations (CI runs N shards side by side)")
     args = parser.parse_args(argv)
+    scope = f" (shard {args.shard[0]}/{args.shard[1]} only: not a full run)" if args.shard else ""
 
     paths = [Path(p) for p in args.ledgers]
     if args.touching:
         frozen = frozen_failures(base_ledgers(args.touching))
         if frozen:
-            print("GATE: FAIL -> " + ", ".join(frozen))
+            print("GATE: FAIL -> " + ", ".join(frozen) + scope)
             return 1
         for path in touching_ledgers(args.touching):
             if path.resolve() not in {p.resolve() for p in paths}:
                 paths.append(path)
         if not paths:
-            print("GATE: PASS -> no ledger covers the files this branch changes")
+            print(f"GATE: PASS -> no ledger covers the files this branch changes{scope}")
             return 0
     if not paths:
-        print("GATE: FAIL -> no ledger given")
+        print(f"GATE: FAIL -> no ledger given{scope}")
         return 1
     print("ledgers:", ", ".join(str(p) for p in paths))
     only = set(args.only.split(",")) if args.only else None
@@ -491,7 +509,6 @@ def main(argv=None):
     )
     if not args.no_lint and "env file present" not in failures:
         failures += lint(Path(args.backend).resolve().parent)
-    scope = f" (shard {args.shard[0]}/{args.shard[1]} only: not a full run)" if args.shard else ""
     print(f"GATE: {'PASS' if not failures else 'FAIL -> ' + ', '.join(failures)}{scope}")
     return 1 if failures else 0
 

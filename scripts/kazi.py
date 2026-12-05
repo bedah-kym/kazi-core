@@ -1335,7 +1335,8 @@ def required_env_keys(settings: Optional[dict], values: Optional[dict] = None) -
 
 
 def check_required_keys(dotenv: dict, env: dict, required: Sequence[str] = REQUIRED_ENV_KEYS) -> Check:
-    missing = [name for name in required if not (dotenv.get(name) or env.get(name))]
+    # Settings load the env file with override=True: an empty value there wins over the process env.
+    missing = [name for name in required if not (dotenv[name] if name in dotenv else env.get(name))]
     if missing:
         return Check(
             "Required settings", "FAIL",

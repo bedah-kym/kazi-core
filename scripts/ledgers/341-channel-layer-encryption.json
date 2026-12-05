@@ -116,6 +116,17 @@
         "old": "        debug = str(values.get(\"DJANGO_DEBUG\", \"False\")).lower() in (\"1\", \"true\", \"yes\")",
         "new": "        debug = True"
       }
+    },
+    {
+      "id": "C11",
+      "since": "r3",
+      "rule": "kazi doctor treats a required setting the env file sets empty as missing, even when the process env has a value (settings load the env file with override=True).",
+      "test": "tests.test_kazi_command.ProfileRequiredSettingsTests.test_an_empty_env_file_value_is_missing_even_when_the_process_env_has_one",
+      "mutation": {
+        "file": "../scripts/kazi.py",
+        "old": "not (dotenv[name] if name in dotenv else env.get(name))",
+        "new": "not (dotenv.get(name) or env.get(name))"
+      }
     }
   ]
 }

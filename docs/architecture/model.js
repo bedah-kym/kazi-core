@@ -11,7 +11,7 @@ window.KAZI_ARCH = {
         {"id": "browser", "x": 110, "y": 360, "kind": "client", "label": "Browser", "sub": "chatbase.html + main.js + kazi-render.js",
          "role": "Renders rooms, sends chat frames over a ReconnectingWebSocket, renders streamed replies and harness lines.",
          "refs": [{"file": "Backend/chatbot/static/js/main.js", "symbol": "ReconnectingWebSocket"}, {"file": "Backend/chatbot/static/js/kazi-render.js", "symbol": "KaziRender"}],
-         "facts": ["Socket URL /ws/chat/<room_id>/", "Commands in: new_message, typing, fetch_messages, file_message, get_quotas, voice_message; v2 clients also send hello and turn.cancel", "Commands out: messages, new_message, ai_stream, ai_message_saved, orchestration_step, presence, presence_snapshot, typing, user_quotas, ai_voice_ready, voice_transcription_ready; a v2 socket gets session.ready, then the pass-through frames (messages, new_message, ai_message_saved, presence, presence_snapshot, typing, user_quotas, ai_voice_ready, voice_transcription_ready) as {v: 2, type: <command>, ...} (ChatConsumer.send_message is the one place that wraps), and a refusal or server error as {v: 2, type: error, code, message}; ai_stream and orchestration_step never reach a v2 socket: ai_stream_chunk and ai_step_event send the turn adapter's pre-rendered v2 frames or nothing"]},
+         "facts": ["Socket URL /ws/chat/<room_id>/", "Commands in: new_message, typing, fetch_messages, file_message, get_quotas, voice_message; v2 clients also send hello and turn.cancel", "Commands out: messages, new_message, ai_stream, ai_message_saved, orchestration_step, presence, presence_snapshot, typing, user_quotas, ai_voice_ready, voice_transcription_ready; a v2 socket gets session.ready, then message.created for every human echo and out-of-turn Kazi message in the room, an in-turn save as the interim ai_message_saved, and the pass-through frames (messages, presence, presence_snapshot, typing, user_quotas, ai_voice_ready, voice_transcription_ready) as {v: 2, type: <command>, ...} (ChatConsumer.send_message is the one place that wraps), and a refusal or server error as {v: 2, type: error, code, message}; ai_stream and orchestration_step never reach a v2 socket: ai_stream_chunk and ai_step_event send the turn adapter's pre-rendered v2 frames or nothing"]},
         {"id": "web", "x": 470, "y": 360, "kind": "process", "label": "Web", "sub": "ASGI: Django + Channels", "zoom": "web",
          "mem": "161 MB idle, 171 MB after 5 turns", "cpu": "0.15-0.7 CPU-s per turn; 9.6 s to serve",
          "role": "Serves HTTP and WebSockets, runs the agent loop in-process for every chat turn.",
@@ -325,9 +325,9 @@ window.KAZI_ARCH = {
          "cost": "~5 DB queries here; ~15-25 repeated reads per turn in total (T-F6)",
          "refs": [{"file": "Backend/chatbot/consumers.py", "symbol": "get_current_chatroom"}, {"file": "Backend/chatbot/consumers.py", "symbol": "get_chatroom_participants"}]},
         {"level": "web", "edge": "w_b_asgi", "reverse": true, "title": "Echoed to the sender",
-         "body": "send_chat_message writes the saved message straight to this socket (through send_message, which types the frame for a v2 socket), so the sender sees its own message. It is not a group fan-out. v1 shows this payload; a v2 socket gets {v: 2, type: new_message, message} until 217a-2b-2 replaces it.",
+         "body": "_echo_new_message sends the text, file and voice echo. A v1 sender gets the payload below straight on its own socket (send_chat_message), and no other v1 socket gets anything. Every v2 socket in the room, the sender's included, gets one {v: 2, type: message.created, message} from a single bounded send_group to the room's v2-only group (a stream_v2 group message; only v2 sockets join that group, so a v1 socket never queues it), so a second tab or member sees the human message at once (D23).",
          "payload": {"command": "new_message", "message": {"id": 42, "member": "admin", "content": "@kazi what is 17 times 23?", "timestamp": "2026-10-17T09:00:00+03:00", "parent_id": null}},
-         "refs": [{"file": "Backend/chatbot/consumers.py", "symbol": "send_chat_message"}]},
+         "refs": [{"file": "Backend/chatbot/consumers.py", "symbol": "_echo_new_message"}, {"file": "Backend/chatbot/stream_protocol.py", "symbol": "message_created_frame"}]},
         {"level": "web", "edge": "w_cons_runner", "title": "Queued for the runner",
          "body": "AI room and @kazi: the consumer saves a queued Turn linked to the message, submits the key to the runner and returns. A second message queues behind it.",
          "refs": [{"file": "Backend/chatbot/turn_runner.py", "symbol": "enqueue_turn"}]},
@@ -399,7 +399,7 @@ window.KAZI_ARCH = {
          "body": "turn.started, parts (part.started, text.delta, part.ended), notice, turn.paused and the terminal frames are rendered by the v2 adapter; progress and tool facts pass through in their v1 shape until 2b wraps them.",
          "refs": [{"file": "Backend/chatbot/stream_protocol.py", "symbol": "V2Adapter"}]},
         {"level": "web", "edge": "w_stream_chan", "title": "One group message, two renders",
-         "body": "The sink puts the v1 frame and the v2 frames in the same group message (v2 rides under v2). Each socket reads only its own negotiated protocol, so a mixed room costs one broadcast per event. A writer outside the run ends a turn through stream_v2 after its own CAS wins.",
+         "body": "The sink puts the v1 frame and the v2 frames in the same group message (v2 rides under v2). Each socket reads only its own negotiated protocol, so a mixed room costs one broadcast per event. A writer outside the run ends a turn through stream_v2 after its own CAS wins. An out-of-turn Kazi message (reminder, nudge, admin ack, notice) uses the same shape through broadcast_kazi_message: v1's ai_message_saved plus a v2 message.created render, sent by the bounded send_group_sync. A turn's own saved reply is never a message.created.",
          "payload": {"type": "ai_stream_chunk", "chunk": "17 x 23 = 391.", "v2": [{"v": 2, "type": "text.delta", "turn_id": "<id>", "seq": 2, "part_id": "p0", "text": "17 x 23 = 391."}], "v2_pass": false},
          "refs": [{"file": "Backend/chatbot/stream_protocol.py", "symbol": "GroupStreamTransport"}, {"file": "Backend/orchestration/turns.py", "symbol": "reap_turn"}]},
         {"level": "host", "edge": "h_browser_web", "reverse": true, "title": "Rendered by the v2 client",
@@ -518,8 +518,8 @@ window.KAZI_ARCH = {
          "body": "Beat also fires check_due_reminders every REMINDER_SWEEP_SECONDS (3600) for anything missed.",
          "refs": [{"file": "Backend/chatbot/tasks.py", "symbol": "check_due_reminders"}]},
         {"level": "host", "edge": "h_browser_web", "reverse": true, "title": "In the room",
-         "body": "The worker writes the reminder through the one Kazi-message door with origin reminder, then pushes ai_message_saved; the model later sees it as a harness note, not its own speech. In the dev in-memory mode nothing runs later, so a future reminder is never delivered (T-F5).",
-         "refs": [{"file": "Backend/chatbot/kazi_messages.py", "symbol": "persist_kazi_message"}]}
+         "body": "The worker writes the reminder through the one Kazi-message door with origin reminder, then pushes it to the room in one group message: v1 sockets get ai_message_saved, v2 sockets get message.created with turn_id null. The model later sees it as a harness note, not its own speech. In the dev in-memory mode nothing runs later, so a future reminder is never delivered (T-F5).",
+         "refs": [{"file": "Backend/chatbot/kazi_messages.py", "symbol": "persist_kazi_message"}, {"file": "Backend/chatbot/kazi_messages.py", "symbol": "broadcast_kazi_message"}]}
       ]
     }
   ]

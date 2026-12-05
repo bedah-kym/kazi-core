@@ -483,10 +483,25 @@ class _TurnSetup:
     request: Any
     content: str
     participants: List[Any]
+    persona: Optional[Dict[str, Any]] = None
+
+
+def _owner_persona(room: Any, user_id: Any) -> Optional[Dict[str, Any]]:
+    """The owner's active room persona as ``turn.started`` names it, or None.
+
+    Read from the room row's own join, so it costs no query. Same rule as
+    ``lookup_room_persona``: active and owned by the turn's owner.
+    """
+    persona = getattr(room, "persona", None)
+    if persona is None or persona.status != "active" or persona.user_id != user_id:
+        return None
+    return {"name": persona.name}
 
 
 def _load_turn_setup(turn: Turn) -> _TurnSetup:
-    room = Chatroom.objects.filter(pk=turn.room_id).first()
+    room = (
+        Chatroom.objects.select_related("persona").filter(pk=turn.room_id).first()
+    )
     if room is None:
         return _TurnSetup(None, None, "", [])
     request = _request_message(turn)
@@ -496,7 +511,8 @@ def _load_turn_setup(turn: Turn) -> _TurnSetup:
     if content == DECRYPT_FAILED:
         return _TurnSetup(room, request, content, [])
     participants = list(room.participants.select_related("User"))
-    return _TurnSetup(room, request, content, participants)
+    persona = _owner_persona(room, turn.user_id)
+    return _TurnSetup(room, request, content, participants, persona)
 
 
 def _active_turn_exists(room_id: Any, user_id: Any) -> bool:
@@ -1290,6 +1306,7 @@ class TurnRunner:
             started=False,
             request_message_id=request.id,
         )
+        sink.set_owner(request.member.User.username, setup.persona)
         box["sink"] = sink
         box["room_id"] = room.id
 

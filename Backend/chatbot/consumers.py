@@ -1860,7 +1860,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             {
                 "type": "stream_v2",
                 "frames": [frame],
-                "skip_channel": self.channel_name,
+                "skip_channel": getattr(self, "channel_name", None),
             },
             kind="message.created",
             room_id=self.room_name,

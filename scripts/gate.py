@@ -21,7 +21,7 @@ and once merged its retirement record may only stay as it is or be removed (the 
 Usage (repo root, project venv, in a checkout with no env file):
     python scripts/gate.py scripts/ledgers/<pr>-<slug>.json [more ledgers ...]
     python scripts/gate.py --touching origin/main    # every ledger whose files this branch changes
-    options: --only ID,ID  --no-mutations  --no-suites  --no-lint  --backend DIR
+    options: --only ID,ID  --no-mutations  --no-suites  --no-lint  --backend DIR  --shard I/N
 
 Tests run with an allowlisted environment (no provider keys, no DATABASE_URL or REDIS_URL). Settings
 load the repo's env file with override=True, so the gate refuses a checkout that has one.
@@ -132,10 +132,25 @@ def first_failure(out):
     return ""
 
 
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__"}
+
+
+def _backups(root):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            if name.endswith(BACKUP_SUFFIX):
+                yield Path(dirpath) / name
+
+
 def restore_leftovers(backend, log=print):
-    """Put back any file a killed gate run left mutated (its pristine copy sits beside it)."""
+    """Put back any file a killed gate run left mutated (its pristine copy sits beside it).
+
+    It looks through the whole checkout, since a mutation may name ``../scripts/...``;
+    ``apply_mutation`` keeps every mutation inside the checkout.
+    """
     restored = []
-    for backup in Path(backend).rglob("*" + BACKUP_SUFFIX):
+    for backup in sorted(_backups(Path(backend).resolve().parent)):
         target = backup.with_name(backup.name[: -len(BACKUP_SUFFIX)])
         target.write_bytes(backup.read_bytes())
         backup.unlink()
@@ -151,6 +166,8 @@ def apply_mutation(backend, mutation):
     is written beside the file first, so a killed run can be undone by ``restore_leftovers``.
     """
     path = Path(backend) / mutation["file"].replace("\\", "/")
+    if not path.resolve().is_relative_to(Path(backend).resolve().parent):
+        raise ValueError(f"{mutation['file']} is outside the checkout")
     try:
         raw = path.read_bytes()
     except OSError as exc:
@@ -371,8 +388,30 @@ def log_retired(ledgers, only, log):
         log(f"[retired] {entry['id']} (PR {entry['retired']['pr']}): {entry['retired']['ok']}")
 
 
-def gate(ledgers, backend, *, mutations=True, suites=True, only=None, runner=run_tests, log=print):
-    """Run the gate; return the list of failures (empty means PASS)."""
+def shard_entries(entries, shard):
+    """Shard ``(i, n)`` takes every n-th entry from the i-th (1-based), so n shards check each once."""
+    if shard is None:
+        return entries
+    i, n = shard
+    return entries[i - 1::n]
+
+
+def parse_shard(value):
+    try:
+        i, n = (int(part) for part in value.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"--shard takes I/N, such as 2/4: {value!r}") from None
+    if not 1 <= i <= n:
+        raise argparse.ArgumentTypeError(f"--shard needs 1 <= I <= N: {value!r}")
+    return i, n
+
+
+def gate(ledgers, backend, *, mutations=True, suites=True, only=None, shard=None, runner=run_tests, log=print):
+    """Run the gate; return the list of failures (empty means PASS).
+
+    With ``shard=(i, n)`` only that share of the mutations runs; shard 1 also runs the ledger tests
+    and suites. A run passes only when every one of the n shards passes.
+    """
     if env_file_present(backend):
         log("[env] REFUSED: this checkout has an env file that settings load with override=True;"
             " run the gate in a worktree without one")
@@ -387,16 +426,21 @@ def gate(ledgers, backend, *, mutations=True, suites=True, only=None, runner=run
     if not entries:
         log("[ledger] every selected entry is retired: no ledger test or mutation to run")
         mutations = False
+    first = shard is None or shard[0] == 1
     failures = []
-    failures += run_ledger_tests(backend, entries, runner, log)
+    if first:
+        failures += run_ledger_tests(backend, entries, runner, log)
     if mutations:
-        for entry in entries:
+        mine = shard_entries(entries, shard)
+        if shard is not None:
+            log(f"[shard] {shard[0]}/{shard[1]}: {len(mine)} of {len(entries)} mutations")
+        for entry in mine:
             reason = check_mutation(backend, entry, runner)
             log(f"[mutation] {entry['id']}: {'CAUGHT' if reason is None else reason.upper()}")
             if reason is not None:
                 failures.append(f"{entry['id']} {reason}")
     suite_labels = sorted({s for ledger in ledgers for s in ledger.get("suites", [])})
-    if suites and suite_labels:
+    if suites and suite_labels and first:
         kind, tail, out = runner(backend, suite_labels, ("--parallel", "2"))
         log(f"[suites] {kind.upper()} | {tail}")
         if kind != "pass":
@@ -437,32 +481,35 @@ def main(argv=None):
     parser.add_argument("--no-mutations", action="store_true")
     parser.add_argument("--no-suites", action="store_true")
     parser.add_argument("--no-lint", action="store_true")
+    parser.add_argument("--shard", type=parse_shard, metavar="I/N",
+                        help="run only this share of the mutations (CI runs N shards side by side)")
     args = parser.parse_args(argv)
+    scope = f" (shard {args.shard[0]}/{args.shard[1]} only: not a full run)" if args.shard else ""
 
     paths = [Path(p) for p in args.ledgers]
     if args.touching:
         frozen = frozen_failures(base_ledgers(args.touching))
         if frozen:
-            print("GATE: FAIL -> " + ", ".join(frozen))
+            print("GATE: FAIL -> " + ", ".join(frozen) + scope)
             return 1
         for path in touching_ledgers(args.touching):
             if path.resolve() not in {p.resolve() for p in paths}:
                 paths.append(path)
         if not paths:
-            print("GATE: PASS -> no ledger covers the files this branch changes")
+            print(f"GATE: PASS -> no ledger covers the files this branch changes{scope}")
             return 0
     if not paths:
-        print("GATE: FAIL -> no ledger given")
+        print(f"GATE: FAIL -> no ledger given{scope}")
         return 1
     print("ledgers:", ", ".join(str(p) for p in paths))
     only = set(args.only.split(",")) if args.only else None
     failures = gate(
         load_ledgers(paths), args.backend,
-        mutations=not args.no_mutations, suites=not args.no_suites, only=only,
+        mutations=not args.no_mutations, suites=not args.no_suites, only=only, shard=args.shard,
     )
     if not args.no_lint and "env file present" not in failures:
         failures += lint(Path(args.backend).resolve().parent)
-    print("GATE:", "PASS" if not failures else "FAIL -> " + ", ".join(failures))
+    print(f"GATE: {'PASS' if not failures else 'FAIL -> ' + ', '.join(failures)}{scope}")
     return 1 if failures else 0
 
 

@@ -271,6 +271,24 @@ class GateTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("[restore]") for line in logs))
         self.assert_pristine()
 
+    def test_a_script_left_mutated_outside_backend_is_restored_first(self):
+        # Ledgers mutate ../scripts files too; a killed run must not leave one mutated.
+        scripts = self.backend.parent / "scripts"
+        scripts.mkdir()
+        tool = scripts / "tool.py"
+        tool.write_text("mutated\n")
+        (scripts / ("tool.py" + G.BACKUP_SUFFIX)).write_text("pristine\n")
+        failures, logs = self._gate([_entry()], self.real_runner)
+        self.assertEqual(failures, [])
+        self.assertEqual(tool.read_text(), "pristine\n")
+        self.assertEqual(list(self.backend.parent.rglob("*" + G.BACKUP_SUFFIX)), [])
+        self.assertIn(f"[restore] {tool} was left mutated by an interrupted gate run; restored", logs)
+
+    def test_a_mutation_outside_the_checkout_is_refused(self):
+        failures, _ = self._gate([_entry(file="../../outside.py")], self.real_runner)
+        self.assertEqual(failures, ["L1 broken anchor: ../../outside.py is outside the checkout"])
+        self.assertEqual(self.calls, [["pkg.tests.T.test_bound"]])
+
     def test_each_mutation_runs_only_its_own_test(self):
         self._gate([_entry(), _entry(id_="L2", test="pkg.tests.T.test_other")], self.real_runner)
         self.assertEqual(self.calls[1:], [["pkg.tests.T.test_bound"], ["pkg.tests.T.test_other"]])
@@ -363,6 +381,114 @@ class GateTests(unittest.TestCase):
 
     def test_main_without_any_ledger_fails(self):
         self.assertEqual(G.main(["--no-lint"]), 1)
+
+    # --- shards: CI checks the mutations in N jobs side by side --------------------------------
+
+    def _mutated_runs(self):
+        """The test label of every run made while the guarded line was mutated."""
+        mutated = []
+
+        def runner(backend, labels, extra=()):
+            intact = b"timeout=5" in self.target.read_bytes()
+            self.calls.append((list(labels), intact, tuple(extra)))
+            if not intact:
+                mutated.extend(labels)
+            return ("pass", "Ran 1 test", "") if intact else ("fail", "FAILED", "AssertionError")
+        return runner, mutated
+
+    def test_the_shards_check_every_mutation_exactly_once_between_them(self):
+        entries = [_entry(id_=f"L{k}", test=f"pkg.tests.T.test_{k}") for k in range(1, 6)]
+        per_shard = []
+        for i in (1, 2, 3):
+            runner, mutated = self._mutated_runs()
+            failures, logs = self._gate(entries, runner, shard=(i, 3))
+            self.assertEqual(failures, [])
+            per_shard.append(mutated)
+        self.assertEqual(per_shard, [
+            ["pkg.tests.T.test_1", "pkg.tests.T.test_4"],
+            ["pkg.tests.T.test_2", "pkg.tests.T.test_5"],
+            ["pkg.tests.T.test_3"],
+        ])
+        self.assertIn("[shard] 3/3: 1 of 5 mutations", logs)
+        self.assert_pristine()
+
+    def test_only_the_first_shard_runs_the_ledger_tests_and_suites(self):
+        entries = [_entry(id_="L1", test="pkg.tests.T.test_1"), _entry(id_="L2", test="pkg.tests.T.test_2")]
+        ledgers = [{"entries": entries, "suites": ["pkg.tests"]}]
+        runs = {}
+        for i in (1, 2):
+            self.calls = []
+            runner, _ = self._mutated_runs()
+            failures = G.gate(ledgers, str(self.backend), shard=(i, 2), runner=runner, log=lambda line: None)
+            self.assertEqual(failures, [])
+            runs[i] = [(labels, extra) for labels, intact, extra in self.calls if intact]
+        self.assertEqual(runs[1], [
+            (["pkg.tests.T.test_1", "pkg.tests.T.test_2"], ()),
+            (["pkg.tests"], ("--parallel", "2")),
+        ])
+        self.assertEqual(runs[2], [])
+
+    def test_a_shard_left_with_no_mutation_passes_and_says_so(self):
+        runner, mutated = self._mutated_runs()
+        failures, logs = self._gate([_entry()], runner, shard=(2, 2))
+        self.assertEqual((failures, mutated), ([], []))
+        self.assertIn("[shard] 2/2: 0 of 1 mutations", logs)
+
+    def test_a_surviving_mutation_fails_only_the_shard_that_checks_it(self):
+        entries = [_entry(id_="L1"), _entry(id_="L2")]
+        self.assertEqual(self._gate(entries, self.blind_runner, shard=(1, 2))[0], ["L1 survived"])
+        self.assertEqual(self._gate(entries, self.blind_runner, shard=(2, 2))[0], ["L2 survived"])
+
+    def test_a_malformed_shard_is_refused(self):
+        for value in ("0/4", "5/4", "2", "a/b", "1/0", "-1/4"):
+            with self.subTest(value=value), patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as raised:
+                    G.main(["--shard", value, "--no-lint"])
+                self.assertEqual(raised.exception.code, 2)
+        self.assertEqual(G.parse_shard("2/4"), (2, 4))
+
+    def test_main_passes_the_shard_to_the_gate(self):
+        ledger = self.backend.parent / "l.json"
+        ledger.write_text(json.dumps({"entries": [_entry()]}), encoding="utf-8")
+        with patch.object(G, "gate", return_value=[]) as gate:
+            self.assertEqual(G.main([str(ledger), "--shard", "3/4", "--no-lint"]), 0)
+        self.assertEqual(gate.call_args.kwargs["shard"], (3, 4))
+
+    def test_a_sharded_result_line_says_it_is_not_a_full_run(self):
+        # Gate output is pasted as round evidence: a partial run must not read like a full one.
+        ledger = self.backend.parent / "l.json"
+        ledger.write_text(json.dumps({"entries": [_entry()]}), encoding="utf-8")
+        lines = {}
+        for args in ([], ["--shard", "2/4"]):
+            printed = []
+
+            def capture(*parts, **_):
+                printed.append(" ".join(str(part) for part in parts))
+            with patch.object(G, "gate", return_value=[]), patch("builtins.print", capture):
+                self.assertEqual(G.main([str(ledger), "--no-lint", *args]), 0)
+            lines[bool(args)] = [line for line in printed if str(line).startswith("GATE:")]
+        self.assertEqual(lines[False], ["GATE: PASS"])
+        self.assertEqual(lines[True], ["GATE: PASS (shard 2/4 only: not a full run)"])
+
+    def test_an_early_result_line_of_a_sharded_run_names_its_shard_too(self):
+        empty = Path(tempfile.mkdtemp(prefix="gate-empty-"))
+        self.addCleanup(shutil.rmtree, empty, True)
+        printed = []
+
+        def capture(*parts, **_):
+            printed.append(" ".join(str(part) for part in parts))
+        with (
+            patch.object(G, "touching_ledgers", return_value=[]),
+            patch.object(G, "base_ledgers", return_value={}),
+            patch.object(G, "LEDGER_DIR", empty),
+            patch("builtins.print", capture),
+        ):
+            self.assertEqual(G.main(["--touching", "origin/main", "--shard", "2/4", "--no-lint"]), 0)
+            self.assertEqual(G.main(["--shard", "2/4", "--no-lint"]), 1)
+        self.assertEqual(printed, [
+            "GATE: PASS -> no ledger covers the files this branch changes (shard 2/4 only: not a full run)",
+            "GATE: FAIL -> no ledger given (shard 2/4 only: not a full run)",
+        ])
 
     # --- retired entries: a behaviour removed on purpose, with the maintainer's OK ---------------
 

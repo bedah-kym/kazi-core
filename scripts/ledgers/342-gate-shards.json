@@ -1,0 +1,97 @@
+{
+  "pr": 342,
+  "branch": "feat/gate-shards",
+  "suites": [
+    "tests.test_gate_script"
+  ],
+  "entries": [
+    {
+      "id": "S01",
+      "since": "r1",
+      "rule": "N shards check every mutation exactly once between them: shard I takes every N-th entry from the I-th.",
+      "test": "tests.test_gate_script.GateTests.test_the_shards_check_every_mutation_exactly_once_between_them",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "return entries[i - 1::n]",
+        "new": "return entries[i - 1:]"
+      }
+    },
+    {
+      "id": "S02",
+      "since": "r1",
+      "rule": "Only shard 1 runs the ledger tests and the suites; the other shards run only their mutations.",
+      "test": "tests.test_gate_script.GateTests.test_only_the_first_shard_runs_the_ledger_tests_and_suites",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "first = shard is None or shard[0] == 1",
+        "new": "first = True"
+      }
+    },
+    {
+      "id": "S03",
+      "since": "r1",
+      "rule": "A malformed --shard (not I/N with 1 <= I <= N) is refused with exit code 2.",
+      "test": "tests.test_gate_script.GateTests.test_a_malformed_shard_is_refused",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if not 1 <= i <= n:",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "S04",
+      "since": "r1",
+      "rule": "gate.py main passes --shard through to the gate.",
+      "test": "tests.test_gate_script.GateTests.test_main_passes_the_shard_to_the_gate",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "only=only, shard=args.shard,",
+        "new": "only=only, shard=None,"
+      }
+    },
+    {
+      "id": "S05",
+      "since": "r1",
+      "rule": "A sharded gate run ends with a result line that says it is one shard, not a full run.",
+      "test": "tests.test_gate_script.GateTests.test_a_sharded_result_line_says_it_is_not_a_full_run",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "only: not a full run)\" if args.shard else \"\"",
+        "new": "only: not a full run)\" if False else \"\""
+      }
+    },
+    {
+      "id": "S06",
+      "since": "r2",
+      "rule": "A killed gate run is restored anywhere in the checkout, including ../scripts files, before anything runs.",
+      "test": "tests.test_gate_script.GateTests.test_a_script_left_mutated_outside_backend_is_restored_first",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "for backup in sorted(_backups(Path(backend).resolve().parent)):",
+        "new": "for backup in sorted(_backups(Path(backend))):"
+      }
+    },
+    {
+      "id": "S07",
+      "since": "r2",
+      "rule": "A mutation whose file lies outside the checkout is refused as a broken anchor and never applied.",
+      "test": "tests.test_gate_script.GateTests.test_a_mutation_outside_the_checkout_is_refused",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if not path.resolve().is_relative_to(Path(backend).resolve().parent):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "S08",
+      "since": "r2",
+      "rule": "Every result line of a sharded run names its shard, the early ones included (no covering ledger, no ledger given, frozen ledger).",
+      "test": "tests.test_gate_script.GateTests.test_an_early_result_line_of_a_sharded_run_names_its_shard_too",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "no ledger covers the files this branch changes{scope}",
+        "new": "no ledger covers the files this branch changes"
+      }
+    }
+  ]
+}

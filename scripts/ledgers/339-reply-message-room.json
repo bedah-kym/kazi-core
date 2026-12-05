@@ -1,0 +1,20 @@
+{
+  "pr": 339,
+  "branch": "fix/reply-message-room",
+  "suites": [
+    "chatbot.test_reply_message_room"
+  ],
+  "entries": [
+    {
+      "id": "R01",
+      "since": "r1",
+      "rule": "The reply endpoint looks up the message only in the room named in its URL: a message from another room is a 404 that carries nothing from that message.",
+      "test": "chatbot.test_reply_message_room.ReplyMessageRoomTests",
+      "mutation": {
+        "file": "chatbot/message_actions.py",
+        "old": "            .filter(id=message_id, chatroom__id=room_id)",
+        "new": "            .filter(id=message_id)"
+      }
+    }
+  ]
+}

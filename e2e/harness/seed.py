@@ -1,8 +1,9 @@
-# Seed for the F-01 visual and metric harness. Run through Django against a
-# throwaway database only:
-#   python Backend/manage.py shell < e2e/harness/seed.py
-# Writes the demo session cookie and room ids to $HARNESS_SEED_OUT
-# (default: e2e/harness/out/seed.json). Idempotent: a rerun reuses the rows.
+# Seed for the F-01 visual and metric harness. Run it through run.sh, which
+# creates a throwaway SQLite DB in a temp dir and sets HARNESS_DB_DIR to it.
+# The seed refuses any other database: settings load the repo's env file with
+# override=True, so an exported DATABASE_URL alone proves nothing.
+# Writes the demo session cookie and room ids to $HARNESS_DB_DIR/seed.json.
+# Idempotent: a rerun reuses the rows.
 import json
 import os
 from datetime import timedelta
@@ -17,8 +18,18 @@ from chatbot.kazi_messages import ORIGIN_TURN, encrypt_content_for_room, get_kaz
 from chatbot.models import Chatroom, Member, Message
 from users.models import PlatformInvite, Workspace
 
-if not settings.DEBUG:
-    raise SystemExit("seed.py refuses to run with DEBUG off: use a throwaway database")
+_db_dir = os.environ.get("HARNESS_DB_DIR", "")
+_db = settings.DATABASES["default"]
+if not (
+    settings.DEBUG
+    and _db_dir
+    and _db["ENGINE"] == "django.db.backends.sqlite3"
+    and Path(str(_db["NAME"])).resolve().parent == Path(_db_dir).resolve()
+):
+    raise SystemExit(
+        f"seed.py refuses to run: the database must be the harness's throwaway SQLite file in "
+        f"HARNESS_DB_DIR ({_db_dir or 'unset'}), got {_db['ENGINE']} {_db['NAME']}. Use e2e/harness/run.sh."
+    )
 
 User = get_user_model()
 PASSWORD = "harness-pass-not-secret"  # nosec B105 - throwaway demo account on a throwaway DB
@@ -105,7 +116,6 @@ out = {
     "team_room": team_room.id,
     "invite_token": invite.token,
 }
-out_path = Path(os.environ.get("HARNESS_SEED_OUT") or Path(settings.BASE_DIR).parent / "e2e" / "harness" / "out" / "seed.json")
-out_path.parent.mkdir(parents=True, exist_ok=True)
+out_path = Path(_db_dir) / "seed.json"
 out_path.write_text(json.dumps(out, indent=2))
 print(f"harness seed written to {out_path}: ai_room={ai_room.id} team_room={team_room.id}")

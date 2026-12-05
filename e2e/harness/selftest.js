@@ -41,19 +41,19 @@ async function main() {
         const defectsWide = await metricsFor(browser, 'defects.html', 1440);
 
         await check('overflowRight counts the boxes that stick out past 390, not their passengers', () => {
-            assert.deepStrictEqual(ids(defects.overflowRight), ['deeper', 'nested-wide', 'wide', 'wide-box']);
+            assert.deepStrictEqual(ids(defects.overflowRight), ['clipped', 'deeper', 'fixed-child', 'fixed-pop', 'flex-spacer', 'nested-wide', 'pushed', 'wide', 'wide-box']);
         });
         await check('overflowRight is empty at 1440, where the table fits', () => {
             assert.deepStrictEqual(ids(defectsWide.overflowRight), []);
         });
-        await check('smallTapTargets counts the two visible 30 px controls only', () => {
+        await check('smallTapTargets counts the two 30 px controls, not hidden fields or inline links', () => {
             assert.deepStrictEqual(ids(defects.smallTapTargets), ['tiny1', 'tiny2']);
         });
         await check('smallInputs counts the 14 px text input and select, not the checkbox', () => {
             assert.deepStrictEqual(ids(defects.smallInputs), ['small-in', 'small-sel']);
         });
-        await check('smallText counts the one 10 px paragraph', () => {
-            assert.deepStrictEqual(ids(defects.smallText), ['fine']);
+        await check('smallText counts the 10 px paragraph and the aria-hidden 9 px badge', () => {
+            assert.deepStrictEqual(ids(defects.smallText), ['badge', 'fine']);
         });
         await check('clean page has zero on every metric', () => {
             assert.deepStrictEqual(

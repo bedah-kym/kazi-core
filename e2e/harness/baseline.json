@@ -40,61 +40,61 @@
     },
     "chat-ai": {
       "390": {
-        "overflowRight": 0,
+        "overflowRight": 3,
         "smallTapTargets": 42,
         "smallInputs": 6,
-        "smallText": 12,
+        "smallText": 17,
         "externalRequests": 15
       },
       "820": {
         "overflowRight": 0,
-        "smallTapTargets": 52,
+        "smallTapTargets": 57,
         "smallInputs": 6,
-        "smallText": 10,
+        "smallText": 15,
         "externalRequests": 15
       },
       "1280": {
         "overflowRight": 0,
-        "smallTapTargets": 52,
+        "smallTapTargets": 57,
         "smallInputs": 6,
-        "smallText": 10,
+        "smallText": 15,
         "externalRequests": 15
       },
       "1440": {
         "overflowRight": 0,
-        "smallTapTargets": 52,
+        "smallTapTargets": 57,
         "smallInputs": 6,
-        "smallText": 10,
+        "smallText": 15,
         "externalRequests": 15
       }
     },
     "chat-team": {
       "390": {
-        "overflowRight": 0,
-        "smallTapTargets": 43,
-        "smallInputs": 6,
-        "smallText": 6,
+        "overflowRight": 2,
+        "smallTapTargets": 44,
+        "smallInputs": 7,
+        "smallText": 11,
         "externalRequests": 15
       },
       "820": {
         "overflowRight": 0,
-        "smallTapTargets": 50,
-        "smallInputs": 6,
-        "smallText": 8,
+        "smallTapTargets": 58,
+        "smallInputs": 7,
+        "smallText": 13,
         "externalRequests": 15
       },
       "1280": {
         "overflowRight": 0,
-        "smallTapTargets": 50,
-        "smallInputs": 6,
-        "smallText": 8,
+        "smallTapTargets": 58,
+        "smallInputs": 7,
+        "smallText": 13,
         "externalRequests": 15
       },
       "1440": {
         "overflowRight": 0,
-        "smallTapTargets": 50,
-        "smallInputs": 6,
-        "smallText": 8,
+        "smallTapTargets": 58,
+        "smallInputs": 7,
+        "smallText": 13,
         "externalRequests": 15
       }
     },
@@ -431,28 +431,28 @@
     "login": {
       "390": {
         "overflowRight": 0,
-        "smallTapTargets": 6,
+        "smallTapTargets": 4,
         "smallInputs": 2,
         "smallText": 0,
         "externalRequests": 2
       },
       "820": {
         "overflowRight": 0,
-        "smallTapTargets": 6,
+        "smallTapTargets": 4,
         "smallInputs": 2,
         "smallText": 0,
         "externalRequests": 2
       },
       "1280": {
         "overflowRight": 0,
-        "smallTapTargets": 6,
+        "smallTapTargets": 4,
         "smallInputs": 2,
         "smallText": 0,
         "externalRequests": 2
       },
       "1440": {
         "overflowRight": 0,
-        "smallTapTargets": 6,
+        "smallTapTargets": 4,
         "smallInputs": 2,
         "smallText": 0,
         "externalRequests": 2
@@ -461,28 +461,28 @@
     "register": {
       "390": {
         "overflowRight": 0,
-        "smallTapTargets": 8,
+        "smallTapTargets": 6,
         "smallInputs": 5,
         "smallText": 0,
         "externalRequests": 2
       },
       "820": {
         "overflowRight": 0,
-        "smallTapTargets": 8,
+        "smallTapTargets": 6,
         "smallInputs": 5,
         "smallText": 0,
         "externalRequests": 2
       },
       "1280": {
         "overflowRight": 0,
-        "smallTapTargets": 8,
+        "smallTapTargets": 6,
         "smallInputs": 5,
         "smallText": 0,
         "externalRequests": 2
       },
       "1440": {
         "overflowRight": 0,
-        "smallTapTargets": 8,
+        "smallTapTargets": 6,
         "smallInputs": 5,
         "smallText": 0,
         "externalRequests": 2

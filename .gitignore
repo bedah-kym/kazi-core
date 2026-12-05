@@ -155,6 +155,7 @@ mathia/
 e2e/*
 !e2e/harness/
 e2e/harness/out/
+e2e/harness/node_modules/
 Backend/celerybeat-schedule
 Backend/telemetry/*.jsonl
 /tests/

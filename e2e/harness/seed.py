@@ -109,7 +109,6 @@ client.force_login(demo)
 out = {
     "username": demo.username,
     "email": demo.email,
-    "password": PASSWORD,
     "session_cookie": settings.SESSION_COOKIE_NAME,
     "session_key": client.cookies[settings.SESSION_COOKIE_NAME].value,
     "ai_room": ai_room.id,

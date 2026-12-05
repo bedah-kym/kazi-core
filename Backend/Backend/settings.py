@@ -1095,7 +1095,8 @@ JAZZMIN_UI_TWEAKS = {
 
 TEST_RUNNER = 'tests.runner.KaziDiscoverRunner'
 
-if 'test' in sys.argv:
+# The subcommand, not any argument: `createsuperuser --username test` must get none of this.
+if sys.argv[1:2] == ['test']:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -1103,6 +1104,8 @@ if 'test' in sys.argv:
         }
     }
     SILENCED_SYSTEM_CHECKS = ['django_ratelimit.E003']
+    # Test runs create users by the thousand; the production hasher's work factor costs ~0.5 s each.
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
     # Test runs never reach a broker and never run a task body inline, whatever
     # the environment says. Celery reads CELERY_BROKER_URL from the environment
     # and from celery.py ahead of this file, so the write URL is pinned as well.

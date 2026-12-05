@@ -5,7 +5,7 @@ import time
 import traceback
 import unittest
 
-from django.test.runner import DiscoverRunner
+from django.test.runner import DiscoverRunner, ParallelTestSuite, _init_worker
 
 DEFAULT_TEST_LABELS = (
     'orchestration',
@@ -196,12 +196,156 @@ def _tracking_result_class(base, tracker):
     return WorkerConnectionCheckingResult
 
 
+# SQLite caps a compound SELECT at 500 terms by default.
+_EXISTS_CHUNK = 100
+
+
+class FastFlush:
+    """A TransactionTestCase teardown that leaves every table as Django's flush does, faster.
+
+    Django's flush truncates every table and re-runs post_migrate (content types, permissions,
+    the default site) after each TransactionTestCase test; on Postgres that is most of the suite's
+    time. The first teardown per database runs the real flush and records what it leaves: the
+    baseline. Later teardowns delete rows only from the non-baseline tables a test filled, in one
+    transaction. Anything else runs the real flush: no baseline yet, a baseline table that changed,
+    a different set of installed apps, a delete that fails, ``available_apps`` or ``serialized_rollback``.
+    """
+
+    def __init__(self):
+        self._baseline = {}
+        self._apps = {}
+        self._original = None
+
+    def install(self):
+        from django.test import TransactionTestCase
+
+        self._original = TransactionTestCase._fixture_teardown
+        fast = self
+
+        def _fixture_teardown(test):
+            if test.available_apps is not None or test.serialized_rollback:
+                return fast._original(test)
+            aliases = list(test._databases_names(include_mirrors=False))
+            if all(fast.flush(alias) for alias in aliases):
+                _clear_post_migrate_caches()
+                return None
+            fast._original(test)
+            for alias in aliases:
+                fast.snapshot(alias)
+            return None
+
+        _fixture_teardown.installed_by_fast_flush = True
+        TransactionTestCase._fixture_teardown = _fixture_teardown
+
+    def uninstall(self):
+        from django.test import TransactionTestCase
+
+        if self._original is not None:
+            TransactionTestCase._fixture_teardown = self._original
+            self._original = None
+        self._baseline.clear()
+        self._apps.clear()
+
+    def snapshot(self, alias):
+        """Record what the real flush left in ``alias``."""
+        from django.db import DatabaseError, connections
+
+        connection = connections[alias]
+        try:
+            self._apps[alias] = _installed_apps()
+            self._baseline[alias] = {table: _rows(connection, table) for table in _filled(connection)}
+        except DatabaseError:
+            self._baseline.pop(alias, None)
+            self._apps.pop(alias, None)
+
+    def flush(self, alias):
+        """Empty the tables a test filled; return False when only the real flush will do."""
+        from django.db import DatabaseError, connections, transaction
+
+        baseline = self._baseline.get(alias)
+        if baseline is None:
+            return False
+        # Post_migrate seeds the baseline tables for the installed apps only. Snapshot records
+        # the apps with every baseline; the guard above is what catches a missing baseline.
+        installed = _installed_apps()
+        if self._apps.get(alias, installed) != installed:
+            return False
+        connection = connections[alias]
+        try:
+            filled = _filled(connection)
+            if any(_rows(connection, table) != rows for table, rows in baseline.items()):
+                return False
+            with transaction.atomic(using=alias), connection.cursor() as cursor:
+                for table in sorted(filled):
+                    if table not in baseline:
+                        # Django names its FKs DEFERRABLE INITIALLY DEFERRED, so the order is free.
+                        cursor.execute(
+                            'DELETE FROM ' + connection.ops.quote_name(table)  # nosec B608 - table from Django introspection
+                        )
+        except DatabaseError:
+            return False
+        return True
+
+
+def _clear_post_migrate_caches():
+    # The real flush re-creates content types and the default site through post_migrate,
+    # which clears both caches; a test may have left an unsaved change in either.
+    from django.contrib.contenttypes.models import ContentType
+    from django.contrib.sites.models import Site
+
+    ContentType.objects.clear_cache()
+    Site.objects.clear_cache()
+
+
+def _installed_apps():
+    from django.apps import apps
+
+    return tuple(config.name for config in apps.get_app_configs())
+
+
+def _filled(connection):
+    """Every Django table in ``connection`` that holds at least one row."""
+    tables = sorted(connection.introspection.django_table_names(only_existing=True, include_views=False))
+    filled = []
+    with connection.cursor() as cursor:
+        for start in range(0, len(tables), _EXISTS_CHUNK):
+            chunk = tables[start:start + _EXISTS_CHUNK]
+            sql = ' UNION ALL '.join(
+                f'SELECT {start + i} WHERE EXISTS (SELECT 1 FROM {connection.ops.quote_name(table)})'  # nosec B608 - Django tables
+                for i, table in enumerate(chunk)
+            )
+            cursor.execute(sql)
+            filled.extend(tables[row[0]] for row in cursor.fetchall())
+    return set(filled)
+
+
+def _rows(connection, table):
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT * FROM ' + connection.ops.quote_name(table))  # nosec B608 - table from Django introspection
+        return sorted(cursor.fetchall(), key=repr)
+
+
+def _init_worker_with_fast_flush(*args, **kwargs):
+    """A parallel worker's setup: a spawned worker gets none of the runner's patches, a forked one has them."""
+    from django.test import TransactionTestCase
+
+    _init_worker(*args, **kwargs)
+    if not getattr(TransactionTestCase._fixture_teardown, 'installed_by_fast_flush', False):
+        FastFlush().install()
+
+
+class _FastFlushParallelTestSuite(ParallelTestSuite):
+    init_worker = _init_worker_with_fast_flush
+
+
 class KaziDiscoverRunner(DiscoverRunner):
     default_test_labels = DEFAULT_TEST_LABELS
+    parallel_test_suite = _FastFlushParallelTestSuite
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.connection_tracker = WorkerConnectionTracker()
+        self.fast_flush = FastFlush()
 
     def run_tests(self, test_labels=None, extra_tests=None, **kwargs):
         return super().run_tests(
@@ -217,8 +361,10 @@ class KaziDiscoverRunner(DiscoverRunner):
     def setup_test_environment(self, **kwargs):
         super().setup_test_environment(**kwargs)
         self.connection_tracker.install()
+        self.fast_flush.install()
 
     def teardown_test_environment(self, **kwargs):
+        self.fast_flush.uninstall()
         self.connection_tracker.uninstall()
         super().teardown_test_environment(**kwargs)
 

@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; font: 16px/1.4 sans-serif; }
+  .wide-table { width: 600px; border-collapse: collapse; }
+  .wide-table td { width: 150px; }
+  .tiny-btn { width: 30px; height: 30px; font-size: 16px; }
+  .scroller { overflow-x: auto; width: 300px; }
+  .scroller-inner { width: 900px; }
+  .narrow { width: 300px; }
+  .nested-wide { width: 500px; }
+  .wide-box { width: 450px; }
+  .deeper { width: 600px; }
+  .sliver { position: fixed; top: 200px; left: calc(100% - 1px); width: 300px; height: 40px; }
+  .drawer { position: fixed; top: 0; left: 100%; width: 280px; height: 100px; }
+  .small-input { font-size: 14px; width: 200px; height: 48px; }
+  .fine-print { font-size: 10px; }
+  .big-btn { width: 48px; height: 48px; font-size: 16px; }
+  .ok-input { font-size: 16px; width: 200px; height: 48px; }
+</style>
+</head>
+<body>
+  <!-- overflowRight = 10 at 390 (4 here, 6 below). The table is cut off; its cells only ride along with it, so
+       they are not counted again. A box that sticks out of its parent is counted, whether that
+       parent fits (nested-wide) or is itself cut off (deeper inside wide-box). -->
+  <table class="wide-table" id="wide"><tr><td>a</td><td>b</td><td>c</td><td>d</td></tr></table>
+  <div class="narrow"><div class="nested-wide" id="nested-wide">sticks out of its parent</div></div>
+  <div class="wide-box" id="wide-box"><div class="deeper" id="deeper">wider than its wide parent</div></div>
+
+  <!-- Counted: a wrapper that hides overflow does not save its content; it is lost. -->
+  <div style="overflow-x: hidden"><div id="clipped" style="width: 600px">clipped and lost</div></div>
+  <!-- Counted: an outer scroller does not rescue content an inner box clips away. -->
+  <div style="overflow-x: auto"><div style="overflow-x: hidden"><div id="clipped-in-scroller" style="width: 600px">clipped inside a scroller</div></div></div>
+  <!-- Counted: a fixed box escapes its scrolling ancestor, so the ancestor does not contain it. -->
+  <div style="overflow-x: auto; width: 300px"><div id="fixed-pop" style="position: fixed; top: 300px; left: 300px; width: 200px">popover<div id="fixed-child" style="width: 300px">wider than the popover</div></div></div>
+  <!-- Counted twice: a flex row pushes its button wholly past the edge. The spacer sticks out,
+       and the in-flow button is cut off entirely, which is not the same as an off-canvas panel. -->
+  <div style="display: flex; width: 390px"><div id="flex-spacer" style="flex: 0 0 400px">spacer</div><button id="pushed" style="flex: 0 0 60px; height: 48px; font-size: 16px">go</button></div>
+
+  <!-- Not counted: panels moved wholly off-canvas on purpose, by transform or absolute position. -->
+  <div id="slid" style="transform: translateX(400px); width: 100px">slid away</div>
+  <div style="position: relative"><div id="parked" style="position: absolute; top: 0; left: 400px; width: 100px">parked</div></div>
+
+  <!-- Not counted: a panel parked one pixel inside the edge is off-canvas, not cut off. -->
+  <aside class="sliver">parked panel</aside>
+
+  <!-- Not counted: content inside a horizontal scroll container that itself fits. -->
+  <div class="scroller"><div class="scroller-inner">scrolls inside its own box</div></div>
+
+  <!-- Not counted anywhere: an off-canvas drawer, entirely past the right edge. -->
+  <nav class="drawer"><a href="#x">hidden drawer link</a><small style="font-size: 9px">drawer note</small><input type="text" style="font-size: 12px"></nav>
+
+  <!-- smallTapTargets = 2: a 30 px button and a 30 px role=button div. -->
+  <button class="tiny-btn" id="tiny1">x</button>
+  <div role="button" tabindex="0" class="tiny-btn" id="tiny2">y</div>
+  <!-- Not counted: hidden controls. -->
+  <button class="tiny-btn" style="display:none">hidden</button>
+  <input type="hidden" name="csrf" value="z">
+  <button class="big-btn" id="big">ok</button>
+  <!-- Not counted: a visually hidden (sr-only) field, and a link inline in a sentence. -->
+  <input type="text" id="sr" style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; font-size: 16px">
+  <p>Read the <a href="#terms" id="inline-link">terms</a> before you start.</p>
+  <div inert><button class="tiny-btn" id="inert-btn">z</button></div>
+
+  <!-- smallInputs = 2: a 14 px text input and a 14 px select. Checkbox is not a typing input. -->
+  <input class="small-input" id="small-in" type="text">
+  <select class="small-input" id="small-sel"><option>one</option></select>
+  <input class="ok-input" type="email">
+  <input type="checkbox" style="font-size:10px; width:48px; height:48px">
+
+  <!-- smallText = 2: the 10 px paragraph and the 9 px badge. -->
+  <p class="fine-print" id="fine">terms and conditions</p>
+  <!-- Counted: aria-hidden hides from screen readers, not from eyes. -->
+  <span aria-hidden="true" id="badge" style="font-size: 9px">3</span>
+  <p>Normal size text</p>
+</body>
+</html>

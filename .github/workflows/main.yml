@@ -140,6 +140,19 @@ jobs:
       - name: Django system checks
         run: python Backend/manage.py check
 
+      # The test database dies with the runner, so crash safety buys nothing here. Without this,
+      # each TransactionTestCase (671 tests, 88% of the test step) pays a disk flush for its TRUNCATE.
+      - name: Postgres without crash safety (throwaway CI database)
+        env:
+          PGPASSWORD: kazi_password
+        run: |
+          psql -h localhost -U kazi_user -d kazi_test -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "SELECT pg_reload_conf()"
+          test "$(psql -h localhost -U kazi_user -d kazi_test -tAc 'SHOW fsync')" = off
+
       - name: Run tests with coverage
         run: |
           coverage run --source=Backend --omit='*/migrations/*,*/tests/*,*/test_*.py,*/tests.py' \

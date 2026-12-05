@@ -151,6 +151,11 @@ jobs:
             -c "ALTER SYSTEM SET synchronous_commit = off" \
             -c "ALTER SYSTEM SET full_page_writes = off" \
             -c "SELECT pg_reload_conf()"
+          # The reload is a signal; a connection opened at once can still see the old value.
+          for attempt in $(seq 1 30); do
+            [ "$(psql -h localhost -U kazi_user -d kazi_test -tAc 'SHOW fsync')" = off ] && break
+            sleep 1
+          done
           test "$(psql -h localhost -U kazi_user -d kazi_test -tAc 'SHOW fsync')" = off
 
       - name: Run tests with coverage

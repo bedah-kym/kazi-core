@@ -169,7 +169,13 @@ def reply_to_message(request, room_id, message_id):
             message_content = "Replying to this message"
 
         # Get the message being replied to
-        original_message = get_object_or_404(Message, id=message_id)
+        original_message = (
+            Message.objects.select_related("member__User")
+            .filter(id=message_id, chatroom__id=room_id)
+            .first()
+        )
+        if original_message is None:
+            return Response({"error": "Message not found"}, status=status.HTTP_404_NOT_FOUND)
         member_name = original_message.member.User.username if original_message.member else "Unknown"
 
         # Return the decrypted message content for frontend to include in reply

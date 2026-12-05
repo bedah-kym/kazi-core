@@ -269,6 +269,33 @@ class ProfileRequiredSettingsTests(unittest.TestCase):
         lite = K.required_env_keys(_settings(lite=True, debug=False))
         self.assertEqual(list(lite), ["DJANGO_SECRET_KEY"])
 
+    def test_doctor_names_the_missing_channel_layer_key_when_settings_fail_to_load(self):
+        # Production settings refuse to load without the key, so doctor must read the profile from the env.
+        service = {
+            "DJANGO_SECRET_KEY": "x", "DATABASE_URL": "x", "REDIS_URL": "x",  # nosec B105 - fake values
+            "CELERY_BROKER_URL": "x", "CELERY_RESULT_BACKEND": "x",
+        }
+        checks = K.collect_checks(
+            None, service, {"DJANGO_DEBUG": "False"},
+            connector=lambda host, port: True, binder=lambda host, port: True,
+        )
+        required = [item for item in checks if item.name == "Required settings"][0]
+        self.assertEqual(
+            (required.level, required.message),
+            ("FAIL", "Missing required settings: CHANNEL_LAYER_ENCRYPTION_KEYS."),
+        )
+        for values, expected in (
+            ({"DJANGO_DEBUG": "true"}, "OK"),
+            ({"DJANGO_DEBUG": "false", "KAZI_LITE_PROFILE": "1"}, "OK"),
+        ):
+            with self.subTest(values=values):
+                checks = K.collect_checks(
+                    None, service, values,
+                    connector=lambda host, port: True, binder=lambda host, port: True,
+                )
+                required = [item for item in checks if item.name == "Required settings"][0]
+                self.assertEqual(required.level, expected, required.message)
+
 
 class DoctorTests(unittest.TestCase):
     def test_python_version(self):

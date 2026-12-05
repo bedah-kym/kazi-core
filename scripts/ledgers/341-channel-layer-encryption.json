@@ -102,8 +102,19 @@
       "test": "tests.test_kazi_command.ProfileRequiredSettingsTests.test_a_production_full_stack_needs_the_channel_layer_key_and_debug_does_not",
       "mutation": {
         "file": "../scripts/kazi.py",
-        "old": "    if settings and settings.get(\"profile\", {}).get(\"debug\") is False:",
-        "new": "    if False:"
+        "old": "    if not debug:\n        # Production refuses to boot without it",
+        "new": "    if False:\n        # Production refuses to boot without it"
+      }
+    },
+    {
+      "id": "C10",
+      "since": "r2",
+      "rule": "When settings fail to load, kazi doctor reads DEBUG and the lite profile from the env (.env on top) and names a missing CHANNEL_LAYER_ENCRYPTION_KEYS for production.",
+      "test": "tests.test_kazi_command.ProfileRequiredSettingsTests.test_doctor_names_the_missing_channel_layer_key_when_settings_fail_to_load",
+      "mutation": {
+        "file": "../scripts/kazi.py",
+        "old": "        debug = str(values.get(\"DJANGO_DEBUG\", \"False\")).lower() in (\"1\", \"true\", \"yes\")",
+        "new": "        debug = True"
       }
     }
   ]

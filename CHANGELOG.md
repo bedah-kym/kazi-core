@@ -15,7 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Upgrade step:** a full install with `DEBUG` off refuses to boot without the
   key. Add it to the deploy environment of every process (web, Celery worker
   and beat, Temporal worker) in the same release. `kazi doctor` reports it
-  missing. Generating and rotating keys: `docs/deploy-safely.md`.
+  missing, also when settings fail to load. Generating and rotating keys:
+  `docs/deploy-safely.md`.
+- **Deploy this release as a cutover, not a rolling update:** stop every Django
+  process, wait at least 70 s, then start them all with the key. An old process
+  sends plain messages that an upgraded one cannot read.
 - With `DEBUG` on and no key, the layer runs unencrypted and logs a warning.
   The lite profile is unchanged.
 

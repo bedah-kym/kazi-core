@@ -163,8 +163,8 @@ jobs:
           coverage run --source=Backend --omit='*/migrations/*,*/tests/*,*/test_*.py,*/tests.py' \
             Backend/manage.py test --noinput --verbosity=2 orchestration workflows chatbot travel notifications tests users Api payments
           coverage xml -o coverage.xml
-          # Floor = measured 45% (2026-08) minus margin; ratchet upward as suites mature.
-          coverage report --skip-covered --fail-under=43
+          # Floor = measured 70% (2026-12: 3.11 69.95%, 3.12 70.01%) minus margin; ratchet upward as suites mature.
+          coverage report --skip-covered --fail-under=68
 
       # Only main's numbers go to Codecov (the README badge); hand this lane's report to that job.
       - name: Keep the coverage report for Codecov

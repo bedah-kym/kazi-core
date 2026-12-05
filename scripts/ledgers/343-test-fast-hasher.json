@@ -156,7 +156,7 @@
       "test": "tests.test_fast_flush.FastFlushInstallTests.test_a_fast_teardown_clears_the_content_type_cache_as_the_real_flush_does",
       "mutation": {
         "file": "tests/runner.py",
-        "old": "                _clear_content_type_cache()\n",
+        "old": "                _clear_post_migrate_caches()\n",
         "new": "                pass\n"
       }
     },
@@ -169,6 +169,28 @@
         "file": "tests/runner.py",
         "old": "            fast._original(test)\n            for alias in aliases:\n                fast.snapshot(alias)\n",
         "new": "            for alias in aliases:\n                fast.snapshot(alias)\n            fast._original(test)\n"
+      }
+    },
+    {
+      "id": "F13",
+      "since": "r3",
+      "rule": "A fast teardown clears the Site cache, as the real flush's re-created default site does, so an unsaved change to the current site does not reach the next test.",
+      "test": "tests.test_fast_flush.FastFlushInstallTests.test_a_fast_teardown_drops_an_unsaved_change_to_the_cached_site",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "    Site.objects.clear_cache()\n",
+        "new": "    pass\n"
+      }
+    },
+    {
+      "id": "F14",
+      "since": "r3",
+      "rule": "When the installed apps differ from those the baseline was recorded under, the fast flush declines: post_migrate seeds content types and permissions per installed app.",
+      "test": "tests.test_fast_flush.FastFlushTests.test_a_different_set_of_installed_apps_leaves_the_flush_to_django",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "        if self._apps.get(alias, installed) != installed:",
+        "new": "        if False:"
       }
     }
   ]

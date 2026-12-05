@@ -208,11 +208,12 @@ class FastFlush:
     time. The first teardown per database runs the real flush and records what it leaves: the
     baseline. Later teardowns delete rows only from the non-baseline tables a test filled, in one
     transaction. Anything else runs the real flush: no baseline yet, a baseline table that changed,
-    a delete that fails, ``available_apps`` or ``serialized_rollback``.
+    a different set of installed apps, a delete that fails, ``available_apps`` or ``serialized_rollback``.
     """
 
     def __init__(self):
         self._baseline = {}
+        self._apps = {}
         self._original = None
 
     def install(self):
@@ -226,7 +227,7 @@ class FastFlush:
                 return fast._original(test)
             aliases = list(test._databases_names(include_mirrors=False))
             if all(fast.flush(alias) for alias in aliases):
-                _clear_content_type_cache()
+                _clear_post_migrate_caches()
                 return None
             fast._original(test)
             for alias in aliases:
@@ -243,6 +244,7 @@ class FastFlush:
             TransactionTestCase._fixture_teardown = self._original
             self._original = None
         self._baseline.clear()
+        self._apps.clear()
 
     def snapshot(self, alias):
         """Record what the real flush left in ``alias``."""
@@ -250,9 +252,11 @@ class FastFlush:
 
         connection = connections[alias]
         try:
+            self._apps[alias] = _installed_apps()
             self._baseline[alias] = {table: _rows(connection, table) for table in _filled(connection)}
         except DatabaseError:
             self._baseline.pop(alias, None)
+            self._apps.pop(alias, None)
 
     def flush(self, alias):
         """Empty the tables a test filled; return False when only the real flush will do."""
@@ -260,6 +264,11 @@ class FastFlush:
 
         baseline = self._baseline.get(alias)
         if baseline is None:
+            return False
+        # Post_migrate seeds the baseline tables for the installed apps only. Snapshot records
+        # the apps with every baseline; the guard above is what catches a missing baseline.
+        installed = _installed_apps()
+        if self._apps.get(alias, installed) != installed:
             return False
         connection = connections[alias]
         try:
@@ -278,11 +287,20 @@ class FastFlush:
         return True
 
 
-def _clear_content_type_cache():
-    # The real flush re-creates content types through post_migrate, which clears this cache.
+def _clear_post_migrate_caches():
+    # The real flush re-creates content types and the default site through post_migrate,
+    # which clears both caches; a test may have left an unsaved change in either.
     from django.contrib.contenttypes.models import ContentType
+    from django.contrib.sites.models import Site
 
     ContentType.objects.clear_cache()
+    Site.objects.clear_cache()
+
+
+def _installed_apps():
+    from django.apps import apps
+
+    return tuple(config.name for config in apps.get_app_configs())
 
 
 def _filled(connection):

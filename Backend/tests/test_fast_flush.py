@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.sessions.models import Session
+from django.contrib.sites.models import Site
 from django.core.management import call_command
 from django.db import DatabaseError, connection
 from django.db.backends.utils import CursorWrapper
@@ -75,6 +76,12 @@ class FastFlushTests(TransactionTestCase):
         Permission.objects.all().delete()
         self.assertFalse(self.fast.flush("default"))
 
+    def test_a_different_set_of_installed_apps_leaves_the_flush_to_django(self):
+        self._fill()
+        with self.modify_settings(INSTALLED_APPS={"remove": ["django.contrib.sessions"]}):
+            self.assertFalse(self.fast.flush("default"))
+        self.assertTrue(get_user_model().objects.filter(username="flush-probe").exists())
+
     def test_no_baseline_yet_leaves_the_flush_to_django(self):
         self._fill()
         self.assertFalse(FastFlush().flush("default"))
@@ -121,6 +128,13 @@ class FastFlushInstallTests(TransactionTestCase):
         self.assertTrue(ContentType.objects._cache)
         self._teardown_with()
         self.assertEqual(ContentType.objects._cache, {})
+
+    def test_a_fast_teardown_drops_an_unsaved_change_to_the_cached_site(self):
+        site = Site.objects.get_current()
+        site.domain = "changed.invalid"
+        self.assertEqual(Site.objects.get_current().domain, "changed.invalid")
+        self._teardown_with()
+        self.assertEqual(Site.objects.get_current().domain, Site.objects.get(pk=site.pk).domain)
 
     def test_a_fast_flush_that_declines_runs_the_real_flush_and_records_its_result(self):
         original, snapshot = self._teardown_with(fast_result=False)

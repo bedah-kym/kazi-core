@@ -62,6 +62,8 @@ Frames about a turn (*turn frames*) also carry:
   a gap.
 - A turn that ends before it ever runs (for example, a queued turn that
   expires or is cancelled) may have only its terminal frame, at `seq` 0.
+- `turn.queued` names a turn but is not numbered: it carries `turn_id` and
+  no `seq`, and a client never orders or gap-checks it by `seq`.
 
 Frames of different turns can interleave on one socket. A client keys its
 state on `turn_id` and orders it by `seq`.
@@ -98,11 +100,37 @@ enforces this, whatever a client shows.
 
 ```json
 {"v": 2, "type": "turn.started", "turn_id": "…", "seq": 0,
- "request_message_id": 812, "model": "claude-…"}
+ "request_message_id": 812, "model": "claude-…",
+ "user": "alice", "persona": {"name": "Ops"}}
 ```
 
 The first frame of a turn that runs. `request_message_id` is the user's
-message that started it. `model` may be `""` when no model is chosen yet.
+message that started it. `model` is `""` when the model is not chosen
+before the turn starts. `user` is the username of the turn's owner (the
+same value as `message.member` on their message). `persona` is
+`{"name": …}` for the owner's active persona in this room, or `null`.
+
+### `turn.queued`
+
+```json
+{"v": 2, "type": "turn.queued", "turn_id": "…", "position": 2, "depth": 2,
+ "request_message_id": 813, "user": "alice"}
+```
+
+The owner's message is waiting behind other turns of the same owner in
+this room. Sent once, after the turn is recorded, to every v2 socket in the
+room. It has no `seq`: it is not one of the turn's numbered frames, and a
+turn that later starts still begins at `seq` 0. `position` is the turn's
+1-based place among the owner's waiting turns; `depth` is how many of the
+owner's turns in this room are ahead of it, the running one included.
+`request_message_id` is the message that will start it, and `user` is the
+owner's username. Use `turn_id` with `turn.cancel` to cancel the waiting
+turn. A drainer already running for the owner may start (and even end) the
+turn at once, so `turn.queued` can arrive after that turn's `turn.started`
+or its terminal frame: a client ignores a `turn.queued` for a turn it has
+already seen start or end. A message that starts at once gets no
+`turn.queued`. v1 sockets still get the queued notice as an `ai_stream`
+chunk, unchanged.
 
 ### `turn.resumed`
 
@@ -286,6 +314,9 @@ See *Choosing a protocol*.
 v1 is the chat stream used before this contract: `ai_stream` chunks with
 `is_final`, step events and `ai_message_saved`. It has no turn id and no
 order. This contract does not change v1, which stays the default.
+
+In v2, a waiting turn is announced as `turn.queued` with its `turn_id`, and
+`turn.started` names the owner and persona.
 
 ## Breaking changes
 

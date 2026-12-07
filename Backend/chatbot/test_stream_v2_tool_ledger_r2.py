@@ -236,6 +236,23 @@ class RoundTwoAdapterTests(SimpleTestCase):
         cut = "x" * 224 + " " + secret
         self.assertNotIn("sk-ant", tool_summary({"cmd": cut}))
         self.assertNotIn("Q7x", tool_summary({"cmd": cut}))
+        from orchestration import security_policy
+
+        seen = []
+        real = security_policy.redact_sensitive_text
+
+        def recording(text):
+            seen.append(len(text or ""))
+            return real(text)
+
+        with patch(
+            "orchestration.security_policy.redact_sensitive_text",
+            new=recording,
+        ):
+            tool_summary(data)
+        self.assertLessEqual(
+            max(seen), 4 * (120 + 240), seen,
+        )
 
 
 class RoundTwoTransportTests(ToolLedgerTestCase):

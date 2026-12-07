@@ -52,8 +52,6 @@ class _StallLedgerLayer:
 
 class WonStopBudgetTests(ToolLedgerTestCase):
     def test_a_stalled_ledger_line_keeps_the_won_terminal_in_its_bound(self):
-        from orchestration.turns import PauseContinuationStopped  # noqa: F401
-
         self.llm.queue(
             _response(
                 [_tool("w1", "send_email", {"to": "a@b.c", "body": "hi"})],
@@ -263,6 +261,7 @@ class RoundFourAdapterTests(SimpleTestCase):
                 "nested": {"k": "y" * 100000},
             })
         self.assertLessEqual(len(summary), 120)
+        self.assertTrue(summary.startswith("cmd: \u2026"), summary)
         self.assertTrue(seen)
         self.assertLessEqual(max(seen), 240, seen)
 

@@ -76,6 +76,7 @@ class TurnEvent:
 SUMMARY_LIMIT = 120
 SUMMARY_MARGIN = 240
 VALUE_BUDGET = 240
+KEY_BUDGET = 64
 SUMMARY_PLACEHOLDER = "\u2026"
 NOT_RUN_REASON_LIMIT = 240
 PROVIDER_SEARCH_NAME = "web_search"
@@ -164,7 +165,9 @@ def tool_summary(raw_input: Any) -> str:
     pieces: List[str] = []
     size = 0
     for key, value in sanitize_parameters(raw_input).items():
-        piece = f"{key}: {_summary_value(value)}"
+        # The key is model-chosen too: a huge one is cut here, before the
+        # join, so the final redaction never walks an unbounded string.
+        piece = f"{str(key)[:KEY_BUDGET]}: {_summary_value(value)}"
         pieces.append(piece)
         size += len(piece) + 2
         if size > SUMMARY_LIMIT + SUMMARY_MARGIN:
@@ -682,6 +685,15 @@ class V2Adapter:
             # events (which carry no turn_id) still belong to the running turn.
             return self._terminal(state, data, turn_id)
         self._current = turn_id
+        if kind == "tool_result" and not state["ended"]:
+            call_id = _ledger_call_id(data.get("id"))
+            if (
+                call_id in state["seen_calls"]
+                and call_id not in state["open_calls"]
+            ):
+                # Already answered: a repeated delivery sends nothing at all,
+                # not a part change and not the child pairs of the first one.
+                return []
         if kind == "started":
             state["started"] = False
             if data.get("request_message_id") is not None:
@@ -744,12 +756,6 @@ class V2Adapter:
         data = event.data or {}
         open_calls = state["open_calls"]
         seen_calls = state["seen_calls"]
-        if event.kind == "tool_result":
-            call_id = _ledger_call_id(data.get("id"))
-            if call_id in seen_calls and call_id not in open_calls:
-                # Already answered: a repeated delivery sends nothing, not even
-                # the child pairs that rode the first one.
-                return []
         # A delegate's sub-calls and provider searches, already finished: they
         # ride the event's data so the event shape stays what it was.
         for started, result in data.get("ledger_pairs") or []:

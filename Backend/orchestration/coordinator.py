@@ -1635,10 +1635,10 @@ class OrchestrationCoordinator:
             ledger_pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
 
             async def _speak_stop() -> None:
-                if ledger_pairs:
+                if ledger_pairs and not _send_task_is_cancelling():
                     # The line is optional; the terminal is not. Give the line
                     # its own small budget so a stalled send can never eat the
-                    # won terminal's window.
+                    # won terminal's window; a real shutdown cancel skips it.
                     try:
                         await asyncio.wait_for(
                             sink.emit(TurnEvent(
@@ -2365,10 +2365,10 @@ class OrchestrationCoordinator:
             """
             turn_id = turn_id or _turn_id()
             if not turn_id or not held:
-                return
+                return []
             room = await _record_room()
             if room is None:
-                return
+                return []
             records = [
                 {
                     "call_id": call.get("id"),

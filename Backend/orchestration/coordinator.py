@@ -2380,7 +2380,9 @@ class OrchestrationCoordinator:
         ) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
             """Record a provider-side search for Phase 4; it is never replayed.
 
-            Returns the search's ledger line, under the stored row's call id.
+            Returns the search's ledger line under the stored row's call id, or
+            nothing when the row could not be written: the frame and the row
+            must agree.
             """
             turn_id = _turn_id()
             if count <= 0 or not turn_id:
@@ -2390,7 +2392,7 @@ class OrchestrationCoordinator:
             await _bump_server_tool_uses(turn_id, count)
             room = await _record_room()
             if room is None:
-                return line
+                return []
             try:
                 created = await sync_to_async(record_tool_calls)(turn_id, room, [{
                     "call_id": call_id,
@@ -2411,7 +2413,7 @@ class OrchestrationCoordinator:
                 logger.warning(
                     "Provider search not recorded: %s", exc.__class__.__name__,
                 )
-                return line
+                return []
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
             return line
@@ -2506,10 +2508,12 @@ class OrchestrationCoordinator:
                             duration_ms=event.data.get("duration_ms"),
                             status=result.get("status", ""),
                             not_run=not_run,
-                            data=event.data,
-                            ledger_pairs=(
-                                delegated_pairs(event.data) + searches
-                            ),
+                            data={
+                                **event.data,
+                                "ledger_pairs": (
+                                    delegated_pairs(event.data) + searches
+                                ),
+                            },
                         ),
                         "skipped" if not_run else "completed",
                     )
@@ -2522,7 +2526,8 @@ class OrchestrationCoordinator:
                     if searches:
                         # v1 never showed a provider search; v2's ledger does.
                         await sink.emit(TurnEvent(
-                            kind="tool_ledger", ledger_pairs=searches,
+                            kind="tool_ledger",
+                            data={"ledger_pairs": searches},
                         ))
                 elif event.kind == "paused":
                     if turn_box.get("settled"):

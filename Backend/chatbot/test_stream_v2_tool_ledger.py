@@ -15,12 +15,10 @@ from unittest.mock import patch
 
 from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
+from django.test import SimpleTestCase
 
-from chatbot.stream_protocol import (
-    TurnEvent,
-    V2Adapter,
-    provider_search_pair,
-)
+from chatbot.models import Message
+from chatbot.stream_protocol import TurnEvent, V2Adapter
 from chatbot.stream_v2_testkit import (
     TERMINAL_TYPES,
     GatedLayer,
@@ -29,7 +27,6 @@ from chatbot.stream_v2_testkit import (
     _text,
     _tool,
 )
-from django.test import SimpleTestCase
 from orchestration import turn_leases
 from orchestration.agent_loop import AgentEvent, _dispatch_event, _non_run_event
 from orchestration.models import Turn, TurnToolCall
@@ -38,6 +35,11 @@ SECRET = "sk-ant-api03-" + "Q7x" * 12
 OUTPUT_MARKER = "OUTPUT-BODY-MARKER-7f3a"
 STARTED_KEYS = {"v", "type", "turn_id", "seq", "call_id", "name", "kind", "summary"}
 RESULT_KEYS = {"v", "type", "turn_id", "seq", "call_id", "status", "duration_ms"}
+PROVIDER_PAIR = (
+    {"call_id": "server-1", "name": "web_search", "kind": "provider",
+     "summary": "3 web search request(s) on the provider"},
+    {"call_id": "server-1", "status": "ok", "duration_ms": None},
+)
 
 
 def _search_usage(count):
@@ -133,7 +135,9 @@ class TurnStartedTimingTests(ToolLedgerTestCase):
         self.assertEqual(started["user"], self.user.username)
         self.assertIn("persona", started)
         self.assertIsNone(started["persona"])
-        self.assertEqual(started["request_message_id"], turn.request_message_id)
+        self.assertEqual(started["request_message_id"], Message.objects.get(
+            turn_id=turn.pk, member=self.member,
+        ).id)
         all_turn = self._turn_frames(frames, turn_id=turn.pk)
         self.assertEqual(
             [f["type"] for f in all_turn].count("turn.started"), 1, all_turn,
@@ -270,6 +274,7 @@ class ToolLedgerTests(ToolLedgerTestCase):
             ),
             _response([_text("unused")]),
         )
+
         async def scenario():
             comm, _ = await self._connect(hello=True)
             layer = get_channel_layer()
@@ -278,16 +283,16 @@ class ToolLedgerTests(ToolLedgerTestCase):
             ).gate(contains_type="tool.started", nth=2, mode="block")
             with patch.object(layer, "group_send", gated.group_send):
                 await self._send(comm, "@kazi weather")
-                await asyncio.wait_for(gated.started.wait(), timeout=8)
+                try:
+                    # On a tree with no ledger frames the gate cannot fire;
+                    # the ledger assertions below are then the failure.
+                    await asyncio.wait_for(gated.started.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    pass
                 turn = await sync_to_async(lambda: Turn.objects.get())()
                 turn_leases._FENCED_TURNS.add(str(turn.pk))
                 gated.release.set()
-                frames = await self._drain(
-                    comm,
-                    done=lambda seen: len([
-                        f for f in seen if f.get("type") == "tool.result"
-                    ]) >= 2,
-                )
+                frames = await self._drain(comm, timeout=8)
                 await self.runner.drain(timeout=15)
                 frames += await self._drain(comm)
             return turn, frames
@@ -301,7 +306,7 @@ class ToolLedgerTests(ToolLedgerTestCase):
         for call_id, frame in results.items():
             with self.subTest(call_id=call_id):
                 self.assertEqual(
-                    frame["not_run_reason"], "the turn ended before this call started",
+                    frame.get("not_run_reason"), "the turn ended before this call started",
                 )
                 self.assertEqual(frame["status"], "skipped")
                 self.assertIsNone(frame["duration_ms"])
@@ -389,6 +394,7 @@ class ToolLedgerTests(ToolLedgerTestCase):
         tool = _tool_frames(frames, turn.pk)
         assert_pairing(self, tool)
         order = [(f["type"], f["call_id"]) for f in tool]
+        self.assertTrue(order, frames)
         self.assertEqual(order[0], ("tool.started", "d1"), order)
         self.assertEqual(order[-1], ("tool.result", "d1"), order)
         inner = tool[1:-1]
@@ -532,7 +538,7 @@ class ToolLedgerAdapterTests(SimpleTestCase):
                 self.assertEqual([f["kind"] for f in frames], [kind])
         with self.subTest(name="provider"):
             frames = self._render(
-                "tool_ledger", ledger_pairs=[provider_search_pair("server-1", 3)],
+                "tool_ledger", {"ledger_pairs": [PROVIDER_PAIR]},
             )
             started = [f for f in frames if f["type"] == "tool.started"]
             self.assertEqual(
@@ -577,7 +583,7 @@ class ToolLedgerAdapterTests(SimpleTestCase):
                     tool[1]["status"],
                     status_for_result(data["result"], not_run=data.get("not_run") is True),
                 )
-                self.assertTrue(tool[1]["not_run_reason"])
+                self.assertTrue(tool[1].get("not_run_reason"))
                 self.assertIsNone(tool[1]["duration_ms"])
 
     def test_a_terminal_closes_an_open_call_and_nothing_renders_after_it(self):
@@ -595,7 +601,7 @@ class ToolLedgerAdapterTests(SimpleTestCase):
         })
         self.assertEqual([f["type"] for f in terminal], ["turn.failed"])
         after = self._render("tool_result", {**result, "id": "o2"})
-        after += self._render("tool_ledger", ledger_pairs=[provider_search_pair("server-2", 1)])
+        after += self._render("tool_ledger", {"ledger_pairs": [PROVIDER_PAIR]})
         self.assertEqual(after, [])
         o2 = [f for f in frames if f.get("call_id") == "o2"]
         self.assertEqual([f["type"] for f in o2], ["tool.started"])

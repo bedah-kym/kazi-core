@@ -71,11 +71,6 @@ class TurnEvent:
     pause_kind: str = ""
     expires_at: Optional[str] = None
     data: Dict[str, Any] = field(default_factory=dict)
-    # Finished calls the v2 ledger shows before this event's own frames: a
-    # delegate's sub-calls and provider searches, as (started, result) fields.
-    ledger_pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = field(
-        default_factory=list,
-    )
 
 
 SUMMARY_LIMIT = 120
@@ -411,6 +406,7 @@ class V2Adapter:
                 "request_message_id": None,
                 "model": "",
                 "open_calls": [],
+                "seen_calls": set(),
             }
             self._turns[turn_id] = state
         return state
@@ -638,14 +634,18 @@ class V2Adapter:
 
     def _tool_frames(self, state: Dict[str, Any], event: TurnEvent) -> List[Dict]:
         frames: List[Dict] = []
-        for started, result in event.ledger_pairs:
+        # A delegate's sub-calls and provider searches, already finished: they
+        # ride the event's data so the event shape stays what it was.
+        for started, result in (event.data or {}).get("ledger_pairs") or []:
             frames.extend(self._pair(state, started, result))
         data = event.data or {}
         open_calls = state["open_calls"]
+        seen_calls = state["seen_calls"]
         if event.kind == "tool_dispatch":
             call_id = _ledger_call_id(data.get("call_id"))
             name = str(data.get("name") or "")
             open_calls.append(call_id)
+            seen_calls.add(call_id)
             frames.append(self._frame(
                 state, "tool.started", **_started_fields(
                     call_id, name, tool_kind(name),
@@ -659,10 +659,14 @@ class V2Adapter:
             if dispatched:
                 open_calls.remove(call_id)
                 frames.append(self._frame(state, "tool.result", **result))
+            elif call_id in seen_calls:
+                # At most one result per started call.
+                return frames
             else:
                 # Refused, skipped or expired before dispatch: it still gets
                 # its line, as a started and result pair.
                 name = str(data.get("name") or "")
+                seen_calls.add(call_id)
                 frames.extend(self._pair(state, _started_fields(
                     call_id, name, tool_kind(name),
                     tool_summary(data.get("input")),

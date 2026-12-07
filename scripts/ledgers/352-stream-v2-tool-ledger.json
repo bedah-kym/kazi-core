@@ -67,12 +67,17 @@
         {
           "file": "chatbot/stream_protocol.py",
           "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))",
-          "new": "    text = \" \".join(str(text or \"\").split())"
+          "new": "    text = str(text or \"\")"
         },
         {
           "file": "orchestration/tool_record.py",
           "old": "    return _shorten_redacted(redact_sensitive_text(value))",
           "new": "    return _shorten_redacted(value)"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "    for key, value in tool_record_input(raw_input).items():",
+          "new": "    for key, value in (raw_input if isinstance(raw_input, dict) else {}).items():"
         }
       ]
     },
@@ -195,6 +200,39 @@
         "file": "chatbot/stream_protocol.py",
         "old": "        state[\"seq\"] += 1\n        frame.update(fields)",
         "new": "        if frame_type not in (\"tool.started\", \"tool.result\"):\n            state[\"seq\"] += 1\n        frame.update(fields)"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "tool.result carries the receipt_id the loop recorded for the call (an audited call on an approved resume).",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_an_approved_resume_sends_tool_started_before_the_executor_runs",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        receipt_id=data.get(\"receipt_id\"), not_run_reason=reason,",
+        "new": "        receipt_id=None, not_run_reason=reason,"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "A second tool.result for a call already closed renders nothing, so a call_id never gets two results.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_duplicate_result_for_a_closed_call_renders_nothing",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            elif call_id in seen_calls:\n                # At most one result per started call.\n                return frames",
+        "new": "            elif False:\n                return frames"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "not_run_reason is redacted before it reaches the wire: a secret in a refusal reason never appears in a v2 frame.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_secret_in_a_not_run_reason_is_redacted",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))",
+        "new": "    text = \" \".join(str(text or \"\").split())"
       }
     }
   ]

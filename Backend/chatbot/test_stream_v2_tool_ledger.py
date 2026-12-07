@@ -189,9 +189,49 @@ class TurnStartedTimingTests(ToolLedgerTestCase):
 
 class ToolLedgerTests(ToolLedgerTestCase):
     def test_a_dispatched_call_renders_started_then_result_with_its_fields(self):
-        turn, frames = self._one_turn(
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        on_socket = {}
+
+        async def executor(name, tool_input, context):
+            entered.set()
+            await release.wait()
+            return {"status": "success", "temperature": 22}
+
+        self.execute_tool.side_effect = executor
+        self.llm.queue(
             _response([_tool("t1", "get_weather", {"city": "Paris"})], stop_reason="tool_use"),
             _response([_text("Sunny.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi go")
+            await asyncio.wait_for(entered.wait(), timeout=8)
+            on_socket["seen"] = await self._wait_for_socket(
+                comm,
+                lambda f: f.get("type") == "tool.started" and f.get("call_id") == "t1",
+                timeout=1.0,
+            )
+            release.set()
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="completed").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            turn = await sync_to_async(
+                lambda: Turn.objects.filter(state="completed").get(),
+            )()
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=turn.pk, types=TERMINAL_TYPES,
+                )),
+            )
+            return turn, frames
+
+        turn, frames = self._run(scenario())
+        self.assertTrue(
+            on_socket["seen"], "the executor ran before tool.started reached the socket",
         )
         tool = _tool_frames(frames, turn.pk)
         self.assertEqual([f["type"] for f in tool], ["tool.started", "tool.result"], frames)
@@ -213,19 +253,29 @@ class ToolLedgerTests(ToolLedgerTestCase):
     def test_a_secret_in_a_call_never_reaches_the_v2_stream_and_summary_is_capped(self):
         turn, frames = self._one_turn(
             _response([_tool("t1", "get_weather", {
-                "city": "Paris", "note": f"use token {SECRET} please",
-                "detail": "x" * 600,
+                "city": "Paris",
+                "note": f"use token {SECRET} please\nthen stop",
+                "token": SECRET, "auth": SECRET, "detail": "x" * 600,
             })], stop_reason="tool_use"),
             _response([_text("Sunny.")]),
         )
         started = [f for f in _tool_frames(frames, turn.pk) if f["type"] == "tool.started"]
-        self.assertEqual(len(started), 1, frames)
-        self.assertLessEqual(len(started[0]["summary"]), 120)
-        self.assertIn("city: Paris", started[0]["summary"])
+        self.assertTrue(started, frames)
+        for frame in started:
+            with self.subTest(frame=frame["type"]):
+                self.assertLessEqual(len(frame["summary"]), 120)
+                self.assertNotIn("\n", frame["summary"])
         wire = json.dumps(frames)
         self.assertNotIn(SECRET, wire)
         self.assertNotIn(SECRET[:24], wire)
         self.assertNotIn("x" * 200, wire)
+        self.assertNotIn("token:", wire)
+        self.assertNotIn("auth:", wire)
+        self.assertIn("city: Paris", started[0]["summary"])
+        from chatbot.stream_protocol import tool_summary
+
+        summary = tool_summary({"command": f"echo {SECRET}\necho done"})
+        self.assertEqual(summary, "command: echo [REDACTED SECRET] echo done")
 
     def test_a_tools_output_never_appears_in_any_v2_frame(self):
         self.execute_tool.return_value = {
@@ -355,6 +405,9 @@ class ToolLedgerTests(ToolLedgerTestCase):
         self.assertEqual([f["type"] for f in tool], ["tool.started", "tool.result"], after)
         self.assertEqual(tool[0]["kind"], "tool")
         self.assertEqual(tool[1]["status"], "ok")
+        row = TurnToolCall.objects.get(turn_id=paused.pk, call_id="e1")
+        self.assertIsNotNone(row.receipt_id)
+        self.assertEqual(tool[1].get("receipt_id"), row.receipt_id)
         self._assert_contiguous(self, self._turn_frames(before + after, turn_id=paused.pk))
 
     def test_a_provider_search_is_a_provider_pair_under_the_stored_rows_call_id(self):
@@ -585,6 +638,34 @@ class ToolLedgerAdapterTests(SimpleTestCase):
                 )
                 self.assertTrue(tool[1].get("not_run_reason"))
                 self.assertIsNone(tool[1]["duration_ms"])
+
+    def test_a_secret_in_a_not_run_reason_is_redacted(self):
+        data = _non_run_event(
+            {"id": "n1", "name": "run_command", "input": {"command": "ls"}},
+            "denied", f"Refused: this command carries {SECRET}", 1,
+        ).data
+        self.adapter.set_turn("t-reason", started=True)
+        frames = self.adapter.render(TurnEvent(kind="tool_result", data=data))
+        result = [f for f in frames if f["type"] == "tool.result"]
+        self.assertEqual(len(result), 1, frames)
+        self.assertNotIn(SECRET, json.dumps(frames))
+        self.assertIn("[REDACTED SECRET]", result[0]["not_run_reason"])
+
+    def test_a_duplicate_result_for_a_closed_call_renders_nothing(self):
+        dispatch = _dispatch_event(
+            {"id": "d1", "name": "get_weather", "input": {"city": "Paris"}}, 1,
+        )
+        result = {"id": "d1", "name": "get_weather", "input": {"city": "Paris"},
+                  "result": {"status": "success"}, "duration_ms": 4}
+        frames = self._render("tool_dispatch", dispatch.data)
+        frames += self._render("tool_result", result)
+        again = self._render("tool_result", result)
+        self.assertEqual(again, [])
+        assert_pairing(self, [f for f in frames if f["type"].startswith("tool.")])
+        self.assertEqual(
+            [f["type"] for f in frames if f["type"].startswith("tool.")],
+            ["tool.started", "tool.result"], frames,
+        )
 
     def test_a_terminal_closes_an_open_call_and_nothing_renders_after_it(self):
         dispatch = _dispatch_event({"id": "o1", "name": "get_weather", "input": {}}, 1)

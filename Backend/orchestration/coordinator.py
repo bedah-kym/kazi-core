@@ -1388,6 +1388,14 @@ class OrchestrationCoordinator:
             # this terminal must finish inside that window.
             return won_terminal_timeout()
 
+        def ledger_line_timeout() -> float:
+            """The optional ledger line's own small budget before a terminal.
+
+            Well under the terminal's window, so a stalled ledger send costs
+            the terminal at most this much and never its whole bound.
+            """
+            return min(1.0, max(0.05, won_terminal_timeout() / 4))
+
         def _adopt_timeout() -> float:
             try:
                 return max(0.01, float(shutdown_grace_seconds()))
@@ -1628,15 +1636,28 @@ class OrchestrationCoordinator:
 
             async def _speak_stop() -> None:
                 if ledger_pairs:
-                    # After the flush, before the terminal: the pair never
-                    # stands between the buffered text and its own send.
-                    await sink.emit(TurnEvent(
-                        kind="tool_ledger",
-                        data={
-                            "turn_id": str(row.pk),
-                            "ledger_pairs": ledger_pairs,
-                        },
-                    ))
+                    # The line is optional; the terminal is not. Give the line
+                    # its own small budget so a stalled send can never eat the
+                    # won terminal's window.
+                    try:
+                        await asyncio.wait_for(
+                            sink.emit(TurnEvent(
+                                kind="tool_ledger",
+                                data={
+                                    "turn_id": str(row.pk),
+                                    "ledger_pairs": ledger_pairs,
+                                },
+                            )),
+                            timeout=ledger_line_timeout(),
+                        )
+                    except asyncio.CancelledError:
+                        if _send_task_is_cancelling():
+                            raise
+                        logger.warning("Stopped turn's ledger line skipped")
+                    except Exception:  # noqa: BLE001 - the terminal still goes out
+                        logger.warning(
+                            "Stopped turn's ledger line skipped",
+                        )
                 await _emit_terminal_for(
                     str(row.pk), "turn.cancelled",
                     reason=USER_CANCEL, partial=partial,
@@ -2310,24 +2331,28 @@ class OrchestrationCoordinator:
                 last if current_last is None else max(current_last, last)
             )
 
-        async def _persist_tool_event(data: Dict) -> bool:
-            """Append one tool_result event to the Turn's typed record."""
+        async def _persist_tool_event(data: Dict) -> List[Any]:
+            """Append one tool_result event to the Turn's typed record.
+
+            Returns the rows written, in record order (a delegate's sub-calls
+            first, then its own call), so the live pairs can use their ids.
+            """
             turn_id = _turn_id()
             if not turn_id:
-                return False
+                return []
             room = await _record_room()
             if room is None:
-                return False
+                return []
             try:
                 created = await sync_to_async(record_from_event)(turn_id, room, data)
             except Exception as exc:
                 logger.warning(
                     "Tool call record not saved: %s", exc.__class__.__name__,
                 )
-                return False
+                return []
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
-            return True
+            return created
 
         async def _record_not_run(
             held: List[Dict], status: str, reason: str, iteration: int,
@@ -2549,21 +2574,26 @@ class OrchestrationCoordinator:
                         # A call that did not run is not work done: never make
                         # the turn partial or the payload's legacy record.
                         stream_state["tools"].append(_tool_record(event.data))
-                    await _persist_tool_event(event.data)
+                    rows = await _persist_tool_event(event.data)
                     searches = await _record_provider_search(
                         int(event.data.get("server_tool_uses") or 0),
                         iteration=event.data.get("iteration"),
                         parent_call_id=str(event.data.get("id") or ""),
                     )
                     result = event.data.get("result", {})
-                    try:
-                        delegated = delegated_pairs(event.data)
-                    except Exception as exc:  # noqa: BLE001 - the turn still has to end well
-                        logger.warning(
-                            "Delegated call ledger line skipped: %s",
-                            exc.__class__.__name__,
-                        )
-                        delegated = []
+                    delegated = []
+                    if rows:
+                        # Only rows that were written may speak: the pair uses
+                        # the row's own (fallback) id, and a failed write sends
+                        # no sub-call line at all.
+                        try:
+                            delegated = delegated_pairs(event.data, rows[:-1])
+                        except Exception as exc:  # noqa: BLE001 - the turn still has to end well
+                            logger.warning(
+                                "Delegated call ledger line skipped: %s",
+                                exc.__class__.__name__,
+                            )
+                            delegated = []
                     ledger_pairs = delegated + searches
                     await emit_tool_event(
                         TurnEvent(

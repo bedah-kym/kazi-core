@@ -250,13 +250,8 @@ def record_from_event(
         for call in delegated:
             if not isinstance(call, dict):
                 continue
-            call_id = call.get("call_id") or call.get("id")
-            if not call_id:
-                # The frame can only name a call by its id; a sub-call with
-                # none is neither written nor rendered.
-                continue
             records.append({
-                "call_id": call_id,
+                "call_id": call.get("call_id") or call.get("id"),
                 "name": call.get("name"),
                 "input": call.get("input"),
                 "result": call.get("result") or {"status": call.get("status")},

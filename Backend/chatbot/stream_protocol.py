@@ -75,6 +75,8 @@ class TurnEvent:
 
 SUMMARY_LIMIT = 120
 SUMMARY_MARGIN = 240
+VALUE_BUDGET = 240
+SUMMARY_PLACEHOLDER = "\u2026"
 NOT_RUN_REASON_LIMIT = 240
 PROVIDER_SEARCH_NAME = "web_search"
 
@@ -102,18 +104,46 @@ def tool_kind(name: str) -> str:
     return "tool"
 
 
-def _summary_value(value: Any) -> str:
-    """One value, redacted and bounded, so no value can outgrow the cap."""
+def _bounded_json(value: Any) -> Optional[str]:
+    """The value as JSON, or ``None`` when it does not fit the budget.
+
+    Stops as soon as the encoded text passes the budget, so a huge nested value
+    costs no more than the budget plus one chunk to encode.
+    """
     import json
 
+    encoder = json.JSONEncoder(ensure_ascii=False, default=str)
+    chunks: List[str] = []
+    size = 0
+    try:
+        for chunk in encoder.iterencode(value):
+            size += len(chunk)
+            if size > VALUE_BUDGET:
+                return None
+            chunks.append(chunk)
+    except (TypeError, ValueError):
+        return None
+    return "".join(chunks)
+
+
+def _summary_value(value: Any) -> str:
+    """One value, redacted and bounded, so no value can outgrow the budget.
+
+    A value too large to format within ``VALUE_BUDGET`` is replaced whole by a
+    placeholder: it is never cut first, so no unredacted prefix can escape, and
+    the redactor and the serializer never see more than the budget.
+    """
     from orchestration.security_policy import redact_sensitive_text
 
-    if not isinstance(value, str):
-        try:
-            value = json.dumps(value, ensure_ascii=False, default=str)
-        except (TypeError, ValueError):
-            value = str(value)
-    text = redact_sensitive_text(value)
+    if isinstance(value, str):
+        if len(value) > VALUE_BUDGET:
+            return SUMMARY_PLACEHOLDER
+        text = value
+    else:
+        text = _bounded_json(value)
+        if text is None:
+            return SUMMARY_PLACEHOLDER
+    text = redact_sensitive_text(text)
     if len(text) > SUMMARY_MARGIN:
         text = text[:SUMMARY_MARGIN - 1] + "\u2026"
     return text
@@ -179,7 +209,10 @@ def provider_search_pair(
     """The started and result fields for one provider-side search."""
     # The row truncates the name to 100 characters; the frame says the same.
     name = str(name or PROVIDER_SEARCH_NAME)[:100]
-    summary = f"{int(count)} {name} request(s) on the provider"
+    # The summary cap holds whatever the name length is; the row keeps the name.
+    summary = _one_line(
+        f"{int(count)} {name} request(s) on the provider", SUMMARY_LIMIT,
+    )
     return (
         _started_fields(
             call_id, name, "provider", summary, parent_call_id,
@@ -205,16 +238,30 @@ def not_run_pair(
     )
 
 
-def delegated_pairs(data: Dict[str, Any]) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
-    """A delegate's sub-calls, after the fact, with the delegate as parent."""
+def delegated_pairs(
+    data: Dict[str, Any],
+    rows: Optional[List[Any]] = None,
+) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """A delegate's sub-calls, after the fact, with the delegate as parent.
+
+    ``rows`` are the rows the write created for these sub-calls, in order: the
+    pair uses each row's own call id (the fallback id included), so the live
+    line and a reload agree.
+    """
     from orchestration.tool_calls import status_for_result
 
     parent = _ledger_call_id(data.get("id"))
+    calls = data.get("delegated_calls") or []
     pairs = []
-    for call in data.get("delegated_calls") or []:
+    row_index = 0
+    for call in calls:
         if not isinstance(call, dict):
             continue
         call_id = _ledger_call_id(call.get("call_id") or call.get("id"))
+        if rows is not None:
+            row = rows[row_index] if row_index < len(rows) else None
+            call_id = _ledger_call_id(getattr(row, "call_id", ""))
+        row_index += 1
         if not call_id:
             continue
         name = str(call.get("name") or "")
@@ -694,13 +741,19 @@ class V2Adapter:
 
     def _tool_frames(self, state: Dict[str, Any], event: TurnEvent) -> List[Dict]:
         frames: List[Dict] = []
-        # A delegate's sub-calls and provider searches, already finished: they
-        # ride the event's data so the event shape stays what it was.
-        for started, result in (event.data or {}).get("ledger_pairs") or []:
-            frames.extend(self._pair(state, started, result))
         data = event.data or {}
         open_calls = state["open_calls"]
         seen_calls = state["seen_calls"]
+        if event.kind == "tool_result":
+            call_id = _ledger_call_id(data.get("id"))
+            if call_id in seen_calls and call_id not in open_calls:
+                # Already answered: a repeated delivery sends nothing, not even
+                # the child pairs that rode the first one.
+                return []
+        # A delegate's sub-calls and provider searches, already finished: they
+        # ride the event's data so the event shape stays what it was.
+        for started, result in data.get("ledger_pairs") or []:
+            frames.extend(self._pair(state, started, result))
         if event.kind == "tool_dispatch":
             call_id = _ledger_call_id(data.get("call_id"))
             name = str(data.get("name") or "")
@@ -719,9 +772,6 @@ class V2Adapter:
             if dispatched:
                 open_calls.remove(call_id)
                 frames.append(self._frame(state, "tool.result", **result))
-            elif call_id in seen_calls:
-                # At most one result per started call.
-                return frames
             else:
                 # Refused, skipped or expired before dispatch: it still gets
                 # its line, as a started and result pair.

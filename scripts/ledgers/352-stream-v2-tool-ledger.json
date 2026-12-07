@@ -4,6 +4,7 @@
   "suites": [
     "chatbot.test_stream_v2_tool_ledger",
     "chatbot.test_stream_v2_tool_ledger_r2",
+    "chatbot.test_stream_v2_tool_ledger_r4",
     "chatbot.test_stream_v2",
     "chatbot.test_stream_v2_typed_frames",
     "chatbot.test_stream_protocol",
@@ -352,6 +353,108 @@
         "file": "chatbot/stream_protocol.py",
         "old": "            frames.extend(self._close_part(state))\n            frames.extend(self._tool_frames(state, event))",
         "new": "            frames.extend(self._tool_frames(state, event))"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r4",
+      "rule": "A ledger line stalled at the layer never costs a won stop's terminal its send window: the optional line is skipped after its own small budget and the turn.cancelled frame still reaches the socket.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.WonStopBudgetTests.test_a_stalled_ledger_line_keeps_the_won_terminal_in_its_bound",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                            timeout=ledger_line_timeout(),",
+        "new": "                            timeout=None,"
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r4",
+      "rule": "A delegate's executed sub-call with no id keeps its stored row under the fallback call id, and its live pair uses the same id.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.DelegateRowTests.test_a_delegate_sub_call_without_an_id_keeps_its_row_and_uses_its_id",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "            records.append({\n                \"call_id\": call.get(\"call_id\") or call.get(\"id\"),\n                \"name\": call.get(\"name\"),\n                \"input\": call.get(\"input\"),\n                \"result\": call.get(\"result\") or {\"status\": call.get(\"status\")},",
+        "new": "            if not (call.get(\"call_id\") or call.get(\"id\")):\n                continue\n            records.append({\n                \"call_id\": call.get(\"call_id\") or call.get(\"id\"),\n                \"name\": call.get(\"name\"),\n                \"input\": call.get(\"input\"),\n                \"result\": call.get(\"result\") or {\"status\": call.get(\"status\")},"
+      }
+    },
+    {
+      "id": "L33",
+      "since": "r4",
+      "rule": "A delegate's sub-call pairs are built only from rows the write created: a failed row write sends no child pair while the parent's result and the turn carry on.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.DelegateRowTests.test_a_failed_sub_call_row_write_sends_no_child_pair",
+      "mutation": [
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                    delegated = []\n                    if rows:",
+          "new": "                    delegated = []\n                    if True:"
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                            delegated = delegated_pairs(event.data, rows[:-1])",
+          "new": "                            delegated = delegated_pairs(event.data, rows[:-1] or None)"
+        }
+      ]
+    },
+    {
+      "id": "L34",
+      "since": "r4",
+      "rule": "A repeated tool_result for an answered call sends nothing the second time, child pairs included.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_repeated_tool_result_sends_nothing_the_second_time",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            if call_id in seen_calls and call_id not in open_calls:\n                # Already answered: a repeated delivery sends nothing, not even\n                # the child pairs that rode the first one.\n                return []",
+        "new": "            if False:\n                return []"
+      }
+    },
+    {
+      "id": "L35",
+      "since": "r4",
+      "rule": "A provider search's summary is at most 120 characters whatever the name length, while its name keeps the full 100-character cap the stored row uses.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_provider_summary_is_capped_with_a_long_name",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    summary = _one_line(\n        f\"{int(count)} {name} request(s) on the provider\", SUMMARY_LIMIT,\n    )",
+        "new": "    summary = f\"{int(count)} {name} request(s) on the provider\""
+      }
+    },
+    {
+      "id": "L36",
+      "since": "r4",
+      "rule": "A summary redacts before any cut, so a secret straddling the 120-character preview shows no fragment of itself.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_secret_straddling_the_preview_cut_is_redacted_before_the_cut",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))\n    if len(text) > limit:\n        text = text[:limit - 1] + \"\\u2026\"\n    return text",
+        "new": "    text = \" \".join(str(text or \"\").split())\n    if len(text) > limit:\n        text = text[:limit - 1] + \"\\u2026\"\n    return redact_sensitive_text(text)"
+      }
+    },
+    {
+      "id": "L37",
+      "since": "r4",
+      "rule": "Formatting one summary value costs no more than a fixed budget: a value past it is replaced whole by a placeholder, never cut before it is redacted.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_huge_value_is_formatted_within_a_budget",
+      "mutation": [
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "    if isinstance(value, str):\n        if len(value) > VALUE_BUDGET:\n            return SUMMARY_PLACEHOLDER\n        text = value",
+          "new": "    if isinstance(value, str):\n        if False:\n            return SUMMARY_PLACEHOLDER\n        text = value"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "            if size > VALUE_BUDGET:\n                return None",
+          "new": "            if False:\n                return None"
+        }
+      ]
+    },
+    {
+      "id": "L38",
+      "since": "r4",
+      "rule": "turn.started is delivered at the transport before the first model callback is entered, not merely before the first text.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.TurnStartedOrderTests.test_turn_started_is_delivered_before_the_model_call_starts",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if kind == \"progress\" and event.phase in (\"planning\", \"thinking\"):",
+        "new": "        if kind == \"progress\" and False:"
       }
     }
   ]

@@ -238,7 +238,7 @@
     {
       "id": "L20",
       "since": "r2",
-      "rule": "Every call the coordinator records as not run through _record_not_run renders exactly one tool.started and tool.result pair on its row's turn, before that turn's terminal, at each of the five sites reachable through the consumer (declined, stopped at the pause, stop beating the resume, pause not recorded, no approval record).",
+      "rule": "Every call the coordinator records as not run through _record_not_run renders exactly one tool.started and tool.result pair on its row's turn, before that turn's terminal, at each of the four sites where this run owns that turn's stream (declined, stopped at the pause, pause not recorded, no approval record).",
       "test": "chatbot.test_stream_v2_tool_ledger_r2.NotRunLedgerTests.test_every_recorded_not_run_call_renders_its_pair_before_the_terminal",
       "mutation": {
         "file": "orchestration/coordinator.py",

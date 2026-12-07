@@ -2350,6 +2350,14 @@ class OrchestrationCoordinator:
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
             calls = [call for call in held if isinstance(call, dict)]
+            active = ""
+            getter = getattr(sink, "active_turn_id", None)
+            if callable(getter):
+                active = getter()
+            if str(active) != str(turn_id):
+                # This run never rendered that turn's stream (a race another
+                # writer owns): the rows are the record; invent nothing.
+                return
             try:
                 pairs = [
                     not_run_pair(

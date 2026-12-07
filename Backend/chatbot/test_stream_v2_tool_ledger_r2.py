@@ -91,27 +91,6 @@ class NotRunLedgerTests(ToolLedgerTestCase):
         await self.runner.drain(timeout=15)
         return str(paused.pk), await self._ended(comm, paused.pk)
 
-    async def _stop_beats_resume(self):
-        from orchestration.turns import PauseContinuationStopped
-
-        comm, _ = await self._connect(hello=True)
-        before = await sync_to_async(self._turn_ids)()
-        paused = await self._paused(comm, before)
-        with patch(
-            "chatbot.turn_runner.continue_pause_turn",
-            side_effect=PauseContinuationStopped("paused"),
-        ):
-            await self._send(comm, "@kazi yes")
-            self.assertTrue(await self._wait_for(
-                lambda: Turn.objects.filter(
-                    pk=paused.pk, state="cancelled",
-                ).exists(),
-            ))
-            await self.runner.drain(timeout=15)
-            frames = await self._ended(comm, paused.pk)
-            frames += await self._drain(comm)
-        return str(paused.pk), frames
-
     async def _pause_not_recorded(self):
         comm, _ = await self._connect(hello=True)
         before = await sync_to_async(self._turn_ids)()
@@ -169,7 +148,6 @@ class NotRunLedgerTests(ToolLedgerTestCase):
         sites = {
             "declined": self._declined(),
             "stop at the pause": self._stopped_pause(),
-            "stop beating the resume": self._stop_beats_resume(),
             "pause not recorded": self._pause_not_recorded(),
             "no approval record": self._no_approval_record(),
         }

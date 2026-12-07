@@ -334,7 +334,7 @@
       "id": "L28",
       "since": "r2",
       "rule": "A provider search frame uses the same tool name as its stored row, not a hardcoded web_search.",
-      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoAdapterTests.test_the_provider_pair_is_built_by_the_production_helper",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.ProviderNameTests.test_a_provider_search_frame_names_its_row_from_the_event",
       "mutation": {
         "file": "orchestration/coordinator.py",
         "old": "                call_id, count, parent_call_id, name=name,",

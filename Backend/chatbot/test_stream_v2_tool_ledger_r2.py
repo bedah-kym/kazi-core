@@ -7,11 +7,13 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from unittest.mock import AsyncMock, patch
+from contextlib import ExitStack
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 from channels.layers import get_channel_layer
 from django.test import SimpleTestCase
+from django.utils import timezone
 
 from chatbot.models import Message
 from chatbot.stream_protocol import (
@@ -28,8 +30,11 @@ from chatbot.test_stream_v2_tool_ledger import (
     ToolLedgerTestCase,
     _tool_frames,
 )
+from orchestration.agent_loop import AgentEvent
+from orchestration.coordinator import OrchestrationCoordinator
 from orchestration.models import Turn, TurnToolCall
 from orchestration.tool_calls import record_from_event
+from orchestration import turn_leases
 
 
 class NotRunLedgerTests(ToolLedgerTestCase):
@@ -360,3 +365,103 @@ class RoundTwoDelegateTests(ToolLedgerTestCase):
         turn_frames = self._turn_frames(frames, turn_id=turn.pk)
         self.assertEqual(turn_frames[-1]["type"], "turn.completed")
         self._assert_contiguous(self, turn_frames)
+
+
+class _RecordingLayer:
+    def __init__(self):
+        self.messages = []
+
+    async def group_send(self, group, message):
+        self.messages.append(message)
+
+    def frames(self):
+        collected = []
+        for message in self.messages:
+            collected.extend(message.get("frames") or [])
+            collected.extend(message.get("v2") or [])
+        return collected
+
+
+class ProviderNameTests(ToolLedgerTestCase):
+    """The coordinator gives the provider pair the event's own tool name."""
+
+    def test_a_provider_search_frame_names_its_row_from_the_event(self):
+        layer = _RecordingLayer()
+        transport = GroupStreamTransport(layer, f"chat_{self.room.id}")
+        sink = build_stream_sink(
+            AsyncMock(), AsyncMock(), v2_transport=transport,
+            room_id=self.room.id, user_id=self.user.id,
+        )
+        message = Message.objects.create(
+            member=self.member,
+            content="@kazi search it",
+            timestamp=timezone.now(),
+        )
+        self.room.chats.add(message)
+
+        async def scripted(**kwargs):
+            yield AgentEvent("server_tool_use", {
+                "count": 2, "name": "search_info", "iteration": 1,
+            })
+            yield AgentEvent("text", {"text": "Found.", "channel": "answer"})
+
+        patches = {
+            "orchestration.coordinator.load_memory_summary": AsyncMock(
+                return_value=None,
+            ),
+            "orchestration.coordinator.get_user_preferences": (
+                lambda user_id, profile_obj=None: {}
+            ),
+            "orchestration.coordinator.has_pending_agent_state": AsyncMock(
+                return_value=False,
+            ),
+            "orchestration.coordinator.has_pending_budget_state": AsyncMock(
+                return_value=False,
+            ),
+            "orchestration.coordinator.cache": MagicMock(),
+            "orchestration.coordinator.record_event": MagicMock(),
+            "orchestration.coordinator.run_agent_loop": (
+                lambda **kwargs: scripted(**kwargs)
+            ),
+            "orchestration.turn_leases.ensure_heartbeat": MagicMock(
+                return_value=None,
+            ),
+            "orchestration.turn_leases.ensure_cancel_poll": MagicMock(
+                return_value=None,
+            ),
+        }
+
+        async def run():
+            try:
+                return await OrchestrationCoordinator().handle_message(
+                    query="search it",
+                    user_id=self.user.id,
+                    room_id=self.room.id,
+                    username=self.user.username,
+                    message_id=message.id,
+                    send_chunk=AsyncMock(),
+                    send_step_event=AsyncMock(),
+                    get_context_prompt=AsyncMock(return_value=""),
+                    bump_signals=MagicMock(),
+                    sink=sink,
+                )
+            finally:
+                await turn_leases.stop_heartbeat()
+
+        with ExitStack() as stack:
+            for target, value in patches.items():
+                stack.enter_context(patch(target, new=value))
+            async_to_sync(run)()
+
+        frames = layer.frames()
+        started = [
+            frame for frame in frames
+            if frame.get("type") == "tool.started"
+            and frame.get("kind") == "provider"
+        ]
+        self.assertEqual(len(started), 1, frames)
+        turn = Turn.objects.latest("created_at")
+        row = TurnToolCall.objects.get(turn_id=turn.pk, provenance="provider")
+        self.assertEqual(started[0]["name"], "search_info")
+        self.assertEqual(started[0]["call_id"], row.call_id)
+        self.assertEqual(row.name, "search_info")

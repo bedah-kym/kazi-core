@@ -39,7 +39,7 @@ def _reset_run_seqs():
 TURN_FRAME_TYPES = {
     "turn.started", "turn.resumed", "part.started", "text.delta", "part.ended",
     "notice", "turn.paused", "turn.completed", "turn.failed", "turn.cancelled",
-    "turn.superseded", "turn.expired",
+    "turn.superseded", "turn.expired", "tool.started", "tool.result",
 }
 TERMINAL_TYPES = {
     "turn.completed", "turn.failed", "turn.cancelled", "turn.superseded",

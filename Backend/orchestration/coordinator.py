@@ -13,7 +13,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
@@ -55,7 +55,9 @@ from chatbot.stream_protocol import (
     TurnEvent,
     TurnEventSink,
     build_stream_sink,
+    delegated_pairs,
     finish_won_ending,
+    provider_search_pair,
     won_terminal_timeout,
 )
 from orchestration.user_preferences import conservative_default_preferences, get_user_preferences
@@ -2375,18 +2377,23 @@ class OrchestrationCoordinator:
         async def _record_provider_search(
             count: int, *, name: str = "web_search", iteration: Any = None,
             parent_call_id: str = "",
-        ) -> None:
-            """Record a provider-side search for Phase 4; it is never replayed."""
+        ) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+            """Record a provider-side search for Phase 4; it is never replayed.
+
+            Returns the search's ledger line, under the stored row's call id.
+            """
             turn_id = _turn_id()
             if count <= 0 or not turn_id:
-                return
+                return []
+            call_id = f"server-{uuid.uuid4().hex[:12]}"
+            line = [provider_search_pair(call_id, count, parent_call_id)]
             await _bump_server_tool_uses(turn_id, count)
             room = await _record_room()
             if room is None:
-                return
+                return line
             try:
                 created = await sync_to_async(record_tool_calls)(turn_id, room, [{
-                    "call_id": f"server-{uuid.uuid4().hex[:12]}",
+                    "call_id": call_id,
                     "name": name,
                     "input": {},
                     "result": {"status": "ok"},
@@ -2404,9 +2411,10 @@ class OrchestrationCoordinator:
                 logger.warning(
                     "Provider search not recorded: %s", exc.__class__.__name__,
                 )
-                return
+                return line
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
+            return line
 
         async def emit_tool_event(turn_event, state):
             """Emit one tool fact; v1 renders its progress frame in the adapter.
@@ -2484,7 +2492,7 @@ class OrchestrationCoordinator:
                         # the turn partial or the payload's legacy record.
                         stream_state["tools"].append(_tool_record(event.data))
                     await _persist_tool_event(event.data)
-                    await _record_provider_search(
+                    searches = await _record_provider_search(
                         int(event.data.get("server_tool_uses") or 0),
                         iteration=event.data.get("iteration"),
                         parent_call_id=str(event.data.get("id") or ""),
@@ -2499,15 +2507,23 @@ class OrchestrationCoordinator:
                             status=result.get("status", ""),
                             not_run=not_run,
                             data=event.data,
+                            ledger_pairs=(
+                                delegated_pairs(event.data) + searches
+                            ),
                         ),
                         "skipped" if not_run else "completed",
                     )
                 elif event.kind == "server_tool_use":
-                    await _record_provider_search(
+                    searches = await _record_provider_search(
                         int(event.data.get("count") or 0),
                         name=event.data.get("name") or "web_search",
                         iteration=event.data.get("iteration"),
                     )
+                    if searches:
+                        # v1 never showed a provider search; v2's ledger does.
+                        await sink.emit(TurnEvent(
+                            kind="tool_ledger", ledger_pairs=searches,
+                        ))
                 elif event.kind == "paused":
                     if turn_box.get("settled"):
                         continue

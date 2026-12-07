@@ -1,0 +1,601 @@
+"""217a-2b-4: the tool ledger on v2, and ``turn.started`` before the first model call.
+
+The consumer tests drive the real routing, consumer, runner, coordinator, agent
+loop and Turn rows through ``WebsocketCommunicator``; only the model, the
+executor and (where a test says so) the channel layer are replaced. The
+adapter tests feed the v2 adapter the loop's own event shapes for sites a
+socket test cannot reach cheaply (an expired pause, a restart).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from asgiref.sync import sync_to_async
+from channels.layers import get_channel_layer
+
+from chatbot.stream_protocol import (
+    TurnEvent,
+    V2Adapter,
+    provider_search_pair,
+)
+from chatbot.stream_v2_testkit import (
+    TERMINAL_TYPES,
+    GatedLayer,
+    StreamV2TestCase,
+    _response,
+    _text,
+    _tool,
+)
+from django.test import SimpleTestCase
+from orchestration import turn_leases
+from orchestration.agent_loop import AgentEvent, _dispatch_event, _non_run_event
+from orchestration.models import Turn, TurnToolCall
+
+SECRET = "sk-ant-api03-" + "Q7x" * 12
+OUTPUT_MARKER = "OUTPUT-BODY-MARKER-7f3a"
+STARTED_KEYS = {"v", "type", "turn_id", "seq", "call_id", "name", "kind", "summary"}
+RESULT_KEYS = {"v", "type", "turn_id", "seq", "call_id", "status", "duration_ms"}
+
+
+def _search_usage(count):
+    return {
+        "input_tokens": 10, "output_tokens": 5,
+        "server_tool_use": {"web_search_requests": count},
+    }
+
+
+def _tool_frames(frames, turn_id):
+    return [
+        f for f in frames
+        if f.get("turn_id") == str(turn_id)
+        and f.get("type") in ("tool.started", "tool.result")
+    ]
+
+
+def assert_pairing(test, frames):
+    """Every result follows exactly one started for its id; a started gets at most one result."""
+    started = {}
+    results = {}
+    for frame in frames:
+        call_id = frame.get("call_id")
+        if frame["type"] == "tool.started":
+            started[call_id] = started.get(call_id, 0) + 1
+            test.assertEqual(started[call_id], 1, frames)
+        elif frame["type"] == "tool.result":
+            test.assertEqual(started.get(call_id), 1, frames)
+            results[call_id] = results.get(call_id, 0) + 1
+            test.assertEqual(results[call_id], 1, frames)
+
+
+class ToolLedgerTestCase(StreamV2TestCase):
+    async def _turn(self, comm, text="@kazi go", *, state="completed"):
+        await self._send(comm, text)
+        self.assertTrue(await self._wait_for(
+            lambda: Turn.objects.filter(state=state).exists(),
+        ))
+        await self.runner.drain(timeout=15)
+        turn = await sync_to_async(lambda: Turn.objects.filter(state=state).get())()
+        frames = await self._drain(
+            comm,
+            done=lambda seen: bool(self._turn_frames(
+                seen, turn_id=turn.pk, types=TERMINAL_TYPES | {"turn.paused"},
+            )),
+        )
+        return turn, frames
+
+    def _one_turn(self, *responses):
+        self.llm.queue(*responses)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            return await self._turn(comm)
+
+        return self._run(scenario())
+
+
+class TurnStartedTimingTests(ToolLedgerTestCase):
+    def test_turn_started_is_on_the_socket_while_the_first_model_call_is_held(self):
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def before(n):
+            if n == 1:
+                entered.set()
+                await release.wait()
+
+        self.llm.before_call = before
+        self.llm.queue(_response([_text("Hello.")]))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi hello")
+            await asyncio.wait_for(entered.wait(), timeout=8)
+            seen = await self._wait_for_socket(
+                comm, lambda f: f.get("type") == "turn.started",
+            )
+            held = await self._drain(comm)
+            release.set()
+            await self._wait_for(lambda: Turn.objects.filter(state="completed").exists())
+            await self.runner.drain(timeout=15)
+            rest = await self._drain(comm)
+            return seen, held, held + rest
+
+        seen, held, frames = self._run(scenario())
+        self.assertTrue(seen, f"no turn.started while the model call was held: {held}")
+        turn = Turn.objects.get(state="completed")
+        held_turn = self._turn_frames(held, turn_id=turn.pk)
+        self.assertEqual([f["type"] for f in held_turn], ["turn.started"], held)
+        started = held_turn[0]
+        self.assertEqual(started["seq"], 0)
+        self.assertEqual(started["user"], self.user.username)
+        self.assertIn("persona", started)
+        self.assertIsNone(started["persona"])
+        self.assertEqual(started["request_message_id"], turn.request_message_id)
+        all_turn = self._turn_frames(frames, turn_id=turn.pk)
+        self.assertEqual(
+            [f["type"] for f in all_turn].count("turn.started"), 1, all_turn,
+        )
+        self._assert_contiguous(self, all_turn)
+
+    def test_an_approval_reply_continuing_a_pause_sends_resumed_and_no_started(self):
+        self.llm.queue(
+            _response(
+                [_tool("e1", "send_email", {"to": "a@example.com", "body": "hi"})],
+                stop_reason="tool_use",
+            ),
+            _response([_text("Sent.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            paused, _before = await self._turn(comm, "@kazi send it", state="paused")
+            await self._send(comm, "@kazi yes")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(pk=paused.pk, state="completed").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            after = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=paused.pk, types=TERMINAL_TYPES,
+                )),
+            )
+            return paused, after
+
+        paused, after = self._run(scenario())
+        placeholder_ids = {
+            f["turn_id"] for f in self._turn_frames(after, types={"turn.superseded"})
+        }
+        self.assertEqual(len(placeholder_ids), 1, after)
+        turn_ids = {str(paused.pk)} | placeholder_ids
+        self.assertEqual(
+            self._turn_frames(after, types={"turn.started"}), [], after,
+        )
+        resumed = self._turn_frames(after, turn_id=paused.pk, types={"turn.resumed"})
+        self.assertEqual(len(resumed), 1, after)
+        for turn_id in turn_ids:
+            self.assertNotIn(
+                "turn.started",
+                [f["type"] for f in self._turn_frames(after, turn_id=turn_id)],
+            )
+
+
+class ToolLedgerTests(ToolLedgerTestCase):
+    def test_a_dispatched_call_renders_started_then_result_with_its_fields(self):
+        turn, frames = self._one_turn(
+            _response([_tool("t1", "get_weather", {"city": "Paris"})], stop_reason="tool_use"),
+            _response([_text("Sunny.")]),
+        )
+        tool = _tool_frames(frames, turn.pk)
+        self.assertEqual([f["type"] for f in tool], ["tool.started", "tool.result"], frames)
+        started, result = tool
+        self.assertEqual(set(started), STARTED_KEYS, started)
+        self.assertEqual(
+            (started["call_id"], started["name"], started["kind"], started["summary"]),
+            ("t1", "get_weather", "tool", "city: Paris"),
+        )
+        self.assertTrue(RESULT_KEYS <= set(result) <= RESULT_KEYS | {"receipt_id"}, result)
+        self.assertEqual((result["call_id"], result["status"]), ("t1", "ok"))
+        self.assertIsInstance(result["duration_ms"], int)
+        row = TurnToolCall.objects.get(turn_id=turn.pk, call_id="t1")
+        self.assertEqual(result["status"], row.status)
+        self.assertEqual(result.get("receipt_id"), row.receipt_id)
+        types = [f["type"] for f in self._turn_frames(frames, turn_id=turn.pk)]
+        self.assertLess(types.index("tool.result"), types.index("part.started"))
+
+    def test_a_secret_in_a_call_never_reaches_the_v2_stream_and_summary_is_capped(self):
+        turn, frames = self._one_turn(
+            _response([_tool("t1", "get_weather", {
+                "city": "Paris", "note": f"use token {SECRET} please",
+                "detail": "x" * 600,
+            })], stop_reason="tool_use"),
+            _response([_text("Sunny.")]),
+        )
+        started = [f for f in _tool_frames(frames, turn.pk) if f["type"] == "tool.started"]
+        self.assertEqual(len(started), 1, frames)
+        self.assertLessEqual(len(started[0]["summary"]), 120)
+        self.assertIn("city: Paris", started[0]["summary"])
+        wire = json.dumps(frames)
+        self.assertNotIn(SECRET, wire)
+        self.assertNotIn(SECRET[:24], wire)
+        self.assertNotIn("x" * 200, wire)
+
+    def test_a_tools_output_never_appears_in_any_v2_frame(self):
+        self.execute_tool.return_value = {
+            "status": "success", "data": {"report": OUTPUT_MARKER},
+        }
+        turn, frames = self._one_turn(
+            _response([_tool("t1", "get_weather", {"city": "Paris"})], stop_reason="tool_use"),
+            _response([_text("Done.")]),
+        )
+        self.assertEqual(
+            [f["type"] for f in _tool_frames(frames, turn.pk)],
+            ["tool.started", "tool.result"], frames,
+        )
+        self.assertNotIn(OUTPUT_MARKER, json.dumps(frames))
+
+    def test_each_call_in_a_parallel_batch_reports_its_own_duration(self):
+        async def executor(name, tool_input, context):
+            await asyncio.sleep(0.5 if tool_input.get("city") == "Slow" else 0)
+            return {"status": "success"}
+
+        self.execute_tool.side_effect = executor
+        turn, frames = self._one_turn(
+            _response(
+                [_tool("fast", "get_weather", {"city": "Fast"}),
+                 _tool("slow", "get_weather", {"city": "Slow"})],
+                stop_reason="tool_use",
+            ),
+            _response([_text("Done.")]),
+        )
+        durations = {
+            f["call_id"]: f["duration_ms"]
+            for f in _tool_frames(frames, turn.pk) if f["type"] == "tool.result"
+        }
+        self.assertEqual(set(durations), {"fast", "slow"}, frames)
+        self.assertIsInstance(durations["fast"], int)
+        self.assertIsInstance(durations["slow"], int)
+        self.assertLess(durations["fast"], 200)
+        self.assertGreaterEqual(durations["slow"] - durations["fast"], 300)
+
+    def test_a_lease_lost_after_dispatch_gives_each_call_a_not_run_result(self):
+        self.llm.queue(
+            _response(
+                [_tool("c1", "get_weather", {"city": "Paris"}),
+                 _tool("c2", "get_weather", {"city": "Rome"})],
+                stop_reason="tool_use",
+            ),
+            _response([_text("unused")]),
+        )
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            layer = get_channel_layer()
+            gated = GatedLayer(
+                SimpleNamespace(group_send=layer.group_send),
+            ).gate(contains_type="tool.started", nth=2, mode="block")
+            with patch.object(layer, "group_send", gated.group_send):
+                await self._send(comm, "@kazi weather")
+                await asyncio.wait_for(gated.started.wait(), timeout=8)
+                turn = await sync_to_async(lambda: Turn.objects.get())()
+                turn_leases._FENCED_TURNS.add(str(turn.pk))
+                gated.release.set()
+                frames = await self._drain(
+                    comm,
+                    done=lambda seen: len([
+                        f for f in seen if f.get("type") == "tool.result"
+                    ]) >= 2,
+                )
+                await self.runner.drain(timeout=15)
+                frames += await self._drain(comm)
+            return turn, frames
+
+        turn, frames = self._run(scenario())
+        self.execute_tool.assert_not_awaited()
+        tool = _tool_frames(frames, turn.pk)
+        assert_pairing(self, tool)
+        results = {f["call_id"]: f for f in tool if f["type"] == "tool.result"}
+        self.assertEqual(set(results), {"c1", "c2"}, frames)
+        for call_id, frame in results.items():
+            with self.subTest(call_id=call_id):
+                self.assertEqual(
+                    frame["not_run_reason"], "the turn ended before this call started",
+                )
+                self.assertEqual(frame["status"], "skipped")
+                self.assertIsNone(frame["duration_ms"])
+
+    def test_an_approved_resume_sends_tool_started_before_the_executor_runs(self):
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        state = {}
+
+        async def executor(name, tool_input, context):
+            entered.set()
+            await release.wait()
+            return {"status": "success"}
+
+        self.execute_tool.side_effect = executor
+        self.llm.queue(
+            _response(
+                [_tool("e1", "send_email", {"to": "a@example.com", "body": "hi"})],
+                stop_reason="tool_use",
+            ),
+            _response([_text("Sent.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            paused, before = await self._turn(comm, "@kazi send it", state="paused")
+            await self._send(comm, "@kazi yes")
+            await asyncio.wait_for(entered.wait(), timeout=8)
+            state["on_socket"] = await self._wait_for_socket(
+                comm,
+                lambda f: f.get("type") == "tool.started" and f.get("call_id") == "e1",
+                timeout=1.0,
+            )
+            release.set()
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(pk=paused.pk, state="completed").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            after = await self._drain(comm)
+            return paused, before, after
+
+        paused, before, after = self._run(scenario())
+        self.assertTrue(state["on_socket"], after)
+        self.assertEqual(_tool_frames(before, paused.pk), [], before)
+        tool = _tool_frames(after, paused.pk)
+        self.assertEqual([f["type"] for f in tool], ["tool.started", "tool.result"], after)
+        self.assertEqual(tool[0]["kind"], "tool")
+        self.assertEqual(tool[1]["status"], "ok")
+        self._assert_contiguous(self, self._turn_frames(before + after, turn_id=paused.pk))
+
+    def test_a_provider_search_is_a_provider_pair_under_the_stored_rows_call_id(self):
+        turn, frames = self._one_turn(
+            _response([_text("Found it.")], usage=_search_usage(2)),
+        )
+        tool = _tool_frames(frames, turn.pk)
+        self.assertEqual([f["type"] for f in tool], ["tool.started", "tool.result"], frames)
+        started, result = tool
+        row = TurnToolCall.objects.get(turn_id=turn.pk, provenance="provider")
+        self.assertEqual(started["call_id"], row.call_id)
+        self.assertEqual(result["call_id"], row.call_id)
+        self.assertEqual((started["kind"], started["name"]), ("provider", "web_search"))
+        self.assertIn("2", started["summary"])
+        self.assertNotIn("parent_call_id", started)
+        self.assertEqual(result["status"], row.status)
+
+    def test_delegate_sub_calls_and_searches_render_pairs_under_the_delegate(self):
+        self.llm.queue(
+            _response(
+                [_tool("d1", "delegate_task", {"task": "check the weather"})],
+                stop_reason="tool_use",
+            ),
+            _response(
+                [_tool("s1", "get_weather", {"city": "Oslo"})],
+                stop_reason="tool_use", usage=_search_usage(1),
+            ),
+            _response([_text("Oslo is cold.")]),
+            _response([_text("It is cold in Oslo.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            return await self._turn(comm)
+
+        turn, frames = self._run(scenario())
+        tool = _tool_frames(frames, turn.pk)
+        assert_pairing(self, tool)
+        order = [(f["type"], f["call_id"]) for f in tool]
+        self.assertEqual(order[0], ("tool.started", "d1"), order)
+        self.assertEqual(order[-1], ("tool.result", "d1"), order)
+        inner = tool[1:-1]
+        by_type = {}
+        for frame in inner:
+            by_type.setdefault(frame["type"], []).append(frame)
+        sub = [f for f in by_type.get("tool.started", []) if f["call_id"] == "s1"]
+        self.assertEqual(len(sub), 1, order)
+        self.assertEqual(sub[0]["parent_call_id"], "d1")
+        self.assertEqual(sub[0]["summary"], "city: Oslo")
+        search = [f for f in by_type.get("tool.started", []) if f["kind"] == "provider"]
+        self.assertEqual(len(search), 1, order)
+        self.assertEqual(search[0]["parent_call_id"], "d1")
+        rows = {
+            row.call_id: row for row in TurnToolCall.objects.filter(turn_id=turn.pk)
+        }
+        self.assertIn(search[0]["call_id"], rows)
+        self.assertEqual(rows[search[0]["call_id"]].parent_call_id, "d1")
+        results = {f["call_id"]: f for f in by_type.get("tool.result", [])}
+        self.assertEqual(results["s1"]["status"], rows["s1"].status)
+        self.assertIsNone(results["s1"]["duration_ms"])
+
+    def test_pairing_holds_over_a_multi_tool_session_and_nothing_follows_the_terminal(self):
+        self.llm.queue(
+            _response(
+                [_tool("a1", "get_weather", {"city": "Paris"}),
+                 _tool("a2", "get_weather", {"city": "Rome"})],
+                stop_reason="tool_use", usage=_search_usage(1),
+            ),
+            _response(
+                [_text("One more."), _tool("b1", "request_more_budget", {"reason": "more"}),
+                 _tool("b2", "get_weather", {"city": "Oslo"})],
+                stop_reason="tool_use",
+            ),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            return await self._turn(comm, state="paused")
+
+        turn, frames = self._run(scenario())
+        turn_frames = self._turn_frames(frames, turn_id=turn.pk)
+        tool = _tool_frames(frames, turn.pk)
+        assert_pairing(self, tool)
+        started_ids = [f["call_id"] for f in tool if f["type"] == "tool.started"]
+        result_ids = [f["call_id"] for f in tool if f["type"] == "tool.result"]
+        self.assertEqual(sorted(started_ids), sorted(result_ids), tool)
+        self.assertTrue({"a1", "a2", "b2"} <= set(result_ids), tool)
+        skipped = next(f for f in tool if f["type"] == "tool.result" and f["call_id"] == "b2")
+        self.assertEqual(skipped["status"], "budget_skipped")
+        self.assertIn("budget", skipped["not_run_reason"])
+        self._assert_contiguous(self, turn_frames)
+        self.assertEqual(turn_frames[-1]["type"], "turn.paused")
+
+    def test_seq_stays_contiguous_to_the_terminal_with_tool_frames(self):
+        turn, frames = self._one_turn(
+            _response(
+                [_text("Checking."), _tool("t1", "get_weather", {"city": "Paris"})],
+                stop_reason="tool_use", usage=_search_usage(1),
+            ),
+            _response([_text("Sunny.")]),
+        )
+        turn_frames = self._turn_frames(frames, turn_id=turn.pk)
+        self.assertTrue(_tool_frames(frames, turn.pk))
+        self._assert_contiguous(self, turn_frames)
+        self.assertEqual(turn_frames[0]["type"], "turn.started")
+        self.assertEqual(turn_frames[-1]["type"], "turn.completed")
+
+
+class ToolLedgerV1GuardTests(ToolLedgerTestCase):
+    def test_v1_frames_of_a_tool_turn_are_unchanged(self):
+        self.llm.queue(
+            _response(
+                [_tool("d1", "delegate_task", {"task": "check the weather"})],
+                stop_reason="tool_use", usage=_search_usage(1),
+            ),
+            _response(
+                [_tool("s1", "get_weather", {"city": "Oslo"})],
+                stop_reason="tool_use", usage=_search_usage(1),
+            ),
+            _response([_text("Oslo is cold.")]),
+            _response([_text("It is cold.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect()
+            await self._send(comm, "@kazi go")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="completed").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            return await self._drain(comm)
+
+        frames = self._run(scenario())
+        shapes = [
+            (f.get("command"), (f.get("event") or {}).get("phase"),
+             (f.get("event") or {}).get("state"), (f.get("event") or {}).get("message"),
+             f.get("chunk"))
+            for f in frames
+            if f.get("command") in ("ai_stream", "orchestration_step")
+        ]
+        self.assertTrue(all("v" not in f for f in frames), frames)
+        self.assertEqual(shapes, [
+            ("orchestration_step", "planning", "started", "Thinking\u2026", None),
+            ("orchestration_step", "thinking", "started", "Reasoning\u2026", None),
+            ("orchestration_step", "executing", "started", "Running delegate task\u2026", None),
+            ("orchestration_step", "executing", "completed", "delegate task: success", None),
+            ("orchestration_step", "thinking", "started", "Reasoning\u2026", None),
+            ("ai_stream", None, None, None, "It is cold."),
+            ("orchestration_step", "done", "completed", "Request complete.", None),
+            ("ai_stream", None, None, None, ""),
+        ])
+
+
+class ToolLedgerAdapterTests(SimpleTestCase):
+    def setUp(self):
+        from orchestration.stream_seq import reset_run_seqs
+
+        reset_run_seqs()
+        self.addCleanup(reset_run_seqs)
+        self.adapter = V2Adapter()
+        self.adapter.set_turn("t-1")
+
+    def _render(self, kind, data=None, **fields):
+        return self.adapter.render(TurnEvent(kind=kind, data=data or {}, **fields))
+
+    def test_kind_is_right_for_each_of_the_five_kinds(self):
+        cases = [
+            ("get_weather", "tool"),
+            ("run_command", "shell"),
+            ("delegate_task", "delegate"),
+            ("handoff_to_workflow", "handoff"),
+        ]
+        for index, (name, kind) in enumerate(cases):
+            with self.subTest(name=name):
+                event = _dispatch_event({"id": f"k{index}", "name": name, "input": {}}, 1)
+                frames = [
+                    f for f in self._render("tool_dispatch", event.data)
+                    if f["type"] == "tool.started"
+                ]
+                self.assertEqual([f["kind"] for f in frames], [kind])
+        with self.subTest(name="provider"):
+            frames = self._render(
+                "tool_ledger", ledger_pairs=[provider_search_pair("server-1", 3)],
+            )
+            started = [f for f in frames if f["type"] == "tool.started"]
+            self.assertEqual(
+                [(f["kind"], f["name"]) for f in started], [("provider", "web_search")],
+            )
+
+    def test_every_no_dispatch_not_run_site_renders_a_started_and_result_pair(self):
+        from orchestration.agent_loop import PERSONA_LOOKUP_DENIED_REASON
+        from orchestration.tool_calls import status_for_result
+
+        call = {"id": "n1", "name": "send_email", "input": {"to": "a@example.com"}}
+        sites = {
+            "denied": _non_run_event(call, "denied", "Refused: not in scope", 1).data,
+            "budget_skipped": _non_run_event(
+                call, "budget_skipped", "the model asked for more budget first", 1,
+            ).data,
+            "expired": _non_run_event(call, "expired", "the approval expired", 1).data,
+            "outcome_unknown": AgentEvent("tool_result", {
+                **call, "result": {
+                    "status": "error", "outcome_unknown": True,
+                    "message": "outcome_unknown: this call was dispatched before a restart, so it was not run again.",
+                },
+                "receipt_id": None, "duration_ms": None, "not_run": False,
+            }).data,
+            "persona_unavailable": AgentEvent("tool_result", {
+                **call, "result": {"status": "error", "message": PERSONA_LOOKUP_DENIED_REASON},
+                "receipt_id": None, "duration_ms": None, "not_run": False,
+            }).data,
+        }
+        for site, data in sites.items():
+            with self.subTest(site=site):
+                adapter = V2Adapter()
+                adapter.set_turn(f"t-{site}", started=True)
+                frames = adapter.render(TurnEvent(kind="tool_result", data=data))
+                tool = [f for f in frames if f["type"].startswith("tool.")]
+                self.assertEqual(
+                    [(f["type"], f["call_id"]) for f in tool],
+                    [("tool.started", "n1"), ("tool.result", "n1")],
+                )
+                self.assertEqual(tool[1]["seq"], tool[0]["seq"] + 1)
+                self.assertEqual(
+                    tool[1]["status"],
+                    status_for_result(data["result"], not_run=data.get("not_run") is True),
+                )
+                self.assertTrue(tool[1]["not_run_reason"])
+                self.assertIsNone(tool[1]["duration_ms"])
+
+    def test_a_terminal_closes_an_open_call_and_nothing_renders_after_it(self):
+        dispatch = _dispatch_event({"id": "o1", "name": "get_weather", "input": {}}, 1)
+        result = {"id": "o1", "name": "get_weather", "input": {},
+                  "result": {"status": "success"}, "duration_ms": 4}
+        frames = self._render("tool_dispatch", dispatch.data)
+        frames += self._render("tool_result", result)
+        frames += self._render("tool_result", result)
+        assert_pairing(self, [f for f in frames if f["type"].startswith("tool.")])
+        frames += self._render("tool_dispatch", {**dispatch.data, "call_id": "o2"})
+        terminal = self._render("terminal", {
+            "turn_id": "t-1", "frame": "turn.failed",
+            "fields": {"reason_code": "error", "partial": True},
+        })
+        self.assertEqual([f["type"] for f in terminal], ["turn.failed"])
+        after = self._render("tool_result", {**result, "id": "o2"})
+        after += self._render("tool_ledger", ledger_pairs=[provider_search_pair("server-2", 1)])
+        self.assertEqual(after, [])
+        o2 = [f for f in frames if f.get("call_id") == "o2"]
+        self.assertEqual([f["type"] for f in o2], ["tool.started"])

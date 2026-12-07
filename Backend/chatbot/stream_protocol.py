@@ -71,6 +71,145 @@ class TurnEvent:
     pause_kind: str = ""
     expires_at: Optional[str] = None
     data: Dict[str, Any] = field(default_factory=dict)
+    # Finished calls the v2 ledger shows before this event's own frames: a
+    # delegate's sub-calls and provider searches, as (started, result) fields.
+    ledger_pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = field(
+        default_factory=list,
+    )
+
+
+SUMMARY_LIMIT = 120
+NOT_RUN_REASON_LIMIT = 240
+PROVIDER_SEARCH_NAME = "web_search"
+
+
+def _one_line(text: str, limit: int) -> str:
+    from orchestration.security_policy import redact_sensitive_text
+
+    text = redact_sensitive_text(" ".join(str(text or "").split()))
+    if len(text) > limit:
+        text = text[:limit - 1] + "\u2026"
+    return text
+
+
+def tool_kind(name: str) -> str:
+    """The ledger line's kind for a call the harness dispatched."""
+    from orchestration.agent_loop import _SHELL_TOOL_NAMES
+
+    name = str(name or "")
+    if name.strip().lower() in _SHELL_TOOL_NAMES:
+        return "shell"
+    if name == "delegate_task":
+        return "delegate"
+    if name == "handoff_to_workflow":
+        return "handoff"
+    return "tool"
+
+
+def tool_summary(raw_input: Any) -> str:
+    """One redacted line of a call's input, at most ``SUMMARY_LIMIT`` characters.
+
+    Built from the stored record's input, never the raw input.
+    """
+    import json
+
+    from orchestration.tool_record import tool_record_input
+
+    pieces = []
+    for key, value in tool_record_input(raw_input).items():
+        if not isinstance(value, str):
+            value = json.dumps(value, ensure_ascii=False, default=str)
+        pieces.append(f"{key}: {value}")
+    return _one_line(", ".join(pieces), SUMMARY_LIMIT)
+
+
+def _ledger_call_id(value: Any) -> str:
+    # The row keeps at most 128 characters of the id; the frame says the same.
+    return str(value or "")[:128]
+
+
+def _started_fields(
+    call_id: str, name: str, kind: str, summary: str, parent_call_id: str = "",
+) -> Dict[str, Any]:
+    fields = {"call_id": call_id, "name": name, "kind": kind, "summary": summary}
+    if parent_call_id:
+        fields["parent_call_id"] = parent_call_id
+    return fields
+
+
+def _result_fields(
+    call_id: str, status: str, duration_ms: Any = None, *,
+    receipt_id: Any = None, not_run_reason: str = "",
+) -> Dict[str, Any]:
+    duration = (
+        duration_ms if isinstance(duration_ms, int)
+        and not isinstance(duration_ms, bool) else None
+    )
+    fields = {"call_id": call_id, "status": status, "duration_ms": duration}
+    if receipt_id is not None:
+        fields["receipt_id"] = receipt_id
+    if not_run_reason:
+        fields["not_run_reason"] = not_run_reason
+    return fields
+
+
+def provider_search_pair(
+    call_id: str, count: int, parent_call_id: str = "",
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The started and result fields for one provider-side search."""
+    summary = f"{int(count)} web search request(s) on the provider"
+    return (
+        _started_fields(
+            call_id, PROVIDER_SEARCH_NAME, "provider", summary, parent_call_id,
+        ),
+        _result_fields(call_id, "ok"),
+    )
+
+
+def delegated_pairs(data: Dict[str, Any]) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """A delegate's sub-calls, after the fact, with the delegate as parent."""
+    from orchestration.tool_calls import status_for_result
+
+    parent = _ledger_call_id(data.get("id"))
+    pairs = []
+    for call in data.get("delegated_calls") or []:
+        if not isinstance(call, dict):
+            continue
+        call_id = _ledger_call_id(call.get("call_id") or call.get("id"))
+        if not call_id:
+            continue
+        name = str(call.get("name") or "")
+        status = status_for_result(
+            call.get("result") or {"status": call.get("status")},
+        )
+        pairs.append((
+            _started_fields(
+                call_id, name, tool_kind(name),
+                tool_summary(call.get("input")), parent,
+            ),
+            _result_fields(call_id, status),
+        ))
+    return pairs
+
+
+def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, Any]:
+    from orchestration.tool_calls import did_not_run_reason, status_for_result
+
+    result = data.get("result")
+    not_run = data.get("not_run") is True
+    status = status_for_result(result, not_run=not_run)
+    reason = ""
+    if not_run or not dispatched:
+        message = result.get("message") if isinstance(result, dict) else ""
+        reason = _one_line(
+            message if isinstance(message, str) and message.strip()
+            else did_not_run_reason(status),
+            NOT_RUN_REASON_LIMIT,
+        )
+    return _result_fields(
+        _ledger_call_id(data.get("id")), status, data.get("duration_ms"),
+        receipt_id=data.get("receipt_id"), not_run_reason=reason,
+    )
 
 
 def message_created_frame(message: Dict[str, Any], turn_id: Any = None) -> Dict[str, Any]:
@@ -271,6 +410,7 @@ class V2Adapter:
                 "expires_at": None,
                 "request_message_id": None,
                 "model": "",
+                "open_calls": [],
             }
             self._turns[turn_id] = state
         return state
@@ -417,6 +557,8 @@ class V2Adapter:
         fields = dict(data.get("fields") or {})
         frames = self._close_part(state, turn_id)
         state["ended"] = True
+        # A terminal closes any call still open; it never gets a made-up result.
+        state["open_calls"] = []
         if frame_type:
             state["started"] = True
             frames.append(self._frame_for(state, turn_id, frame_type, **fields))
@@ -473,11 +615,59 @@ class V2Adapter:
             if event.expires_at:
                 state["expires_at"] = event.expires_at
             return []
-        if kind in ("tool_dispatch", "tool_start", "tool_result"):
+        if kind == "progress" and event.phase in ("planning", "thinking"):
+            # The turn is running and about to call the model: say so now,
+            # not with its first text.
+            return self._ensure_started(state)
+        if kind == "tool_start":
             # A tool call between two text pieces starts a new part (contract).
             return self._close_part(state)
-        # progress, done and saved have no v2-core frame.
+        if kind in ("tool_dispatch", "tool_result", "tool_ledger"):
+            frames = self._ensure_started(state)
+            frames.extend(self._close_part(state))
+            frames.extend(self._tool_frames(state, event))
+            return frames
+        # done and saved have no v2-core frame.
         return []
+
+    def _pair(self, state: Dict[str, Any], started: Dict, result: Dict) -> List[Dict]:
+        return [
+            self._frame(state, "tool.started", **started),
+            self._frame(state, "tool.result", **result),
+        ]
+
+    def _tool_frames(self, state: Dict[str, Any], event: TurnEvent) -> List[Dict]:
+        frames: List[Dict] = []
+        for started, result in event.ledger_pairs:
+            frames.extend(self._pair(state, started, result))
+        data = event.data or {}
+        open_calls = state["open_calls"]
+        if event.kind == "tool_dispatch":
+            call_id = _ledger_call_id(data.get("call_id"))
+            name = str(data.get("name") or "")
+            open_calls.append(call_id)
+            frames.append(self._frame(
+                state, "tool.started", **_started_fields(
+                    call_id, name, tool_kind(name),
+                    tool_summary(data.get("input")),
+                ),
+            ))
+        elif event.kind == "tool_result":
+            call_id = _ledger_call_id(data.get("id"))
+            dispatched = call_id in open_calls
+            result = _call_result_fields(data, dispatched=dispatched)
+            if dispatched:
+                open_calls.remove(call_id)
+                frames.append(self._frame(state, "tool.result", **result))
+            else:
+                # Refused, skipped or expired before dispatch: it still gets
+                # its line, as a started and result pair.
+                name = str(data.get("name") or "")
+                frames.extend(self._pair(state, _started_fields(
+                    call_id, name, tool_kind(name),
+                    tool_summary(data.get("input")),
+                ), result))
+        return frames
 
 
 # A stalled channel layer must not hold a turn: a send that takes longer is

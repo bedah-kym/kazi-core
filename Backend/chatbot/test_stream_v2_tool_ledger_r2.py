@@ -4,7 +4,6 @@ Kept in the same module so the ledger's suites and CI's discovery see them.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import time
 from contextlib import ExitStack
@@ -123,7 +122,7 @@ class NotRunLedgerTests(ToolLedgerTestCase):
     async def _no_approval_record(self):
         comm, _ = await self._connect(hello=True)
         before = await sync_to_async(self._turn_ids)()
-        paused = await self._paused(comm, before)
+        await self._paused(comm, before)
         self.llm.queue(_response([_text("Nothing is running.")]))
         with patch(
             "orchestration.coordinator.pending_approval_prompt",

@@ -244,7 +244,7 @@
       "test": "chatbot.test_stream_v2_tool_ledger_r2.NotRunLedgerTests.test_every_recorded_not_run_call_renders_its_pair_before_the_terminal",
       "mutation": {
         "file": "orchestration/coordinator.py",
-        "old": "                if pairs:",
+        "old": "                if pairs and announce:",
         "new": "                if False:"
       }
     },
@@ -352,6 +352,17 @@
         "file": "chatbot/stream_protocol.py",
         "old": "        if state[\"ended\"]:",
         "new": "        if False:"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r3",
+      "rule": "A tool line closes the open text part before it renders, so no tool.started or tool.result ever sits inside a part (here: a provider search after pause_turn narration).",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.EndingPartTests.test_a_search_line_after_paused_narration_closes_the_text_part_first",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            frames.extend(self._close_part(state))\n            frames.extend(self._tool_frames(state, event))",
+        "new": "            frames.extend(self._tool_frames(state, event))"
       }
     }
   ]

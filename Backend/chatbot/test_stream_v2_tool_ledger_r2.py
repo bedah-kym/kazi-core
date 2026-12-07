@@ -27,6 +27,7 @@ from chatbot.stream_protocol import (
 from chatbot.stream_v2_testkit import TERMINAL_TYPES, _response, _text, _tool
 from chatbot.test_stream_v2_tool_ledger import (
     ToolLedgerTestCase,
+    _search_usage,
     _tool_frames,
 )
 from orchestration.agent_loop import AgentEvent
@@ -442,3 +443,84 @@ class ProviderNameTests(ToolLedgerTestCase):
         self.assertEqual(started[0]["name"], "search_info")
         self.assertEqual(started[0]["call_id"], row.call_id)
         self.assertEqual(row.name, "search_info")
+
+
+class EndingPartTests(ToolLedgerTestCase):
+    """A ledger line never sits inside a text part (217a-2b-4 r3)."""
+
+    def _assert_no_tool_frame_inside_a_part(self, frames, turn_id):
+        turn_frames = self._turn_frames(frames, turn_id=turn_id)
+        types = [frame["type"] for frame in turn_frames]
+        self.assertIn("text.delta", types, types)
+        self.assertEqual(
+            [t for t in types if t.startswith("tool.")],
+            ["tool.started", "tool.result"],
+            types,
+        )
+        open_part = None
+        for frame in turn_frames:
+            if frame["type"] == "part.started":
+                open_part = frame["part_id"]
+            elif frame["type"] == "part.ended":
+                open_part = None
+            elif frame["type"].startswith("tool."):
+                self.assertIsNone(
+                    open_part,
+                    f"{frame['type']} inside part {open_part}: {types}",
+                )
+
+    async def _stop_at_the_pause(self):
+        from orchestration import agent_loop as loop_mod
+
+        comm, _ = await self._connect(hello=True)
+        self.llm.queue(_response(
+            [
+                {"type": "text", "text": "Let me check. "},
+                _tool("h1", "send_email", {"to": "a@b.c", "body": "hi"}),
+            ],
+            stop_reason="tool_use",
+        ))
+        real_persist = loop_mod._persist_pause_state
+
+        async def persist_then_stop(context, *args, **kwargs):
+            saved = await real_persist(context, *args, **kwargs)
+            turn_id = context.get("turn_id")
+            await sync_to_async(
+                lambda: Turn.objects.filter(pk=turn_id).update(
+                    cancel_requested_at=timezone.now(),
+                )
+            )()
+            return saved
+
+        with patch(
+            "orchestration.agent_loop._persist_pause_state",
+            new=persist_then_stop,
+        ):
+            await self._send(comm, "@kazi send it")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="cancelled").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            turn = await sync_to_async(
+                lambda: Turn.objects.get(state="cancelled"),
+            )()
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=turn.pk, types=TERMINAL_TYPES,
+                )),
+            )
+        return str(turn.pk), frames
+
+    def test_a_search_line_after_paused_narration_closes_the_text_part_first(self):
+        # Anthropic's pause_turn: narration with no tool call, then the next
+        # response's provider search. Nothing else closes that part.
+        turn, frames = self._one_turn(
+            _response([_text("Searching. ")], stop_reason="pause_turn"),
+            _response([_text("Found it.")], usage=_search_usage(1)),
+        )
+        self._assert_no_tool_frame_inside_a_part(frames, turn.pk)
+
+    def test_a_stop_at_the_pause_closes_the_text_part_before_its_ledger_line(self):
+        turn_id, frames = self._run(self._stop_at_the_pause())
+        self._assert_no_tool_frame_inside_a_part(frames, turn_id)

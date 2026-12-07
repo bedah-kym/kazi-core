@@ -82,6 +82,22 @@ def message_created_frame(message: Dict[str, Any], turn_id: Any = None) -> Dict[
     }
 
 
+def turn_queued_frame(
+    turn_id: Any, *, position: int, depth: int,
+    request_message_id: Any, user: str,
+) -> Dict[str, Any]:
+    """The v2 ``turn.queued`` frame. It has no ``seq``: it is not one of the turn's numbered frames."""
+    return {
+        "v": 2,
+        "type": "turn.queued",
+        "turn_id": str(turn_id),
+        "position": int(position),
+        "depth": int(depth),
+        "request_message_id": request_message_id,
+        "user": user,
+    }
+
+
 async def _broadcast_saved(event: TurnEvent) -> None:
     """The default ``ai_message_saved`` sender for a built sink.
 
@@ -235,6 +251,13 @@ class V2Adapter:
     def __init__(self) -> None:
         self._turns: Dict[str, Dict[str, Any]] = {}
         self._current: str = ""
+        self._user: Optional[str] = None
+        self._persona: Optional[Dict[str, Any]] = None
+
+    def set_owner(self, user: Optional[str], persona: Optional[Dict[str, Any]]) -> None:
+        """Who owns every turn this adapter renders (one run serves one owner)."""
+        self._user = user
+        self._persona = persona
 
     def _state(self, turn_id: str) -> Dict[str, Any]:
         state = self._turns.get(turn_id)
@@ -332,6 +355,8 @@ class V2Adapter:
             "turn.started",
             request_message_id=state["request_message_id"],
             model=state["model"] or "",
+            user=self._user,
+            persona=self._persona,
         )]
 
     def _close_part(
@@ -778,6 +803,10 @@ class TurnEventSink:
     def set_turn(self, turn_id: Any, **kwargs: Any) -> None:
         if self._v2 is not None:
             self._v2.set_turn(turn_id, **kwargs)
+
+    def set_owner(self, user: Optional[str], persona: Optional[Dict[str, Any]]) -> None:
+        if self._v2 is not None:
+            self._v2.set_owner(user, persona)
 
     def last_seq(self, turn_id: Any = None) -> int:
         return self._v2.last_seq(turn_id) if self._v2 is not None else 0

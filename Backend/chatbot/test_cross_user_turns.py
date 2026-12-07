@@ -20,6 +20,7 @@ class CrossUserTurnTests(MessageCreatedTestCase):
         a_entered = asyncio.Event()
         b_entered = asyncio.Event()
         release = asyncio.Event()
+        b_release = asyncio.Event()
 
         async def before(n):
             if n == 1:
@@ -27,6 +28,7 @@ class CrossUserTurnTests(MessageCreatedTestCase):
                 await release.wait()
             else:
                 b_entered.set()
+                await b_release.wait()
 
         self.llm.before_call = before
         self.llm.queue(_response([_text("for a")]), _response([_text("for b")]))
@@ -47,6 +49,7 @@ class CrossUserTurnTests(MessageCreatedTestCase):
                 (t.user.username, t.state)
                 for t in Turn.objects.select_related("user")
             ))()
+            b_release.set()
             release.set()
             await self._collect(a, lambda seen: sum(
                 f.get("type") == "turn.completed" for f in seen.frames) >= 2)

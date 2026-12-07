@@ -456,6 +456,17 @@
         "old": "        if kind == \"progress\" and event.phase in (\"planning\", \"thinking\"):",
         "new": "        if kind == \"progress\" and False:"
       }
+    },
+    {
+      "id": "L39",
+      "since": "r5",
+      "rule": "A summary key past its budget is replaced whole by a placeholder, never cut, so a secret starting inside the key leaves no unredactable prefix on the wire.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_secret_straddling_the_key_budget_shows_no_fragment",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if len(name) > KEY_BUDGET:\n            name = SUMMARY_PLACEHOLDER\n",
+        "new": "        if len(name) > KEY_BUDGET:\n            name = name[:KEY_BUDGET]\n"
+      }
     }
   ]
 }

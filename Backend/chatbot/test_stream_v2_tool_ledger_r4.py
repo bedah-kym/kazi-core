@@ -242,6 +242,13 @@ class RoundFourAdapterTests(SimpleTestCase):
         self.assertEqual(summary, expected + "\u2026")
         self.assertNotIn("sk-", summary)
 
+    def test_a_secret_straddling_the_key_budget_shows_no_fragment(self):
+        # Cut at 64 characters, this key keeps "sk-ant-ap": too short for any
+        # redaction pattern, so a cut key would put it on the wire.
+        summary = tool_summary({" " * 55 + SECRET: "v"})
+        self.assertEqual(summary, "…: v")
+        self.assertNotIn("sk-", summary)
+
     def test_a_huge_value_is_formatted_within_a_budget(self):
         from orchestration import security_policy
 

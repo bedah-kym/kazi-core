@@ -165,9 +165,12 @@ def tool_summary(raw_input: Any) -> str:
     pieces: List[str] = []
     size = 0
     for key, value in sanitize_parameters(raw_input).items():
-        # The key is model-chosen too: a huge one is cut here, before the
-        # join, so the final redaction never walks an unbounded string.
-        piece = f"{str(key)[:KEY_BUDGET]}: {_summary_value(value)}"
+        # The key is model-chosen too. One past the budget is replaced whole,
+        # like a value: a cut key could keep a secret's unredactable prefix.
+        name = str(key)
+        if len(name) > KEY_BUDGET:
+            name = SUMMARY_PLACEHOLDER
+        piece = f"{name}: {_summary_value(value)}"
         pieces.append(piece)
         size += len(piece) + 2
         if size > SUMMARY_LIMIT + SUMMARY_MARGIN:

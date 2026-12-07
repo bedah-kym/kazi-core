@@ -1613,25 +1613,40 @@ class OrchestrationCoordinator:
                         )
                     if not turn_box.get("stop_rows_written"):
                         turn_box["stop_rows_written"] = True
-                        await _record_not_run(
+                        ledger_pairs.extend(await _record_not_run(
                             held, "skipped", "you stopped the turn",
                             int(getattr(held_state, "iteration", 0) or 0),
-                            turn_id=str(row.pk),
-                        )
+                            turn_id=str(row.pk), announce=False,
+                        ))
                         await _refresh_turn_memory(str(row.pk))
                 finally:
                     # An error from a row write must not leave the pause
                     # resumable: the turn is already cancelled.
                     clear_loop_state(room_id, user_id)
 
+            ledger_pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+
+            async def _speak_stop() -> None:
+                if ledger_pairs:
+                    # After the flush, before the terminal: the pair never
+                    # stands between the buffered text and its own send.
+                    await sink.emit(TurnEvent(
+                        kind="tool_ledger",
+                        data={
+                            "turn_id": str(row.pk),
+                            "ledger_pairs": ledger_pairs,
+                        },
+                    ))
+                await _emit_terminal_for(
+                    str(row.pk), "turn.cancelled",
+                    reason=USER_CANCEL, partial=partial,
+                )
+
             if moved:
                 # Only a cancel this owner really wrote earns the stop line; a
                 # lost write means another writer (the reaper) ended the row.
                 await _send_won_terminal(
-                    lambda: _emit_terminal_for(
-                        str(row.pk), "turn.cancelled",
-                        reason=USER_CANCEL, partial=partial,
-                    ),
+                    _speak_stop,
                     stop_line=True,
                     cleanup=_cleanup,
                 )
@@ -2316,9 +2331,13 @@ class OrchestrationCoordinator:
 
         async def _record_not_run(
             held: List[Dict], status: str, reason: str, iteration: int,
-            *, turn_id: Optional[str] = None,
-        ) -> None:
-            """Write the rows of held calls that resolved without running."""
+            *, turn_id: Optional[str] = None, announce: bool = True,
+        ) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+            """Write the rows of held calls that resolved without running.
+
+            Returns the ledger pairs it wrote, so a caller that must speak
+            after its own flush can send them itself.
+            """
             turn_id = turn_id or _turn_id()
             if not turn_id or not held:
                 return
@@ -2346,7 +2365,7 @@ class OrchestrationCoordinator:
                 logger.warning(
                     "Tool call record not saved: %s", exc.__class__.__name__,
                 )
-                return
+                return []
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
             calls = [call for call in held if isinstance(call, dict)]
@@ -2357,7 +2376,7 @@ class OrchestrationCoordinator:
             if str(active) != str(turn_id):
                 # This run never rendered that turn's stream (a race another
                 # writer owns): the rows are the record; invent nothing.
-                return
+                return []
             try:
                 pairs = [
                     not_run_pair(
@@ -2366,7 +2385,7 @@ class OrchestrationCoordinator:
                     )
                     for row, call in zip(created, calls)
                 ]
-                if pairs:
+                if pairs and announce:
                     # The live line for a call that never ran; the rows above
                     # are what a reload shows, and both use the row's call_id.
                     await sink.emit(TurnEvent(
@@ -2380,6 +2399,8 @@ class OrchestrationCoordinator:
                 logger.warning(
                     "Not-run ledger line skipped: %s", exc.__class__.__name__,
                 )
+                return []
+            return pairs
 
         async def _refresh_turn_memory(turn_id: str) -> None:
             """Let last_actions follow the Turn's rows after a pause resolves."""

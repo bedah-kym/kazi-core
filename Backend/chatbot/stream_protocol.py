@@ -676,7 +676,13 @@ class V2Adapter:
         if kind == "tool_start":
             # A tool call between two text pieces starts a new part (contract).
             return self._close_part(state)
-        if kind in ("tool_dispatch", "tool_result", "tool_ledger"):
+        if kind == "tool_ledger":
+            # After-the-fact or not-run pairs at an ending: the part they
+            # follow is closed by the text that follows, or by the terminal.
+            frames = self._ensure_started(state)
+            frames.extend(self._tool_frames(state, event))
+            return frames
+        if kind in ("tool_dispatch", "tool_result"):
             frames = self._ensure_started(state)
             frames.extend(self._close_part(state))
             frames.extend(self._tool_frames(state, event))

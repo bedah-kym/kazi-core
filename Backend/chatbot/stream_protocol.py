@@ -74,6 +74,7 @@ class TurnEvent:
 
 
 SUMMARY_LIMIT = 120
+SUMMARY_MARGIN = 240
 NOT_RUN_REASON_LIMIT = 240
 PROVIDER_SEARCH_NAME = "web_search"
 
@@ -101,20 +102,43 @@ def tool_kind(name: str) -> str:
     return "tool"
 
 
+def _summary_value(value: Any) -> str:
+    """One value, redacted and bounded, so no value can outgrow the cap."""
+    import json
+
+    from orchestration.security_policy import redact_sensitive_text
+
+    if not isinstance(value, str):
+        try:
+            value = json.dumps(value, ensure_ascii=False, default=str)
+        except (TypeError, ValueError):
+            value = str(value)
+    text = redact_sensitive_text(value)
+    if len(text) > SUMMARY_MARGIN:
+        text = text[:SUMMARY_MARGIN - 1] + "\u2026"
+    return text
+
+
 def tool_summary(raw_input: Any) -> str:
     """One redacted line of a call's input, at most ``SUMMARY_LIMIT`` characters.
 
-    Built from the stored record's input, never the raw input.
+    Built from the stored record's input (restricted keys dropped), never the
+    raw input. The work stops once the kept text is past the cap plus a margin,
+    so a very large input costs no more than the cap. Every value is redacted
+    before it is cut, so no secret can straddle a cut.
     """
-    import json
+    from orchestration.security_policy import sanitize_parameters
 
-    from orchestration.tool_record import tool_record_input
-
-    pieces = []
-    for key, value in tool_record_input(raw_input).items():
-        if not isinstance(value, str):
-            value = json.dumps(value, ensure_ascii=False, default=str)
-        pieces.append(f"{key}: {value}")
+    if not isinstance(raw_input, dict):
+        return ""
+    pieces: List[str] = []
+    size = 0
+    for key, value in sanitize_parameters(raw_input).items():
+        piece = f"{key}: {_summary_value(value)}"
+        pieces.append(piece)
+        size += len(piece) + 2
+        if size > SUMMARY_LIMIT + SUMMARY_MARGIN:
+            break
     return _one_line(", ".join(pieces), SUMMARY_LIMIT)
 
 
@@ -150,14 +174,32 @@ def _result_fields(
 
 def provider_search_pair(
     call_id: str, count: int, parent_call_id: str = "",
+    name: str = PROVIDER_SEARCH_NAME,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """The started and result fields for one provider-side search."""
-    summary = f"{int(count)} web search request(s) on the provider"
+    summary = f"{int(count)} {name} request(s) on the provider"
     return (
         _started_fields(
-            call_id, PROVIDER_SEARCH_NAME, "provider", summary, parent_call_id,
+            call_id, name, "provider", summary, parent_call_id,
         ),
         _result_fields(call_id, "ok"),
+    )
+
+
+def not_run_pair(
+    call_id: str, name: str, status: str, reason: str, summary: str = "",
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The pair for a call the turn recorded as not run, under its row's ids."""
+    from orchestration.tool_calls import did_not_run_reason
+
+    return (
+        _started_fields(call_id, name, tool_kind(name), summary),
+        _result_fields(
+            call_id, status,
+            not_run_reason=_one_line(
+                reason or did_not_run_reason(status), NOT_RUN_REASON_LIMIT,
+            ),
+        ),
     )
 
 
@@ -188,23 +230,37 @@ def delegated_pairs(data: Dict[str, Any]) -> List[Tuple[Dict[str, Any], Dict[str
 
 
 def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, Any]:
-    from orchestration.tool_calls import did_not_run_reason, status_for_result
+    from orchestration.tool_calls import (
+        HARNESS_NOT_RUN_STATUSES,
+        did_not_run_reason,
+        status_for_result,
+    )
 
     result = data.get("result")
     not_run = data.get("not_run") is True
     status = status_for_result(result, not_run=not_run)
+    message = result.get("message") if isinstance(result, dict) else ""
+    message = message if isinstance(message, str) and message.strip() else ""
     reason = ""
-    if not_run or not dispatched:
-        message = result.get("message") if isinstance(result, dict) else ""
-        reason = _one_line(
-            message if isinstance(message, str) and message.strip()
-            else did_not_run_reason(status),
-            NOT_RUN_REASON_LIMIT,
-        )
+    if not_run or status in HARNESS_NOT_RUN_STATUSES:
+        reason = message or did_not_run_reason(status)
+    elif not dispatched and (status == "outcome_unknown" or _is_persona_refusal(message)):
+        # It never ran here (an unknown outcome or a refusal), so its message
+        # is a reason, not output text.
+        reason = message or did_not_run_reason(status)
+    reason = _one_line(reason, NOT_RUN_REASON_LIMIT) if reason else ""
     return _result_fields(
         _ledger_call_id(data.get("id")), status, data.get("duration_ms"),
         receipt_id=data.get("receipt_id"), not_run_reason=reason,
     )
+
+
+def _is_persona_refusal(message: str) -> bool:
+    if not message:
+        return False
+    from orchestration.agent_loop import PERSONA_LOOKUP_DENIED_REASON
+
+    return message == PERSONA_LOOKUP_DENIED_REASON
 
 
 def message_created_frame(message: Dict[str, Any], turn_id: Any = None) -> Dict[str, Any]:

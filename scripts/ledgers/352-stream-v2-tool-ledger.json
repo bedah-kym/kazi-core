@@ -234,6 +234,123 @@
         "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))",
         "new": "    text = \" \".join(str(text or \"\").split())"
       }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "Every call the coordinator records as not run through _record_not_run renders exactly one tool.started and tool.result pair on its row's turn, before that turn's terminal, at each of the five sites reachable through the consumer (declined, stopped at the pause, stop beating the resume, pause not recorded, no approval record).",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.NotRunLedgerTests.test_every_recorded_not_run_call_renders_its_pair_before_the_terminal",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                if pairs:",
+        "new": "                if False:"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "not_run_reason is only taken from a result's message when the call did not run: an undispatched success result puts no output text in any frame.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoAdapterTests.test_an_undispatched_success_result_puts_no_message_on_the_wire",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    elif not dispatched and (status == \"outcome_unknown\" or _is_persona_refusal(message)):",
+        "new": "    elif not dispatched:"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "Building a delegate's sub-call pairs is fail-soft: an exception there is logged and the turn still completes with its reply.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoDelegateTests.test_a_failing_pair_builder_does_not_end_the_turn",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                    except Exception as exc:  # noqa: BLE001 - the turn still has to end well",
+        "new": "                    except ValueError as exc:"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r2",
+      "rule": "A summary's cost is bounded by the cap plus a margin, not by the input size, and every value is redacted before it is cut so no secret fragment reaches the wire (2 walls).",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoAdapterTests.test_a_very_large_input_is_bounded_and_redacted_before_the_cut",
+      "mutation": [
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "        if size > SUMMARY_LIMIT + SUMMARY_MARGIN:\n            break",
+          "new": "        if False:\n            break"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "    text = redact_sensitive_text(value)\n    if len(text) > SUMMARY_MARGIN:",
+          "new": "    text = value\n    if len(text) > SUMMARY_MARGIN:"
+        }
+      ]
+    },
+    {
+      "id": "L24",
+      "since": "r2",
+      "rule": "kind provider comes from the production provider_search_pair helper: the pair it builds renders as one provider line under its own call id and name.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoAdapterTests.test_the_provider_pair_is_built_by_the_production_helper",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            call_id, name, \"provider\", summary, parent_call_id,",
+        "new": "            call_id, name, \"tool\", summary, parent_call_id,"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r2",
+      "rule": "A delegate's provider search carries the delegate's call id as parent_call_id.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_delegate_sub_calls_and_searches_render_pairs_under_the_delegate",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                call_id, count, parent_call_id, name=name,",
+        "new": "                call_id, count, name=name,"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r2",
+      "rule": "Over a whole multi-tool session every tool.result follows exactly one tool.started with its call_id and every call_id gets at most one started.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_pairing_holds_over_a_multi_tool_session_and_nothing_follows_the_terminal",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        return [\n            self._frame(state, \"tool.started\", **started),\n            self._frame(state, \"tool.result\", **result),\n        ]",
+        "new": "        return [\n            self._frame(state, \"tool.started\", **started),\n            self._frame(state, \"tool.started\", **started),\n            self._frame(state, \"tool.result\", **result),\n        ]"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r2",
+      "rule": "A delegated sub-call with no id is neither written as a row nor rendered, so the frame and the row can never disagree.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoDelegateTests.test_a_delegate_sub_call_without_an_id_is_neither_written_nor_rendered",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "            call_id = call.get(\"call_id\") or call.get(\"id\")\n            if not call_id:\n                # The frame can only name a call by its id; a sub-call with\n                # none is neither written nor rendered.\n                continue",
+        "new": "            call_id = call.get(\"call_id\") or call.get(\"id\")\n            if False:\n                continue"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r2",
+      "rule": "A provider search frame uses the same tool name as its stored row, not a hardcoded web_search.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoAdapterTests.test_the_provider_pair_is_built_by_the_production_helper",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                call_id, count, parent_call_id, name=name,",
+        "new": "                call_id, count, parent_call_id,"
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r2",
+      "rule": "A frame emitted for a turn after its terminal never reaches a v2 socket.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoTransportTests.test_a_frame_after_the_terminal_never_reaches_the_socket",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if state[\"ended\"]:",
+        "new": "        if False:"
+      }
     }
   ]
 }

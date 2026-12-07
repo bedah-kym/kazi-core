@@ -57,7 +57,9 @@ from chatbot.stream_protocol import (
     build_stream_sink,
     delegated_pairs,
     finish_won_ending,
+    not_run_pair,
     provider_search_pair,
+    tool_summary,
     won_terminal_timeout,
 )
 from orchestration.user_preferences import conservative_default_preferences, get_user_preferences
@@ -2347,6 +2349,29 @@ class OrchestrationCoordinator:
                 return
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
+            calls = [call for call in held if isinstance(call, dict)]
+            try:
+                pairs = [
+                    not_run_pair(
+                        row.call_id, row.name, row.status, reason,
+                        tool_summary(call.get("input")),
+                    )
+                    for row, call in zip(created, calls)
+                ]
+                if pairs:
+                    # The live line for a call that never ran; the rows above
+                    # are what a reload shows, and both use the row's call_id.
+                    await sink.emit(TurnEvent(
+                        kind="tool_ledger",
+                        data={
+                            "turn_id": str(turn_id),
+                            "ledger_pairs": pairs,
+                        },
+                    ))
+            except Exception as exc:  # noqa: BLE001 - the ending still has to go out
+                logger.warning(
+                    "Not-run ledger line skipped: %s", exc.__class__.__name__,
+                )
 
         async def _refresh_turn_memory(turn_id: str) -> None:
             """Let last_actions follow the Turn's rows after a pause resolves."""
@@ -2388,7 +2413,9 @@ class OrchestrationCoordinator:
             if count <= 0 or not turn_id:
                 return []
             call_id = f"server-{uuid.uuid4().hex[:12]}"
-            line = [provider_search_pair(call_id, count, parent_call_id)]
+            line = [provider_search_pair(
+                call_id, count, parent_call_id, name=name,
+            )]
             await _bump_server_tool_uses(turn_id, count)
             room = await _record_room()
             if room is None:
@@ -2500,6 +2527,15 @@ class OrchestrationCoordinator:
                         parent_call_id=str(event.data.get("id") or ""),
                     )
                     result = event.data.get("result", {})
+                    try:
+                        delegated = delegated_pairs(event.data)
+                    except Exception as exc:  # noqa: BLE001 - the turn still has to end well
+                        logger.warning(
+                            "Delegated call ledger line skipped: %s",
+                            exc.__class__.__name__,
+                        )
+                        delegated = []
+                    ledger_pairs = delegated + searches
                     await emit_tool_event(
                         TurnEvent(
                             kind="tool_result",
@@ -2510,9 +2546,7 @@ class OrchestrationCoordinator:
                             not_run=not_run,
                             data={
                                 **event.data,
-                                "ledger_pairs": (
-                                    delegated_pairs(event.data) + searches
-                                ),
+                                "ledger_pairs": ledger_pairs,
                             },
                         ),
                         "skipped" if not_run else "completed",

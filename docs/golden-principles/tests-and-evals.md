@@ -106,13 +106,14 @@ each review read only the round's delta.
 - DON'T rewrite code that an existing entry covers unless the finding you are fixing needs it. When
   you must, say which entries you re-proved.
 - DO run `python scripts/gate.py --touching origin/main` before a PR leaves draft, so earlier PRs'
-  promises keep holding after merge. CI's `Ledger gate` on a pushed draft runs the same command split
-  across four shards and counts for it. Prefer CI on a small machine: a branch that touches the turn
-  stream reruns most v2 ledgers, and on 2026-12-07 the local run took over 30 minutes and timed out
-  where CI takes about one. It picks every ledger whose mutation files or test modules the
+  promises keep holding after merge. It picks every ledger whose mutation files or test modules the
   branch changes, and fails if a merged ledger was deleted or renamed, or an entry was removed or had
   its rule or test changed. It passes at once when no ledger covers your files, and it sees
-  uncommitted changes too.
+  uncommitted changes too. Every CI check green on the PR's current head counts for it: `Ledger gate`
+  runs the same ledgers and mutations across four shards, its shard 1 runs the ledgers' named suites
+  with `--parallel 2`, and `lint-and-test` runs the lint. A green run on an older commit does not
+  count. Prefer CI on a small machine: a branch that touches the turn stream reruns most v2 ledgers,
+  and on 2026-12-07 the local run took over 30 minutes and timed out where CI takes a few.
 - DO review the whole PR against its base with the ledger in hand, never only the latest round's diff.
   Check that each entry is still true in the code, not only that its test passes.
 - DO turn a bug class that comes back twice into a standing rule in the agent's instructions. Example,
@@ -142,7 +143,9 @@ each review read only the round's delta.
   python scripts/check_boundaries.py
   python scripts/check_architecture_model.py
   ```
-  For a PR in fix rounds, add `python scripts/gate.py scripts/ledgers/<name>.json`.
+  For a PR in fix rounds, add the round's gate run: `python scripts/gate.py scripts/ledgers/<name>.json`,
+  or the green `Ledger gate` CI run on the final pushed commit that counts for it (see "Fix rounds never
+  undo earlier rounds").
   If the workflow changes, update this list in the same PR.
 - DO run a live check for sensitive or core changes, driven like a real user, plus a stress test past
   the limits. Tests are the last line of defense, not the only one: live runs and outside review found

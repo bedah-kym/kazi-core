@@ -305,23 +305,33 @@ class ApprovalCardTests(StreamV2TestCase):
             self.addCleanup(restore)
             return gated
 
+        def fresh_room():
+            from chatbot.kazi_messages import get_kazi_member
+
+            room = self.room.__class__.objects.create()
+            room.participants.add(self.member, get_kazi_member())
+            return room
+
         async def stop_between_confirmation_and_paused():
+            room = await sync_to_async(fresh_room)()
             gated = gate_notice()
             self.llm.queue(_response(
                 [_tool("e2", "send_email", dict(SEND_EMAIL))],
                 stop_reason="tool_use",
             ))
-            comm, _ = await self._connect(hello=True)
+            comm, _ = await self._connect(hello=True, room=room)
             await self._send(comm, "@kazi send it")
             await asyncio.wait_for(gated.started.wait(), timeout=5)
             await sync_to_async(
                 lambda: Turn.objects.filter(
-                    state__in=("running", "paused"),
+                    room=room, state__in=("running", "paused"),
                 ).update(cancel_requested_at=timezone.now()),
             )()
             gated.release.set()
             self.assertTrue(await self._wait_for(
-                lambda: Turn.objects.filter(state="cancelled").exists(),
+                lambda: Turn.objects.filter(
+                    room=room, state="cancelled",
+                ).exists(),
             ))
             await self.runner.drain(timeout=15)
             return await self._drain(

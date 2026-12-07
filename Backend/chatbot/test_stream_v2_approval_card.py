@@ -570,6 +570,38 @@ class ApprovalCardTests(StreamV2TestCase):
             [call["call_id"] for call in card["calls"]],
         )
 
+    def test_a_long_provider_call_id_is_the_same_on_the_card_and_on_tool_started(self):
+        long_id = "toolu_" + "x" * 194
+        self.llm.queue(
+            _response(
+                [_tool(long_id, "send_email", dict(SEND_EMAIL))],
+                stop_reason="tool_use",
+            ),
+            _response([_text("Sent.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            paused, before = await self._pause(comm)
+            await self._send(comm, "@kazi yes")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(state="completed").exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            return paused, before + await self._drain(comm)
+
+        turn, frames = self._run(scenario())
+        cards = self._cards(frames)
+        self.assertEqual(len(cards), 1)
+        starts = [
+            f for f in self._turn_frames(frames, turn_id=turn.pk)
+            if f["type"] == "tool.started"
+        ]
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(cards[0]["calls"][0]["call_id"], starts[0]["call_id"])
+        self.assertEqual(cards[0]["calls"][0]["call_id"], long_id[:128])
+
     def test_budget_and_quota_pauses_render_no_card_and_no_approval_id(self):
         from django.test import override_settings
 

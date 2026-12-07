@@ -339,7 +339,7 @@ def _approval_card_fields(
     ])
     calls = [
         {
-            "call_id": str(call.get("call_id") or ""),
+            "call_id": _ledger_call_id(call.get("call_id")),
             "name": prompt["name"],
             "input": prompt["input"],
             "effects": _display_effects(call.get("effects")),

@@ -7,6 +7,7 @@
 //        [--out e2e/harness/out] [--only settings,chat-ai] [--viewports 390,1440]
 //
 // --check     exit 1 if any count rose above baseline.json, or a baseline entry was not measured
+//             (a lower count passes and is only reported: lock it in with --update, CI never does)
 // --update    rewrite baseline.json; refuses to raise any count or drop an entry, and refuses
 //             when any page failed to load
 // --strict    exit 1 if any count is above the target of 0 (today's known defects fail this)

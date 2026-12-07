@@ -15,8 +15,8 @@ automat==25.4.16
 beautifulsoup4==4.15.0
 billiard==4.2.4
 bleach==6.4.0
-boto3==1.43.106
-botocore==1.43.106
+boto3==1.44.19
+botocore==1.44.19
 cbor2==5.9.0
 celery==5.6.3
 certifi==2026.7.22
@@ -100,7 +100,7 @@ python-dotenv==1.2.3
 python-json-logger==4.2.0
 pytz==2026.3.post1
 pyyaml==6.0.3
-redis==8.1.0
+redis==8.2.0
 requests==2.34.2
 requests-oauthlib==2.0.0
 s3transfer==0.19.2
@@ -113,7 +113,7 @@ tablib==3.10.0
 temporalio==1.32.0
 tqdm==4.70.0
 truststore==0.10.4 ; sys_platform != 'emscripten'
-twilio==9.11.0
+twilio==9.14.0
 twisted==26.4.0
 txaio==26.6.1
 types-protobuf==7.35.1.20260825

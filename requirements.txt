@@ -16,7 +16,7 @@ dj-database-url>=2.1.0
 celery>=5.4.0
 django-celery-beat>=2.9.0
 django-celery-results>=2.5.1
-redis>=5.0.1
+redis>=8.2.0
 django-redis>=5.4.0
 
 # Networking & Security
@@ -46,7 +46,7 @@ whitenoise>=6.6.0
 
 # Object storage (Cloudflare R2 / S3)
 django-storages[boto3]>=1.14.0
-boto3>=1.43.103
+boto3>=1.44.18
 
 # AI/ML Integration
 huggingface-hub>=1.32.0
@@ -68,7 +68,7 @@ temporalio>=1.32.0
 amadeus>=8.0.0
 intasend-python>=0.1.0
 pydub>=0.25.1
-twilio>=9.11.0
+twilio>=9.14.0
 
 # Data handling
 Pillow>=12.3.0

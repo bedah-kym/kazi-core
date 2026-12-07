@@ -13,7 +13,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
@@ -55,7 +55,11 @@ from chatbot.stream_protocol import (
     TurnEvent,
     TurnEventSink,
     build_stream_sink,
+    delegated_pairs,
     finish_won_ending,
+    not_run_pair,
+    provider_search_pair,
+    tool_summary,
     won_terminal_timeout,
 )
 from orchestration.user_preferences import conservative_default_preferences, get_user_preferences
@@ -1384,6 +1388,14 @@ class OrchestrationCoordinator:
             # this terminal must finish inside that window.
             return won_terminal_timeout()
 
+        def ledger_line_timeout() -> float:
+            """The optional ledger line's own small budget before a terminal.
+
+            Well under the terminal's window, so a stalled ledger send costs
+            the terminal at most this much and never its whole bound.
+            """
+            return min(1.0, max(0.05, won_terminal_timeout() / 4))
+
         def _adopt_timeout() -> float:
             try:
                 return max(0.01, float(shutdown_grace_seconds()))
@@ -1609,25 +1621,53 @@ class OrchestrationCoordinator:
                         )
                     if not turn_box.get("stop_rows_written"):
                         turn_box["stop_rows_written"] = True
-                        await _record_not_run(
+                        ledger_pairs.extend(await _record_not_run(
                             held, "skipped", "you stopped the turn",
                             int(getattr(held_state, "iteration", 0) or 0),
-                            turn_id=str(row.pk),
-                        )
+                            turn_id=str(row.pk), announce=False,
+                        ))
                         await _refresh_turn_memory(str(row.pk))
                 finally:
                     # An error from a row write must not leave the pause
                     # resumable: the turn is already cancelled.
                     clear_loop_state(room_id, user_id)
 
+            ledger_pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+
+            async def _speak_stop() -> None:
+                if ledger_pairs and not _send_task_is_cancelling():
+                    # The line is optional; the terminal is not. Give the line
+                    # its own small budget so a stalled send can never eat the
+                    # won terminal's window; a real shutdown cancel skips it.
+                    try:
+                        await asyncio.wait_for(
+                            sink.emit(TurnEvent(
+                                kind="tool_ledger",
+                                data={
+                                    "turn_id": str(row.pk),
+                                    "ledger_pairs": ledger_pairs,
+                                },
+                            )),
+                            timeout=ledger_line_timeout(),
+                        )
+                    except asyncio.CancelledError:
+                        if _send_task_is_cancelling():
+                            raise
+                        logger.warning("Stopped turn's ledger line skipped")
+                    except Exception:  # noqa: BLE001 - the terminal still goes out
+                        logger.warning(
+                            "Stopped turn's ledger line skipped",
+                        )
+                await _emit_terminal_for(
+                    str(row.pk), "turn.cancelled",
+                    reason=USER_CANCEL, partial=partial,
+                )
+
             if moved:
                 # Only a cancel this owner really wrote earns the stop line; a
                 # lost write means another writer (the reaper) ended the row.
                 await _send_won_terminal(
-                    lambda: _emit_terminal_for(
-                        str(row.pk), "turn.cancelled",
-                        reason=USER_CANCEL, partial=partial,
-                    ),
+                    _speak_stop,
                     stop_line=True,
                     cleanup=_cleanup,
                 )
@@ -2291,36 +2331,44 @@ class OrchestrationCoordinator:
                 last if current_last is None else max(current_last, last)
             )
 
-        async def _persist_tool_event(data: Dict) -> bool:
-            """Append one tool_result event to the Turn's typed record."""
+        async def _persist_tool_event(data: Dict) -> List[Any]:
+            """Append one tool_result event to the Turn's typed record.
+
+            Returns the rows written, in record order (a delegate's sub-calls
+            first, then its own call), so the live pairs can use their ids.
+            """
             turn_id = _turn_id()
             if not turn_id:
-                return False
+                return []
             room = await _record_room()
             if room is None:
-                return False
+                return []
             try:
                 created = await sync_to_async(record_from_event)(turn_id, room, data)
             except Exception as exc:
                 logger.warning(
                     "Tool call record not saved: %s", exc.__class__.__name__,
                 )
-                return False
+                return []
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
-            return True
+            return created
 
         async def _record_not_run(
             held: List[Dict], status: str, reason: str, iteration: int,
-            *, turn_id: Optional[str] = None,
-        ) -> None:
-            """Write the rows of held calls that resolved without running."""
+            *, turn_id: Optional[str] = None, announce: bool = True,
+        ) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+            """Write the rows of held calls that resolved without running.
+
+            Returns the ledger pairs it wrote, so a caller that must speak
+            after its own flush can send them itself.
+            """
             turn_id = turn_id or _turn_id()
             if not turn_id or not held:
-                return
+                return []
             room = await _record_room()
             if room is None:
-                return
+                return []
             records = [
                 {
                     "call_id": call.get("id"),
@@ -2342,9 +2390,42 @@ class OrchestrationCoordinator:
                 logger.warning(
                     "Tool call record not saved: %s", exc.__class__.__name__,
                 )
-                return
+                return []
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
+            calls = [call for call in held if isinstance(call, dict)]
+            active = ""
+            getter = getattr(sink, "active_turn_id", None)
+            if callable(getter):
+                active = getter()
+            if str(active) != str(turn_id):
+                # This run never rendered that turn's stream (a race another
+                # writer owns): the rows are the record; invent nothing.
+                return []
+            try:
+                pairs = [
+                    not_run_pair(
+                        row.call_id, row.name, row.status, reason,
+                        tool_summary(call.get("input")),
+                    )
+                    for row, call in zip(created, calls)
+                ]
+                if pairs and announce:
+                    # The live line for a call that never ran; the rows above
+                    # are what a reload shows, and both use the row's call_id.
+                    await sink.emit(TurnEvent(
+                        kind="tool_ledger",
+                        data={
+                            "turn_id": str(turn_id),
+                            "ledger_pairs": pairs,
+                        },
+                    ))
+            except Exception as exc:  # noqa: BLE001 - the ending still has to go out
+                logger.warning(
+                    "Not-run ledger line skipped: %s", exc.__class__.__name__,
+                )
+                return []
+            return pairs
 
         async def _refresh_turn_memory(turn_id: str) -> None:
             """Let last_actions follow the Turn's rows after a pause resolves."""
@@ -2375,18 +2456,27 @@ class OrchestrationCoordinator:
         async def _record_provider_search(
             count: int, *, name: str = "web_search", iteration: Any = None,
             parent_call_id: str = "",
-        ) -> None:
-            """Record a provider-side search for Phase 4; it is never replayed."""
+        ) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+            """Record a provider-side search for Phase 4; it is never replayed.
+
+            Returns the search's ledger line under the stored row's call id, or
+            nothing when the row could not be written: the frame and the row
+            must agree.
+            """
             turn_id = _turn_id()
             if count <= 0 or not turn_id:
-                return
+                return []
+            call_id = f"server-{uuid.uuid4().hex[:12]}"
+            line = [provider_search_pair(
+                call_id, count, parent_call_id, name=name,
+            )]
             await _bump_server_tool_uses(turn_id, count)
             room = await _record_room()
             if room is None:
-                return
+                return []
             try:
                 created = await sync_to_async(record_tool_calls)(turn_id, room, [{
-                    "call_id": f"server-{uuid.uuid4().hex[:12]}",
+                    "call_id": call_id,
                     "name": name,
                     "input": {},
                     "result": {"status": "ok"},
@@ -2404,9 +2494,10 @@ class OrchestrationCoordinator:
                 logger.warning(
                     "Provider search not recorded: %s", exc.__class__.__name__,
                 )
-                return
+                return []
             _note_tool_seqs(created)
             stream_state["tool_calls_recorded"] = True
+            return line
 
         async def emit_tool_event(turn_event, state):
             """Emit one tool fact; v1 renders its progress frame in the adapter.
@@ -2483,13 +2574,27 @@ class OrchestrationCoordinator:
                         # A call that did not run is not work done: never make
                         # the turn partial or the payload's legacy record.
                         stream_state["tools"].append(_tool_record(event.data))
-                    await _persist_tool_event(event.data)
-                    await _record_provider_search(
+                    rows = await _persist_tool_event(event.data)
+                    searches = await _record_provider_search(
                         int(event.data.get("server_tool_uses") or 0),
                         iteration=event.data.get("iteration"),
                         parent_call_id=str(event.data.get("id") or ""),
                     )
                     result = event.data.get("result", {})
+                    delegated = []
+                    if rows:
+                        # Only rows that were written may speak: the pair uses
+                        # the row's own (fallback) id, and a failed write sends
+                        # no sub-call line at all.
+                        try:
+                            delegated = delegated_pairs(event.data, rows[:-1])
+                        except Exception as exc:  # noqa: BLE001 - the turn still has to end well
+                            logger.warning(
+                                "Delegated call ledger line skipped: %s",
+                                exc.__class__.__name__,
+                            )
+                            delegated = []
+                    ledger_pairs = delegated + searches
                     await emit_tool_event(
                         TurnEvent(
                             kind="tool_result",
@@ -2498,16 +2603,25 @@ class OrchestrationCoordinator:
                             duration_ms=event.data.get("duration_ms"),
                             status=result.get("status", ""),
                             not_run=not_run,
-                            data=event.data,
+                            data={
+                                **event.data,
+                                "ledger_pairs": ledger_pairs,
+                            },
                         ),
                         "skipped" if not_run else "completed",
                     )
                 elif event.kind == "server_tool_use":
-                    await _record_provider_search(
+                    searches = await _record_provider_search(
                         int(event.data.get("count") or 0),
                         name=event.data.get("name") or "web_search",
                         iteration=event.data.get("iteration"),
                     )
+                    if searches:
+                        # v1 never showed a provider search; v2's ledger does.
+                        await sink.emit(TurnEvent(
+                            kind="tool_ledger",
+                            data={"ledger_pairs": searches},
+                        ))
                 elif event.kind == "paused":
                     if turn_box.get("settled"):
                         continue

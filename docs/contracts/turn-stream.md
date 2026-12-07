@@ -109,6 +109,8 @@ message that started it. `model` is `""` when the model is not chosen
 before the turn starts. `user` is the username of the turn's owner (the
 same value as `message.member` on their message). `persona` is
 `{"name": …}` for the owner's active persona in this room, or `null`.
+It is sent when the turn starts running, before the model is first called,
+so a client can show the turn as working while the model thinks.
 
 ### `turn.queued`
 
@@ -172,6 +174,69 @@ Text from Kazi itself, not the model: an approval prompt, a budget or quota
 message, an error notice. In 2.0 `kind` is always `info`; later versions add
 specific kinds, and clients must accept any. A notice that is saved into the
 turn's reply also appears in that saved message.
+
+### `tool.started`
+
+```json
+{"v": 2, "type": "tool.started", "turn_id": "…", "seq": 3,
+ "call_id": "toolu_01A…", "name": "get_weather", "kind": "tool",
+ "summary": "city: Paris"}
+```
+
+One line in the turn's ledger for a call the harness dispatched, sent before
+the executor runs, or for a call the turn recorded as not run, sent with its
+not-run result.
+
+- `kind` is one of `tool`, `shell`, `delegate`, `handoff`, `provider`.
+- `summary` is one line of the call's input, built from the stored record
+  (restricted keys dropped). Every value is redacted before anything is cut,
+  and the line is capped at 120 characters. A value too large to show is
+  replaced whole by `…`, so the work per value is bounded and no unredacted
+  prefix is ever shown. It is never the raw input; a newline becomes a space.
+- `parent_call_id`, when present, is the `call_id` of the call this one belongs
+  to: a delegate's sub-call, or a provider search a delegate's sub-agent ran.
+- A tool line between two pieces of text ends the open part, as in *Parts*.
+
+### `tool.result`
+
+```json
+{"v": 2, "type": "tool.result", "turn_id": "…", "seq": 4,
+ "call_id": "toolu_01A…", "status": "ok", "duration_ms": 812,
+ "receipt_id": 41}
+```
+
+- `status` is the status of the turn's stored call record, so the live line
+  and a reload agree.
+- `duration_ms` is an integer, or `null` when no time was measured: a call that
+  never ran, or a delegate's sub-call.
+- `receipt_id` is present when a receipt was recorded for the call.
+- `not_run_reason` is present, redacted, for every call that did not run: a
+  dispatched call whose lease was lost, a call the turn recorded as not run
+  (declined, stopped, expired, skipped for budget, an unknown outcome, a
+  persona refusal), and any call that was never dispatched. One exception:
+  when a stop beats an approved resume, the held calls are recorded as not run
+  but get no live line, because that turn's ending is sent from outside the
+  run. A reload shows them.
+- A call's output never appears in any frame, and a result's message is never
+  used as the reason for a call that ran.
+
+### Tool pairing
+
+- Every `tool.result` follows exactly one `tool.started` with the same
+  `call_id`, and every `tool.started` gets at most one `tool.result`.
+- A call that ended without ever being dispatched (denied, skipped for budget,
+  expired, unknown outcome after a restart, persona unavailable), and every
+  call recorded as not run when a pause is declined or stopped, is sent as a
+  `tool.started` followed at once by its `tool.result`, before the terminal.
+- **A terminal frame closes any call still open**, as it closes an open part.
+  No invented result is sent for it.
+- A delegate's sub-calls arrive together with the delegate's own
+  `tool.result`, just before it: each is a `tool.started` and `tool.result`
+  pair under the sub-call's own `call_id`, and its `tool.started` has
+  `parent_call_id` set to the delegate's `call_id`. Their `duration_ms` is
+  `null`. A provider search the delegate ran arrives the same way. A sub-call
+  the provider gave no id is stored under the id `turn-<turn id>-<seq>`, and
+  its frames use that same id.
 
 ### `turn.paused`
 
@@ -317,6 +382,10 @@ order. This contract does not change v1, which stays the default.
 
 In v2, a waiting turn is announced as `turn.queued` with its `turn_id`, and
 `turn.started` names the owner and persona.
+
+v2 also has a ledger of tool calls (`tool.started`, `tool.result`) that v1
+does not have. `turn.started` is sent before the model is first called. In
+v1 the first sign of a turn is the model's first text.
 
 ## Breaking changes
 

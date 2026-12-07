@@ -73,6 +73,251 @@ class TurnEvent:
     data: Dict[str, Any] = field(default_factory=dict)
 
 
+SUMMARY_LIMIT = 120
+SUMMARY_MARGIN = 240
+VALUE_BUDGET = 240
+KEY_BUDGET = 64
+SUMMARY_PLACEHOLDER = "\u2026"
+NOT_RUN_REASON_LIMIT = 240
+PROVIDER_SEARCH_NAME = "web_search"
+
+
+def _one_line(text: str, limit: int) -> str:
+    from orchestration.security_policy import redact_sensitive_text
+
+    text = redact_sensitive_text(" ".join(str(text or "").split()))
+    if len(text) > limit:
+        text = text[:limit - 1] + "\u2026"
+    return text
+
+
+def tool_kind(name: str) -> str:
+    """The ledger line's kind for a call the harness dispatched."""
+    from orchestration.agent_loop import _SHELL_TOOL_NAMES
+
+    name = str(name or "")
+    if name.strip().lower() in _SHELL_TOOL_NAMES:
+        return "shell"
+    if name == "delegate_task":
+        return "delegate"
+    if name == "handoff_to_workflow":
+        return "handoff"
+    return "tool"
+
+
+def _bounded_json(value: Any) -> Optional[str]:
+    """The value as JSON, or ``None`` when it does not fit the budget.
+
+    Stops as soon as the encoded text passes the budget, so a huge nested value
+    costs no more than the budget plus one chunk to encode.
+    """
+    import json
+
+    encoder = json.JSONEncoder(ensure_ascii=False, default=str)
+    chunks: List[str] = []
+    size = 0
+    try:
+        for chunk in encoder.iterencode(value):
+            size += len(chunk)
+            if size > VALUE_BUDGET:
+                return None
+            chunks.append(chunk)
+    except (TypeError, ValueError):
+        return None
+    return "".join(chunks)
+
+
+def _summary_value(value: Any) -> str:
+    """One value, redacted and bounded, so no value can outgrow the budget.
+
+    A value too large to format within ``VALUE_BUDGET`` is replaced whole by a
+    placeholder: it is never cut first, so no unredacted prefix can escape, and
+    the redactor and the serializer never see more than the budget.
+    """
+    from orchestration.security_policy import redact_sensitive_text
+
+    if isinstance(value, str):
+        if len(value) > VALUE_BUDGET:
+            return SUMMARY_PLACEHOLDER
+        text = value
+    else:
+        text = _bounded_json(value)
+        if text is None:
+            return SUMMARY_PLACEHOLDER
+    text = redact_sensitive_text(text)
+    if len(text) > SUMMARY_MARGIN:
+        text = text[:SUMMARY_MARGIN - 1] + "\u2026"
+    return text
+
+
+def tool_summary(raw_input: Any) -> str:
+    """One redacted line of a call's input, at most ``SUMMARY_LIMIT`` characters.
+
+    Built from the stored record's input (restricted keys dropped), never the
+    raw input. The work stops once the kept text is past the cap plus a margin,
+    so a very large input costs no more than the cap. Every value is redacted
+    before it is cut, so no secret can straddle a cut.
+    """
+    from orchestration.security_policy import sanitize_parameters
+
+    if not isinstance(raw_input, dict):
+        return ""
+    pieces: List[str] = []
+    size = 0
+    for key, value in sanitize_parameters(raw_input).items():
+        # The key is model-chosen too. One past the budget is replaced whole,
+        # like a value: a cut key could keep a secret's unredactable prefix.
+        name = str(key)
+        if len(name) > KEY_BUDGET:
+            name = SUMMARY_PLACEHOLDER
+        piece = f"{name}: {_summary_value(value)}"
+        pieces.append(piece)
+        size += len(piece) + 2
+        if size > SUMMARY_LIMIT + SUMMARY_MARGIN:
+            break
+    return _one_line(", ".join(pieces), SUMMARY_LIMIT)
+
+
+def _ledger_call_id(value: Any) -> str:
+    # The row keeps at most 128 characters of the id; the frame says the same.
+    return str(value or "")[:128]
+
+
+def _started_fields(
+    call_id: str, name: str, kind: str, summary: str, parent_call_id: str = "",
+) -> Dict[str, Any]:
+    fields = {"call_id": call_id, "name": name, "kind": kind, "summary": summary}
+    if parent_call_id:
+        fields["parent_call_id"] = parent_call_id
+    return fields
+
+
+def _result_fields(
+    call_id: str, status: str, duration_ms: Any = None, *,
+    receipt_id: Any = None, not_run_reason: str = "",
+) -> Dict[str, Any]:
+    duration = (
+        duration_ms if isinstance(duration_ms, int)
+        and not isinstance(duration_ms, bool) else None
+    )
+    fields = {"call_id": call_id, "status": status, "duration_ms": duration}
+    if receipt_id is not None:
+        fields["receipt_id"] = receipt_id
+    if not_run_reason:
+        fields["not_run_reason"] = not_run_reason
+    return fields
+
+
+def provider_search_pair(
+    call_id: str, count: int, parent_call_id: str = "",
+    name: str = PROVIDER_SEARCH_NAME,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The started and result fields for one provider-side search."""
+    # The row truncates the name to 100 characters; the frame says the same.
+    name = str(name or PROVIDER_SEARCH_NAME)[:100]
+    # The summary cap holds whatever the name length is; the row keeps the name.
+    summary = _one_line(
+        f"{int(count)} {name} request(s) on the provider", SUMMARY_LIMIT,
+    )
+    return (
+        _started_fields(
+            call_id, name, "provider", summary, parent_call_id,
+        ),
+        _result_fields(call_id, "ok"),
+    )
+
+
+def not_run_pair(
+    call_id: str, name: str, status: str, reason: str, summary: str = "",
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The pair for a call the turn recorded as not run, under its row's ids."""
+    from orchestration.tool_calls import did_not_run_reason
+
+    return (
+        _started_fields(call_id, name, tool_kind(name), summary),
+        _result_fields(
+            call_id, status,
+            not_run_reason=_one_line(
+                reason or did_not_run_reason(status), NOT_RUN_REASON_LIMIT,
+            ),
+        ),
+    )
+
+
+def delegated_pairs(
+    data: Dict[str, Any],
+    rows: Optional[List[Any]] = None,
+) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """A delegate's sub-calls, after the fact, with the delegate as parent.
+
+    ``rows`` are the rows the write created for these sub-calls, in order: the
+    pair uses each row's own call id (the fallback id included), so the live
+    line and a reload agree.
+    """
+    from orchestration.tool_calls import status_for_result
+
+    parent = _ledger_call_id(data.get("id"))
+    calls = data.get("delegated_calls") or []
+    pairs = []
+    row_index = 0
+    for call in calls:
+        if not isinstance(call, dict):
+            continue
+        call_id = _ledger_call_id(call.get("call_id") or call.get("id"))
+        if rows is not None:
+            row = rows[row_index] if row_index < len(rows) else None
+            call_id = _ledger_call_id(getattr(row, "call_id", ""))
+        row_index += 1
+        if not call_id:
+            continue
+        name = str(call.get("name") or "")
+        status = status_for_result(
+            call.get("result") or {"status": call.get("status")},
+        )
+        pairs.append((
+            _started_fields(
+                call_id, name, tool_kind(name),
+                tool_summary(call.get("input")), parent,
+            ),
+            _result_fields(call_id, status),
+        ))
+    return pairs
+
+
+def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, Any]:
+    from orchestration.tool_calls import (
+        HARNESS_NOT_RUN_STATUSES,
+        did_not_run_reason,
+        status_for_result,
+    )
+
+    result = data.get("result")
+    not_run = data.get("not_run") is True
+    status = status_for_result(result, not_run=not_run)
+    message = result.get("message") if isinstance(result, dict) else ""
+    message = message if isinstance(message, str) and message.strip() else ""
+    reason = ""
+    if not_run or status in HARNESS_NOT_RUN_STATUSES:
+        reason = message or did_not_run_reason(status)
+    elif not dispatched and (status == "outcome_unknown" or _is_persona_refusal(message)):
+        # It never ran here (an unknown outcome or a refusal), so its message
+        # is a reason, not output text.
+        reason = message or did_not_run_reason(status)
+    reason = _one_line(reason, NOT_RUN_REASON_LIMIT) if reason else ""
+    return _result_fields(
+        _ledger_call_id(data.get("id")), status, data.get("duration_ms"),
+        receipt_id=data.get("receipt_id"), not_run_reason=reason,
+    )
+
+
+def _is_persona_refusal(message: str) -> bool:
+    if not message:
+        return False
+    from orchestration.agent_loop import PERSONA_LOOKUP_DENIED_REASON
+
+    return message == PERSONA_LOOKUP_DENIED_REASON
+
+
 def message_created_frame(message: Dict[str, Any], turn_id: Any = None) -> Dict[str, Any]:
     """The v2 ``message.created`` frame: a saved message that no turn's terminal names."""
     return {
@@ -271,6 +516,8 @@ class V2Adapter:
                 "expires_at": None,
                 "request_message_id": None,
                 "model": "",
+                "open_calls": [],
+                "seen_calls": set(),
             }
             self._turns[turn_id] = state
         return state
@@ -417,6 +664,8 @@ class V2Adapter:
         fields = dict(data.get("fields") or {})
         frames = self._close_part(state, turn_id)
         state["ended"] = True
+        # A terminal closes any call still open; it never gets a made-up result.
+        state["open_calls"] = []
         if frame_type:
             state["started"] = True
             frames.append(self._frame_for(state, turn_id, frame_type, **fields))
@@ -439,6 +688,15 @@ class V2Adapter:
             # events (which carry no turn_id) still belong to the running turn.
             return self._terminal(state, data, turn_id)
         self._current = turn_id
+        if kind == "tool_result" and not state["ended"]:
+            call_id = _ledger_call_id(data.get("id"))
+            if (
+                call_id in state["seen_calls"]
+                and call_id not in state["open_calls"]
+            ):
+                # Already answered: a repeated delivery sends nothing at all,
+                # not a part change and not the child pairs of the first one.
+                return []
         if kind == "started":
             state["started"] = False
             if data.get("request_message_id") is not None:
@@ -473,11 +731,66 @@ class V2Adapter:
             if event.expires_at:
                 state["expires_at"] = event.expires_at
             return []
-        if kind in ("tool_dispatch", "tool_start", "tool_result"):
+        if kind == "progress" and event.phase in ("planning", "thinking"):
+            # The turn is running and about to call the model: say so now,
+            # not with its first text.
+            return self._ensure_started(state)
+        if kind == "tool_start":
             # A tool call between two text pieces starts a new part (contract).
             return self._close_part(state)
-        # progress, done and saved have no v2-core frame.
+        if kind in ("tool_dispatch", "tool_result", "tool_ledger"):
+            # A tool line between two pieces of text ends the part (contract);
+            # an ending's line too, so it never sits inside the text it follows.
+            frames = self._ensure_started(state)
+            frames.extend(self._close_part(state))
+            frames.extend(self._tool_frames(state, event))
+            return frames
+        # done and saved have no v2-core frame.
         return []
+
+    def _pair(self, state: Dict[str, Any], started: Dict, result: Dict) -> List[Dict]:
+        return [
+            self._frame(state, "tool.started", **started),
+            self._frame(state, "tool.result", **result),
+        ]
+
+    def _tool_frames(self, state: Dict[str, Any], event: TurnEvent) -> List[Dict]:
+        frames: List[Dict] = []
+        data = event.data or {}
+        open_calls = state["open_calls"]
+        seen_calls = state["seen_calls"]
+        # A delegate's sub-calls and provider searches, already finished: they
+        # ride the event's data so the event shape stays what it was.
+        for started, result in data.get("ledger_pairs") or []:
+            frames.extend(self._pair(state, started, result))
+        if event.kind == "tool_dispatch":
+            call_id = _ledger_call_id(data.get("call_id"))
+            name = str(data.get("name") or "")
+            open_calls.append(call_id)
+            seen_calls.add(call_id)
+            frames.append(self._frame(
+                state, "tool.started", **_started_fields(
+                    call_id, name, tool_kind(name),
+                    tool_summary(data.get("input")),
+                ),
+            ))
+        elif event.kind == "tool_result":
+            call_id = _ledger_call_id(data.get("id"))
+            dispatched = call_id in open_calls
+            result = _call_result_fields(data, dispatched=dispatched)
+            if dispatched:
+                open_calls.remove(call_id)
+                frames.append(self._frame(state, "tool.result", **result))
+            else:
+                # Refused, skipped or expired before dispatch: it still gets
+                # its line, as a started and result pair.
+                name = str(data.get("name") or "")
+                seen_calls.add(call_id)
+                frames.extend(self._pair(state, _started_fields(
+                    call_id, name, tool_kind(name),
+                    tool_summary(data.get("input")),
+                ), result))
+        return frames
 
 
 # A stalled channel layer must not hold a turn: a send that takes longer is

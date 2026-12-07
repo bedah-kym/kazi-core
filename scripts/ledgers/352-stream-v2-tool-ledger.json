@@ -1,0 +1,472 @@
+{
+  "pr": 352,
+  "branch": "feat/stream-v2-tool-ledger",
+  "suites": [
+    "chatbot.test_stream_v2_tool_ledger",
+    "chatbot.test_stream_v2_tool_ledger_r2",
+    "chatbot.test_stream_v2_tool_ledger_r4",
+    "chatbot.test_stream_v2",
+    "chatbot.test_stream_v2_typed_frames",
+    "chatbot.test_stream_protocol",
+    "chatbot.test_stream_endings",
+    "chatbot.test_stream_v2_turn_queued",
+    "chatbot.test_stream_v2_message_created",
+    "chatbot.test_stream_won_endings",
+    "chatbot.test_turn_runner",
+    "orchestration.test_tool_calls",
+    "orchestration.test_agent_loop_facts"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A turn that runs sends turn.started on its v2 socket before the model is first called, at seq 0, exactly once, with request_message_id, user and persona.",
+      "test": "chatbot.test_stream_v2_tool_ledger.TurnStartedTimingTests.test_turn_started_is_on_the_socket_while_the_first_model_call_is_held",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if kind == \"progress\" and event.phase in (\"planning\", \"thinking\"):",
+        "new": "        if kind == \"progress\" and False:"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "An approval reply that continues a paused turn sends turn.resumed and no turn.started, for the resumed turn and for the placeholder it supersedes (2 turn ids).",
+      "test": "chatbot.test_stream_v2_tool_ledger.TurnStartedTimingTests.test_an_approval_reply_continuing_a_pause_sends_resumed_and_no_started",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if kind == \"resumed\":\n            state[\"started\"] = True",
+        "new": "        if kind == \"resumed\":\n            state[\"started\"] = False"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A dispatched call renders tool.started and then tool.result, the result's status is the stored ToolCall status so the live line and a reload agree, and the frame carries the documented fields only.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_dispatched_call_renders_started_then_result_with_its_fields",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    status = status_for_result(result, not_run=not_run)",
+        "new": "    status = str((result or {}).get(\"status\") or \"\")"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "kind names one of the five call kinds on tool.started: tool, shell, delegate, handoff, provider (5 sites).",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_kind_is_right_for_each_of_the_five_kinds",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    if name.strip().lower() in _SHELL_TOOL_NAMES:",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "summary is the record's sanitised input on one redacted line, at most 120 characters, so a secret in a command never appears in the v2 stream.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_secret_in_a_call_never_reaches_the_v2_stream_and_summary_is_capped",
+      "mutation": [
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))",
+          "new": "    text = str(text or \"\")"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "    text = redact_sensitive_text(text)\n    if len(text) > SUMMARY_MARGIN:",
+          "new": "    text = text\n    if len(text) > SUMMARY_MARGIN:"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "    for key, value in sanitize_parameters(raw_input).items():",
+          "new": "    for key, value in raw_input.items():"
+        }
+      ]
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A tool's output body never appears in any v2 frame.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_tools_output_never_appears_in_any_v2_frame",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        receipt_id=data.get(\"receipt_id\"), not_run_reason=reason,",
+        "new": "        receipt_id=data.get(\"shown\"), not_run_reason=reason,"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "Each call in a parallel batch reports its own duration_ms on tool.result.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_each_call_in_a_parallel_batch_reports_its_own_duration",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        _ledger_call_id(data.get(\"id\")), status, data.get(\"duration_ms\"),",
+        "new": "        _ledger_call_id(data.get(\"id\")), status, None,"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A lease lost after dispatch gives each dispatched call a tool.result with the redacted not_run_reason and a null duration (2 calls).",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_lease_lost_after_dispatch_gives_each_call_a_not_run_result",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    if not_run or status in HARNESS_NOT_RUN_STATUSES:",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "An approved resume sends tool.started on the socket before the executor runs.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_an_approved_resume_sends_tool_started_before_the_executor_runs",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if kind in (\"tool_dispatch\", \"tool_result\", \"tool_ledger\"):",
+        "new": "        if kind in (\"tool_result\", \"tool_ledger\"):"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A call that resolved without ever being dispatched renders as a tool.started immediately followed by its tool.result, at each of the five no-dispatch sites: denied, budget_skipped, expired, outcome_unknown, persona unavailable.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_every_no_dispatch_not_run_site_renders_a_started_and_result_pair",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                frames.extend(self._pair(state, _started_fields(\n                    call_id, name, tool_kind(name),\n                    tool_summary(data.get(\"input\")),\n                ), result))",
+        "new": "                frames.append(self._frame(state, \"tool.result\", **result))"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A provider web search renders one tool.started and tool.result pair with kind provider, name web_search, a summary that states the count, and the same call_id as the stored row, and a delegate's search carries the delegate's call id as parent_call_id (2 sites).",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_provider_search_is_a_provider_pair_under_the_stored_rows_call_id",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "            line = [provider_search_pair(\n                call_id, count, parent_call_id, name=name,\n            )]",
+        "new": "            line = [provider_search_pair(\n                f\"server-{uuid.uuid4().hex[:12]}\", count, parent_call_id, name=name,\n            )]"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A delegate's sub-calls render as tool.started and tool.result pairs with the delegate's call id as parent_call_id, before the delegate's own tool.result.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_delegate_sub_calls_and_searches_render_pairs_under_the_delegate",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                            data={\n                                **event.data,\n                                \"ledger_pairs\": ledger_pairs,\n                            },",
+        "new": "                            data={\n                                **event.data,\n                                \"ledger_pairs\": searches,\n                            },"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "Over a whole multi-tool session every tool.result follows exactly one tool.started with its call_id and every call_id gets at most one result, across a run, a kind, and a budget-skipped batch.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_pairing_holds_over_a_multi_tool_session_and_nothing_follows_the_terminal",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                frames.extend(self._pair(state, _started_fields(\n                    call_id, name, tool_kind(name),\n                    tool_summary(data.get(\"input\")),\n                ), result))",
+        "new": "                frames.append(self._frame(state, \"tool.result\", **result))"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "A terminal closes a call still open and nothing renders under that turn after its terminal frame; no synthetic tool.result is invented.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_terminal_closes_an_open_call_and_nothing_renders_after_it",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if state[\"ended\"]:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "v1 frames of a tool turn are byte-identical to origin/main: the ledger adds no v1 frame, provider search included.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerV1GuardTests.test_v1_frames_of_a_tool_turn_are_unchanged",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                            kind=\"tool_ledger\",\n                            data={\"ledger_pairs\": searches},",
+        "new": "                            kind=\"progress\", phase=\"executing\", state=\"completed\",\n                            message=\"web search\","
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "seq stays contiguous to the terminal with tool frames in the stream: every tool.started and tool.result takes the turn's next number.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_seq_stays_contiguous_to_the_terminal_with_tool_frames",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        state[\"seq\"] += 1\n        frame.update(fields)",
+        "new": "        if frame_type not in (\"tool.started\", \"tool.result\"):\n            state[\"seq\"] += 1\n        frame.update(fields)"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "tool.result carries the receipt_id the loop recorded for the call (an audited call on an approved resume).",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_an_approved_resume_sends_tool_started_before_the_executor_runs",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        receipt_id=data.get(\"receipt_id\"), not_run_reason=reason,",
+        "new": "        receipt_id=None, not_run_reason=reason,"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "A second tool.result for a call already closed renders nothing, so a call_id never gets two results.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_duplicate_result_for_a_closed_call_renders_nothing",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                call_id in state[\"seen_calls\"]\n                and call_id not in state[\"open_calls\"]",
+        "new": "                False"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "not_run_reason is redacted before it reaches the wire: a secret in a refusal reason never appears in a v2 frame.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_secret_in_a_not_run_reason_is_redacted",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))",
+        "new": "    text = \" \".join(str(text or \"\").split())"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "Every call the coordinator records as not run through _record_not_run renders exactly one tool.started and tool.result pair on its row's turn, before that turn's terminal, at each of the four sites where this run owns that turn's stream (declined, stopped at the pause, pause not recorded, no approval record).",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.NotRunLedgerTests.test_every_recorded_not_run_call_renders_its_pair_before_the_terminal",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                if pairs and announce:",
+        "new": "                if False:"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "not_run_reason is only taken from a result's message when the call did not run: an undispatched success result puts no output text in any frame.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoAdapterTests.test_an_undispatched_success_result_puts_no_message_on_the_wire",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    elif not dispatched and (status == \"outcome_unknown\" or _is_persona_refusal(message)):",
+        "new": "    elif not dispatched:"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "Building a delegate's sub-call pairs is fail-soft: an exception there is logged and the turn still completes with its reply.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoDelegateTests.test_a_failing_pair_builder_does_not_end_the_turn",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                    except Exception as exc:  # noqa: BLE001 - the turn still has to end well",
+        "new": "                    except ValueError as exc:"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r2",
+      "rule": "A summary's cost is bounded by the cap plus a margin, not by the input size, and every value is redacted before it is cut so no secret fragment reaches the wire (2 walls).",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoAdapterTests.test_a_very_large_input_is_bounded_and_redacted_before_the_cut",
+      "mutation": [
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "        if size > SUMMARY_LIMIT + SUMMARY_MARGIN:\n            break",
+          "new": "        if False:\n            break"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "    text = redact_sensitive_text(text)\n    if len(text) > SUMMARY_MARGIN:",
+          "new": "    text = text\n    if len(text) > SUMMARY_MARGIN:"
+        }
+      ]
+    },
+    {
+      "id": "L24",
+      "since": "r2",
+      "rule": "kind provider comes from the production provider_search_pair helper: the pair it builds renders as one provider line under its own call id and name.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoAdapterTests.test_the_provider_pair_is_built_by_the_production_helper",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            call_id, name, \"provider\", summary, parent_call_id,",
+        "new": "            call_id, name, \"tool\", summary, parent_call_id,"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r2",
+      "rule": "A delegate's provider search carries the delegate's call id as parent_call_id.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_delegate_sub_calls_and_searches_render_pairs_under_the_delegate",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                call_id, count, parent_call_id, name=name,",
+        "new": "                call_id, count, name=name,"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r2",
+      "rule": "Over a whole multi-tool session every tool.result follows exactly one tool.started with its call_id and every call_id gets at most one started.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_pairing_holds_over_a_multi_tool_session_and_nothing_follows_the_terminal",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        return [\n            self._frame(state, \"tool.started\", **started),\n            self._frame(state, \"tool.result\", **result),\n        ]",
+        "new": "        return [\n            self._frame(state, \"tool.started\", **started),\n            self._frame(state, \"tool.started\", **started),\n            self._frame(state, \"tool.result\", **result),\n        ]"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r2",
+      "rule": "A provider search frame uses the same tool name as its stored row, not a hardcoded web_search.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.ProviderNameTests.test_a_provider_search_frame_names_its_row_from_the_event",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                call_id, count, parent_call_id, name=name,",
+        "new": "                call_id, count, parent_call_id,"
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r2",
+      "rule": "A frame emitted for a turn after its terminal never reaches a v2 socket.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoTransportTests.test_a_frame_after_the_terminal_never_reaches_the_socket",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if state[\"ended\"]:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r3",
+      "rule": "A tool line closes the open text part before it renders, so no tool.started or tool.result ever sits inside a part (here: a provider search after pause_turn narration).",
+      "test": "chatbot.test_stream_v2_tool_ledger_r2.EndingPartTests.test_a_search_line_after_paused_narration_closes_the_text_part_first",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            frames.extend(self._close_part(state))\n            frames.extend(self._tool_frames(state, event))",
+        "new": "            frames.extend(self._tool_frames(state, event))"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r4",
+      "rule": "A ledger line stalled at the layer never costs a won stop's terminal its send window: the optional line is skipped after its own small budget and the turn.cancelled frame still reaches the socket.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.WonStopBudgetTests.test_a_stalled_ledger_line_keeps_the_won_terminal_in_its_bound",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                            timeout=ledger_line_timeout(),",
+        "new": "                            timeout=None,"
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r4",
+      "rule": "A delegate's executed sub-call with no id keeps its stored row under the fallback call id, and its live pair uses the same id.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.DelegateRowTests.test_a_delegate_sub_call_without_an_id_keeps_its_row_and_uses_its_id",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "            records.append({\n                \"call_id\": call.get(\"call_id\") or call.get(\"id\"),\n                \"name\": call.get(\"name\"),\n                \"input\": call.get(\"input\"),\n                \"result\": call.get(\"result\") or {\"status\": call.get(\"status\")},",
+        "new": "            if not (call.get(\"call_id\") or call.get(\"id\")):\n                continue\n            records.append({\n                \"call_id\": call.get(\"call_id\") or call.get(\"id\"),\n                \"name\": call.get(\"name\"),\n                \"input\": call.get(\"input\"),\n                \"result\": call.get(\"result\") or {\"status\": call.get(\"status\")},"
+      }
+    },
+    {
+      "id": "L33",
+      "since": "r4",
+      "rule": "A delegate's sub-call pairs are built only from rows the write created: a failed row write sends no child pair while the parent's result and the turn carry on.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.DelegateRowTests.test_a_failed_sub_call_row_write_sends_no_child_pair",
+      "mutation": [
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                    delegated = []\n                    if rows:",
+          "new": "                    delegated = []\n                    if True:"
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                            delegated = delegated_pairs(event.data, rows[:-1])",
+          "new": "                            delegated = delegated_pairs(event.data, rows[:-1] or None)"
+        }
+      ]
+    },
+    {
+      "id": "L34",
+      "since": "r4",
+      "rule": "A repeated tool_result for an answered call sends nothing the second time, child pairs included.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_repeated_tool_result_sends_nothing_the_second_time",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            if (\n                call_id in state[\"seen_calls\"]\n                and call_id not in state[\"open_calls\"]\n            ):",
+        "new": "            if False and (\n                call_id in state[\"seen_calls\"]\n                and call_id not in state[\"open_calls\"]\n            ):"
+      }
+    },
+    {
+      "id": "L35",
+      "since": "r4",
+      "rule": "A provider search's summary is at most 120 characters whatever the name length, while its name keeps the full 100-character cap the stored row uses.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_provider_summary_is_capped_with_a_long_name",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    summary = _one_line(\n        f\"{int(count)} {name} request(s) on the provider\", SUMMARY_LIMIT,\n    )",
+        "new": "    summary = f\"{int(count)} {name} request(s) on the provider\""
+      }
+    },
+    {
+      "id": "L36",
+      "since": "r4",
+      "rule": "A summary redacts before any cut, so a secret straddling the 120-character preview shows no fragment of itself.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_secret_straddling_the_preview_cut_is_redacted_before_the_cut",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))\n    if len(text) > limit:\n        text = text[:limit - 1] + \"\\u2026\"\n    return text",
+        "new": "    text = \" \".join(str(text or \"\").split())\n    if len(text) > limit:\n        text = text[:limit - 1] + \"\\u2026\"\n    return redact_sensitive_text(text)"
+      }
+    },
+    {
+      "id": "L37",
+      "since": "r4",
+      "rule": "Formatting one summary value costs no more than a fixed budget: a value past it is replaced whole by a placeholder, never cut before it is redacted.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_huge_value_is_formatted_within_a_budget",
+      "mutation": [
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "    if isinstance(value, str):\n        if len(value) > VALUE_BUDGET:\n            return SUMMARY_PLACEHOLDER\n        text = value",
+          "new": "    if isinstance(value, str):\n        if False:\n            return SUMMARY_PLACEHOLDER\n        text = value"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "            if size > VALUE_BUDGET:\n                return None",
+          "new": "            if False:\n                return None"
+        }
+      ]
+    },
+    {
+      "id": "L38",
+      "since": "r4",
+      "rule": "turn.started is delivered at the transport before the first model callback is entered, not merely before the first text.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.TurnStartedOrderTests.test_turn_started_is_delivered_before_the_model_call_starts",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if kind == \"progress\" and event.phase in (\"planning\", \"thinking\"):",
+        "new": "        if kind == \"progress\" and False:"
+      }
+    },
+    {
+      "id": "L39",
+      "since": "r5",
+      "rule": "A summary key past its budget is replaced whole by a placeholder, never cut, so a secret starting inside the key leaves no unredactable prefix on the wire.",
+      "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_secret_straddling_the_key_budget_shows_no_fragment",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if len(name) > KEY_BUDGET:\n            name = SUMMARY_PLACEHOLDER\n",
+        "new": "        if len(name) > KEY_BUDGET:\n            name = name[:KEY_BUDGET]\n"
+      }
+    }
+  ]
+}

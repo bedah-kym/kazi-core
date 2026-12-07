@@ -3,12 +3,14 @@
   "branch": "feat/stream-v2-tool-ledger",
   "suites": [
     "chatbot.test_stream_v2_tool_ledger",
+    "chatbot.test_stream_v2_tool_ledger_r2",
     "chatbot.test_stream_v2",
     "chatbot.test_stream_v2_typed_frames",
     "chatbot.test_stream_protocol",
     "chatbot.test_stream_endings",
     "chatbot.test_stream_v2_turn_queued",
     "chatbot.test_stream_v2_message_created",
+    "chatbot.test_stream_won_endings",
     "chatbot.test_turn_runner",
     "orchestration.test_tool_calls",
     "orchestration.test_agent_loop_facts"
@@ -70,14 +72,14 @@
           "new": "    text = str(text or \"\")"
         },
         {
-          "file": "orchestration/tool_record.py",
-          "old": "    return _shorten_redacted(redact_sensitive_text(value))",
-          "new": "    return _shorten_redacted(value)"
+          "file": "chatbot/stream_protocol.py",
+          "old": "    text = redact_sensitive_text(value)\n    if len(text) > SUMMARY_MARGIN:",
+          "new": "    text = value\n    if len(text) > SUMMARY_MARGIN:"
         },
         {
           "file": "chatbot/stream_protocol.py",
-          "old": "    for key, value in tool_record_input(raw_input).items():",
-          "new": "    for key, value in (raw_input if isinstance(raw_input, dict) else {}).items():"
+          "old": "    for key, value in sanitize_parameters(raw_input).items():",
+          "new": "    for key, value in raw_input.items():"
         }
       ]
     },
@@ -110,7 +112,7 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_lease_lost_after_dispatch_gives_each_call_a_not_run_result",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
-        "old": "    if not_run or not dispatched:",
+        "old": "    if not_run or status in HARNESS_NOT_RUN_STATUSES:",
         "new": "    if False:"
       }
     },
@@ -143,8 +145,8 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_provider_search_is_a_provider_pair_under_the_stored_rows_call_id",
       "mutation": {
         "file": "orchestration/coordinator.py",
-        "old": "            call_id = f\"server-{uuid.uuid4().hex[:12]}\"\n            line = [provider_search_pair(call_id, count, parent_call_id)]",
-        "new": "            call_id = f\"server-{uuid.uuid4().hex[:12]}\"\n            line = [provider_search_pair(f\"server-{uuid.uuid4().hex[:12]}\", count, parent_call_id)]"
+        "old": "            line = [provider_search_pair(\n                call_id, count, parent_call_id, name=name,\n            )]",
+        "new": "            line = [provider_search_pair(\n                f\"server-{uuid.uuid4().hex[:12]}\", count, parent_call_id, name=name,\n            )]"
       }
     },
     {
@@ -154,8 +156,8 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_delegate_sub_calls_and_searches_render_pairs_under_the_delegate",
       "mutation": {
         "file": "orchestration/coordinator.py",
-        "old": "                                \"ledger_pairs\": (\n                                    delegated_pairs(event.data) + searches\n                                ),",
-        "new": "                                \"ledger_pairs\": (\n                                    searches\n                                ),"
+        "old": "                                \"ledger_pairs\": ledger_pairs,",
+        "new": "                                \"ledger_pairs\": searches,"
       }
     },
     {

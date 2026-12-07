@@ -177,6 +177,8 @@ def provider_search_pair(
     name: str = PROVIDER_SEARCH_NAME,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """The started and result fields for one provider-side search."""
+    # The row truncates the name to 100 characters; the frame says the same.
+    name = str(name or PROVIDER_SEARCH_NAME)[:100]
     summary = f"{int(count)} {name} request(s) on the provider"
     return (
         _started_fields(

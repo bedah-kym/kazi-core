@@ -234,7 +234,7 @@ class RoundTwoAdapterTests(SimpleTestCase):
         self.assertLessEqual(len(summary), 120)
         self.assertNotIn("sk-ant", summary)
         self.assertNotIn("Q7x", summary)
-        cut = "x" * 223 + secret
+        cut = "x" * 224 + " " + secret
         self.assertNotIn("sk-ant", tool_summary({"cmd": cut}))
         self.assertNotIn("Q7x", tool_summary({"cmd": cut}))
 

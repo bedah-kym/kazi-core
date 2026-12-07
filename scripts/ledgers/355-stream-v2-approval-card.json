@@ -81,11 +81,18 @@
       "since": "r1",
       "rule": "A secret in an effect line never reaches any v2 frame: the card's effects and each call's effects are the row's redacted preview.",
       "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_a_secret_in_an_effect_line_never_reaches_a_v2_frame",
-      "mutation": {
-        "file": "chatbot/stream_protocol.py",
-        "old": "        \"effects\": _display_effects(data.get(\"effects\")),",
-        "new": "        \"effects\": data.get(\"effects\"),"
-      }
+      "mutation": [
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "        \"effects\": _display_effects(data.get(\"effects\")),",
+          "new": "        \"effects\": data.get(\"effects\"),"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "            \"effects\": _display_effects(call.get(\"effects\")),",
+          "new": "            \"effects\": call.get(\"effects\"),"
+        }
+      ]
     },
     {
       "id": "L08",

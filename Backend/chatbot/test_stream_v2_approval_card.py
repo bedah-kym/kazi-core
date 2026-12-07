@@ -58,16 +58,16 @@ class ApprovalCardTests(StreamV2TestCase):
     def _row(turn):
         return WorkflowApprovalRecord.objects.get(turn=turn, status="pending")
 
-    def _approval_frames(self, call_id="c1", tool_input=None):
+    def _approval_frames(self, call_id="c1", tool_input=None, room=None):
         self.llm.queue(_response(
             [_tool(call_id, "send_email", dict(tool_input or SEND_EMAIL))],
             stop_reason="tool_use",
         ))
 
         async def scenario():
-            comm, _ = await self._connect(hello=True)
+            comm, _ = await self._connect(hello=True, room=room)
             await self._send(comm, "@kazi send it")
-            return await self._pause(comm)
+            return await self._pause(comm, room=room)
 
         return self._run(scenario())
 
@@ -126,7 +126,20 @@ class ApprovalCardTests(StreamV2TestCase):
             "[secret value, not sent]",
         )
 
+    def _event_prompt(self, turn):
+        state = agent_loop.load_pending_state(
+            turn.room_id, turn.user_id, turn_id=turn.pk,
+        )
+        return state
+
     def test_prompt_text_is_the_rows_prompt_without_the_autopilot_hint(self):
+        def fresh_room():
+            from chatbot.kazi_messages import get_kazi_member
+
+            room = self.room.__class__.objects.create()
+            room.participants.add(self.member, get_kazi_member())
+            return room
+
         turn, frames = self._approval_frames(
             tool_input={"to": "the team", "body": "hi"},
         )
@@ -134,18 +147,37 @@ class ApprovalCardTests(StreamV2TestCase):
         self.assertEqual(len(cards), 1)
         row = self._row(turn)
         self.assertEqual(cards[0]["prompt_text"], row.approval_message)
+        notice = next(
+            f for f in frames
+            if f.get("type") == "notice" and f.get("seq") == cards[0]["seq"] - 1
+        )
+        # The card takes the event's exact message, which is what the notice
+        # carries, not the row's redacted display text.
+        self.assertEqual(cards[0]["prompt_text"], notice["text"])
+
+        restricted = {
+            "to": "the team", "body": "B" * 300, "password": "hunter2",  # nosec B105 — fake fixture secret
+        }
+        room = sync_to_async(fresh_room)()
+        turn2, frames2 = self._approval_frames(
+            tool_input=restricted, room=self._run(room),
+        )
+        cards2 = self._cards(frames2)
+        self.assertEqual(len(cards2), 1)
+        state2 = self._run(self._event_prompt(turn2))
+        short2 = self._row(turn2).metadata["short_id"]
+        event_message = agent_loop._approval_prompt_for_calls(
+            list(state2.pending_tools), short2,
+        )
+        self.assertEqual(cards2[0]["prompt_text"], event_message)
+        self.assertNotEqual(
+            cards2[0]["prompt_text"], self._row(turn2).approval_message,
+        )
 
         def open_profile(room_id=None, preferences=None):
             from orchestration.shell.profiles import PROFILES
 
             return PROFILES["open"]
-
-        def fresh_room():
-            from chatbot.kazi_messages import get_kazi_member
-
-            room = self.room.__class__.objects.create()
-            room.participants.add(self.member, get_kazi_member())
-            return room
 
         self.llm.queue(_response(
             [_tool("s1", "run_command", {"command": "rm notes.txt"})],
@@ -170,6 +202,7 @@ class ApprovalCardTests(StreamV2TestCase):
         _shell_turn, shell_frames = self._run(shell_scenario())
         shell_cards = self._cards(shell_frames)
         self.assertEqual(len(shell_cards), 1)
+        self.assertEqual(shell_cards[0]["tier"], "bounded")
         notice = next(
             f for f in shell_frames
             if f.get("type") == "notice"
@@ -180,6 +213,41 @@ class ApprovalCardTests(StreamV2TestCase):
         hint = _AUTOPILOT_HINT.strip()
         self.assertIn(hint, notice["text"])
         self.assertNotIn(hint, shell_cards[0]["prompt_text"])
+        self.assertEqual(shell_cards[0]["tier"], "bounded")
+
+        # The card's prompt is the loop event's exact message, never the row's
+        # redacted/truncated display text. A restricted key and a long body
+        # make the two sources distinguishable.
+        exact_input = {
+            "to": "a@b.c", "body": "x" * 300, "password": "hunter2",  # nosec B105 — fake fixture secret
+        }
+        self.llm.queue(_response(
+            [_tool("e3", "send_email", dict(exact_input))],
+            stop_reason="tool_use",
+        ))
+
+        async def exact_scenario():
+            room = await sync_to_async(fresh_room)()
+            comm, _ = await self._connect(hello=True, room=room)
+            await self._send(comm, "@kazi send it")
+            return room, await self._pause(comm, room=room)
+
+        exact_room, (exact_turn, exact_frames) = self._run(exact_scenario())
+        exact_card = self._cards(exact_frames)[0]
+        exact_row = self._row(exact_turn)
+
+        async def loaded():
+            return await agent_loop.load_pending_state(
+                exact_room.id, self.user.id, turn_id=exact_turn.pk,
+            )
+
+        state = self._run(loaded())
+        event_message = agent_loop._approval_prompt_for_calls(
+            state.pending_tools, exact_row.metadata["short_id"],
+        )
+        self.assertEqual(exact_card["prompt_text"], event_message)
+        self.assertNotEqual(exact_card["prompt_text"], exact_row.approval_message)
+        self.assertIn("x" * 300, exact_card["prompt_text"])
 
     def test_approval_id_on_the_card_and_on_turn_paused_is_the_rows_short_id(self):
         turn, frames = self._approval_frames()
@@ -248,17 +316,41 @@ class ApprovalCardTests(StreamV2TestCase):
             self.assertEqual(frame["user"], owner_cards[0]["owner"])
 
     def test_a_secret_in_an_effect_line_never_reaches_a_v2_frame(self):
-        secret = "abcd1234efgh5678"  # nosec B105 — fake fixture secret
-        agent_loop.preview_tool.side_effect = (
-            lambda name, tool_input, context: [f"API_KEY={secret}"]
-        )
-        turn, frames = self._approval_frames()
+        first_secret = "first1234"  # nosec B105 — fake fixture secret
+        second_secret = "second5678"  # nosec B105 — fake fixture secret
+        secret = first_secret
+        previews = iter([
+            [f"API_KEY={first_secret}"],
+            [f"password={second_secret}"],
+        ])
+        agent_loop.preview_tool.side_effect = lambda *args, **kwargs: next(previews)
+        self.llm.queue(_response(
+            [
+                _tool("s1", "send_email", dict(SEND_EMAIL)),
+                _tool("s2", "send_email", dict(SEND_EMAIL_TWO)),
+            ],
+            stop_reason="tool_use",
+        ))
 
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send both")
+            return await self._pause(comm)
+
+        turn, frames = self._run(scenario())
         cards = self._cards(frames)
         self.assertEqual(len(cards), 1)
         row = self._row(turn)
         self.assertEqual(cards[0]["effects"], row.metadata["effects"])
         self.assertEqual(cards[0]["calls"][0]["effects"], row.metadata["effects"])
+        self.assertEqual(
+            cards[0]["calls"][0]["effects"], ["[REDACTED SECRET]"],
+        )
+        self.assertEqual(
+            cards[0]["calls"][1]["effects"], ["[REDACTED SECRET]"],
+        )
+        self.assertNotIn(first_secret, json.dumps(frames))
+        self.assertNotIn(second_secret, json.dumps(frames))
         self.assertNotIn(secret, json.dumps(frames))
         self.assertNotIn(secret, cards[0]["effects"][0])
 
@@ -538,9 +630,8 @@ class ApprovalCardTests(StreamV2TestCase):
             return turn, frames
 
         _turn, frames = self._run(scenario())
-        prompt = agent_loop._approval_prompt_for_calls(
-            [{"name": "send_email", "input": SEND_EMAIL}], "deadbeef",
-        )
+        from chatbot.test_stream_endings import _CONFIRM_PROMPT
+
         self.assertFalse(any(f.get("v") == 2 for f in frames))
         self.assertFalse(any(f.get("type") == "approval.requested" for f in frames))
         self.assertEqual(
@@ -562,7 +653,7 @@ class ApprovalCardTests(StreamV2TestCase):
                     "step_id": "turn_1", "phase": "thinking", "state": "started",
                     "message": "Reasoning\u2026", "timestamp": "x",
                 }}),
-                {"command": "ai_stream", "chunk": normalise(prompt), "is_final": False},
+                {"command": "ai_stream", "chunk": _CONFIRM_PROMPT, "is_final": False},
                 normalise({"command": "orchestration_step", "event": {
                     "step_id": "turn_1", "phase": "validating",
                     "state": "completed", "message": "Waiting for confirmation.",
@@ -574,7 +665,7 @@ class ApprovalCardTests(StreamV2TestCase):
                 }}),
                 {"command": "ai_stream", "chunk": "", "is_final": True},
                 normalise({"command": "ai_message_saved", "message": {
-                    "id": 2, "member": "kazi", "content": normalise(prompt),
+                    "id": 2, "member": "kazi", "content": _CONFIRM_PROMPT,
                     "timestamp": "x", "parent_id": None,
                 }}),
             ],

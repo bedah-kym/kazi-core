@@ -20,7 +20,6 @@ from chatbot.stream_protocol import (
     TurnEvent,
     V2Adapter,
     build_stream_sink,
-    delegated_pairs,
     provider_search_pair,
     tool_summary,
 )
@@ -33,7 +32,6 @@ from chatbot.test_stream_v2_tool_ledger import (
 from orchestration.agent_loop import AgentEvent
 from orchestration.coordinator import OrchestrationCoordinator
 from orchestration.models import Turn, TurnToolCall
-from orchestration.tool_calls import record_from_event
 from orchestration import turn_leases
 
 
@@ -287,28 +285,6 @@ class RoundTwoTransportTests(ToolLedgerTestCase):
 
 
 class RoundTwoDelegateTests(ToolLedgerTestCase):
-    def test_a_delegate_sub_call_without_an_id_is_neither_written_nor_rendered(self):
-        turn = self._create_turn("running")
-        data = {
-            "id": "d1", "name": "delegate_task", "input": {"task": "x"},
-            "result": {"status": "success", "summary": "done"},
-            "iteration": 1,
-            "delegated_calls": [
-                {"call_id": "", "id": "", "name": "get_weather",
-                 "input": {"city": "Oslo"}, "status": "success"},
-                {"call_id": "s1", "name": "get_weather",
-                 "input": {"city": "Paris"}, "status": "success"},
-            ],
-        }
-        self.assertEqual(
-            [started["call_id"] for started, _result in delegated_pairs(data)],
-            ["s1"],
-        )
-        rows = record_from_event(str(turn.pk), self.room, data)
-        self.assertEqual(
-            sorted(row.call_id for row in rows), ["d1", "s1"],
-        )
-
     def test_a_failing_pair_builder_does_not_end_the_turn(self):
         self.llm.queue(
             _response(

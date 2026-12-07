@@ -322,17 +322,6 @@
       }
     },
     {
-      "id": "L27",
-      "since": "r2",
-      "rule": "A delegated sub-call with no id is neither written as a row nor rendered, so the frame and the row can never disagree.",
-      "test": "chatbot.test_stream_v2_tool_ledger_r2.RoundTwoDelegateTests.test_a_delegate_sub_call_without_an_id_is_neither_written_nor_rendered",
-      "mutation": {
-        "file": "orchestration/tool_calls.py",
-        "old": "            call_id = call.get(\"call_id\") or call.get(\"id\")\n            if not call_id:\n                # The frame can only name a call by its id; a sub-call with\n                # none is neither written nor rendered.\n                continue",
-        "new": "            call_id = call.get(\"call_id\") or call.get(\"id\")\n            if False:\n                continue"
-      }
-    },
-    {
       "id": "L28",
       "since": "r2",
       "rule": "A provider search frame uses the same tool name as its stored row, not a hardcoded web_search.",

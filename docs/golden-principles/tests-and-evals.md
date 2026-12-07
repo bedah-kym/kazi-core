@@ -91,8 +91,9 @@ each review read only the round's delta.
   a line number.
 - DO run the gate at the start of a fix round, before touching code (the health check), and again
   on the round's final commit. Paste both outputs in the PR. The `Ledger gate` CI check (on every PR,
-  and nightly on `main`) counts as the final run only when it is green on the pushed final commit, its
-  log lists this PR's ledger, and the rest of CI is green on that commit. Link that run. CI splits the
+  and nightly on `main`) counts as either run when it is green on that pushed commit (the round's
+  starting head, or its final commit), its log lists this PR's ledger, and the rest of CI is green on
+  that commit. Link that run. CI splits the
   mutations across four shard jobs, so the evidence is the whole run: every shard job and the
   `ledger-gate` job green. A local `--shard I/N` run is never the final run. A mutation from an earlier round that
   now survives is a regression, whatever the new tests say.
@@ -104,8 +105,11 @@ each review read only the round's delta.
   see `scripts/ledgers/README.md`), never by deleting it.
 - DON'T rewrite code that an existing entry covers unless the finding you are fixing needs it. When
   you must, say which entries you re-proved.
-- DO run `python scripts/gate.py --touching origin/main` before opening any PR, so earlier PRs'
-  promises keep holding after merge. It picks every ledger whose mutation files or test modules the
+- DO run `python scripts/gate.py --touching origin/main` before a PR leaves draft, so earlier PRs'
+  promises keep holding after merge. CI's `Ledger gate` on a pushed draft runs the same command split
+  across four shards and counts for it. Prefer CI on a small machine: a branch that touches the turn
+  stream reruns most v2 ledgers, and on 2026-12-07 the local run took over 30 minutes and timed out
+  where CI takes about one. It picks every ledger whose mutation files or test modules the
   branch changes, and fails if a merged ledger was deleted or renamed, or an entry was removed or had
   its rule or test changed. It passes at once when no ledger covers your files, and it sees
   uncommitted changes too.

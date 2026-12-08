@@ -9,7 +9,7 @@ terminal frame through the channel layer.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from django.db import transaction
 from django.db.models import F
@@ -66,19 +66,22 @@ def reset_run_seqs() -> None:
     _RUN_SEQ.clear()
 
 
-def next_out_of_run_seq(turn_id: Any) -> Optional[int]:
-    """Take the turn's next ``seq`` with one atomic increment.
+def next_out_of_run_seq(turn_id: Any, count: int = 1) -> Optional[int]:
+    """Take the turn's next ``seq`` block with one atomic increment.
 
     The UPDATE and the read share a transaction, so a concurrent writer either
     waits for it to commit (Postgres row lock) or is serialised by SQLite. The
     row's own ``stream_seq`` is the source of truth, never the process map.
+    ``count`` numbers a whole group message at once; the return is its highest
+    number, so a one-frame caller sees the same value as before.
     """
     if not turn_id:
         return None
+    count = max(1, int(count))
     with transaction.atomic():
         updated = (
             Turn.objects.filter(pk=turn_id)
-            .update(stream_seq=F("stream_seq") + 1)
+            .update(stream_seq=F("stream_seq") + count)
         )
         if updated != 1:
             return None
@@ -128,24 +131,67 @@ def broadcast_terminal(room_id: Any, frame: Dict[str, Any]) -> bool:
     )
 
 
-def emit_terminal(
-    turn_id: Any, room_id: Any, frame_type: str, **fields: Any,
-) -> Optional[int]:
-    """Allocate the next out-of-run ``seq`` and broadcast a terminal frame.
+def broadcast_frames(room_id: Any, frames: List[Dict[str, Any]]) -> bool:
+    """Send one already-built group of v2 frames in one group message.
 
-    The caller has already won its CAS, so nothing here may raise: a failed
-    allocation or send is logged and counted, never propagated into the sweep
-    or the read path. A turn whose room is gone gets no frame.
+    Used by a writer outside the run that rides a frame directly before its
+    terminal (``approval.resolved`` in 217a-2b-5b). Best effort: the caller has
+    already won its CAS.
+    """
+    if room_id is None or not frames:
+        return False
+    from channels.layers import get_channel_layer
+
+    from chatbot.stream_protocol import send_group_sync
+
+    layer = get_channel_layer()
+    if layer is None:
+        return False
+    return send_group_sync(
+        layer,
+        f"chat_{room_id}",
+        {"type": "stream_v2", "frames": list(frames)},
+        kind=str((frames[-1] or {}).get("type") or ""),
+        room_id=room_id,
+        turn_id=str((frames[-1] or {}).get("turn_id") or ""),
+        is_final=True,
+    )
+
+
+def emit_terminal(
+    turn_id: Any, room_id: Any, frame_type: str, *,
+    before: Optional[List[Dict[str, Any]]] = None, **fields: Any,
+) -> Optional[int]:
+    """Allocate the next out-of-run ``seq`` block and broadcast one group message.
+
+    ``before`` is the frames that ride directly in front of the terminal (for
+    example ``approval.resolved``). All their numbers are taken in the same one
+    atomic increment, so they are contiguous and one group message carries
+    both. The caller has already won its CAS, so nothing here may raise: a
+    failed allocation or send is logged and counted, never propagated into the
+    sweep or the read path. A turn whose room is gone gets no frame.
     """
     try:
         if room_id is None:
             return None
-        seq = next_out_of_run_seq(turn_id)
+        leading = list(before or [])
+        count = 1 + len(leading)
+        seq = next_out_of_run_seq(turn_id, count)
         if seq is None:
             return None
-        broadcast_terminal(
-            room_id, build_terminal_frame(turn_id, frame_type, seq, **fields),
-        )
+        start = int(seq) - count + 1
+        frames: List[Dict[str, Any]] = []
+        for offset, extra in enumerate(leading):
+            extra = dict(extra or {})
+            leading_type = str(extra.pop("type") or "")
+            extra.pop("v", None)
+            extra.pop("turn_id", None)
+            extra.pop("seq", None)
+            frames.append(build_terminal_frame(
+                turn_id, leading_type, start + offset, **extra,
+            ))
+        frames.append(build_terminal_frame(turn_id, frame_type, seq, **fields))
+        broadcast_frames(room_id, frames)
         return seq
     except Exception as exc:  # noqa: BLE001 - a won CAS must never be undone
         logger.warning(

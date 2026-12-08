@@ -236,8 +236,13 @@ def _stop_notice(
     return notice
 
 
+def _owner_username(turn: Any) -> Optional[str]:
+    return getattr(getattr(turn, "user", None), "username", None)
+
+
 async def _stop_active_turn(
     room_id: Any, user_id: int, *, autopilot_off: bool = False,
+    username: Optional[str] = None,
 ) -> Optional[str]:
     """Stop the key's running turn before its next step (#216b-3, item 2).
 
@@ -272,11 +277,13 @@ async def _stop_active_turn(
         # Same process: the loop's next turn_live() call sees this with no wait.
         request_cancel(result.running_turn_id)
     if result.paused:
-        await _end_waiting_pause_on_stop(room_id, user_id)
+        await _end_waiting_pause_on_stop(room_id, user_id, username=username)
     return _stop_notice(result, autopilot_off=autopilot_off)
 
 
-async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
+async def _end_waiting_pause_on_stop(
+    room_id: Any, user_id: int, *, username: Optional[str] = None,
+) -> None:
     """End a pause waiting beside a stopped turn, with its own terminal.
 
     The paused->cancelled CAS is this writer's; only a win resolves the
@@ -286,7 +293,12 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
     from orchestration.agent_loop import cancel_pending_action, load_pending_state
     from orchestration.memory_state import update_memory_state_batch
     from orchestration.stream_seq import emit_terminal
-    from orchestration.turns import USER_CANCEL, atransition, get_paused_turn
+    from orchestration.turns import (
+        USER_CANCEL,
+        approval_short_id_from_state,
+        atransition,
+        get_paused_turn,
+    )
 
     try:
         paused = await sync_to_async(get_paused_turn)(room_id, user_id)
@@ -303,6 +315,25 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
         held_state = await load_pending_state(
             room_id, user_id, turn_id=str(paused.pk),
         )
+        # Read the approval id before the paused->cancelled CAS clears it. The
+        # waiting-pause stop is an approval pause only when it has one.
+        approval_id = (
+            approval_short_id_from_state(held_state)
+            if getattr(paused, "pause_kind", None) == "approval" else ""
+        )
+        before = []
+        if approval_id:
+            by = username
+            if by is None:
+                # Direct callers have only the user id; the paused row's owner
+                # is the acting user. Read it on a worker thread, not the loop.
+                by = await sync_to_async(_owner_username)(paused)
+            before = [{
+                "type": "approval.resolved",
+                "approval_id": approval_id,
+                "decision": "cancelled",
+                "by": by,
+            }]
         won = await atransition(
             str(paused.pk), paused.version, "cancelled",
             from_state="paused", end_reason=USER_CANCEL,
@@ -365,7 +396,7 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
         except Exception:
             logger.debug("Stopped pause memory refresh skipped")
         await sync_to_async(emit_terminal)(
-            paused.pk, room_id, "turn.cancelled",
+            paused.pk, room_id, "turn.cancelled", before=before,
             reason=USER_CANCEL, partial=False,
         )
     except Exception:
@@ -377,6 +408,7 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
 
 async def run_immediate_directives(
     *, query: str, user_id: int, room_id: Any,
+    username: Optional[str] = None,
 ) -> Optional[str]:
     """Run a permission-reducing directive now, before any Turn is saved.
 
@@ -464,6 +496,7 @@ async def run_immediate_directives(
     if strict_cancel:
         stop_notice = await _stop_active_turn(
             room_id, user_id, autopilot_off=bool(disarmed),
+            username=username,
         )
         if stop_notice is not None:
             return stop_notice

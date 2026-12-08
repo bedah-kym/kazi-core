@@ -257,14 +257,36 @@ def sweep_stuck_approvals(limit: int = None) -> Dict[str, int]:
     paused = list(
         turns_mod.Turn.objects.filter(
             state='paused', pause_expires_at__lte=now,
-        ).values_list('id', 'version')[:batch_limit]
+        ).values_list(
+            'id', 'version', 'room_id', 'pause_kind', 'paused_state_enc',
+        )[:batch_limit]
     )
-    for turn_id, version in paused:
+    for turn_id, version, room_id, pause_kind, state_enc in paused:
+        # Read the approval id before the CAS; an approval exit also clears its
+        # card. A budget or quota pause has none.
+        short_id = ""
+        if pause_kind == 'approval' and state_enc:
+            state = turns_mod.decrypt_paused_state(
+                room_id, state_enc, turn_id=turn_id,
+            )
+            short_id = str((state or {}).get('approval_short_id') or "")
         if turns_mod.transition(
             str(turn_id), version, 'expired',
             from_state='paused', end_reason='pause_expired',
         ):
             expired_turns += 1
+            before = []
+            if short_id:
+                before = [{
+                    "type": "approval.resolved",
+                    "approval_id": short_id,
+                    "decision": "expired",
+                    "by": None,
+                }]
+            turns_mod.emit_terminal(
+                turn_id, room_id, "turn.expired", before=before,
+                reason="pause_expired",
+            )
 
     # An expired pause keeps its body only long enough for a late reply; a
     # superseded one is never executable. Clear both after the reply window.

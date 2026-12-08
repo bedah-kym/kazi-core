@@ -32,6 +32,8 @@ from orchestration.turns import (
     aget_paused_turn,
     aget_turn,
     alink_message,
+    approval_short_id_for_turn,
+    approval_short_id_from_state,
     atransition,
     has_paused,
     last_ran_turn_before,
@@ -1256,27 +1258,49 @@ class OrchestrationCoordinator:
                     request_message_id=request_message_id,
                 )
 
-        async def _emit_resumed(request_message_id: Any = None) -> None:
+        def _approval_resolved(
+            approval_id: Any, decision: str,
+        ) -> Optional[Dict[str, Any]]:
+            """The ``approval.resolved`` fields, or None for a non-approval exit."""
+            if not approval_id:
+                return None
+            return {
+                "approval_id": approval_id, "decision": decision, "by": username,
+            }
+
+        async def _emit_resumed(
+            request_message_id: Any = None, approval_id: Any = "",
+        ) -> None:
             tid = _turn_id()
             if not tid or sink is None:
                 return
-            await sink.emit(TurnEvent(kind="resumed", data={
+            data: Dict[str, Any] = {
                 "turn_id": tid,
                 "request_message_id": request_message_id,
-            }))
+            }
+            resolved = _approval_resolved(approval_id, "approved")
+            if resolved is not None:
+                data["approval_resolved"] = resolved
+            await sink.emit(TurnEvent(kind="resumed", data=data))
 
-        async def _emit_terminal(frame_type: str, **fields: Any) -> None:
+        async def _emit_terminal(
+            frame_type: str, *, approval: Optional[Dict[str, Any]] = None,
+            **fields: Any,
+        ) -> None:
             tid = _turn_id()
             if not tid or sink is None:
                 return
             from orchestration.stream_seq import clear_run_seq
 
+            data: Dict[str, Any] = {
+                "turn_id": tid,
+                "frame": frame_type,
+                "fields": fields,
+            }
+            if approval is not None:
+                data["approval_resolved"] = approval
             try:
-                await sink.emit(TurnEvent(kind="terminal", data={
-                    "turn_id": tid,
-                    "frame": frame_type,
-                    "fields": fields,
-                }))
+                await sink.emit(TurnEvent(kind="terminal", data=data))
             finally:
                 clear_run_seq(tid)
 
@@ -1347,7 +1371,8 @@ class OrchestrationCoordinator:
                 raise asyncio.CancelledError
 
         async def _emit_terminal_for(
-            turn_id: Any, frame_type: str, **fields: Any,
+            turn_id: Any, frame_type: str, *,
+            approval: Optional[Dict[str, Any]] = None, **fields: Any,
         ) -> None:
             if not turn_id or sink is None:
                 return
@@ -1360,18 +1385,25 @@ class OrchestrationCoordinator:
                 # active v2 id). The caller owns the one bound.
                 from orchestration.stream_seq import emit_terminal
 
+                before = (
+                    [{"type": "approval.resolved", **approval}]
+                    if approval is not None else []
+                )
                 await sync_to_async(emit_terminal)(
-                    turn_id, room_id, frame_type, **fields,
+                    turn_id, room_id, frame_type, before=before, **fields,
                 )
                 return
             from orchestration.stream_seq import clear_run_seq
 
+            data: Dict[str, Any] = {
+                "turn_id": str(turn_id),
+                "frame": frame_type,
+                "fields": fields,
+            }
+            if approval is not None:
+                data["approval_resolved"] = approval
             try:
-                await sink.emit(TurnEvent(kind="terminal", data={
-                    "turn_id": str(turn_id),
-                    "frame": frame_type,
-                    "fields": fields,
-                }))
+                await sink.emit(TurnEvent(kind="terminal", data=data))
             finally:
                 clear_run_seq(turn_id)
 
@@ -1426,6 +1458,13 @@ class OrchestrationCoordinator:
 
         async def _resume_turn(ref: TurnRef) -> bool:
             paused = turn_box.get("paused_turn")
+            # The paused turn's state was already decrypted for this message;
+            # read its approval id before continue_pause clears the pause. A
+            # budget or quota pause sends no resolved, whatever the state holds.
+            approval_id = (
+                approval_short_id_from_state(loop_state)
+                if getattr(paused, "pause_kind", None) == "approval" else ""
+            )
             if paused is not None and continue_pause is not None:
                 # Deferred handoff: the swap happens only now, when the pause
                 # really resumes, not when the message is first read.
@@ -1446,7 +1485,7 @@ class OrchestrationCoordinator:
                 _sync_sink_turn(
                     new_ref, resumed=True, request_message_id=message_id,
                 )
-                await _emit_resumed(message_id)
+                await _emit_resumed(message_id, approval_id)
                 return True
             if ref.state == "running":
                 # A paused Turn was missing (an older turn or a test double);
@@ -1455,6 +1494,12 @@ class OrchestrationCoordinator:
                 _register_turn(ref.id)
                 return True
             row = await aget_turn(ref.id)
+            if (
+                not approval_id
+                and row is not None
+                and getattr(row, "pause_kind", None) == "approval"
+            ):
+                approval_id = approval_short_id_from_state(loop_state)
             if (
                 row is not None
                 and row.cancel_requested_at is not None
@@ -1477,7 +1522,7 @@ class OrchestrationCoordinator:
                 ref, resumed=True,
                 request_message_id=message_id,
             )
-            await _emit_resumed(message_id)
+            await _emit_resumed(message_id, approval_id)
             return True
 
         async def _advance_turn(
@@ -1687,6 +1732,10 @@ class OrchestrationCoordinator:
                 held_state = await load_pending_state(
                     room_id, user_id, turn_id=str(paused.pk),
                 )
+                paused_approval_id = (
+                    approval_short_id_from_state(held_state)
+                    if getattr(paused, "pause_kind", None) == "approval" else ""
+                )
                 moved_pause = await atransition(
                     str(paused.pk), paused.version, "cancelled",
                     from_state="paused", end_reason=USER_CANCEL,
@@ -1716,6 +1765,9 @@ class OrchestrationCoordinator:
                     await _send_won_terminal(
                         lambda: _emit_terminal_for(
                             str(paused.pk), "turn.cancelled",
+                            approval=_approval_resolved(
+                                paused_approval_id, "cancelled",
+                            ),
                             reason=USER_CANCEL, partial=False,
                         ),
                         cleanup=_cleanup_pause,
@@ -1752,6 +1804,11 @@ class OrchestrationCoordinator:
                     waiting_state = await load_pending_state(
                         room_id, user_id, turn_id=str(waiting.pk),
                     )
+                    waiting_approval_id = (
+                        approval_short_id_from_state(waiting_state)
+                        if getattr(waiting, "pause_kind", None) == "approval"
+                        else ""
+                    )
                     moved_waiting = await atransition(
                         str(waiting.pk), waiting.version, "cancelled",
                         from_state="paused", end_reason=USER_CANCEL,
@@ -1785,6 +1842,9 @@ class OrchestrationCoordinator:
                         await _send_won_terminal(
                             lambda: _emit_terminal_for(
                                 str(waiting.pk), "turn.cancelled",
+                                approval=_approval_resolved(
+                                    waiting_approval_id, "cancelled",
+                                ),
                                 reason=USER_CANCEL, partial=False,
                             ),
                             cleanup=_cleanup_waiting,
@@ -1800,6 +1860,7 @@ class OrchestrationCoordinator:
             )
 
         async def _cancel_other_turn(turn, reason: str) -> None:
+            approval_id = await sync_to_async(approval_short_id_for_turn)(turn)
             moved = await atransition(
                 str(turn.pk), turn.version, "cancelled",
                 from_state=turn.state, end_reason=reason,
@@ -1808,6 +1869,7 @@ class OrchestrationCoordinator:
                 await _send_won_terminal(
                     lambda: _emit_terminal_for(
                         str(turn.pk), "turn.cancelled",
+                        approval=_approval_resolved(approval_id, "cancelled"),
                         reason=reason, partial=bool(turn.partial),
                     ),
                 )
@@ -3437,6 +3499,12 @@ class OrchestrationCoordinator:
                     partial = bool(
                         stream_state["tools"] or stream_state["model"]
                     )
+                    # Read the approval id before the swap clears the pause.
+                    # A typed stop is cancelled; a "no" is declined (Q12).
+                    approval_id = approval_short_id_from_state(held_state)
+                    decision = (
+                        "cancelled" if is_cancel_request(query) else "declined"
+                    )
                     if not await _adopt_paused_turn():
                         # The run never adopted the pause: keep main's wording
                         # under our own (not ended) turn.
@@ -3509,6 +3577,9 @@ class OrchestrationCoordinator:
                             await _send_won_terminal(
                                 lambda: _emit_terminal_for(
                                     target_id, "turn.cancelled",
+                                    approval=_approval_resolved(
+                                        approval_id, decision,
+                                    ),
                                     reason="cancelled", partial=partial,
                                 ),
                                 cleanup=_cleanup_declined,
@@ -3568,6 +3639,9 @@ class OrchestrationCoordinator:
                         held_state = await load_pending_state(room_id, user_id)
                         current_id = _turn_id()
                         paused_row = paused_turn
+                        no_record_approval_id = approval_short_id_from_state(
+                            held_state,
+                        )
                         won = False
                         if paused_row is not None:
                             # This writer's own CAS decides; never a re-read.
@@ -3617,6 +3691,9 @@ class OrchestrationCoordinator:
                                 await _send_won_terminal(
                                     lambda: _emit_terminal_for(
                                         str(paused_row.pk), "turn.cancelled",
+                                        approval=_approval_resolved(
+                                            no_record_approval_id, "cancelled",
+                                        ),
                                         reason="cancelled", partial=False,
                                     ),
                                     cleanup=_cleanup_no_record,

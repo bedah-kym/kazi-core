@@ -703,6 +703,13 @@ class V2Adapter:
         frame_type = data.get("frame") or data.get("type") or ""
         fields = dict(data.get("fields") or {})
         frames = self._close_part(state, turn_id)
+        resolved = data.get("approval_resolved")
+        if resolved:
+            # The exit of an approval pause clears the card directly before the
+            # frame it rides, in the same group message and contiguous.
+            frames.append(self._frame_for(
+                state, turn_id, "approval.resolved", **resolved,
+            ))
         state["ended"] = True
         # A terminal closes any call still open; it never gets a made-up result.
         state["open_calls"] = []
@@ -748,10 +755,17 @@ class V2Adapter:
             state["started"] = True
             if data.get("request_message_id") is not None:
                 state["request_message_id"] = data.get("request_message_id")
-            return [self._frame(
+            frames: List[Dict] = []
+            resolved = data.get("approval_resolved")
+            if resolved:
+                frames.append(self._frame(
+                    state, "approval.resolved", **resolved,
+                ))
+            frames.append(self._frame(
                 state, "turn.resumed",
                 request_message_id=state["request_message_id"],
-            )]
+            ))
+            return frames
         if kind in ("text", "harness"):
             frames = self._ensure_started(state)
             frames.extend(self._text_frames(state, event))

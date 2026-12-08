@@ -1,0 +1,125 @@
+{
+  "pr": 356,
+  "branch": "feat/stream-v2-approval-resolved",
+  "suites": [
+    "chatbot.test_stream_v2_approval_resolved",
+    "chatbot.test_stream_v2_approval_card",
+    "chatbot.test_stream_won_endings",
+    "chatbot.test_stream_v2_tool_ledger",
+    "chatbot.test_turn_db_hops",
+    "orchestration.test_directive_cost",
+    "workflows.tests"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "An approved approval pause sends approval.resolved {approved, the owner} directly before turn.resumed, contiguous in the same group message, for a plain yes and for autopilot armed while the pause waits (2 sites).",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_an_approved_pause_sends_resolved_approved_before_resumed",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            resolved = data.get(\"approval_resolved\")\n            if resolved:\n                frames.append(self._frame(",
+        "new": "            resolved = data.get(\"approval_resolved\")\n            if False:\n                frames.append(self._frame("
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "Every cancel-type exit of an approval pause sends one approval.resolved directly before its turn.cancelled: decline, turn.cancel, a waiting-pause stop, reset, not recorded and a stop that beats the resume swap (6 sites).",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_every_cancel_type_exit_sends_one_cancelled_resolved_before_its_terminal",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        resolved = data.get(\"approval_resolved\")\n        if resolved:\n            # The exit of an approval pause clears the card directly before the",
+        "new": "        resolved = data.get(\"approval_resolved\")\n        if False:\n            # The exit of an approval pause clears the card directly before the"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Supersede and both expiry paths (lazy and the Celery sweep) send one approval.resolved; by is the owner for supersede and null for both expiries (3 sites).",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_supersede_and_both_expiry_paths_send_one_resolved",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "    if turn is None or getattr(turn, \"pause_kind\", None) != \"approval\":",
+        "new": "    if True:"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "The Celery sweep that expires a paused turn now sends its one turn.expired terminal (it sent none before).",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_the_sweep_sends_an_expired_terminal_frame",
+      "mutation": {
+        "file": "workflows/tasks.py",
+        "old": "            turns_mod.emit_terminal(",
+        "new": "            None and turns_mod.emit_terminal("
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "A stop at a pause edge sends no approval.resolved, because no card was rendered (2 sites).",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_a_stop_at_either_pause_edge_sends_no_resolved",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        resolved = data.get(\"approval_resolved\")\n        if resolved:",
+        "new": "        resolved = data.get(\"approval_resolved\") or {\n            \"approval_id\": \"x\", \"decision\": \"cancelled\", \"by\": None,\n        }\n        if resolved:"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A budget or quota pause's exit sends no approval.resolved (2 sites).",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_budget_and_quota_pause_exits_send_no_resolved",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        resolved = data.get(\"approval_resolved\")\n        if resolved:",
+        "new": "        resolved = data.get(\"approval_resolved\") or {\n            \"approval_id\": \"x\", \"decision\": \"cancelled\", \"by\": None,\n        }\n        if resolved:"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A writer that lost its CAS sends neither approval.resolved nor a terminal.",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_a_writer_that_lost_its_cas_sends_no_resolved",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            if not won:\n                # A loser changes nothing about the pause: a \"yes\" may now own\n                # the approval and its loop state.\n                return",
+        "new": "            if not won:\n                # A loser changes nothing about the pause: a \"yes\" may now own\n                # the approval and its loop state.\n                pass"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "approval_id on the resolved equals the card's approval_id and the approval row's short id.",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_the_resolved_approval_id_is_the_cards_and_the_rows",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                frames.append(self._frame(\n                    state, \"approval.resolved\", **resolved,\n                ))",
+        "new": "                frames.append(self._frame(\n                    state, \"approval.resolved\", **{**resolved, \"approval_id\": \"x\"},\n                ))"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "An out-of-run resolved and its terminal take consecutive numbers in one increment, and a later out-of-run writer continues after them.",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_an_out_of_run_resolved_and_terminal_take_consecutive_numbers",
+      "mutation": {
+        "file": "orchestration/stream_seq.py",
+        "old": "    count = max(1, int(count))",
+        "new": "    count = 1"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "The v1 frames of an approval decline are byte-identical to origin/main: no v2 frame and no approval.resolved reaches a v1 socket.",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_v1_frames_of_an_approval_decline_are_unchanged",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if kind == \"saved\":",
+        "new": "        if False:"
+      }
+    }
+  ]
+}

@@ -40,7 +40,7 @@ TURN_FRAME_TYPES = {
     "turn.started", "turn.resumed", "part.started", "text.delta", "part.ended",
     "notice", "turn.paused", "turn.completed", "turn.failed", "turn.cancelled",
     "turn.superseded", "turn.expired", "tool.started", "tool.result",
-    "approval.requested",
+    "approval.requested", "approval.resolved",
 }
 TERMINAL_TYPES = {
     "turn.completed", "turn.failed", "turn.cancelled", "turn.superseded",

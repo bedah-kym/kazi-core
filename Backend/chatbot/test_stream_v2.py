@@ -150,7 +150,14 @@ class StreamV2Tests(StreamV2TestCase):
         self.assertEqual(len(paused_frame), 1)
         resumed = [f for f in turn_frames if f["type"] == "turn.resumed"]
         self.assertEqual(len(resumed), 1)
-        self.assertEqual(resumed[0]["seq"], paused_frame[0]["seq"] + 1)
+        # 2b-5b (Q14): approval.resolved takes the number right after the
+        # pause, and turn.resumed the one after it.
+        resolved = [f for f in turn_frames if f["type"] == "approval.resolved"]
+        self.assertEqual(len(resolved), 1)
+        self.assertEqual(resolved[0]["seq"], paused_frame[0]["seq"] + 1)
+        self.assertEqual(resolved[0]["approval_id"], paused_frame[0]["approval_id"])
+        self.assertEqual(resolved[0]["decision"], "approved")
+        self.assertEqual(resumed[0]["seq"], paused_frame[0]["seq"] + 2)
         self.assertEqual(paused.stream_seq, paused_frame[0]["seq"])
         terminals = [f for f in turn_frames if f["type"] in TERMINAL_TYPES]
         self.assertEqual([f["type"] for f in terminals], ["turn.completed"])
@@ -1187,7 +1194,19 @@ class StreamV2Tests(StreamV2TestCase):
         resumed = [f for f in turn_frames if f["type"] == "turn.resumed"]
         self.assertEqual(len(resumed), 1)
         self.assertGreaterEqual(resumed[0]["seq"], paused_frame[0]["seq"])
-        self.assertEqual(resumed[0]["seq"], paused_frame[0]["seq"] + 1)
+        # 2b-5b (Q14): an approval pause's approval.resolved sits between the
+        # pause and the resume; a budget or quota pause has none.
+        resolved = [f for f in turn_frames if f["type"] == "approval.resolved"]
+        if paused_frame[0]["pause_kind"] == "approval":
+            self.assertEqual(len(resolved), 1)
+            self.assertEqual(resolved[0]["seq"], paused_frame[0]["seq"] + 1)
+            self.assertEqual(
+                resolved[0]["approval_id"], paused_frame[0]["approval_id"],
+            )
+            self.assertEqual(resumed[0]["seq"], paused_frame[0]["seq"] + 2)
+        else:
+            self.assertEqual(resolved, [])
+            self.assertEqual(resumed[0]["seq"], paused_frame[0]["seq"] + 1)
 
     def test_an_approval_pause_with_no_text_stores_the_real_paused_seq(self):
         self.llm.queue(
@@ -1730,8 +1749,22 @@ class StreamV2Tests(StreamV2TestCase):
         self.assertEqual(
             [f["type"] for f in old_terminals], ["turn.cancelled"],
         )
+        # 2b-5b (Q14): the pause's approval.resolved takes the next number and
+        # its terminal the one after.
+        from workflows.models import WorkflowApprovalRecord
+
+        resolved = self._turn_frames(
+            frames, turn_id=paused.pk, types={"approval.resolved"},
+        )
+        self.assertEqual(len(resolved), 1)
+        self.assertEqual(resolved[0]["seq"], paused.stream_seq + 1)
+        self.assertEqual(resolved[0]["decision"], "cancelled")
         self.assertEqual(
-            old_terminals[0]["seq"], paused.stream_seq + 1,
+            resolved[0]["approval_id"],
+            WorkflowApprovalRecord.objects.get(turn=paused).metadata["short_id"],
+        )
+        self.assertEqual(
+            old_terminals[0]["seq"], paused.stream_seq + 2,
         )
         new_turn = Turn.objects.filter(state="completed").order_by(
             "-created_at",
@@ -2324,7 +2357,21 @@ class StreamV2Tests(StreamV2TestCase):
         )
         self.assertEqual(len(cancelled), 1)
         self.assertEqual(cancelled[0]["reason"], "user_cancel")
-        self.assertEqual(cancelled[0]["seq"], paused.stream_seq + 1)
+        # 2b-5b (Q14): the pause's approval.resolved takes the next number and
+        # its terminal the one after.
+        from workflows.models import WorkflowApprovalRecord
+
+        resolved = self._turn_frames(
+            frames, turn_id=paused.pk, types={"approval.resolved"},
+        )
+        self.assertEqual(len(resolved), 1)
+        self.assertEqual(resolved[0]["seq"], paused.stream_seq + 1)
+        self.assertEqual(resolved[0]["decision"], "cancelled")
+        self.assertEqual(
+            resolved[0]["approval_id"],
+            WorkflowApprovalRecord.objects.get(turn=paused).metadata["short_id"],
+        )
+        self.assertEqual(cancelled[0]["seq"], paused.stream_seq + 2)
 
     def test_a_terminal_blocks_later_frames_on_the_same_turn(self):
         from chatbot.stream_protocol import TurnEvent, V2Adapter

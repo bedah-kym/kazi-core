@@ -198,8 +198,8 @@
         },
         {
           "file": "chatbot/consumers.py",
-          "old": "                approval_short_id_from_state(held_state)\n                if paused is not None\n                and getattr(paused, \"pause_kind\", None) == \"approval\"\n                else \"\"",
-          "new": "                approval_short_id_from_state(held_state)\n                if paused is not None else \"\""
+          "old": "            if (\n                paused is not None\n                and getattr(paused, \"pause_kind\", None) == \"approval\"\n            ):\n                approval_id = approval_short_id_from_state(held_state)",
+          "new": "            if paused is not None:\n                approval_id = approval_short_id_from_state(held_state)"
         },
         {
           "file": "chatbot/turn_runner.py",

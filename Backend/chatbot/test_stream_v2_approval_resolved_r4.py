@@ -10,6 +10,7 @@ import threading
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import sync_to_async
+from django.db import connection
 from django.db.backends.utils import CursorWrapper
 
 from chatbot.stream_v2_testkit import (
@@ -298,4 +299,5 @@ class TurnCancelFallbackTests(StreamV2TestCase):
             return counts["queries"]
 
         # Measured on 0503dc6 and on this head; the fallback is race-only.
-        self.assertEqual(self._run(scenario()), 19)
+        expected = 19 if connection.vendor == "sqlite" else 16
+        self.assertEqual(self._run(scenario()), expected)

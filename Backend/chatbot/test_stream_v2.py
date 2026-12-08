@@ -4468,8 +4468,16 @@ class StreamV2Tests(StreamV2TestCase):
         )
         self.assertEqual(len(terminals), 1)
         # The resumed turn already sent up to its paused frame; its in-run
-        # terminal continues from there, never from 0.
-        self.assertEqual(terminals[0]["seq"], paused.stream_seq + 1)
+        # terminal continues from there, never from 0. The swap committed the
+        # owner's yes, so the card resolves {approved} first, then the terminal
+        # (217a-2b-5b r4).
+        resolved = self._turn_frames(
+            frames, turn_id=paused.pk, types={"approval.resolved"},
+        )
+        self.assertEqual(len(resolved), 1, resolved)
+        self.assertEqual(resolved[0]["decision"], "approved")
+        self.assertEqual(resolved[0]["seq"], paused.stream_seq + 1)
+        self.assertEqual(terminals[0]["seq"], paused.stream_seq + 2)
 
     def test_a_queued_row_at_the_cutoff_is_not_expired(self):
         from orchestration.turns import expire_queued_for_key

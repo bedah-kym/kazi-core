@@ -211,6 +211,101 @@
           "new": "    if turn is None:"
         }
       ]
+    },
+    {
+      "id": "L14",
+      "since": "r2",
+      "rule": "Supersede adds no query, and lazy expiry adds the one room-key read only for an approval pause; budget and quota pay none.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.ApprovalResolvedQueryTests.test_supersede_and_expiry_query_counts",
+      "mutation": [
+        {
+          "file": "orchestration/turns.py",
+          "old": "        .select_related(\"user\", \"room\")",
+          "new": "        .select_related(\"room\")"
+        },
+        {
+          "file": "orchestration/turns.py",
+          "old": "    if getattr(turn, \"pause_kind\", None) == \"approval\":",
+          "new": "    by = getattr(getattr(turn, \"user\", None), \"username\", None)\n    if getattr(turn, \"pause_kind\", None) == \"approval\":"
+        }
+      ]
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "A failing owner read in a waiting-pause stop is fail-soft: by is null and the pause is still cancelled with its terminal.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.WaitingPauseStopTests.test_a_failed_owner_read_still_ends_the_waiting_pause",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "                try:\n                    by = await sync_to_async(_owner_username)(paused)\n                except Exception:\n                    logger.warning(\n                        \"Stopped pause owner not read; using by=null\",\n                        exc_info=True,\n                    )\n                    by = None",
+        "new": "                by = await sync_to_async(_owner_username)(paused)"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r2",
+      "rule": "A non-dict paused state does not abort the sweep: the turn still expires with turn.expired and no resolved, and the approval-row pass still runs.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.SweepOddPayloadTests.test_a_non_dict_state_still_expires_and_sweeps_the_row",
+      "mutation": {
+        "file": "workflows/tasks.py",
+        "old": "            if isinstance(state, dict):",
+        "new": "            if True:"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "The non-runner resume branch (the ref is the paused row and a newer stop wins) sends its resolved directly before turn.cancelled.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.NonRunnerResumeStopTests.test_the_ref_branch_sends_the_resolved_and_terminal",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                        lambda: _emit_terminal(\n                            \"turn.cancelled\",\n                            approval=_approval_resolved(\n                                placeholder_approval_id, \"cancelled\",\n                            ),\n                            reason=USER_CANCEL,\n                            partial=stopped_partial,\n                        ),",
+        "new": "                        lambda: _emit_terminal(\n                            \"turn.cancelled\",\n                            reason=USER_CANCEL,\n                            partial=stopped_partial,\n                        ),"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "The consumer's stop passes the scope user through, so the resolved by is that user even when the owner fallback would return another name.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.WaitingPauseStopTests.test_the_consumer_stop_names_the_scope_user",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                        user_id=member_user.id,\n                        room_id=room_id,\n                        username=member_user.username,",
+        "new": "                        user_id=member_user.id,\n                        room_id=room_id,"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "The non-runner resume branch reads the pause kind before taking the short id, so a budget pause with a stale id sends no resolved.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.NonRunnerResumeStopTests.test_a_budget_pause_with_a_stale_id_sends_no_resolved",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "            if (\n                not approval_id\n                and row is not None\n                and getattr(row, \"pause_kind\", None) == \"approval\"\n            ):\n                approval_id = approval_short_id_from_state(loop_state)",
+        "new": "            if not approval_id and row is not None:\n                approval_id = approval_short_id_from_state(loop_state)"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "The sweep reads a short id only from an approval pause, so a budget pause with a stale id gets its expiry and terminal but no resolved.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.SweepOddPayloadTests.test_a_budget_pause_with_a_stale_id_sends_no_resolved",
+      "mutation": {
+        "file": "workflows/tasks.py",
+        "old": "        if pause_kind == 'approval' and state_enc:",
+        "new": "        if pause_kind and state_enc:"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "A stop that beats the resume swap of a budget pause carrying a stale id sends no resolved for the paused turn; the paused-turn pause_kind guard is load-bearing.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.StaleApprovalIdTests.test_a_stale_approval_id_on_a_budget_pause_sends_no_resolved",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                paused_approval_id = (\n                    approval_short_id_from_state(held_state)\n                    if getattr(paused, \"pause_kind\", None) == \"approval\" else \"\"\n                )",
+        "new": "                paused_approval_id = (\n                    approval_short_id_from_state(held_state)\n                    if True else \"\"\n                )"
+      }
     }
   ]
 }

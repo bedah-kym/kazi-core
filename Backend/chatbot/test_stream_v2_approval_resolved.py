@@ -377,6 +377,29 @@ class ApprovalResolvedTests(StreamV2TestCase):
                     frames, turn_id=paused.pk, types={"turn.cancelled"},
                 )
                 self.assertEqual(len(terminals), 1)
+                if site == "resume-swap stop":
+                    # The placeholder the "yes" created is a different turn; it
+                    # must not repeat the pause's card in its own terminal.
+                    self.assertEqual(
+                        [
+                            f for f in frames
+                            if f.get("type") == "approval.resolved"
+                        ],
+                        [
+                            f for f in frames
+                            if f.get("type") == "approval.resolved"
+                            and str(f.get("turn_id")) == str(paused.pk)
+                        ],
+                        frames,
+                    )
+                    self.assertEqual(
+                        len([
+                            f for f in frames
+                            if f.get("type") == "approval.resolved"
+                        ]),
+                        1,
+                        frames,
+                    )
 
     # --- superseded and both expiries -----------------------------------
 

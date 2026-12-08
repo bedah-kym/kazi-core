@@ -211,6 +211,20 @@ class StaleApprovalIdTests(StreamV2TestCase):
                     room.id, self.user.id, username=self.user.username,
                 )
                 state_name, terminal = "cancelled", "turn.cancelled"
+            elif exit_kind == "resume-swap stop":
+                from orchestration.turns import PauseContinuationStopped
+
+                with unittest.mock.patch(
+                    "chatbot.turn_runner.continue_pause_turn",
+                    side_effect=PauseContinuationStopped("paused"),
+                ):
+                    await self._send(comm, "@kazi yes")
+                    self.assertTrue(await self._wait_for(
+                        lambda: Turn.objects.filter(
+                            pk=paused.pk, state="cancelled",
+                        ).exists(),
+                    ))
+                state_name, terminal = "cancelled", "turn.cancelled"
             else:
                 await self._send(comm, "@kazi reset")
                 state_name, terminal = "cancelled", "turn.cancelled"
@@ -230,7 +244,8 @@ class StaleApprovalIdTests(StreamV2TestCase):
 
     def test_a_stale_approval_id_on_a_budget_pause_sends_no_resolved(self):
         for exit_kind in (
-            "continue", "decline", "turn.cancel", "waiting-pause stop", "reset",
+            "continue", "decline", "turn.cancel", "waiting-pause stop",
+            "resume-swap stop", "reset",
         ):
             with self.subTest(exit=exit_kind):
                 paused, before, after = self._run(
@@ -334,12 +349,18 @@ class WaitingPauseStopTests(StreamV2TestCase):
             await sync_to_async(self._create_turn)(
                 "running", started_at=timezone.now(), room=room,
             )
-            await self._send(comm, "@kazi stop", user=self.user)
-            self.assertTrue(await self._wait_for(
-                lambda: Turn.objects.filter(
-                    pk=paused.pk, state="cancelled",
-                ).exists(),
-            ))
+            # A distinct fallback name proves the consumer passed the scope
+            # user through instead of relying on the owner read.
+            with unittest.mock.patch(
+                "chatbot.turn_runner._owner_username",
+                return_value="fallback-other",
+            ):
+                await self._send(comm, "@kazi stop", user=self.user)
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="cancelled",
+                    ).exists(),
+                ))
             await self.runner.drain(timeout=15)
             return paused, await self._drain(
                 comm,
@@ -409,6 +430,51 @@ class SweepOddPayloadTests(StreamV2TestCase):
             frames, turn_id=turn.pk, types={"turn.expired"},
         )
         self.assertEqual(len(expired), 1)
+        self.assertFalse(any(
+            f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(turn.pk)
+            for f in frames
+        ), frames)
+
+    def test_a_budget_pause_with_a_stale_id_sends_no_resolved(self):
+        async def scenario():
+            room = await sync_to_async(self._fresh_room)()
+            comm, _ = await self._connect(hello=True, room=room)
+
+            def build():
+                turn = Turn.objects.create(
+                    room=room, user=self.user, state="paused",
+                    pause_kind="budget",
+                )
+                blob = turns_mod.encrypt_paused_state(
+                    room.id, {"approval_short_id": "abcd1234"},
+                    turn_id=turn.pk,
+                )
+                Turn.objects.filter(pk=turn.pk).update(
+                    paused_state_enc=blob,
+                    pause_expires_at=timezone.now() - timedelta(seconds=5),
+                )
+                return Turn.objects.get(pk=turn.pk)
+
+            turn = await sync_to_async(build)()
+            await sync_to_async(sweep_stuck_approvals)()
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=turn.pk, types={"turn.expired"},
+                )),
+            )
+            return turn, frames
+
+        turn, frames = self._run(scenario())
+        turn.refresh_from_db()
+        self.assertEqual(turn.state, "expired")
+        self.assertEqual(
+            len(self._turn_frames(
+                frames, turn_id=turn.pk, types={"turn.expired"},
+            )),
+            1,
+        )
         self.assertFalse(any(
             f.get("type") == "approval.resolved"
             and str(f.get("turn_id")) == str(turn.pk)
@@ -508,6 +574,86 @@ class NonRunnerResumeStopTests(StreamV2TestCase):
         self.assertEqual(len(resolved), 1, frames)
         self.assertEqual(resolved[0]["decision"], "cancelled")
         self.assertEqual(resolved[0]["by"], self.user.username)
+        self.assertEqual(resolved[0]["approval_id"], "abcd1234")
+        cancelled = self._turn_frames(
+            frames, turn_id=turn.pk, types={"turn.cancelled"},
+        )
+        self.assertEqual(len(cancelled), 1)
+
+    def test_a_budget_pause_with_a_stale_id_sends_no_resolved(self):
+        async def scenario():
+            room = await sync_to_async(self._fresh_room)()
+            comm, _ = await self._connect(hello=True, room=room)
+
+            def build():
+                turn = Turn.objects.create(
+                    room=room, user=self.user, state="paused",
+                    pause_kind="budget",
+                )
+                state = {
+                    "messages": [],
+                    "iteration": 0,
+                    "pending_tools": [],
+                    "approval_short_id": "abcd1234",
+                }
+                blob = turns_mod.encrypt_paused_state(
+                    room.id, state, turn_id=turn.pk,
+                )
+                WorkflowApprovalRecord.objects.create(
+                    requested_by=self.user, kind="agent_loop",
+                    room_id=room.id, step_id="non-runner-budget",
+                    action="send_email", status="pending", turn=turn,
+                    expires_at=timezone.now() + timedelta(minutes=5),
+                )
+                message = Message.objects.create(
+                    member=self.member, content="yes",
+                    timestamp=timezone.now() + timedelta(seconds=1),
+                )
+                room.chats.add(message)
+                Turn.objects.filter(pk=turn.pk).update(
+                    paused_state_enc=blob,
+                    cancel_requested_at=timezone.now() + timedelta(seconds=2),
+                    paused_at=timezone.now() - timedelta(seconds=10),
+                )
+                return Turn.objects.get(pk=turn.pk), message
+
+            turn, message = await sync_to_async(build)()
+            transport = GroupStreamTransport(
+                get_channel_layer(), f"chat_{room.id}",
+            )
+            sink = build_stream_sink(
+                AsyncMock(), AsyncMock(), v2_transport=transport,
+                room_id=room.id, user_id=self.user.id,
+            )
+            await OrchestrationCoordinator().handle_message(
+                query="yes",
+                user_id=self.user.id,
+                room_id=room.id,
+                username=self.user.username,
+                message_id=message.id,
+                send_chunk=AsyncMock(),
+                send_step_event=AsyncMock(),
+                get_context_prompt=AsyncMock(return_value=""),
+                bump_signals=MagicMock(),
+                history_messages=[],
+                sink=sink,
+            )
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=turn.pk, types={"turn.cancelled"},
+                )),
+            )
+            return turn, frames
+
+        turn, frames = self._run(scenario())
+        turn.refresh_from_db()
+        self.assertEqual(turn.state, "cancelled")
+        self.assertFalse(any(
+            f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(turn.pk)
+            for f in frames
+        ), frames)
         cancelled = self._turn_frames(
             frames, turn_id=turn.pk, types={"turn.cancelled"},
         )

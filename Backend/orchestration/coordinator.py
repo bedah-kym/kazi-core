@@ -1732,6 +1732,11 @@ class OrchestrationCoordinator:
             turn_box["stopped"] = True
             ref = turn_box.get("ref")
             paused = turn_box.get("paused_turn")
+            # The paused branch below resolves the card. The ref branch must not
+            # repeat that id: the placeholder is a different turn and, on a lost
+            # pause CAS, this writer owes it nothing. Only the non-runner path
+            # (no separate paused turn) carries the id on the ref.
+            placeholder_approval_id = approval_id if paused is None else ""
             stopped_partial = bool(stream_state["tools"] or stream_state["model"])
             if paused is not None:
                 held_state = await load_pending_state(
@@ -1791,7 +1796,7 @@ class OrchestrationCoordinator:
                         lambda: _emit_terminal(
                             "turn.cancelled",
                             approval=_approval_resolved(
-                                approval_id, "cancelled",
+                                placeholder_approval_id, "cancelled",
                             ),
                             reason=USER_CANCEL,
                             partial=stopped_partial,

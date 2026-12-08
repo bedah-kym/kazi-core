@@ -4,6 +4,7 @@
   "suites": [
     "chatbot.test_stream_v2_approval_resolved",
     "chatbot.test_stream_v2_approval_resolved_r2",
+    "chatbot.test_stream_v2_approval_resolved_r4",
     "chatbot.test_stream_v2",
     "chatbot.test_stream_v2_approval_card",
     "chatbot.test_stream_won_endings",
@@ -360,6 +361,28 @@
         "file": "orchestration/turns.py",
         "old": "        .select_related(\"user\", \"room\")",
         "new": "        .select_related(\"room\")"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r4",
+      "rule": "A turn.cancel whose state loader loses the pause deadline still reads the captured approval Turn and sends its resolved before turn.cancelled.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r4.TurnCancelFallbackTests.test_a_deadline_race_still_sends_the_resolved",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                if not approval_id:\n                    # The deadline passed between the loader's lazy-expiry check\n                    # and its own guard, so it returned None while the row is\n                    # still paused and this CAS can win. Read the captured row.",
+        "new": "                if False:\n                    # The deadline passed between the loader's lazy-expiry check\n                    # and its own guard, so it returned None while the row is\n                    # still paused and this CAS can win. Read the captured row."
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r4",
+      "rule": "A shutdown cancel after an approved resume's swap commits sends one resolved {approved, the actor} directly before the recovery turn.failed.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r4.ShutdownResolvedTests.test_a_shutdown_after_the_swap_commits_resolves_the_card",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "                approval=box.get(\"resume_approval\"),",
+        "new": "                approval=None,"
       }
     }
   ]

@@ -742,6 +742,11 @@ class NonRunnerResumeStopTests(StreamV2TestCase):
             frames, turn_id=turn.pk, types={"turn.cancelled"},
         )
         self.assertEqual(len(cancelled), 1)
+        # Adjacent, consecutive seq, same group message.
+        self.assertEqual(resolved[0]["seq"] + 1, cancelled[0]["seq"])
+        self.assertEqual(
+            frames[frames.index(resolved[0]) + 1]["type"], "turn.cancelled",
+        )
 
     def test_a_budget_pause_with_a_stale_id_sends_no_resolved(self):
         async def scenario():

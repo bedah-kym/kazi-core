@@ -1467,7 +1467,12 @@ class OrchestrationCoordinator:
             )
             if paused is not None and continue_pause is not None:
                 # Deferred handoff: the swap happens only now, when the pause
-                # really resumes, not when the message is first read.
+                # really resumes, not when the message is first read. Record
+                # the id so a shutdown cancel after the swap commits can still
+                # resolve the card from the runner's recovery terminal.
+                setter = getattr(sink, "set_resume_approval", None)
+                if callable(setter):
+                    setter(approval_id)
                 try:
                     new_ref = await continue_pause(paused, message_id)
                 except PauseContinuationStopped:

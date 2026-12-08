@@ -111,17 +111,20 @@ class ApprovalResolvedTests(StreamV2TestCase):
         ))
 
     def _resolved_groups(self, recorder, turn_id, approval_id):
+        """Every recorder message with any resolved for the turn, and the
+        matches in it. The id is checked by the caller, so a second resolved
+        with a different id is counted and fails."""
         groups = []
         for message in recorder.messages:
             frames = list(message.get("frames") or [])
             frames += list(message.get("v2") or [])
-            if any(
-                f.get("type") == "approval.resolved"
+            matches = [
+                f for f in frames
+                if f.get("type") == "approval.resolved"
                 and str(f.get("turn_id")) == str(turn_id)
-                and f.get("approval_id") == approval_id
-                for f in frames
-            ):
-                groups.append(frames)
+            ]
+            if matches:
+                groups.append((frames, matches))
         return groups
 
     def _assert_rides_in(
@@ -132,13 +135,13 @@ class ApprovalResolvedTests(StreamV2TestCase):
             i for i, f in enumerate(frames)
             if f.get("type") == "approval.resolved"
             and str(f.get("turn_id")) == str(turn_id)
-            and f.get("approval_id") == approval_id
         ]
         self.assertEqual(len(indexes), 1, [
             f.get("type") for f in frames
         ])
         index = indexes[0]
         resolved = frames[index]
+        self.assertEqual(resolved.get("approval_id"), approval_id)
         self.assertEqual(resolved["decision"], decision)
         self.assertEqual(resolved["by"], by)
         self.assertLess(index + 1, len(frames), frames)
@@ -155,12 +158,10 @@ class ApprovalResolvedTests(StreamV2TestCase):
         """The resolved sits directly before ``frame_type`` in one message."""
         groups = self._resolved_groups(recorder, turn_id, approval_id)
         self.assertEqual(len(groups), 1, groups)
-        frames = groups[0]
-        index = next(
-            i for i, f in enumerate(frames)
-            if f.get("type") == "approval.resolved"
-            and f.get("approval_id") == approval_id
-        )
+        frames, matches = groups[0]
+        self.assertEqual(len(matches), 1, matches)
+        self.assertEqual(matches[0].get("approval_id"), approval_id, matches)
+        index = frames.index(matches[0])
         resolved = frames[index]
         self.assertEqual(resolved["decision"], decision)
         self.assertEqual(resolved["by"], by)
@@ -857,9 +858,13 @@ class ApprovalResolvedTests(StreamV2TestCase):
             await self.runner.drain(timeout=15)
             return before + await self._drain(
                 comm,
-                done=lambda seen: bool(self._turn_frames(
-                    seen, turn_id=paused.pk, types={"turn.cancelled"},
-                )),
+                # v1 has no typed terminal; wait for the saved decline line.
+                done=lambda seen: any(
+                    f.get("command") == "ai_message_saved"
+                    and f.get("message", {}).get("content")
+                    == "Cancelled the pending send email."
+                    for f in seen
+                ),
             )
 
         from chatbot.test_stream_endings import _CONFIRM_PROMPT

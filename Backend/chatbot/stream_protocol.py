@@ -1175,6 +1175,12 @@ class TurnEventSink:
         self._transport = transport
         self._room_id = room_id
         self._user_id = user_id
+        # The approved resume's short id, set just before continue_pause so a
+        # shutdown cancel after the swap commits can resolve the card.
+        self.resume_approval_id = ""
+
+    def set_resume_approval(self, approval_id: Any) -> None:
+        self.resume_approval_id = str(approval_id or "")
 
     @property
     def correlation_id(self) -> str:

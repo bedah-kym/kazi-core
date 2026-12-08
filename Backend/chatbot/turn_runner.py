@@ -1015,6 +1015,7 @@ class TurnRunner:
             await self._end_still_running(
                 box["ref"], end_reason="shutdown", partial=True,
                 sink=box.get("sink"), room_id=box.get("room_id", turn.room_id),
+                approval=box.get("resume_approval"),
             )
             raise
         except PauseContinuationLost:
@@ -1060,6 +1061,7 @@ class TurnRunner:
     async def _end_still_running(
         self, ref: TurnRef, *, end_reason: str = "error",
         partial: Optional[bool] = None, sink=None, room_id=None,
+        approval: Optional[Dict[str, Any]] = None,
     ) -> bool:
         from orchestration.turns import (
             _saved_reply_message_id,
@@ -1126,6 +1128,7 @@ class TurnRunner:
             logger.warning("Turn ending write timed out; the reaper will end it")
             self._send_terminal_if_write_lands_later(
                 write, ref, frame_type, fields, sink=sink, room_id=room_id,
+                approval=approval,
             )
             return False
         except asyncio.CancelledError:
@@ -1140,12 +1143,12 @@ class TurnRunner:
                 )
                 self._send_terminal_if_write_lands_later(
                     write, ref, frame_type, fields,
-                    sink=sink, room_id=room_id,
+                    sink=sink, room_id=room_id, approval=approval,
                 )
             except asyncio.CancelledError:
                 self._send_terminal_if_write_lands_later(
                     write, ref, frame_type, fields,
-                    sink=sink, room_id=room_id,
+                    sink=sink, room_id=room_id, approval=approval,
                 )
                 raise
             except Exception:
@@ -1155,6 +1158,7 @@ class TurnRunner:
             if landed:
                 await self._send_ending_terminal(
                     ref, frame_type, fields, sink=sink, room_id=room_id,
+                    approval=approval,
                 )
             elif landed is not None:
                 _mark_sink_turn_ended(sink, ref.id)
@@ -1169,12 +1173,14 @@ class TurnRunner:
             return False
         await self._send_ending_terminal(
             ref, frame_type, fields, sink=sink, room_id=room_id,
+            approval=approval,
         )
         return True
 
     def _send_terminal_if_write_lands_later(
         self, write, ref: TurnRef, frame_type: str, fields: Dict[str, Any],
         *, sink=None, room_id=None,
+        approval: Optional[Dict[str, Any]] = None,
     ) -> None:
         """An ending write that lands after its timeout still owes a terminal.
 
@@ -1207,7 +1213,8 @@ class TurnRunner:
             else:
                 bound = {"timeout": TRANSPORT_SEND_SECONDS}
             sending = loop.create_task(self._send_ending_terminal(
-                ref, frame_type, fields, sink=sink, room_id=room_id, **bound,
+                ref, frame_type, fields, sink=sink, room_id=room_id,
+                approval=approval, **bound,
             ))
             self._ending_tasks.add(sending)
             sending.add_done_callback(self._ending_tasks.discard)
@@ -1218,6 +1225,7 @@ class TurnRunner:
         self, ref: TurnRef, frame_type: str, fields: Dict[str, Any], *,
         sink=None, room_id=None, timeout: Optional[float] = None,
         deadline: Optional[float] = None,
+        approval: Optional[Dict[str, Any]] = None,
     ) -> None:
         # A shutdown ending must stay inside its grace: a hung group_send is
         # given only the time that is left, never the right to extend shutdown.
@@ -1238,16 +1246,23 @@ class TurnRunner:
             emit_timeout = max(0.01, self._remaining_timeout())
         try:
             if sink is not None:
-                send = sink.emit(TurnEvent(kind="terminal", data={
+                data = {
                     "turn_id": ref.id,
                     "frame": frame_type,
                     "fields": fields,
-                }))
+                }
+                if approval is not None:
+                    data["approval_resolved"] = approval
+                send = sink.emit(TurnEvent(kind="terminal", data=data))
             elif room_id is not None:
                 from orchestration.stream_seq import emit_terminal
 
+                before = (
+                    [{"type": "approval.resolved", **approval}]
+                    if approval is not None else []
+                )
                 send = sync_to_async(emit_terminal)(
-                    ref.id, room_id, frame_type, **fields,
+                    ref.id, room_id, frame_type, before=before, **fields,
                 )
             else:
                 return
@@ -1365,6 +1380,16 @@ class TurnRunner:
             for action in actions:
                 update_proactive_signals(room.id, turn.user_id, action)
 
+        def _record_resume_approval(box: Dict[str, Any]) -> None:
+            """Remember the approved card for a post-swap shutdown terminal."""
+            approval_id = getattr(box.get("sink"), "resume_approval_id", "")
+            if approval_id:
+                box["resume_approval"] = {
+                    "approval_id": approval_id,
+                    "decision": "approved",
+                    "by": request.member.User.username,
+                }
+
         async def continue_pause_cb(paused_turn, message_id):
             swap = asyncio.ensure_future(sync_to_async(
                 _continue_in_thread,
@@ -1390,6 +1415,7 @@ class TurnRunner:
                     unregister_live_turn(box["ref"].id)
                     _register_resumed_turn(ref.id)
                     box["ref"] = ref
+                    _record_resume_approval(box)
                     # Cleanup ends the resumed turn in this run, so its
                     # terminal continues the turn's stored numbering, as an
                     # ordinary resume does, never from 0.
@@ -1406,6 +1432,7 @@ class TurnRunner:
             unregister_live_turn(box["ref"].id)
             _register_resumed_turn(ref.id)
             box["ref"] = ref
+            _record_resume_approval(box)
             return ref
 
         coordinator = coordinator_mod.OrchestrationCoordinator()

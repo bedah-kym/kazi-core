@@ -801,6 +801,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 record_tool_calls,
             )
             from orchestration.turns import (
+                approval_short_id_for_turn,
                 approval_short_id_from_state,
                 atransition,
                 get_paused_turn,
@@ -810,12 +811,19 @@ class ChatConsumer(AsyncWebsocketConsumer):
             held_state = await load_pending_state(room_id, user_id)
             # The approval id must be read before the paused->cancelled CAS
             # clears the encrypted state. A budget or quota pause has none.
-            approval_id = (
-                approval_short_id_from_state(held_state)
-                if paused is not None
+            approval_id = ""
+            if (
+                paused is not None
                 and getattr(paused, "pause_kind", None) == "approval"
-                else ""
-            )
+            ):
+                approval_id = approval_short_id_from_state(held_state)
+                if not approval_id:
+                    # The deadline passed between the loader's lazy-expiry check
+                    # and its own guard, so it returned None while the row is
+                    # still paused and this CAS can win. Read the captured row.
+                    approval_id = await sync_to_async(
+                        approval_short_id_for_turn,
+                    )(paused)
             before = []
             if approval_id:
                 before = [{

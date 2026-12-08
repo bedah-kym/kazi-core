@@ -790,6 +790,7 @@ def get_paused_turn(
     """The room/user's paused Turn, expiring a stale one lazily on read."""
     turn = (
         Turn.objects.filter(room_id=room_id, user_id=user_id, state="paused")
+        .select_related("user", "room")
         .order_by("-created_at")
         .first()
     )
@@ -861,9 +862,22 @@ def _room_key(room_id: Any) -> Optional[str]:
 
 
 def _room_cipher(room_id: Any):
+    return _cipher_for_key(_room_key(room_id))
+
+
+def _room_key_from_room(room: Any) -> Optional[str]:
+    """The room's key from an already-loaded row, so no Chatroom read is paid."""
+    from users.encryption import TokenEncryption
+
+    key = getattr(room, "encryption_key", None)
+    if key and key.startswith("enc:"):
+        key = TokenEncryption.safe_decrypt(key[4:], default=None)
+    return key or None
+
+
+def _cipher_for_key(key: Optional[str]):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    key = _room_key(room_id)
     if not key:
         return None
     try:
@@ -906,9 +920,14 @@ def encrypt_paused_state(
 
 def decrypt_paused_state(
     room_id: Any, blob: Optional[str], *, turn_id: Any = None,
+    room_key: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Decrypt a paused state; unreadable means the caller must fail closed."""
-    cipher = _room_cipher(room_id)
+    """Decrypt a paused state; unreadable means the caller must fail closed.
+
+    ``room_key`` lets a caller that already loaded the room skip the Chatroom
+    read; without it the key is fetched as before.
+    """
+    cipher = _cipher_for_key(room_key) if room_key else _room_cipher(room_id)
     if cipher is None or not blob:
         return None
     try:
@@ -943,15 +962,24 @@ def get_turn_paused_state(turn: Optional[Turn]) -> Optional[Dict[str, Any]]:
     )
 
 
-def approval_short_id_for_turn(turn: Optional[Turn]) -> str:
+def approval_short_id_for_turn(
+    turn: Optional[Turn], *, room_key: Optional[str] = None,
+) -> str:
     """The approval pause's short id, read before any exit's CAS.
 
     A paused->ended CAS clears the encrypted state, so every exit reads this
     while the Turn still carries its pause. A budget or quota pause has none.
+    ``room_key`` skips the Chatroom read when the caller already loaded it.
     """
     if turn is None or getattr(turn, "pause_kind", None) != "approval":
         return ""
-    state = get_turn_paused_state(turn)
+    if room_key is None:
+        state = get_turn_paused_state(turn)
+    else:
+        state = decrypt_paused_state(
+            turn.room_id, turn.paused_state_enc, turn_id=turn.pk,
+            room_key=room_key,
+        )
     if not state:
         return ""
     return str(state.get("approval_short_id") or "")
@@ -1064,9 +1092,29 @@ def expire_pause(turn: Turn) -> bool:
     return moved
 
 
-def supersede_pause(turn: Turn, by_turn_id: Any) -> bool:
-    short_id = approval_short_id_for_turn(turn)
-    by = getattr(getattr(turn, "user", None), "username", None)
+def supersede_pause(
+    turn: Turn, by_turn_id: Any, *, approval_id: Optional[str] = None,
+    by: Optional[str] = None,
+) -> bool:
+    # get_paused_turn loads user and room with the row, so the production path
+    # (the loop's own pause write) reads nothing here. A caller that passes the
+    # state's short id skips the in-memory decrypt too.
+    if getattr(turn, "pause_kind", None) == "approval":
+        if approval_id is not None:
+            short_id = approval_id
+        else:
+            room = getattr(turn, "room", None)
+            short_id = (
+                approval_short_id_for_turn(
+                    turn, room_key=_room_key_from_room(room) or "",
+                )
+                if room is not None else ""
+            )
+        if by is None:
+            by = getattr(getattr(turn, "user", None), "username", None)
+    else:
+        short_id = ""
+        by = None
     moved = transition(
         str(turn.pk),
         turn.version,

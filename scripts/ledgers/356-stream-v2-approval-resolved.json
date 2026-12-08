@@ -3,6 +3,8 @@
   "branch": "feat/stream-v2-approval-resolved",
   "suites": [
     "chatbot.test_stream_v2_approval_resolved",
+    "chatbot.test_stream_v2_approval_resolved_r2",
+    "chatbot.test_stream_v2",
     "chatbot.test_stream_v2_approval_card",
     "chatbot.test_stream_won_endings",
     "chatbot.test_stream_v2_tool_ledger",
@@ -127,6 +129,88 @@
         "old": "        if kind == \"saved\":",
         "new": "        if False:"
       }
+    },
+    {
+      "id": "L11",
+      "since": "r2",
+      "rule": "V1Adapter renders nothing for an approval.resolved event, so a v1 socket never gets the new frame even when the coordinator carries it.",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_v1_frames_of_an_approval_decline_are_unchanged",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if kind == \"saved\":",
+        "new": "        if event.data.get(\"approval_resolved\"):\n            sent = await self._progress(\n                \"executing\", \"completed\", \"Approval resolved.\",\n            )\n            return sent is not False\n        if kind == \"saved\":"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r2",
+      "rule": "Each out-of-run cancel exit carries its resolved through its own before=/approval=: turn.cancel, waiting-pause stop, reset, not recorded and both _end_resume_stopped branches (6 sites).",
+      "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_every_cancel_type_exit_sends_one_cancelled_resolved_before_its_terminal",
+      "mutation": [
+        {
+          "file": "chatbot/consumers.py",
+          "old": "                    turn_id, room_id, \"turn.cancelled\", before=before,",
+          "new": "                    turn_id, room_id, \"turn.cancelled\","
+        },
+        {
+          "file": "chatbot/turn_runner.py",
+          "old": "            paused.pk, room_id, \"turn.cancelled\", before=before,",
+          "new": "            paused.pk, room_id, \"turn.cancelled\","
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                        approval=_approval_resolved(approval_id, \"cancelled\"),\n",
+          "new": ""
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                                        approval=_approval_resolved(\n                                            no_record_approval_id, \"cancelled\",\n                                        ),\n",
+          "new": ""
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                            approval=_approval_resolved(\n                                paused_approval_id, \"cancelled\",\n                            ),\n",
+          "new": ""
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                                approval=_approval_resolved(\n                                    waiting_approval_id, \"cancelled\",\n                                ),\n",
+          "new": ""
+        }
+      ]
+    },
+    {
+      "id": "L13",
+      "since": "r2",
+      "rule": "A budget pause that inherited a stale approval id sends no resolved on continue, decline, turn.cancel, a waiting-pause stop or reset; each pause_kind guard is load-bearing (5 sites).",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.StaleApprovalIdTests.test_a_stale_approval_id_on_a_budget_pause_sends_no_resolved",
+      "mutation": [
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                approval_short_id_from_state(loop_state)\n                if getattr(paused, \"pause_kind\", None) == \"approval\" else \"\"",
+          "new": "                approval_short_id_from_state(loop_state)\n                if True else \"\""
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                        approval_short_id_from_state(held_state)\n                        if paused_turn is not None\n                        and getattr(paused_turn, \"pause_kind\", None)\n                        == \"approval\"\n                        else \"\"",
+          "new": "                        approval_short_id_from_state(held_state)\n                        if paused_turn is not None else \"\""
+        },
+        {
+          "file": "chatbot/consumers.py",
+          "old": "                approval_short_id_from_state(held_state)\n                if paused is not None\n                and getattr(paused, \"pause_kind\", None) == \"approval\"\n                else \"\"",
+          "new": "                approval_short_id_from_state(held_state)\n                if paused is not None else \"\""
+        },
+        {
+          "file": "chatbot/turn_runner.py",
+          "old": "            approval_short_id_from_state(held_state)\n            if getattr(paused, \"pause_kind\", None) == \"approval\" else \"\"",
+          "new": "            approval_short_id_from_state(held_state)\n            if True else \"\""
+        },
+        {
+          "file": "orchestration/turns.py",
+          "old": "    if turn is None or getattr(turn, \"pause_kind\", None) != \"approval\":",
+          "new": "    if turn is None:"
+        }
+      ]
     }
   ]
 }

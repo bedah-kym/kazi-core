@@ -1473,7 +1473,7 @@ class OrchestrationCoordinator:
                 except PauseContinuationStopped:
                     # The person's stop is newer than this reply: nothing
                     # resumed runs a step (#216b-3 round 2, item 1).
-                    await _end_resume_stopped()
+                    await _end_resume_stopped(approval_id)
                     return False
                 except PauseContinuationLost:
                     # The other writer won; the caller shows the honest line.
@@ -1505,7 +1505,7 @@ class OrchestrationCoordinator:
                 and row.cancel_requested_at is not None
                 and await _flag_after_message(row.cancel_requested_at, message_id)
             ):
-                await _end_resume_stopped()
+                await _end_resume_stopped(approval_id)
                 return False
             moved = await atransition(
                 ref.id, ref.version, "running",
@@ -1722,8 +1722,13 @@ class OrchestrationCoordinator:
                 )
             return True
 
-        async def _end_resume_stopped() -> None:
-            """A stop beat the resume swap: end the pause and the placeholder."""
+        async def _end_resume_stopped(approval_id: Any = "") -> None:
+            """A stop beat the resume swap: end the pause and the placeholder.
+
+            ``approval_id`` carries the pause's short id on the non-runner path
+            where the ref is the paused row itself; the paused-turn branches
+            read it from their own held state.
+            """
             turn_box["stopped"] = True
             ref = turn_box.get("ref")
             paused = turn_box.get("paused_turn")
@@ -1784,7 +1789,11 @@ class OrchestrationCoordinator:
                     # A loser must not speak the stop line.
                     await _send_won_terminal(
                         lambda: _emit_terminal(
-                            "turn.cancelled", reason=USER_CANCEL,
+                            "turn.cancelled",
+                            approval=_approval_resolved(
+                                approval_id, "cancelled",
+                            ),
+                            reason=USER_CANCEL,
                             partial=stopped_partial,
                         ),
                         stop_line=True,

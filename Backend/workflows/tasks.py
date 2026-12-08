@@ -269,7 +269,8 @@ def sweep_stuck_approvals(limit: int = None) -> Dict[str, int]:
             state = turns_mod.decrypt_paused_state(
                 room_id, state_enc, turn_id=turn_id,
             )
-            short_id = str((state or {}).get('approval_short_id') or "")
+            if isinstance(state, dict):
+                short_id = str(state.get('approval_short_id') or "")
         if turns_mod.transition(
             str(turn_id), version, 'expired',
             from_state='paused', end_reason='pause_expired',

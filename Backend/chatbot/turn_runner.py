@@ -326,8 +326,16 @@ async def _end_waiting_pause_on_stop(
             by = username
             if by is None:
                 # Direct callers have only the user id; the paused row's owner
-                # is the acting user. Read it on a worker thread, not the loop.
-                by = await sync_to_async(_owner_username)(paused)
+                # is the acting user. Read it on a worker thread, not the loop,
+                # and fail soft: a bad read must never leave the pause un-ended.
+                try:
+                    by = await sync_to_async(_owner_username)(paused)
+                except Exception:
+                    logger.warning(
+                        "Stopped pause owner not read; using by=null",
+                        exc_info=True,
+                    )
+                    by = None
             before = [{
                 "type": "approval.resolved",
                 "approval_id": approval_id,

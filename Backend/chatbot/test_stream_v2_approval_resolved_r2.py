@@ -242,6 +242,164 @@ class StaleApprovalIdTests(StreamV2TestCase):
             )
         return paused, budget_frames, exit_frames
 
+    def test_the_decline_branch_with_an_orphan_row_sends_no_resolved(self):
+        async def scenario():
+            room = await sync_to_async(self._fresh_room)()
+            comm, _ = await self._connect(hello=True, room=room)
+            self.llm.queue(_response(
+                [_tool("s2", "send_email", dict(SEND_EMAIL))],
+                stop_reason="tool_use",
+            ))
+            self.llm.queue(_response(
+                [_tool("b2", "request_more_budget", {"reason": "need more"})],
+                stop_reason="tool_use",
+                usage={"input_tokens": 50, "output_tokens": 50},
+            ))
+            with override_settings(
+                AGENT_TURN_TOKEN_BUDGET=10,
+                AGENT_TURN_TOKEN_BUDGET_MAX=100000,
+            ):
+                await self._send(comm, "@kazi send it")
+                paused, before = await self._pause(comm, room)
+                card = self._card(before)
+                await self._send(comm, "@kazi yes")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="paused", pause_kind="budget",
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                after_pause = await self._drain(comm)
+                # The orphan row makes pending_confirmation true, so the "no"
+                # enters the decline branch the guard protects.
+                await sync_to_async(WorkflowApprovalRecord.objects.create)(
+                    requested_by=self.user, kind="agent_loop",
+                    room_id=room.id, step_id="orphan", action="send_email",
+                    status="pending", turn=None,
+                    expires_at=timezone.now() + timedelta(minutes=5),
+                )
+                state = await load_pending_state(
+                    room.id, self.user.id, turn_id=paused.pk,
+                )
+                self.assertEqual(state.approval_short_id, card["approval_id"])
+                await self._send(comm, "@kazi no")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="cancelled",
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                after = await self._drain(
+                    comm,
+                    done=lambda seen: bool(self._turn_frames(
+                        seen, turn_id=paused.pk, types={"turn.cancelled"},
+                    )),
+                )
+            return paused, before + after_pause, after
+
+        paused, before, after = self._run(scenario())
+        earlier = [
+            f for f in before
+            if f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(paused.pk)
+        ]
+        self.assertEqual(len(earlier), 1, before)
+        self.assertEqual(earlier[0]["decision"], "approved")
+        self.assertFalse(any(
+            f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(paused.pk)
+            for f in after
+        ), after)
+        self.assertTrue(any(
+            f.get("type") == "notice"
+            and "cancelled" in str(f.get("text") or "").lower()
+            for f in after
+        ), after)
+        self.assertEqual(
+            len(self._turn_frames(
+                after, turn_id=paused.pk, types={"turn.cancelled"},
+            )),
+            1,
+        )
+
+    def test_the_not_recorded_branch_with_an_orphan_row_sends_no_resolved(self):
+        async def scenario():
+            room = await sync_to_async(self._fresh_room)()
+            comm, _ = await self._connect(hello=True, room=room)
+            self.llm.queue(_response(
+                [_tool("s3", "send_email", dict(SEND_EMAIL))],
+                stop_reason="tool_use",
+            ))
+            self.llm.queue(_response(
+                [_tool("b3", "request_more_budget", {"reason": "need more"})],
+                stop_reason="tool_use",
+                usage={"input_tokens": 50, "output_tokens": 50},
+            ))
+            with override_settings(
+                AGENT_TURN_TOKEN_BUDGET=10,
+                AGENT_TURN_TOKEN_BUDGET_MAX=100000,
+            ):
+                await self._send(comm, "@kazi send it")
+                paused, before = await self._pause(comm, room)
+                card = self._card(before)
+                await self._send(comm, "@kazi yes")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        pk=paused.pk, state="paused", pause_kind="budget",
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                after_pause = await self._drain(comm)
+                await sync_to_async(WorkflowApprovalRecord.objects.create)(
+                    requested_by=self.user, kind="agent_loop",
+                    room_id=room.id, step_id="orphan-nr",
+                    action="send_email", status="pending", turn=None,
+                    expires_at=timezone.now() + timedelta(minutes=5),
+                )
+                state = await load_pending_state(
+                    room.id, self.user.id, turn_id=paused.pk,
+                )
+                self.assertEqual(state.approval_short_id, card["approval_id"])
+                with unittest.mock.patch(
+                    "orchestration.coordinator.pending_approval_prompt",
+                    new=AsyncMock(return_value={}),
+                ):
+                    await self._send(comm, "@kazi what is happening")
+                    self.assertTrue(await self._wait_for(
+                        lambda: Turn.objects.filter(
+                            pk=paused.pk, state="cancelled",
+                        ).exists(),
+                    ))
+                    await self.runner.drain(timeout=15)
+                    after = await self._drain(
+                        comm,
+                        done=lambda seen: bool(self._turn_frames(
+                            seen, turn_id=paused.pk,
+                            types={"turn.cancelled"},
+                        )),
+                    )
+            return paused, before + after_pause, after
+
+        paused, before, after = self._run(scenario())
+        earlier = [
+            f for f in before
+            if f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(paused.pk)
+        ]
+        self.assertEqual(len(earlier), 1, before)
+        self.assertEqual(earlier[0]["decision"], "approved")
+        self.assertFalse(any(
+            f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(paused.pk)
+            for f in after
+        ), after)
+        self.assertEqual(
+            len(self._turn_frames(
+                after, turn_id=paused.pk, types={"turn.cancelled"},
+            )),
+            1,
+        )
+
     def test_a_stale_approval_id_on_a_budget_pause_sends_no_resolved(self):
         for exit_kind in (
             "continue", "decline", "turn.cancel", "waiting-pause stop",
@@ -341,6 +499,11 @@ class WaitingPauseStopTests(StreamV2TestCase):
             frames, turn_id=paused.pk, types={"turn.cancelled"},
         )
         self.assertEqual(len(cancelled), 1)
+        # One group message, resolved directly before the terminal.
+        self.assertEqual(resolved[0]["seq"] + 1, cancelled[0]["seq"])
+        self.assertEqual(
+            frames[frames.index(resolved[0]) + 1]["type"], "turn.cancelled",
+        )
 
     def test_the_consumer_stop_names_the_scope_user(self):
         async def scenario():
@@ -658,3 +821,141 @@ class NonRunnerResumeStopTests(StreamV2TestCase):
             frames, turn_id=turn.pk, types={"turn.cancelled"},
         )
         self.assertEqual(len(cancelled), 1)
+
+
+class WaitingResumeStopTests(StreamV2TestCase):
+    """_end_resume_stopped's waiting branch, driven through handle_message.
+
+    The waiting pause is created at the aget_turn seam so the run reaches the
+    defensive branch where the ref is already terminal and a pause still waits.
+    """
+
+    def _fresh_room(self):
+        from chatbot.kazi_messages import get_kazi_member
+
+        room = self.room.__class__.objects.create()
+        room.participants.add(self.member, get_kazi_member())
+        return room
+
+    def _run_waiting(self, *, budget=False):
+        async def scenario():
+            from orchestration import coordinator as coordinator_mod
+
+            room = await sync_to_async(self._fresh_room)()
+            comm, _ = await self._connect(hello=True, room=room)
+
+            def build_ref():
+                ref = Turn.objects.create(
+                    room=room, user=self.user, state="completed",
+                    ended_at=timezone.now(),
+                )
+                WorkflowApprovalRecord.objects.create(
+                    requested_by=self.user, kind="agent_loop",
+                    room_id=room.id, step_id="waiting-ref",
+                    action="send_email", status="pending", turn=None,
+                    expires_at=timezone.now() + timedelta(minutes=5),
+                )
+                message = Message.objects.create(
+                    member=self.member, content="yes",
+                    timestamp=timezone.now() + timedelta(seconds=1),
+                )
+                room.chats.add(message)
+                Turn.objects.filter(pk=ref.pk).update(
+                    cancel_requested_at=timezone.now() + timedelta(seconds=2),
+                )
+                return ref, message
+
+            ref, message = await sync_to_async(build_ref)()
+            made = {"waiting": None}
+            real_aget_turn = coordinator_mod.aget_turn
+
+            def make_waiting():
+                kind = "budget" if budget else "approval"
+                waiting = Turn.objects.create(
+                    room=room, user=self.user, state="paused",
+                    pause_kind=kind, paused_at=timezone.now(),
+                )
+                blob = turns_mod.encrypt_paused_state(
+                    room.id, {"approval_short_id": "abcd1234"},
+                    turn_id=waiting.pk,
+                )
+                Turn.objects.filter(pk=waiting.pk).update(
+                    paused_state_enc=blob,
+                )
+                return Turn.objects.get(pk=waiting.pk)
+
+            async def patched_aget_turn(turn_id):
+                row = await real_aget_turn(turn_id)
+                if made["waiting"] is None:
+                    made["waiting"] = await sync_to_async(make_waiting)()
+                return row
+
+            transport = GroupStreamTransport(
+                get_channel_layer(), f"chat_{room.id}",
+            )
+            sink = build_stream_sink(
+                AsyncMock(), AsyncMock(), v2_transport=transport,
+                room_id=room.id, user_id=self.user.id,
+            )
+            with unittest.mock.patch.object(
+                coordinator_mod, "aget_turn", new=patched_aget_turn,
+            ):
+                await OrchestrationCoordinator().handle_message(
+                    query="yes",
+                    user_id=self.user.id,
+                    room_id=room.id,
+                    username=self.user.username,
+                    message_id=message.id,
+                    send_chunk=AsyncMock(),
+                    send_step_event=AsyncMock(),
+                    get_context_prompt=AsyncMock(return_value=""),
+                    bump_signals=MagicMock(),
+                    history_messages=[],
+                    claimed_turn=ref,
+                    sink=sink,
+                )
+            waiting = made["waiting"]
+            frames = await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=waiting.pk, types={"turn.cancelled"},
+                )),
+            )
+            return waiting, frames
+
+        return self._run(scenario())
+
+    def test_the_waiting_branch_sends_resolved_for_an_approval_pause(self):
+        waiting, frames = self._run_waiting(budget=False)
+        waiting.refresh_from_db()
+        self.assertEqual(waiting.state, "cancelled")
+        resolved = [
+            f for f in frames
+            if f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(waiting.pk)
+        ]
+        self.assertEqual(len(resolved), 1, frames)
+        self.assertEqual(resolved[0]["decision"], "cancelled")
+        self.assertEqual(resolved[0]["by"], self.user.username)
+        self.assertEqual(resolved[0]["approval_id"], "abcd1234")
+        cancelled = self._turn_frames(
+            frames, turn_id=waiting.pk, types={"turn.cancelled"},
+        )
+        self.assertEqual(len(cancelled), 1)
+        self.assertEqual(resolved[0]["seq"] + 1, cancelled[0]["seq"])
+
+    def test_the_waiting_branch_sends_no_resolved_for_a_stale_budget_pause(self):
+        waiting, frames = self._run_waiting(budget=True)
+        waiting.refresh_from_db()
+        self.assertEqual(waiting.state, "cancelled")
+        self.assertFalse(any(
+            f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(waiting.pk)
+            for f in frames
+        ), frames)
+        self.assertEqual(
+            len(self._turn_frames(
+                frames, turn_id=waiting.pk, types={"turn.cancelled"},
+            )),
+            1,
+        )

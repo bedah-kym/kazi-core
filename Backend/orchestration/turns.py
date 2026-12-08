@@ -1092,26 +1092,19 @@ def expire_pause(turn: Turn) -> bool:
     return moved
 
 
-def supersede_pause(
-    turn: Turn, by_turn_id: Any, *, approval_id: Optional[str] = None,
-    by: Optional[str] = None,
-) -> bool:
+def supersede_pause(turn: Turn, by_turn_id: Any) -> bool:
     # get_paused_turn loads user and room with the row, so the production path
-    # (the loop's own pause write) reads nothing here. A caller that passes the
-    # state's short id skips the in-memory decrypt too.
+    # (the loop's own pause write) reads nothing here. The second decrypt is in
+    # memory with the loaded key.
     if getattr(turn, "pause_kind", None) == "approval":
-        if approval_id is not None:
-            short_id = approval_id
-        else:
-            room = getattr(turn, "room", None)
-            short_id = (
-                approval_short_id_for_turn(
-                    turn, room_key=_room_key_from_room(room) or "",
-                )
-                if room is not None else ""
+        room = getattr(turn, "room", None)
+        short_id = (
+            approval_short_id_for_turn(
+                turn, room_key=_room_key_from_room(room) or "",
             )
-        if by is None:
-            by = getattr(getattr(turn, "user", None), "username", None)
+            if room is not None else ""
+        )
+        by = getattr(getattr(turn, "user", None), "username", None)
     else:
         short_id = ""
         by = None

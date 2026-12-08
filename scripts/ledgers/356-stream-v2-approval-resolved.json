@@ -306,6 +306,61 @@
         "old": "                paused_approval_id = (\n                    approval_short_id_from_state(held_state)\n                    if getattr(paused, \"pause_kind\", None) == \"approval\" else \"\"\n                )",
         "new": "                paused_approval_id = (\n                    approval_short_id_from_state(held_state)\n                    if True else \"\"\n                )"
       }
+    },
+    {
+      "id": "L22",
+      "since": "r3",
+      "rule": "The decline branch is reached for a budget pause with a stale id and an orphan approval row, and its pause_kind guard keeps the resolved off the wire.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.StaleApprovalIdTests.test_the_decline_branch_with_an_orphan_row_sends_no_resolved",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                        approval_short_id_from_state(held_state)\n                        if paused_turn is not None\n                        and getattr(paused_turn, \"pause_kind\", None)\n                        == \"approval\"\n                        else \"\"",
+        "new": "                        approval_short_id_from_state(held_state)\n                        if paused_turn is not None else \"\""
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r3",
+      "rule": "The waiting branch of _end_resume_stopped sends one resolved {cancelled} directly before its turn.cancelled, with the card's id and the owner.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.WaitingResumeStopTests.test_the_waiting_branch_sends_resolved_for_an_approval_pause",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                                approval=_approval_resolved(\n                                    waiting_approval_id, \"cancelled\",\n                                ),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r3",
+      "rule": "The waiting branch reads the pause kind before taking the id, so a budget pause with a stale id sends no resolved.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.WaitingResumeStopTests.test_the_waiting_branch_sends_no_resolved_for_a_stale_budget_pause",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                    waiting_approval_id = (\n                        approval_short_id_from_state(waiting_state)\n                        if getattr(waiting, \"pause_kind\", None) == \"approval\"\n                        else \"\"\n                    )",
+        "new": "                    waiting_approval_id = (\n                        approval_short_id_from_state(waiting_state)\n                        if True else \"\"\n                    )"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r3",
+      "rule": "The not-recorded branch reads the pause kind before taking the id, so a budget pause with a stale id sends no resolved.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.StaleApprovalIdTests.test_the_not_recorded_branch_with_an_orphan_row_sends_no_resolved",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                        no_record_approval_id = (\n                            approval_short_id_from_state(held_state)\n                            if paused_row is not None\n                            and getattr(paused_row, \"pause_kind\", None)\n                            == \"approval\"\n                            else \"\"\n                        )",
+        "new": "                        no_record_approval_id = (\n                            approval_short_id_from_state(held_state)\n                            if paused_row is not None else \"\"\n                        )"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r3",
+      "rule": "get_paused_turn loads the owner with the row, so supersede pays no username read; the select_related user join is load-bearing.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r2.ApprovalResolvedQueryTests.test_supersede_and_expiry_query_counts",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "        .select_related(\"user\", \"room\")",
+        "new": "        .select_related(\"room\")"
+      }
     }
   ]
 }

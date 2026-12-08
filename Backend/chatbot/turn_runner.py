@@ -330,10 +330,10 @@ async def _end_waiting_pause_on_stop(
                 # and fail soft: a bad read must never leave the pause un-ended.
                 try:
                     by = await sync_to_async(_owner_username)(paused)
-                except Exception:
+                except Exception as exc:
                     logger.warning(
-                        "Stopped pause owner not read; using by=null",
-                        exc_info=True,
+                        "Stopped pause owner not read (%s); using by=null",
+                        type(exc).__name__,
                     )
                     by = None
             before = [{

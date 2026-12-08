@@ -14,6 +14,7 @@ from django.db import connection
 from django.db.backends.utils import CursorWrapper
 
 from chatbot.stream_v2_testkit import (
+    TERMINAL_TYPES,
     StreamV2TestCase,
     _response,
     _tool,
@@ -152,6 +153,73 @@ class ShutdownResolvedTests(StreamV2TestCase):
             }),
             [],
         )
+
+    def test_a_shutdown_later_in_the_resumed_turn_resolves_the_card_once(self):
+        """turn.resumed already carried the resolved; shutdown adds none.
+
+        CodeRabbit pass 2 (comment 4843256581): the runner kept the approval
+        for recovery after the normal resume sent it, so a shutdown that
+        cancels the runner after the loop returned (here, while the reply is
+        being saved) resolved the same card a second time before its terminal.
+        A cancel inside the loop is ended by the loop itself, so the seam is
+        the runner's own save, after handle_message returned.
+        """
+        self._queue_pause()
+        entered = threading.Event()
+        release = threading.Event()
+
+        def blocking_save(room, result, *, user_id):
+            entered.set()
+            release.wait(10)
+            return None
+
+        async def scenario():
+            loop = asyncio.get_running_loop()
+            room = await sync_to_async(self._team_room)()
+            owner, _ = await self._connect(user=self.user, hello=True, room=room)
+            other, _ = await self._connect(
+                user=self.other, hello=True, room=room,
+            )
+            paused, card = await self._pause(owner, other, room)
+            try:
+                with patch(
+                    "chatbot.turn_runner.save_turn_reply",
+                    side_effect=blocking_save,
+                ):
+                    await self._send(owner, "@kazi yes", user=self.user)
+                    self.assertTrue(
+                        await loop.run_in_executor(None, entered.wait, 10),
+                        "the resumed turn never reached its reply save",
+                    )
+                    self.assertEqual(self.execute_tool.await_count, 1)
+                    await asyncio.wait_for(
+                        self.runner.shutdown(grace_seconds=1), timeout=8,
+                    )
+            finally:
+                release.set()
+            done = lambda seen: bool(self._turn_frames(  # noqa: E731
+                seen, turn_id=paused.pk, types=TERMINAL_TYPES,
+            ))
+            owner_frames = await self._drain(owner, done=done)
+            other_frames = await self._drain(other, done=done)
+            return paused, card, owner_frames, other_frames
+
+        paused, card, owner_frames, other_frames = self._run(scenario())
+        paused.refresh_from_db()
+        self.assertEqual(paused.state, "failed")
+        for frames in (owner_frames, other_frames):
+            turn = self._turn_frames(frames, turn_id=paused.pk)
+            resolved = [f for f in turn if f["type"] == "approval.resolved"]
+            self.assertEqual(len(resolved), 1, turn)
+            self.assertEqual(resolved[0]["approval_id"], card["approval_id"])
+            self.assertEqual(resolved[0]["decision"], "approved")
+            resumed = [f for f in turn if f["type"] == "turn.resumed"]
+            self.assertEqual(len(resumed), 1, turn)
+            self.assertEqual(resolved[0]["seq"] + 1, resumed[0]["seq"])
+            self.assertIn(turn[-1]["type"], TERMINAL_TYPES, turn)
+            self.assertEqual(
+                [f for f in turn if f["type"] in TERMINAL_TYPES], [turn[-1]],
+            )
 
     def test_a_cancel_before_the_swap_commits_keeps_the_pause_waiting(self):
         entered = threading.Event()

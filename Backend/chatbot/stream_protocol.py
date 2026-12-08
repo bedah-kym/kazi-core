@@ -1176,7 +1176,10 @@ class TurnEventSink:
         self._room_id = room_id
         self._user_id = user_id
         # The approved resume's short id, set just before continue_pause so a
-        # shutdown cancel after the swap commits can resolve the card.
+        # shutdown cancel after the swap commits can resolve the card. It is
+        # owed only until turn.resumed carries the resolved: emit() clears it
+        # once that frame is rendered, so a later shutdown never resolves the
+        # same card twice.
         self.resume_approval_id = ""
 
     def set_resume_approval(self, approval_id: Any) -> None:
@@ -1265,6 +1268,11 @@ class TurnEventSink:
         try:
             if self._v2 is not None:
                 v2_frames = self._v2.render(event)
+            if event.kind == "resumed" and (event.data or {}).get(
+                "approval_resolved",
+            ):
+                # The resolved has its number now: it is sent, never re-sent.
+                self.resume_approval_id = ""
             if self._transport is not None:
                 self._transport.v2 = v2_frames
                 self._transport.v2_pass = not v2_frames

@@ -384,6 +384,28 @@
         "old": "                approval=box.get(\"resume_approval\"),",
         "new": "                approval=None,"
       }
+    },
+    {
+      "id": "L29",
+      "since": "cr2",
+      "rule": "A card is resolved once: after turn.resumed carried the resolved, the sink no longer owes it, so a later shutdown ending sends only its terminal.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r4.ShutdownResolvedTests.test_a_shutdown_later_in_the_resumed_turn_resolves_the_card_once",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                # The resolved has its number now: it is sent, never re-sent.\n                self.resume_approval_id = \"\"",
+        "new": "                # The resolved has its number now: it is sent, never re-sent.\n                pass"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "cr2",
+      "rule": "The runner's shutdown recovery drops an approval the sink no longer owes, so it never resolves a card twice.",
+      "test": "chatbot.test_stream_v2_approval_resolved_r4.ShutdownResolvedTests.test_a_shutdown_later_in_the_resumed_turn_resolves_the_card_once",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "            # turn.resumed already carried this card's resolved; a card is\n            # resolved once, so this shutdown ending sends only its terminal.\n            approval = None",
+        "new": "            # turn.resumed already carried this card's resolved; a card is\n            # resolved once, so this shutdown ending sends only its terminal.\n            pass"
+      }
     }
   ]
 }

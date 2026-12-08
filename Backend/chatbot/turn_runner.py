@@ -1063,6 +1063,12 @@ class TurnRunner:
         partial: Optional[bool] = None, sink=None, room_id=None,
         approval: Optional[Dict[str, Any]] = None,
     ) -> bool:
+        if approval and sink is not None and not getattr(
+            sink, "resume_approval_id", "",
+        ):
+            # turn.resumed already carried this card's resolved; a card is
+            # resolved once, so this shutdown ending sends only its terminal.
+            approval = None
         from orchestration.turns import (
             _saved_reply_message_id,
             afinalize_turn,

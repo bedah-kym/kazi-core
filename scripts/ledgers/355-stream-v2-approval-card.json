@@ -1,0 +1,171 @@
+{
+  "pr": 355,
+  "branch": "feat/stream-v2-approval-card",
+  "suites": [
+    "chatbot.test_stream_v2_approval_card",
+    "chatbot.test_stream_v2",
+    "chatbot.test_stream_v2_tool_ledger",
+    "chatbot.test_stream_protocol",
+    "chatbot.test_stream_endings",
+    "chatbot.test_stream_won_endings"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "An approval pause puts one approval.requested card between the prompt notice and turn.paused, contiguous in that order, carrying approval_id, owner, prompt_text, calls, effects, tier and expires_at on the turn.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_an_approval_pause_renders_notice_card_then_paused_with_fields",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            if approval is not None:",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The card's calls[].input is the chat prompt's input: a long value stays whole and a restricted key is the visible placeholder, exactly what _approval_prompt_calls returns.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_calls_input_matches_the_prompt_calls_with_a_long_value_and_a_restricted_key",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            \"input\": prompt[\"input\"],",
+        "new": "            \"input\": call.get(\"tool_input\"),"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "prompt_text is the event's confirmation text, so it equals the row's stored prompt and never the notice's autopilot hint.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_prompt_text_is_the_rows_prompt_without_the_autopilot_hint",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        \"prompt_text\": data.get(\"message\") or \"\",",
+        "new": "        \"prompt_text\": \"\","
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "approval_id on the card and on turn.paused is the row's short id, the same id the notice tells the user to type.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_approval_id_on_the_card_and_on_turn_paused_is_the_rows_short_id",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                paused_fields[\"approval_id\"] = approval.get(\"approval_id\")",
+        "new": "                paused_fields[\"approval_id\"] = \"\""
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "One expires_at value is on the card, on turn.paused and on the approval row.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_card_paused_and_row_share_one_expires_at",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        \"expires_at\": data.get(\"expires_at\"),",
+        "new": "        \"expires_at\": None,"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The card's owner is turn.started's user, and every v2 socket in a team room gets the same card.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_owner_is_turn_started_user_and_a_second_member_gets_the_same_card",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        \"owner\": owner,",
+        "new": "        \"owner\": None,"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A secret in an effect line never reaches any v2 frame: the card's effects and each call's effects are the row's redacted preview.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_a_secret_in_an_effect_line_never_reaches_a_v2_frame",
+      "mutation": [
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "        \"effects\": _display_effects(data.get(\"effects\")),",
+          "new": "        \"effects\": data.get(\"effects\"),"
+        },
+        {
+          "file": "chatbot/stream_protocol.py",
+          "old": "            \"effects\": _display_effects(call.get(\"effects\")),",
+          "new": "            \"effects\": call.get(\"effects\"),"
+        }
+      ]
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "No card is sent when a stop lands at either pause edge, before the confirmation and between the confirmation and paused (2 sites).",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_no_card_when_a_stop_lands_at_either_pause_edge",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "            if not turn_id or turn_box.get(\"settled\"):",
+        "new": "            if True:"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "No card is sent when the pause write fails and none when the pause CAS is lost (2 sites).",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_no_card_when_the_pause_write_fails_or_the_pause_is_lost",
+      "mutation": [
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                                rollback()",
+          "new": "                                await sink.send_v2_frames(frames)\n                                rollback()"
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "                            if moved:\n                                # Only this run's pause sends the frame; a",
+          "new": "                            if True:\n                                # Only this run's pause sends the frame; a"
+        }
+      ]
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A multi-call pause renders one card with every held call in order, and each card call_id is the call_id its later tool.started carries on an approved resume.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_a_multi_call_pause_renders_one_card_in_order_and_keeps_the_call_ids",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        for call, prompt in zip(raw_calls, prompt_calls)",
+        "new": "        for call, prompt in zip(list(reversed(raw_calls)), prompt_calls)"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "Budget and quota pauses render no card and carry no approval_id key (2 sites).",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_budget_and_quota_pauses_render_no_card_and_no_approval_id",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            paused_fields: Dict[str, Any] = {\n                \"pause_kind\": pause_kind,\n                \"expires_at\": expires_at,\n            }",
+        "new": "            paused_fields: Dict[str, Any] = {\n                \"pause_kind\": pause_kind,\n                \"expires_at\": expires_at,\n                \"approval_id\": \"deadbeef\",\n            }"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "The v1 frames of an approval pause are byte-identical to origin/main: no v2 frame and no card reaches a v1 socket.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_v1_frames_of_an_approval_pause_are_unchanged",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                        kind=\"confirmation\",",
+        "new": "                        kind=\"text\","
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r2",
+      "rule": "A card call's call_id is cut to the ledger's 128 characters, so a long provider id is the same on the card and on that call's tool.started.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_a_long_provider_call_id_is_the_same_on_the_card_and_on_tool_started",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            \"call_id\": _ledger_call_id(call.get(\"call_id\")),",
+        "new": "            \"call_id\": str(call.get(\"call_id\") or \"\"),"
+      }
+    }
+  ]
+}

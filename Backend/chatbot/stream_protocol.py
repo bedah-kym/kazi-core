@@ -318,6 +318,45 @@ def _is_persona_refusal(message: str) -> bool:
     return message == PERSONA_LOOKUP_DENIED_REASON
 
 
+def _approval_card_fields(
+    data: Dict[str, Any], owner: Optional[str],
+) -> Dict[str, Any]:
+    """The v2 ``approval.requested`` fields for one held batch (217a-2b-5a).
+
+    The calls are shown exactly as the chat prompt shows them: the loop's
+    restricted-key placeholders, never a summary and never truncated. The
+    top-level preview and each call's preview go through the same redaction the
+    approval row stores.
+    """
+    from orchestration.agent_loop import _approval_prompt_calls, _display_effects
+
+    raw_calls = [
+        call for call in (data.get("calls") or []) if isinstance(call, dict)
+    ]
+    prompt_calls = _approval_prompt_calls([
+        {"name": call.get("tool_name"), "input": call.get("tool_input")}
+        for call in raw_calls
+    ])
+    calls = [
+        {
+            "call_id": _ledger_call_id(call.get("call_id")),
+            "name": prompt["name"],
+            "input": prompt["input"],
+            "effects": _display_effects(call.get("effects")),
+        }
+        for call, prompt in zip(raw_calls, prompt_calls)
+    ]
+    return {
+        "approval_id": data.get("approval_id"),
+        "owner": owner,
+        "prompt_text": data.get("message") or "",
+        "calls": calls,
+        "effects": _display_effects(data.get("effects")),
+        "tier": data.get("tier"),
+        "expires_at": data.get("expires_at"),
+    }
+
+
 def message_created_frame(message: Dict[str, Any], turn_id: Any = None) -> Dict[str, Any]:
     """The v2 ``message.created`` frame: a saved message that no turn's terminal names."""
     return {
@@ -514,6 +553,7 @@ class V2Adapter:
                 "part": None,
                 "part_count": 0,
                 "expires_at": None,
+                "approval": None,
                 "request_message_id": None,
                 "model": "",
                 "open_calls": [],
@@ -720,16 +760,29 @@ class V2Adapter:
             frames = self._ensure_started(state)
             frames.extend(self._close_part(state))
             expires_at = event.expires_at or state.get("expires_at")
-            frames.append(self._frame(
-                state, "turn.paused",
-                pause_kind=event.pause_kind or "approval",
-                expires_at=expires_at,
-            ))
+            pause_kind = event.pause_kind or "approval"
+            approval = (
+                state.get("approval") if pause_kind == "approval" else None
+            )
+            paused_fields: Dict[str, Any] = {
+                "pause_kind": pause_kind,
+                "expires_at": expires_at,
+            }
+            if approval is not None:
+                # The card rides the same batch as turn.paused, so a pause that
+                # never took effect never shows one.
+                frames.append(self._frame(
+                    state, "approval.requested", **approval,
+                ))
+                state["approval"] = None
+                paused_fields["approval_id"] = approval.get("approval_id")
+            frames.append(self._frame(state, "turn.paused", **paused_fields))
             clear_run_seq(turn_id)
             return frames
         if kind == "confirmation":
             if event.expires_at:
                 state["expires_at"] = event.expires_at
+            state["approval"] = _approval_card_fields(data, self._user)
             return []
         if kind == "progress" and event.phase in ("planning", "thinking"):
             # The turn is running and about to call the model: say so now,

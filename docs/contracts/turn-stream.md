@@ -238,17 +238,57 @@ not-run result.
   the provider gave no id is stored under the id `turn-<turn id>-<seq>`, and
   its frames use that same id.
 
+### `approval.requested`
+
+```json
+{"v": 2, "type": "approval.requested", "turn_id": "…", "seq": 7,
+ "approval_id": "2926a107", "owner": "alice",
+ "prompt_text": "I'd like to `run command` with the following details: …",
+ "calls": [{"call_id": "call_…", "name": "run_command",
+            "input": {"command": "rm -f notes.txt"}, "effects": null}],
+ "effects": null, "tier": "bounded", "expires_at": "2026-11-28T07:40:00Z"}
+```
+
+The turn is held for its owner's approval. One card is sent per approval
+pause, directly before `turn.paused`: the prompt `notice` is frame `n`, the
+card `n+1`, `turn.paused` `n+2`. No card is sent for a pause that did not take
+effect (a stop at the pause, a pause that could not be stored, or a pause
+another writer won).
+
+- `approval_id`: the pause's short id, the same id the prompt shows and
+  `turn.paused` carries.
+- `owner`: the username `turn.started` sent as `user`. Every v2 socket in the
+  room gets the card; only the owner can answer it.
+- `prompt_text`: the exact approval prompt. The `notice` may add a line after
+  it (for example the autopilot hint); `prompt_text` does not include it.
+- `calls`: one entry per held call, in order. `input` is exactly what the
+  prompt shows: values are never shortened, and a restricted value is shown as
+  `[secret value, not sent]`. `effects` is that call's redacted preview, or
+  `null` when it has none. A call's `call_id` is the one its `tool.started`
+  carries once the pause is approved (both keep at most the first 128
+  characters of the provider's id).
+- `effects`: the first held call's redacted preview, or `null`.
+- `tier`: the first held call's shell tier (`bounded`, `destructive`), or
+  `null` for a call that is not a shell command.
+- `expires_at`: the same value as on `turn.paused`.
+
+A reloaded page gets no card for a pause that is still waiting, and a prompt
+shown again for a pending action is a `notice` only.
+
 ### `turn.paused`
 
 ```json
 {"v": 2, "type": "turn.paused", "turn_id": "…", "seq": 8,
- "pause_kind": "approval", "expires_at": "2026-11-28T07:40:00Z"}
+ "pause_kind": "approval", "expires_at": "2026-11-28T07:40:00Z",
+ "approval_id": "2926a107"}
 ```
 
 The turn is waiting for its owner. `pause_kind` is `approval`, `budget` or
 `quota`. `expires_at` (ISO 8601, UTC) is when the pause lapses; it may be
-`null`. The prompt arrives as a `notice` before this frame. A paused turn later
-gets `turn.resumed` and more frames, or a terminal frame.
+`null`. The prompt arrives as a `notice` before this frame. An approval pause
+also carries `approval_id`, and its `approval.requested` card comes between
+the `notice` and this frame; a `budget` or `quota` pause has neither. A paused
+turn later gets `turn.resumed` and more frames, or a terminal frame.
 
 ### Terminal frames
 
@@ -386,6 +426,10 @@ In v2, a waiting turn is announced as `turn.queued` with its `turn_id`, and
 v2 also has a ledger of tool calls (`tool.started`, `tool.result`) that v1
 does not have. `turn.started` is sent before the model is first called. In
 v1 the first sign of a turn is the model's first text.
+
+An approval pause in v2 also sends a structured card (`approval.requested`)
+with the held calls, the owner and the approval id. In v1 the prompt text is
+the only form.
 
 ## Breaking changes
 

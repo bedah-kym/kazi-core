@@ -237,7 +237,7 @@
       "test": "chatbot.test_stream_v2_approval_resolved_r2.WaitingPauseStopTests.test_a_failed_owner_read_still_ends_the_waiting_pause",
       "mutation": {
         "file": "chatbot/turn_runner.py",
-        "old": "                try:\n                    by = await sync_to_async(_owner_username)(paused)\n                except Exception:\n                    logger.warning(\n                        \"Stopped pause owner not read; using by=null\",\n                        exc_info=True,\n                    )\n                    by = None",
+        "old": "                try:\n                    by = await sync_to_async(_owner_username)(paused)\n                except Exception as exc:\n                    logger.warning(\n                        \"Stopped pause owner not read (%s); using by=null\",\n                        type(exc).__name__,\n                    )\n                    by = None",
         "new": "                by = await sync_to_async(_owner_username)(paused)"
       }
     },

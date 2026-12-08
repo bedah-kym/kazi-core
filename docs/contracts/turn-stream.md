@@ -275,6 +275,41 @@ another writer won).
 A reloaded page gets no card for a pause that is still waiting, and a prompt
 shown again for a pending action is a `notice` only.
 
+### `approval.resolved`
+
+```json
+{"v": 2, "type": "approval.resolved", "turn_id": "…", "seq": 9,
+ "approval_id": "2926a107", "decision": "approved", "by": "alice"}
+```
+
+The approval card with this `approval_id` is settled; a client closes it.
+Exactly one is sent per card, directly before the frame that ends the wait:
+`turn.resumed` when the pause was approved, otherwise the turn's terminal
+frame. It arrives in the same delivery as that frame, and their `seq` values
+are consecutive.
+
+- `approval_id`: the id the card and `turn.paused` carried.
+- `decision`:
+  - `approved`: the owner said yes, or autopilot approved it.
+  - `declined`: the owner said no.
+  - `cancelled`: the turn was stopped or reset while it waited. That covers a
+    typed stop, `turn.cancel`, a stop that beat the resume, and a pause that
+    could not be kept.
+  - `superseded`: a newer pause replaced it.
+  - `expired`: it waited past `expires_at`.
+
+  Clients must accept values they don't know.
+- `by`: the username of whoever settled it, or `null` when nobody did (an
+  expiry).
+
+An approved pause whose turn then ends before `turn.resumed` can be sent (a
+server shutdown) still gets `approved`, directly before its terminal frame.
+No `approval.resolved` is sent when no card was: a stop at the moment of the
+pause, or a `budget` or `quota` pause. A client ignores an `approval_id` it
+never saw as a card, for example after a reload, and treats a second
+`approval.resolved` for a card it already closed as a no-op: the server sends
+one per card, and closing a card twice must still be harmless.
+
 ### `turn.paused`
 
 ```json
@@ -288,7 +323,8 @@ The turn is waiting for its owner. `pause_kind` is `approval`, `budget` or
 `null`. The prompt arrives as a `notice` before this frame. An approval pause
 also carries `approval_id`, and its `approval.requested` card comes between
 the `notice` and this frame; a `budget` or `quota` pause has neither. A paused
-turn later gets `turn.resumed` and more frames, or a terminal frame.
+turn later gets `turn.resumed` and more frames, or a terminal frame. For an
+approval pause, one `approval.resolved` comes directly before either.
 
 ### Terminal frames
 
@@ -430,6 +466,9 @@ v1 the first sign of a turn is the model's first text.
 An approval pause in v2 also sends a structured card (`approval.requested`)
 with the held calls, the owner and the approval id. In v1 the prompt text is
 the only form.
+
+When that card is settled, v2 sends `approval.resolved` with the decision
+and who made it. v1 has no such frame: the reply that follows is the only sign.
 
 ## Breaking changes
 

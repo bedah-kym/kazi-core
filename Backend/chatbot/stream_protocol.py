@@ -703,6 +703,13 @@ class V2Adapter:
         frame_type = data.get("frame") or data.get("type") or ""
         fields = dict(data.get("fields") or {})
         frames = self._close_part(state, turn_id)
+        resolved = data.get("approval_resolved")
+        if resolved:
+            # The exit of an approval pause clears the card directly before the
+            # frame it rides, in the same group message and contiguous.
+            frames.append(self._frame_for(
+                state, turn_id, "approval.resolved", **resolved,
+            ))
         state["ended"] = True
         # A terminal closes any call still open; it never gets a made-up result.
         state["open_calls"] = []
@@ -748,10 +755,17 @@ class V2Adapter:
             state["started"] = True
             if data.get("request_message_id") is not None:
                 state["request_message_id"] = data.get("request_message_id")
-            return [self._frame(
+            frames: List[Dict] = []
+            resolved = data.get("approval_resolved")
+            if resolved:
+                frames.append(self._frame(
+                    state, "approval.resolved", **resolved,
+                ))
+            frames.append(self._frame(
                 state, "turn.resumed",
                 request_message_id=state["request_message_id"],
-            )]
+            ))
+            return frames
         if kind in ("text", "harness"):
             frames = self._ensure_started(state)
             frames.extend(self._text_frames(state, event))
@@ -1161,6 +1175,15 @@ class TurnEventSink:
         self._transport = transport
         self._room_id = room_id
         self._user_id = user_id
+        # The approved resume's short id, set just before continue_pause so a
+        # shutdown cancel after the swap commits can resolve the card. It is
+        # owed only until turn.resumed carries the resolved: emit() clears it
+        # once that frame is rendered, so a later shutdown never resolves the
+        # same card twice.
+        self.resume_approval_id = ""
+
+    def set_resume_approval(self, approval_id: Any) -> None:
+        self.resume_approval_id = str(approval_id or "")
 
     @property
     def correlation_id(self) -> str:
@@ -1245,6 +1268,11 @@ class TurnEventSink:
         try:
             if self._v2 is not None:
                 v2_frames = self._v2.render(event)
+            if event.kind == "resumed" and (event.data or {}).get(
+                "approval_resolved",
+            ):
+                # The resolved has its number now: it is sent, never re-sent.
+                self.resume_approval_id = ""
             if self._transport is not None:
                 self._transport.v2 = v2_frames
                 self._transport.v2_pass = not v2_frames

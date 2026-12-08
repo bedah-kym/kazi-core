@@ -784,7 +784,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
             # The exact stop path: flag the running turn, cancel the owner's
             # queued turns, and keep the notice the typed stop saves.
-            notice = await _stop_active_turn(room_id, user_id)
+            notice = await _stop_active_turn(
+                room_id, user_id, username=self.scope["user"].username,
+            )
             if notice:
                 await self._persist_turn_notice(room_id, notice)
             return
@@ -798,10 +800,38 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 did_not_run_reason,
                 record_tool_calls,
             )
-            from orchestration.turns import atransition, get_paused_turn
+            from orchestration.turns import (
+                approval_short_id_for_turn,
+                approval_short_id_from_state,
+                atransition,
+                get_paused_turn,
+            )
 
             paused = await sync_to_async(get_paused_turn)(room_id, user_id)
             held_state = await load_pending_state(room_id, user_id)
+            # The approval id must be read before the paused->cancelled CAS
+            # clears the encrypted state. A budget or quota pause has none.
+            approval_id = ""
+            if (
+                paused is not None
+                and getattr(paused, "pause_kind", None) == "approval"
+            ):
+                approval_id = approval_short_id_from_state(held_state)
+                if not approval_id:
+                    # The deadline passed between the loader's lazy-expiry check
+                    # and its own guard, so it returned None while the row is
+                    # still paused and this CAS can win. Read the captured row.
+                    approval_id = await sync_to_async(
+                        approval_short_id_for_turn,
+                    )(paused)
+            before = []
+            if approval_id:
+                before = [{
+                    "type": "approval.resolved",
+                    "approval_id": approval_id,
+                    "decision": "cancelled",
+                    "by": self.scope["user"].username,
+                }]
             won = await atransition(
                 turn_id, row["version"], "cancelled",
                 from_state="paused", end_reason="cancelled",
@@ -865,7 +895,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await finish_won_ending(
                 _cleanup_declined,
                 lambda: sync_to_async(emit_terminal)(
-                    turn_id, room_id, "turn.cancelled",
+                    turn_id, room_id, "turn.cancelled", before=before,
                     reason="cancelled", partial=False,
                 ),
                 timeout=won_terminal_timeout(),
@@ -1459,6 +1489,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                         query=ai_query,
                         user_id=member_user.id,
                         room_id=room_id,
+                        username=member_user.username,
                     )
                     if immediate is not None:
                         await self._persist_turn_notice(room_id, immediate)

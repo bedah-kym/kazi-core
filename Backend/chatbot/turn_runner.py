@@ -236,8 +236,13 @@ def _stop_notice(
     return notice
 
 
+def _owner_username(turn: Any) -> Optional[str]:
+    return getattr(getattr(turn, "user", None), "username", None)
+
+
 async def _stop_active_turn(
     room_id: Any, user_id: int, *, autopilot_off: bool = False,
+    username: Optional[str] = None,
 ) -> Optional[str]:
     """Stop the key's running turn before its next step (#216b-3, item 2).
 
@@ -272,11 +277,13 @@ async def _stop_active_turn(
         # Same process: the loop's next turn_live() call sees this with no wait.
         request_cancel(result.running_turn_id)
     if result.paused:
-        await _end_waiting_pause_on_stop(room_id, user_id)
+        await _end_waiting_pause_on_stop(room_id, user_id, username=username)
     return _stop_notice(result, autopilot_off=autopilot_off)
 
 
-async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
+async def _end_waiting_pause_on_stop(
+    room_id: Any, user_id: int, *, username: Optional[str] = None,
+) -> None:
     """End a pause waiting beside a stopped turn, with its own terminal.
 
     The paused->cancelled CAS is this writer's; only a win resolves the
@@ -286,7 +293,12 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
     from orchestration.agent_loop import cancel_pending_action, load_pending_state
     from orchestration.memory_state import update_memory_state_batch
     from orchestration.stream_seq import emit_terminal
-    from orchestration.turns import USER_CANCEL, atransition, get_paused_turn
+    from orchestration.turns import (
+        USER_CANCEL,
+        approval_short_id_from_state,
+        atransition,
+        get_paused_turn,
+    )
 
     try:
         paused = await sync_to_async(get_paused_turn)(room_id, user_id)
@@ -303,6 +315,33 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
         held_state = await load_pending_state(
             room_id, user_id, turn_id=str(paused.pk),
         )
+        # Read the approval id before the paused->cancelled CAS clears it. The
+        # waiting-pause stop is an approval pause only when it has one.
+        approval_id = (
+            approval_short_id_from_state(held_state)
+            if getattr(paused, "pause_kind", None) == "approval" else ""
+        )
+        before = []
+        if approval_id:
+            by = username
+            if by is None:
+                # Direct callers have only the user id; the paused row's owner
+                # is the acting user. Read it on a worker thread, not the loop,
+                # and fail soft: a bad read must never leave the pause un-ended.
+                try:
+                    by = await sync_to_async(_owner_username)(paused)
+                except Exception as exc:
+                    logger.warning(
+                        "Stopped pause owner not read (%s); using by=null",
+                        type(exc).__name__,
+                    )
+                    by = None
+            before = [{
+                "type": "approval.resolved",
+                "approval_id": approval_id,
+                "decision": "cancelled",
+                "by": by,
+            }]
         won = await atransition(
             str(paused.pk), paused.version, "cancelled",
             from_state="paused", end_reason=USER_CANCEL,
@@ -365,7 +404,7 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
         except Exception:
             logger.debug("Stopped pause memory refresh skipped")
         await sync_to_async(emit_terminal)(
-            paused.pk, room_id, "turn.cancelled",
+            paused.pk, room_id, "turn.cancelled", before=before,
             reason=USER_CANCEL, partial=False,
         )
     except Exception:
@@ -377,6 +416,7 @@ async def _end_waiting_pause_on_stop(room_id: Any, user_id: int) -> None:
 
 async def run_immediate_directives(
     *, query: str, user_id: int, room_id: Any,
+    username: Optional[str] = None,
 ) -> Optional[str]:
     """Run a permission-reducing directive now, before any Turn is saved.
 
@@ -464,6 +504,7 @@ async def run_immediate_directives(
     if strict_cancel:
         stop_notice = await _stop_active_turn(
             room_id, user_id, autopilot_off=bool(disarmed),
+            username=username,
         )
         if stop_notice is not None:
             return stop_notice
@@ -974,6 +1015,7 @@ class TurnRunner:
             await self._end_still_running(
                 box["ref"], end_reason="shutdown", partial=True,
                 sink=box.get("sink"), room_id=box.get("room_id", turn.room_id),
+                approval=box.get("resume_approval"),
             )
             raise
         except PauseContinuationLost:
@@ -1019,7 +1061,14 @@ class TurnRunner:
     async def _end_still_running(
         self, ref: TurnRef, *, end_reason: str = "error",
         partial: Optional[bool] = None, sink=None, room_id=None,
+        approval: Optional[Dict[str, Any]] = None,
     ) -> bool:
+        if approval and sink is not None and not getattr(
+            sink, "resume_approval_id", "",
+        ):
+            # turn.resumed already carried this card's resolved; a card is
+            # resolved once, so this shutdown ending sends only its terminal.
+            approval = None
         from orchestration.turns import (
             _saved_reply_message_id,
             afinalize_turn,
@@ -1085,6 +1134,7 @@ class TurnRunner:
             logger.warning("Turn ending write timed out; the reaper will end it")
             self._send_terminal_if_write_lands_later(
                 write, ref, frame_type, fields, sink=sink, room_id=room_id,
+                approval=approval,
             )
             return False
         except asyncio.CancelledError:
@@ -1099,12 +1149,12 @@ class TurnRunner:
                 )
                 self._send_terminal_if_write_lands_later(
                     write, ref, frame_type, fields,
-                    sink=sink, room_id=room_id,
+                    sink=sink, room_id=room_id, approval=approval,
                 )
             except asyncio.CancelledError:
                 self._send_terminal_if_write_lands_later(
                     write, ref, frame_type, fields,
-                    sink=sink, room_id=room_id,
+                    sink=sink, room_id=room_id, approval=approval,
                 )
                 raise
             except Exception:
@@ -1114,6 +1164,7 @@ class TurnRunner:
             if landed:
                 await self._send_ending_terminal(
                     ref, frame_type, fields, sink=sink, room_id=room_id,
+                    approval=approval,
                 )
             elif landed is not None:
                 _mark_sink_turn_ended(sink, ref.id)
@@ -1128,12 +1179,14 @@ class TurnRunner:
             return False
         await self._send_ending_terminal(
             ref, frame_type, fields, sink=sink, room_id=room_id,
+            approval=approval,
         )
         return True
 
     def _send_terminal_if_write_lands_later(
         self, write, ref: TurnRef, frame_type: str, fields: Dict[str, Any],
         *, sink=None, room_id=None,
+        approval: Optional[Dict[str, Any]] = None,
     ) -> None:
         """An ending write that lands after its timeout still owes a terminal.
 
@@ -1166,7 +1219,8 @@ class TurnRunner:
             else:
                 bound = {"timeout": TRANSPORT_SEND_SECONDS}
             sending = loop.create_task(self._send_ending_terminal(
-                ref, frame_type, fields, sink=sink, room_id=room_id, **bound,
+                ref, frame_type, fields, sink=sink, room_id=room_id,
+                approval=approval, **bound,
             ))
             self._ending_tasks.add(sending)
             sending.add_done_callback(self._ending_tasks.discard)
@@ -1177,6 +1231,7 @@ class TurnRunner:
         self, ref: TurnRef, frame_type: str, fields: Dict[str, Any], *,
         sink=None, room_id=None, timeout: Optional[float] = None,
         deadline: Optional[float] = None,
+        approval: Optional[Dict[str, Any]] = None,
     ) -> None:
         # A shutdown ending must stay inside its grace: a hung group_send is
         # given only the time that is left, never the right to extend shutdown.
@@ -1197,16 +1252,23 @@ class TurnRunner:
             emit_timeout = max(0.01, self._remaining_timeout())
         try:
             if sink is not None:
-                send = sink.emit(TurnEvent(kind="terminal", data={
+                data = {
                     "turn_id": ref.id,
                     "frame": frame_type,
                     "fields": fields,
-                }))
+                }
+                if approval is not None:
+                    data["approval_resolved"] = approval
+                send = sink.emit(TurnEvent(kind="terminal", data=data))
             elif room_id is not None:
                 from orchestration.stream_seq import emit_terminal
 
+                before = (
+                    [{"type": "approval.resolved", **approval}]
+                    if approval is not None else []
+                )
                 send = sync_to_async(emit_terminal)(
-                    ref.id, room_id, frame_type, **fields,
+                    ref.id, room_id, frame_type, before=before, **fields,
                 )
             else:
                 return
@@ -1324,6 +1386,16 @@ class TurnRunner:
             for action in actions:
                 update_proactive_signals(room.id, turn.user_id, action)
 
+        def _record_resume_approval(box: Dict[str, Any]) -> None:
+            """Remember the approved card for a post-swap shutdown terminal."""
+            approval_id = getattr(box.get("sink"), "resume_approval_id", "")
+            if approval_id:
+                box["resume_approval"] = {
+                    "approval_id": approval_id,
+                    "decision": "approved",
+                    "by": request.member.User.username,
+                }
+
         async def continue_pause_cb(paused_turn, message_id):
             swap = asyncio.ensure_future(sync_to_async(
                 _continue_in_thread,
@@ -1349,6 +1421,7 @@ class TurnRunner:
                     unregister_live_turn(box["ref"].id)
                     _register_resumed_turn(ref.id)
                     box["ref"] = ref
+                    _record_resume_approval(box)
                     # Cleanup ends the resumed turn in this run, so its
                     # terminal continues the turn's stored numbering, as an
                     # ordinary resume does, never from 0.
@@ -1365,6 +1438,7 @@ class TurnRunner:
             unregister_live_turn(box["ref"].id)
             _register_resumed_turn(ref.id)
             box["ref"] = ref
+            _record_resume_approval(box)
             return ref
 
         coordinator = coordinator_mod.OrchestrationCoordinator()

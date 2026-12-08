@@ -3500,8 +3500,16 @@ class OrchestrationCoordinator:
                         stream_state["tools"] or stream_state["model"]
                     )
                     # Read the approval id before the swap clears the pause.
-                    # A typed stop is cancelled; a "no" is declined (Q12).
-                    approval_id = approval_short_id_from_state(held_state)
+                    # A typed stop is cancelled; a "no" is declined (Q12). Only
+                    # an approval pause sends one: an orphan approval row can
+                    # make pending_confirmation true for a budget/quota pause.
+                    approval_id = (
+                        approval_short_id_from_state(held_state)
+                        if paused_turn is not None
+                        and getattr(paused_turn, "pause_kind", None)
+                        == "approval"
+                        else ""
+                    )
                     decision = (
                         "cancelled" if is_cancel_request(query) else "declined"
                     )
@@ -3639,8 +3647,12 @@ class OrchestrationCoordinator:
                         held_state = await load_pending_state(room_id, user_id)
                         current_id = _turn_id()
                         paused_row = paused_turn
-                        no_record_approval_id = approval_short_id_from_state(
-                            held_state,
+                        no_record_approval_id = (
+                            approval_short_id_from_state(held_state)
+                            if paused_row is not None
+                            and getattr(paused_row, "pause_kind", None)
+                            == "approval"
+                            else ""
                         )
                         won = False
                         if paused_row is not None:

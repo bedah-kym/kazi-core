@@ -38,11 +38,18 @@
       "since": "r1",
       "rule": "Supersede and both expiry paths (lazy and the Celery sweep) send one approval.resolved; by is the owner for supersede and null for both expiries (3 sites).",
       "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_supersede_and_both_expiry_paths_send_one_resolved",
-      "mutation": {
-        "file": "orchestration/turns.py",
-        "old": "    if turn is None or getattr(turn, \"pause_kind\", None) != \"approval\":",
-        "new": "    if True:"
-      }
+      "mutation": [
+        {
+          "file": "orchestration/turns.py",
+          "old": "    if turn is None or getattr(turn, \"pause_kind\", None) != \"approval\":",
+          "new": "    if True:"
+        },
+        {
+          "file": "workflows/tasks.py",
+          "old": "            if short_id:\n                before = [{",
+          "new": "            if False:\n                before = [{"
+        }
+      ]
     },
     {
       "id": "L04",

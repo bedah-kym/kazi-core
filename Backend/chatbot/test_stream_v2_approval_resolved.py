@@ -7,6 +7,7 @@ channel layer proves the resolved and the frame it rides are one group message.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 from unittest.mock import AsyncMock, patch
@@ -123,6 +124,30 @@ class ApprovalResolvedTests(StreamV2TestCase):
                 groups.append(frames)
         return groups
 
+    def _assert_rides_in(
+        self, frames, turn_id, approval_id, *, frame_type, decision, by,
+    ):
+        """The resolved sits directly before ``frame_type`` on this socket."""
+        indexes = [
+            i for i, f in enumerate(frames)
+            if f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(turn_id)
+            and f.get("approval_id") == approval_id
+        ]
+        self.assertEqual(len(indexes), 1, [
+            f.get("type") for f in frames
+        ])
+        index = indexes[0]
+        resolved = frames[index]
+        self.assertEqual(resolved["decision"], decision)
+        self.assertEqual(resolved["by"], by)
+        self.assertLess(index + 1, len(frames), frames)
+        rides = frames[index + 1]
+        self.assertEqual(rides["type"], frame_type)
+        self.assertEqual(rides["turn_id"], str(turn_id))
+        self.assertEqual(rides["seq"], resolved["seq"] + 1)
+        return resolved, rides
+
     def _assert_rides(
         self, recorder, turn_id, approval_id, *, frame_type, decision, by,
         contiguous_from=None,
@@ -175,6 +200,7 @@ class ApprovalResolvedTests(StreamV2TestCase):
             self.llm.queue(_response([_text("Sent.")]))
             await self._send(owner, "@kazi send it", user=self.user)
             paused, before = await self._pause(owner, room=team)
+            other_pause = await self._drain(other)
             card = self._card(before)
             row = await sync_to_async(self._row)(paused)
             await self._send(owner, "@kazi yes", user=self.user)
@@ -186,7 +212,7 @@ class ApprovalResolvedTests(StreamV2TestCase):
             await self.runner.drain(timeout=15)
             return (
                 paused, card, row, before + await self._drain(owner),
-                before + await self._drain(other),
+                other_pause + await self._drain(other),
             )
 
         async def autopilot_site():
@@ -252,6 +278,11 @@ class ApprovalResolvedTests(StreamV2TestCase):
                     with self.subTest(site=site, socket=label):
                         self._assert_rides(
                             recorder, paused.pk, card["approval_id"],
+                            frame_type="turn.resumed", decision="approved",
+                            by=self.user.username,
+                        )
+                        self._assert_rides_in(
+                            frames, paused.pk, card["approval_id"],
                             frame_type="turn.resumed", decision="approved",
                             by=self.user.username,
                         )
@@ -521,8 +552,63 @@ class ApprovalResolvedTests(StreamV2TestCase):
                 await self.runner.drain(timeout=15)
                 return await self._drain(comm)
 
+        async def between_confirmation_and_paused():
+            room = await sync_to_async(fresh_room)()
+            gated = gate_notice()
+            self.llm.queue(_response(
+                [_tool("e2", "send_email", dict(SEND_EMAIL))],
+                stop_reason="tool_use",
+            ))
+            comm, _ = await self._connect(hello=True, room=room)
+            await self._send(comm, "@kazi send it")
+            await asyncio.wait_for(gated.started.wait(), timeout=5)
+            await sync_to_async(
+                lambda: Turn.objects.filter(
+                    room=room, state__in=("running", "paused"),
+                ).update(cancel_requested_at=timezone.now()),
+            )()
+            gated.release.set()
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(
+                    room=room, state="cancelled",
+                ).exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            return await self._drain(
+                comm,
+                done=lambda seen: bool(
+                    self._turn_frames(seen, types=TERMINAL_TYPES)
+                ),
+            )
+
+        async def failed_pause_write():
+            self.llm.queue(_response(
+                [_tool("f1", "send_email", dict(SEND_EMAIL))],
+                stop_reason="tool_use",
+            ))
+            comm, _ = await self._connect(hello=True)
+            with patch(
+                "orchestration.stream_seq.persist_run_seq",
+                new=lambda *args, **kwargs: False,
+            ):
+                await self._send(comm, "@kazi send it")
+                self.assertTrue(await self._wait_for(
+                    lambda: Turn.objects.filter(
+                        state__in=("cancelled", "failed"),
+                    ).exists(),
+                ))
+                await self.runner.drain(timeout=15)
+                return await self._drain(
+                    comm,
+                    done=lambda seen: bool(
+                        self._turn_frames(seen, types=TERMINAL_TYPES)
+                    ),
+                )
+
         for label, scenario in (
             ("before confirmation", before_confirmation),
+            ("between confirmation and paused", between_confirmation_and_paused),
+            ("pause write failed", failed_pause_write),
         ):
             with self.subTest(edge=label):
                 frames = self._run(scenario())
@@ -753,21 +839,55 @@ class ApprovalResolvedTests(StreamV2TestCase):
                 )),
             )
 
+        from chatbot.test_stream_endings import _CONFIRM_PROMPT
+
+        def echo(content):
+            return normalise({
+                "command": "new_message",
+                "message": {
+                    "id": 1, "member": self.user.username, "content": content,
+                    "timestamp": "x", "parent_id": None,
+                },
+            })
+
+        def step(phase, state, message):
+            return normalise({
+                "command": "orchestration_step",
+                "event": {
+                    "step_id": "turn_1", "phase": phase, "state": state,
+                    "message": message, "timestamp": "x",
+                },
+            })
+
+        def stream(chunk, is_final=False):
+            return {"command": "ai_stream", "chunk": chunk, "is_final": is_final}
+
+        def saved(content):
+            return normalise({
+                "command": "ai_message_saved",
+                "message": {
+                    "id": 2, "member": "kazi", "content": content,
+                    "timestamp": "x", "parent_id": None,
+                },
+            })
+
+        cancel = "Cancelled the pending send email."
+        expected = [
+            echo("@kazi send it"),
+            step("planning", "started", "Thinking\u2026"),
+            step("thinking", "started", "Reasoning\u2026"),
+            stream(_CONFIRM_PROMPT),
+            step("validating", "completed", "Waiting for confirmation."),
+            step("done", "completed", "Request complete."),
+            stream("", is_final=True),
+            saved(_CONFIRM_PROMPT),
+            echo("@kazi no"),
+            stream(cancel),
+            step("done", "completed", "Request complete."),
+            stream("", is_final=True),
+            saved(cancel),
+        ]
         frames = self._run(scenario())
+        self.assertEqual([normalise(f) for f in frames], expected)
         self.assertFalse(any(f.get("v") == 2 for f in frames))
-        self.assertFalse(any(
-            f.get("type") == "approval.resolved" for f in frames
-        ))
-        self.assertEqual(
-            [f.get("command") for f in frames],
-            [
-                "new_message", "orchestration_step", "orchestration_step",
-                "ai_stream", "orchestration_step", "orchestration_step",
-                "ai_stream", "ai_message_saved",
-                "new_message", "ai_stream", "orchestration_step",
-                "ai_stream", "ai_message_saved",
-            ][: len(frames)],
-        )
-        self.assertNotIn(
-            "approval.resolved", json.dumps([normalise(f) for f in frames]),
-        )
+        self.assertNotIn("approval.resolved", json.dumps(frames))

@@ -472,7 +472,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         from orchestration.security_policy import user_has_room_access
 
         try:
-            return bool(await user_has_room_access(user_id, room_id))
+            allowed = bool(await user_has_room_access(user_id, room_id))
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -480,6 +480,37 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 "Room membership check failed; closing the socket", exc_info=True,
             )
             return False
+        if not allowed:
+            return False
+        return await self._user_is_active(user_id)
+
+    async def _user_is_active(self, user_id) -> bool:
+        """The cached active flag, backed by one query on a cold cache."""
+        from chatbot.access_cache import (
+            read_active,
+            remember_active,
+            remember_inactive,
+        )
+
+        cached = read_active(user_id)
+        if cached is not None:
+            return cached
+
+        def _check():
+            return User.objects.filter(id=user_id, is_active=True).exists()
+
+        try:
+            active = await sync_to_async(_check)()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("User active check failed; closing the socket", exc_info=True)
+            return False
+        if active:
+            remember_active(user_id)
+        else:
+            remember_inactive(user_id)
+        return bool(active)
 
     async def _leave_room_groups(self) -> None:
         try:

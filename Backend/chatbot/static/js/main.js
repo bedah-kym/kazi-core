@@ -199,6 +199,13 @@ function connectToChat(roomId) {
     };
 
     socket.onclose = function (e) {
+        if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {
+            socket: socket,
+            container: document.getElementById(`messages-room-${roomId}`),
+            document: document,
+        })) {
+            return;
+        }
         console.error(`❌ Chat socket closed for room ${roomId}`);
     };
 

@@ -135,6 +135,26 @@ class RoomMembershipTests(StreamV2TestCase):
         team.participants.add(self.member, self.other_member, get_kazi_member())
         return team
 
+    def _two_team_rooms(self):
+        return [self._team_room(), self._team_room()]
+
+    def _set_active(self, active):
+        self.user.refresh_from_db(fields=["is_active"])
+        self.user.is_active = active
+        self.user.save(update_fields=["is_active"])
+
+    def _deactivate_and_rollback(self):
+        with transaction.atomic():
+            user = type(self.user).objects.get(pk=self.user.pk)
+            user.is_active = False
+            user.save(update_fields=["is_active"])
+            raise RuntimeError("roll back")
+
+    def _rename_user(self):
+        self.user.refresh_from_db(fields=["username"])
+        self.user.username = f"{self.user.username}-kept"
+        self.user.save(update_fields=["username"])
+
     # --- deliverable 2: the kick on post_remove -------------------------
 
     @override_settings(PRESENCE_BEAT_SECONDS=3600)
@@ -202,6 +222,101 @@ class RoomMembershipTests(StreamV2TestCase):
                     any(f.get("from") == MARKER for f in seen.frames),
                     seen.frames,
                 )
+
+    # --- G19: a deactivated user loses every socket ---------------------
+
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
+    def test_deactivating_a_user_closes_their_sockets_in_every_room(self):
+        for v2 in (False, True):
+            with self.subTest(v2=v2):
+                async def scenario():
+                    await sync_to_async(self._set_active)(True)
+                    rooms = await sync_to_async(self._two_team_rooms)()
+                    mine = [
+                        await self._open(v2=v2, user=self.user, room=room)
+                        for room in rooms
+                    ]
+                    peers = [
+                        await self._open(v2=v2, user=self.other, room=room)
+                        for room in rooms
+                    ]
+                    await sync_to_async(self._set_active)(False)
+                    codes = [await self._wait_for_close(comm) for comm in mine]
+                    seen = [
+                        await self._room_frame(room, peer)
+                        for room, peer in zip(rooms, peers)
+                    ]
+                    return codes, seen
+
+                codes, seen = self._run(scenario())
+                self.assertEqual(codes, [4003, 4003])
+                for frames in seen:
+                    self.assertTrue(
+                        any(f.get("from") == MARKER for f in frames.frames),
+                        frames.frames,
+                    )
+
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
+    def test_a_deactivation_rolled_back_closes_nothing(self):
+        async def scenario():
+            await sync_to_async(self._set_active)(True)
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=True, user=self.user, room=team)
+            try:
+                await sync_to_async(self._deactivate_and_rollback)()
+            except RuntimeError:
+                pass
+            seen = await self._room_frame(team, comm)
+            # The positive control: a committed deactivation must close.
+            await sync_to_async(self._set_active)(False)
+            code = await self._wait_for_close(comm)
+            return seen, code
+
+        seen, code = self._run(scenario())
+        self.assertTrue(
+            any(f.get("from") == MARKER for f in seen.frames), seen.frames,
+        )
+        self.assertEqual(code, 4003)
+
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
+    def test_saving_an_active_user_closes_nothing(self):
+        async def scenario():
+            await sync_to_async(self._set_active)(True)
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=True, user=self.user, room=team)
+            layer = get_channel_layer()
+            group = f"chat_{team.id}"
+            before = set(layer.groups.get(group, set()))
+            await sync_to_async(self._rename_user)()
+            seen = await self._room_frame(team, comm)
+            after = set(layer.groups.get(group, set()))
+            # Positive control: a committed deactivation must close.
+            await sync_to_async(self._set_active)(False)
+            code = await self._wait_for_close(comm)
+            return before, after, seen, code
+
+        before, after, seen, code = self._run(scenario())
+        self.assertEqual(after, before)
+        self.assertTrue(
+            any(f.get("from") == MARKER for f in seen.frames), seen.frames,
+        )
+        self.assertEqual(code, 4003)
+
+    def test_an_inactive_user_whose_kick_was_lost_is_closed_by_the_next_beat(self):
+        for v2 in (False, True):
+            with self.subTest(v2=v2):
+                async def scenario():
+                    await sync_to_async(self._set_active)(True)
+                    team = await sync_to_async(self._team_room)()
+                    comm = await self._open(v2=v2, user=self.user, room=team)
+                    with patch(
+                        "chatbot.signals._send_event",
+                        create=True, return_value=None,
+                    ):
+                        await sync_to_async(self._set_active)(False)
+                    return await self._wait_for_close(comm, timeout=8)
+
+                self.assertEqual(self._run(scenario()), 4003)
 
     @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_post_clear_rechecks_every_socket_and_keeps_the_readded_member(self):

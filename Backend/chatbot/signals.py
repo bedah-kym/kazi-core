@@ -3,13 +3,15 @@
 # land in one obvious place.
 import logging
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models.signals import m2m_changed, post_delete
+from django.db.models.signals import m2m_changed, post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from chatbot.models import Chatroom, Member
 
 logger = logging.getLogger(__name__)
+User = get_user_model()
 
 
 def _bump_room_access_epoch_now_and_after_commit():
@@ -25,6 +27,24 @@ def _bump_room_access_epoch_now_and_after_commit():
     transaction.on_commit(bump_room_access_epoch, robust=True)
 
 
+def _send_event(room_id, event):
+    try:
+        from channels.layers import get_channel_layer
+
+        from chatbot.stream_protocol import send_group_sync
+
+        layer = get_channel_layer()
+        if layer is None:
+            return
+        send_group_sync(
+            layer, f"chat_{room_id}", event,
+            kind=event.get("type", ""), room_id=room_id,
+        )
+    except Exception:
+        # The change stands and the presence beat is the backstop.
+        logger.warning("Room membership event not sent", exc_info=True)
+
+
 def _after_commit(room_id, event):
     """Deliver a room membership event once the change commits.
 
@@ -32,21 +52,7 @@ def _after_commit(room_id, event):
     swallowed: the removal still stands and the presence beat is the backstop.
     """
     def _send():
-        try:
-            from channels.layers import get_channel_layer
-
-            from chatbot.stream_protocol import send_group_sync
-
-            layer = get_channel_layer()
-            if layer is None:
-                return
-            send_group_sync(
-                layer, f"chat_{room_id}", event,
-                kind=event.get("type", ""), room_id=room_id,
-            )
-        except Exception:
-            # The removal stands and the presence beat is the backstop.
-            logger.warning("Room membership event not sent", exc_info=True)
+        _send_event(room_id, event)
 
     transaction.on_commit(_send)
 
@@ -92,3 +98,49 @@ def _bump_room_access_epoch_on_room_delete(sender, instance, **kwargs):
     _bump_room_access_epoch_now_and_after_commit()
     # The room cannot name its remaining members; every socket re-checks.
     _after_commit(instance.id, {"type": "membership_recheck"})
+
+
+@receiver(pre_save, sender=User)
+def _remember_active_before_user_save(sender, instance, **kwargs):
+    if instance.pk is None:
+        instance._kazi_was_active = None
+        return
+    instance._kazi_was_active = sender.objects.filter(
+        pk=instance.pk,
+    ).values_list("is_active", flat=True).first()
+
+
+@receiver(post_save, sender=User)
+def _remember_or_kick_on_user_save(sender, instance, created, **kwargs):
+    user_id = instance.pk
+    if instance.is_active:
+        from chatbot.access_cache import remember_active
+
+        transaction.on_commit(lambda: remember_active(user_id), robust=True)
+        return
+    was_active = getattr(instance, "_kazi_was_active", None)
+    if created or not was_active:
+        from chatbot.access_cache import remember_inactive
+
+        transaction.on_commit(lambda: remember_inactive(user_id), robust=True)
+        return
+
+    def _deactivated():
+        from chatbot.access_cache import remember_inactive
+
+        remember_inactive(user_id)
+        try:
+            room_ids = list(
+                Chatroom.objects.filter(
+                    participants__User_id=user_id,
+                ).values_list("id", flat=True)
+            )
+        except Exception:
+            logger.warning("Deactivated user's rooms not read", exc_info=True)
+            return
+        for room_id in room_ids:
+            _send_event(room_id, {
+                "type": "membership_revoked", "user_ids": [user_id],
+            })
+
+    transaction.on_commit(_deactivated, robust=True)

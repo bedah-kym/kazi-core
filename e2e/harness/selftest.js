@@ -10,6 +10,7 @@ const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
 const { parseArgs } = require('./run');
+const accessClose = require('../../Backend/chatbot/static/js/access-close.js');
 
 const results = [];
 async function check(name, fn) {
@@ -119,6 +120,76 @@ async function main() {
         assert.throws(() => parseArgs(['--check', '--base-ref']), /--base-ref needs a value/);
         assert.throws(() => parseArgs(['--only', '']), /--only needs a value/);
         assert.strictEqual(parseArgs(['--check', '--base-ref', 'origin/main']).baseRef, 'origin/main');
+    });
+
+    function fakeCloseDom() {
+        const children = [];
+        let nextId = 1;
+        return {
+            document: {
+                createElement: () => {
+                    const el = {
+                        id: nextId++,
+                        textContent: '',
+                        attributes: {},
+                        setAttribute(name, value) { this.attributes[name] = value; },
+                    };
+                    return el;
+                },
+            },
+            container: {
+                children,
+                appendChild(el) { children.push(el); },
+                querySelector(selector) {
+                    return children.find((el) => el.attributes['data-access-lost'] === '1') || null;
+                },
+            },
+        };
+    }
+
+    await check('4003 stops the socket and shows exactly one plain access line', () => {
+        const dom = fakeCloseDom();
+        const closed = [];
+        const socket = { close() { closed.push(1); } };
+        assert.strictEqual(accessClose.handleClose(4003, {
+            socket, container: dom.container, document: dom.document,
+        }), true);
+        assert.strictEqual(accessClose.handleClose(4003, {
+            socket, container: dom.container, document: dom.document,
+        }), true);
+        assert.deepStrictEqual(closed, [1, 1]);
+        assert.strictEqual(dom.container.children.length, 1);
+        assert.strictEqual(dom.container.children[0].textContent, 'You no longer have access to this room.');
+    });
+
+    await check('a 1006 close still reconnects: no close call, no access line', () => {
+        const dom = fakeCloseDom();
+        const closed = [];
+        const socket = { close() { closed.push(1); } };
+        assert.strictEqual(accessClose.handleClose(1006, {
+            socket, container: dom.container, document: dom.document,
+        }), false);
+        assert.deepStrictEqual(closed, []);
+        assert.strictEqual(dom.container.children.length, 0);
+    });
+
+    await check('both clients route their close through the shared handler', () => {
+        const root = path.resolve(__dirname, '..', '..');
+        const template = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbot.html'), 'utf8');
+        const main = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js/main.js'), 'utf8');
+        for (const source of [template, main]) {
+            assert.match(source, /window\.KaziAccessClose\.handleClose\(e\.code/);
+            assert.match(source, /if \(window\.KaziAccessClose\.handleClose/);
+        }
+        assert.match(template, /setTimeout\(connectWebSocket, 3000\)/);
+    });
+
+    await check('the reconnecting wrapper passes the code and refuses a forced reconnect', () => {
+        const root = path.resolve(__dirname, '..', '..');
+        const source = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js/reconnecting-websocket.js'), 'utf8');
+        assert.match(source, /closed\.code = event\.code;/);
+        assert.match(source, /closeEvent\.code = event\.code;/);
+        assert.match(source, /if \(forcedClose\) return;/);
     });
 
     let failed = 0;

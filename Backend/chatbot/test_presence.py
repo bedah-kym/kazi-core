@@ -284,6 +284,7 @@ class ConsumerPresenceTests(SimpleTestCase):
         consumer.get_current_chatroom = AsyncMock(return_value=SimpleNamespace(id=room_id))
         consumer.initialize_secure_session = AsyncMock(return_value=True)
         consumer.get_chatroom_participants = AsyncMock(return_value=members)
+        consumer._user_is_active = AsyncMock(return_value=True)
         return consumer
 
     def test_connect_snapshot_has_the_human_online_and_the_agent(self):

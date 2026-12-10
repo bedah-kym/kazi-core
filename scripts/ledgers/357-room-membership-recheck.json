@@ -4,6 +4,7 @@
   "suites": [
     "chatbot.test_room_membership",
     "chatbot.test_presence",
+    "chatbot.test_client_access_close",
     "chatbot.test_stream_v2_typed_frames",
     "chatbot.test_stream_v2_approval_resolved_r4",
     "chatbot.test_turn_db_hops",
@@ -116,8 +117,8 @@
       "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_steady_state_beat_with_a_warm_cache_runs_no_query",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "            return bool(await user_has_room_access(user_id, room_id))",
-        "new": "            from django.core.cache import cache as _cache\n            from orchestration.security_policy import _room_access_cache_key\n\n            _cache.delete(_room_access_cache_key(user_id, room_id))\n            return bool(await user_has_room_access(user_id, room_id))"
+        "old": "            allowed = bool(await user_has_room_access(user_id, room_id))",
+        "new": "            from django.core.cache import cache as _cache\n            from orchestration.security_policy import _room_access_cache_key\n\n            _cache.delete(_room_access_cache_key(user_id, room_id))\n            allowed = bool(await user_has_room_access(user_id, room_id))"
       }
     },
     {
@@ -140,6 +141,94 @@
         "file": "chatbot/signals.py",
         "old": "    transaction.on_commit(bump_room_access_epoch, robust=True)",
         "new": "    transaction.on_commit(bump_room_access_epoch)"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r2",
+      "rule": "Deactivating a user kicks every open socket of theirs in every room they belong to with 4003.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_deactivating_a_user_closes_their_sockets_in_every_room",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "        for room_id in room_ids:\n            _send_event(room_id, {\n                \"type\": \"membership_revoked\", \"user_ids\": [user_id],\n            })",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r2",
+      "rule": "The deactivation kick fires only after the change commits, so a rolled-back deactivation closes nothing.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_deactivation_rolled_back_closes_nothing",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    transaction.on_commit(_deactivated, robust=True)",
+        "new": "    _deactivated()"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "Every presence beat denies an inactive user even when the deactivation kick was lost.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_an_inactive_user_whose_kick_was_lost_is_closed_by_the_next_beat",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        return await self._user_is_active(user_id)",
+        "new": "        return True"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r2",
+      "rule": "Saving an active user (any other field change) closes no socket.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_saving_an_active_user_closes_nothing",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    if instance.is_active:\n        from chatbot.access_cache import remember_active",
+        "new": "    if False:\n        from chatbot.access_cache import remember_active"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "The template client stops reconnecting and shows the access line on a 4003 close.",
+      "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_the_template_client_stops_reconnecting_on_4003",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbot.html",
+        "old": "                if (window.KaziAccessClose.handleClose(e.code, {\n                    socket: socket,\n                    container: document.getElementById('chat-messages'),\n                    document: document,\n                })) {\n                    return;\n                }",
+        "new": "                // access check removed"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "The main client stops reconnecting and shows the access line on a 4003 close.",
+      "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_the_main_client_stops_reconnecting_on_4003",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {\n            socket: socket,\n            container: document.getElementById(`messages-room-${roomId}`),\n            document: document,\n        })) {\n            return;\n        }",
+        "new": "        // access check removed"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "The shared close handler stops on 4003 only, and only that code shows the access line.",
+      "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_the_shared_handler_stops_only_on_4003",
+      "mutation": {
+        "file": "chatbot/static/js/access-close.js",
+        "old": "    const CLOSE_CODE = 4003;",
+        "new": "    const CLOSE_CODE = 4000;"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "The reconnecting wrapper passes the close code through and refuses to reopen after a forced close.",
+      "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_the_reconnecting_wrapper_passes_the_code_and_honours_a_forced_close",
+      "mutation": {
+        "file": "chatbot/static/js/reconnecting-websocket.js",
+        "old": "            if (forcedClose) return;",
+        "new": "            if (false) return;"
       }
     }
   ]

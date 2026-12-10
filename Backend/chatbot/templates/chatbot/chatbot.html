@@ -364,6 +364,7 @@
 
     <!-- Bootstrap Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{% static 'js/access-close.js' %}"></script>
 
     <script>
         // --- Configuration ---
@@ -392,6 +393,13 @@
             };
 
             socket.onclose = function (e) {
+                if (window.KaziAccessClose.handleClose(e.code, {
+                    socket: socket,
+                    container: document.getElementById('chat-messages'),
+                    document: document,
+                })) {
+                    return;
+                }
                 console.error("Chat socket closed unexpectedly. Reconnecting...");
                 setTimeout(connectWebSocket, 3000);
             };

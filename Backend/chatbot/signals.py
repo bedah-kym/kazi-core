@@ -1,10 +1,41 @@
 # Signal handlers for the chatbot app are registered here.
 # chatbot/apps.py imports this module on startup so any @receiver definitions
 # land in one obvious place.
+import logging
+
+from django.db import transaction
 from django.db.models.signals import m2m_changed, post_delete
 from django.dispatch import receiver
 
 from chatbot.models import Chatroom, Member
+
+logger = logging.getLogger(__name__)
+
+
+def _after_commit(room_id, event):
+    """Deliver a room membership event once the change commits.
+
+    A rolled-back removal sends nothing. A failed send (channel layer down) is
+    swallowed: the removal still stands and the presence beat is the backstop.
+    """
+    def _send():
+        try:
+            from channels.layers import get_channel_layer
+
+            from chatbot.stream_protocol import send_group_sync
+
+            layer = get_channel_layer()
+            if layer is None:
+                return
+            send_group_sync(
+                layer, f"chat_{room_id}", event,
+                kind=event.get("type", ""), room_id=room_id,
+            )
+        except Exception:
+            # The removal stands and the presence beat is the backstop.
+            logger.warning("Room membership event not sent", exc_info=True)
+
+    transaction.on_commit(_send)
 
 
 @receiver(m2m_changed, sender=Chatroom.participants.through)
@@ -14,6 +45,7 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
         from orchestration.security_policy import bump_room_access_epoch
 
         bump_room_access_epoch()
+        _after_commit(instance.id, {"type": "membership_recheck"})
         return
     if action not in ("post_add", "post_remove"):
         return
@@ -22,6 +54,10 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
 
     user_ids = list(Member.objects.filter(id__in=pk_set or set()).values_list("User_id", flat=True))
     invalidate_room_access_cache(user_ids, [instance.id])
+    if action == "post_remove" and user_ids:
+        _after_commit(instance.id, {
+            "type": "membership_revoked", "user_ids": user_ids,
+        })
 
 
 @receiver(post_delete, sender=Member)
@@ -38,3 +74,5 @@ def _bump_room_access_epoch_on_room_delete(sender, instance, **kwargs):
     from orchestration.security_policy import bump_room_access_epoch
 
     bump_room_access_epoch()
+    # The room cannot name its remaining members; every socket re-checks.
+    _after_commit(instance.id, {"type": "membership_recheck"})

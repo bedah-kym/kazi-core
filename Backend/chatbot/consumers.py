@@ -406,15 +406,28 @@ class ChatConsumer(AsyncWebsocketConsumer):
             random.uniform(0, presence.beat_interval_seconds())  # nosec B311 — deploy jitter, not a security decision
         )
         while True:
+            keep_going = True
             try:
-                await self._presence_tick(room_id, user_id, connection_id)
+                keep_going = await self._presence_tick(room_id, user_id, connection_id)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 logger.warning("Presence tick skipped: %s", exc)
+            if keep_going is False:
+                return
             await asyncio.sleep(presence.beat_interval_seconds())
 
     async def _presence_tick(self, room_id, user_id, connection_id):
+        # Membership is re-checked before anything else: a removed member must
+        # not keep receiving, and a check that errors denies. This sits outside
+        # the presence-store catch-all below on purpose.
+        if not await self._membership_allows(room_id, user_id):
+            await self._close_removed(from_beat=True)
+            return False
+        # Re-add every beat: it heals a join that failed at connect and refreshes
+        # the group expiry, so a long-lived socket keeps receiving.
+        await self._rejoin_room_groups()
+
         # A store hiccup must not close the socket; the loop keeps going.
         try:
             online_ids = await presence.beat(room_id, user_id, connection_id)
@@ -437,6 +450,70 @@ class ChatConsumer(AsyncWebsocketConsumer):
             raise
         except Exception as exc:
             logger.warning("Presence tick skipped: %s", exc)
+        return True
+
+    async def _rejoin_room_groups(self) -> None:
+        """Heal a degraded join and refresh both groups' expiry (G17)."""
+        try:
+            await asyncio.wait_for(
+                self.channel_layer.group_add(self.room_group_name, self.channel_name),
+                timeout=2.0,
+            )
+        except Exception as exc:
+            # Degraded, not fatal: retried next beat.
+            logger.warning("Room group re-join failed for %s (%s)", self.channel_name, exc)
+        if getattr(self, "stream_protocol", 1) == 2:
+            await self._join_v2_group()
+
+    async def _membership_allows(self, room_id=None, user_id=None) -> bool:
+        """Whether this socket's user still belongs to the room; an error denies."""
+        room_id = getattr(self, "room_name", None) if room_id is None else room_id
+        user_id = self.scope["user"].id if user_id is None else user_id
+        from orchestration.security_policy import user_has_room_access
+
+        try:
+            return bool(await user_has_room_access(user_id, room_id))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning(
+                "Room membership check failed; closing the socket", exc_info=True,
+            )
+            return False
+
+    async def _leave_room_groups(self) -> None:
+        try:
+            await asyncio.wait_for(
+                self.channel_layer.group_discard(
+                    self.room_group_name, self.channel_name,
+                ),
+                timeout=2.0,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Room group discard failed for %s (%s)", self.channel_name, exc,
+            )
+        await self._leave_v2_group()
+
+    async def _close_removed(self, *, from_beat: bool = False) -> None:
+        """Leave both room groups and close 4003; the beat task stops itself."""
+        if getattr(self, "_membership_closed", False):
+            return
+        self._membership_closed = True
+        if not from_beat:
+            await self._stop_presence()
+        await self._leave_room_groups()
+        await self.close(code=4003)
+
+    async def membership_revoked(self, event):
+        """A named removal closes only those users' sockets in this room."""
+        if self.scope["user"].id in (event.get("user_ids") or []):
+            await self._close_removed()
+
+    async def membership_recheck(self, event):
+        """An unnamed removal makes every socket in the room re-check at once."""
+        if not await self._membership_allows():
+            await self._close_removed()
 
     async def _stop_presence(self):
         task = getattr(self, "_presence_task", None)

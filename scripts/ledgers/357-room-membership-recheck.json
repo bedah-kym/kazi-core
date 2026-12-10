@@ -1,0 +1,100 @@
+{
+  "pr": 357,
+  "branch": "feat/room-membership-recheck",
+  "suites": [
+    "chatbot.test_room_membership",
+    "chatbot.test_presence",
+    "chatbot.test_turn_db_hops",
+    "orchestration.test_directive_cost"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Every presence beat re-checks room membership first, and a miss closes the socket with 4003.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_membership_lost_without_a_kick_is_closed_by_the_next_beat",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if not await self._membership_allows(room_id, user_id):",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A membership-check error during a beat denies and closes the socket with 4003.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_membership_check_error_during_a_beat_closes_the_socket",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            logger.warning(\n                \"Room membership check failed; closing the socket\", exc_info=True,\n            )\n            return False",
+        "new": "            logger.warning(\n                \"Room membership check failed; closing the socket\", exc_info=True,\n            )\n            return True"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Removing members from a room's participants kicks each removed user's open sockets with 4003 at once.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_removed_member_is_kicked_at_once_and_others_keep_frames",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    if action == \"post_remove\" and user_ids:\n        _after_commit(instance.id, {\n            \"type\": \"membership_revoked\", \"user_ids\": user_ids,\n        })",
+        "new": "    if action == \"post_remove\" and user_ids:\n        pass"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A membership kick is sent only after the removal commits, so a rolled-back removal closes nothing.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_removal_inside_a_rolled_back_transaction_closes_nothing",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    transaction.on_commit(_send)",
+        "new": "    _send()"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "A post_clear removal makes every socket in the room re-check at once; remaining members stay connected.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_post_clear_rechecks_every_socket_and_keeps_the_readded_member",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "        bump_room_access_epoch()\n        _after_commit(instance.id, {\"type\": \"membership_recheck\"})\n        return",
+        "new": "        bump_room_access_epoch()\n        return"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "Every beat re-adds the socket to its room group, healing a join that failed at connect.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_failed_room_group_join_is_healed_by_one_beat",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            await asyncio.wait_for(\n                self.channel_layer.group_add(self.room_group_name, self.channel_name),\n                timeout=2.0,\n            )",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "Every beat re-adds a v2 socket to the v2 group too, healing a join that failed at connect.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_failed_v2_group_join_is_healed_by_one_beat",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            await self._join_v2_group()",
+        "new": "        if False:\n            await self._join_v2_group()"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "Deleting a room makes every socket still attached to it re-check at once and close with 4003.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_deleting_the_room_rechecks_and_closes_its_sockets",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    bump_room_access_epoch()\n    # The room cannot name its remaining members; every socket re-checks.\n    _after_commit(instance.id, {\"type\": \"membership_recheck\"})",
+        "new": "    bump_room_access_epoch()\n    # The room cannot name its remaining members; every socket re-checks.\n    pass"
+      }
+    }
+  ]
+}

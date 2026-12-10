@@ -311,7 +311,7 @@ class RoomMembershipTests(StreamV2TestCase):
                     comm = await self._open(v2=v2, user=self.user, room=team)
                     with patch(
                         "chatbot.signals._send_event",
-                        create=True, return_value=None,
+                        create=True, side_effect=RuntimeError("send down"),
                     ):
                         await sync_to_async(self._set_active)(False)
                     return await self._wait_for_close(comm, timeout=8)

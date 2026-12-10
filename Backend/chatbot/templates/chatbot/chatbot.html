@@ -393,7 +393,7 @@
             };
 
             socket.onclose = function (e) {
-                if (window.KaziAccessClose.handleClose(e.code, {
+                if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {
                     socket: socket,
                     container: document.getElementById('chat-messages'),
                     document: document,

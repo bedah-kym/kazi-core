@@ -23,7 +23,11 @@ def _bump_room_access_epoch_now_and_after_commit():
     """
     from orchestration.security_policy import bump_room_access_epoch
 
-    bump_room_access_epoch()
+    try:
+        bump_room_access_epoch()
+    except Exception:
+        # A cache error must not abort the kick queued next.
+        logger.warning("Immediate room-access bump failed", exc_info=True)
     transaction.on_commit(bump_room_access_epoch, robust=True)
 
 
@@ -128,7 +132,10 @@ def _remember_or_kick_on_user_save(sender, instance, created, **kwargs):
     def _deactivated():
         from chatbot.access_cache import remember_inactive
 
-        remember_inactive(user_id)
+        try:
+            remember_inactive(user_id)
+        except Exception:
+            logger.warning("Inactive flag write failed", exc_info=True)
         try:
             room_ids = list(
                 Chatroom.objects.filter(

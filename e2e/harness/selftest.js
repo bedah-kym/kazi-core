@@ -5,12 +5,18 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
 const { parseArgs } = require('./run');
-const accessClose = require('../../Backend/chatbot/static/js/access-close.js');
+let accessClose = null;
+try {
+    accessClose = require('../../Backend/chatbot/static/js/access-close.js');
+} catch (err) {
+    accessClose = null;
+}
 
 const results = [];
 async function check(name, fn) {
@@ -148,6 +154,7 @@ async function main() {
     }
 
     await check('4003 stops the socket and shows exactly one plain access line', () => {
+        if (!accessClose) throw new Error('access-close.js is missing');
         const dom = fakeCloseDom();
         const closed = [];
         const socket = { close() { closed.push(1); } };
@@ -163,6 +170,7 @@ async function main() {
     });
 
     await check('a 1006 close still reconnects: no close call, no access line', () => {
+        if (!accessClose) throw new Error('access-close.js is missing');
         const dom = fakeCloseDom();
         const closed = [];
         const socket = { close() { closed.push(1); } };
@@ -176,13 +184,17 @@ async function main() {
     await check('both clients route their close through the shared handler', () => {
         const root = path.resolve(__dirname, '..', '..');
         const template = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbot.html'), 'utf8');
+        const chatbase = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbase.html'), 'utf8');
         const main = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js/main.js'), 'utf8');
         for (const source of [template, main]) {
             assert.match(source, /window\.KaziAccessClose\.handleClose\(e\.code/);
         }
-        assert.match(template, /if \(window\.KaziAccessClose\.handleClose/);
+        assert.match(template, /if \(window\.KaziAccessClose && window\.KaziAccessClose\.handleClose/);
         assert.match(main, /if \(window\.KaziAccessClose && window\.KaziAccessClose\.handleClose/);
         assert.match(template, /setTimeout\(connectWebSocket, 3000\)/);
+        assert.match(chatbase, /js\/access-close\.js/);
+        assert.match(chatbase, /js\/reconnecting-websocket\.js/);
+        assert.doesNotMatch(chatbase, /reconnecting-websocket\.min\.js/);
     });
 
     await check('the reconnecting wrapper passes the code and refuses a forced reconnect', () => {
@@ -191,6 +203,58 @@ async function main() {
         assert.match(source, /closed\.code = event\.code;/);
         assert.match(source, /closeEvent\.code = event\.code;/);
         assert.match(source, /if \(forcedClose\) return;/);
+
+        const sockets = [];
+        function FakeWebSocket(url) {
+            this.url = url;
+            this.close = () => {};
+            sockets.push(this);
+        }
+        FakeWebSocket.CONNECTING = 0;
+        FakeWebSocket.OPEN = 1;
+        FakeWebSocket.CLOSING = 2;
+        FakeWebSocket.CLOSED = 3;
+        const listeners = {};
+        const target = {
+            addEventListener(name, fn) { listeners[name] = fn; },
+            dispatchEvent(event) { if (listeners[event.type]) listeners[event.type](event); },
+        };
+        const documentStub = {
+            createElement: () => target,
+            createEvent: () => ({
+                initCustomEvent(type, bubbles, cancelable, detail) {
+                    this.type = type;
+                    this.detail = detail;
+                },
+            }),
+        };
+        const windowStub = { WebSocket: FakeWebSocket };
+        const sandbox = {
+            window: windowStub, document: documentStub, WebSocket: FakeWebSocket,
+            setTimeout, clearTimeout, console,
+        };
+        windowStub.document = documentStub;
+        vm.createContext(sandbox);
+        vm.runInContext(source, sandbox);
+        const Wrapper = sandbox.ReconnectingWebSocket;
+        assert.ok(Wrapper);
+
+        const stopped = new Wrapper('ws://stopped', null, { automaticOpen: false });
+        stopped.open(false);
+        let code = null;
+        stopped.onclose = (event) => { code = event.code; stopped.close(); };
+        sockets[0].onclose({ code: 4003, reason: 'gone', wasClean: false });
+        assert.strictEqual(code, 4003);
+        const afterStop = sockets.length;
+        stopped.open(true);
+        assert.strictEqual(sockets.length, afterStop, 'a forced close must not reopen');
+
+        const retried = new Wrapper('ws://retried', null, { automaticOpen: false });
+        retried.open(false);
+        sockets[sockets.length - 1].onclose({ code: 1006, reason: '', wasClean: false });
+        const afterDrop = sockets.length;
+        retried.open(true);
+        assert.strictEqual(sockets.length, afterDrop + 1, 'a 1006 close must reopen');
     });
 
     let failed = 0;

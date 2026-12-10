@@ -492,25 +492,25 @@ class ChatConsumer(AsyncWebsocketConsumer):
             remember_inactive,
         )
 
-        cached = read_active(user_id)
-        if cached is not None:
-            return cached
-
-        def _check():
-            return User.objects.filter(id=user_id, is_active=True).exists()
-
         try:
+            cached = read_active(user_id)
+            if cached is not None:
+                return cached
+
+            def _check():
+                return User.objects.filter(id=user_id, is_active=True).exists()
+
             active = await sync_to_async(_check)()
+            if active:
+                remember_active(user_id)
+            else:
+                remember_inactive(user_id)
+            return bool(active)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.warning("User active check failed; closing the socket", exc_info=True)
             return False
-        if active:
-            remember_active(user_id)
-        else:
-            remember_inactive(user_id)
-        return bool(active)
 
     async def _leave_room_groups(self) -> None:
         try:

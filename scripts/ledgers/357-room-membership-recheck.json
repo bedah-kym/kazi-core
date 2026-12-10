@@ -106,8 +106,8 @@
       "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cache_entry_cached_before_commit_cannot_survive_the_removal",
       "mutation": {
         "file": "chatbot/signals.py",
-        "old": "    bump_room_access_epoch()\n    transaction.on_commit(bump_room_access_epoch, robust=True)",
-        "new": "    bump_room_access_epoch()"
+        "old": "    transaction.on_commit(bump_room_access_epoch, robust=True)",
+        "new": "    pass"
       }
     },
     {
@@ -194,7 +194,7 @@
       "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_the_template_client_stops_reconnecting_on_4003",
       "mutation": {
         "file": "chatbot/templates/chatbot/chatbot.html",
-        "old": "                if (window.KaziAccessClose.handleClose(e.code, {\n                    socket: socket,\n                    container: document.getElementById('chat-messages'),\n                    document: document,\n                })) {\n                    return;\n                }",
+        "old": "                if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {\n                    socket: socket,\n                    container: document.getElementById('chat-messages'),\n                    document: document,\n                })) {\n                    return;\n                }",
         "new": "                // access check removed"
       }
     },
@@ -229,6 +229,39 @@
         "file": "chatbot/static/js/reconnecting-websocket.js",
         "old": "            if (forcedClose) return;",
         "new": "            if (false) return;"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "The live room page loads the shared close handler and the patched reconnect wrapper, not the unpatched minified build.",
+      "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_the_live_page_loads_the_handler_and_our_wrapper",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'js/access-close.js'%}\"></script>",
+        "new": "    <!-- access-close removed -->"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "A failed deactivation send never fails the save, and the beat still closes the socket.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_an_inactive_user_whose_kick_was_lost_is_closed_by_the_next_beat",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    transaction.on_commit(_deactivated, robust=True)",
+        "new": "    transaction.on_commit(_deactivated)"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r2",
+      "rule": "Every close code other than 4003 keeps reconnecting and shows no access line.",
+      "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_a_1006_close_still_reconnects",
+      "mutation": {
+        "file": "chatbot/static/js/access-close.js",
+        "old": "        if (code !== CLOSE_CODE) return false;",
+        "new": "        if (code === CLOSE_CODE) return false;"
       }
     }
   ]

@@ -247,6 +247,54 @@ class RoomMembershipTests(StreamV2TestCase):
         )
 
     @override_settings(PRESENCE_BEAT_SECONDS=3600)
+    def test_a_cache_entry_cached_before_a_participant_removal_cannot_survive_commit(self):
+        from asgiref.sync import async_to_sync
+
+        from django.core.cache import cache
+
+        from orchestration.security_policy import (
+            _room_access_cache_key,
+            user_has_room_access,
+        )
+
+        team = self._team_room()
+        with transaction.atomic():
+            team.participants.remove(self.member)
+            # A concurrent beat read the pre-remove rows and cached "allowed"
+            # after the in-transaction bump.
+            cache.set(
+                _room_access_cache_key(self.user.id, team.id), 1, 300,
+            )
+        self.assertFalse(
+            async_to_sync(user_has_room_access)(self.user.id, team.id),
+        )
+
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
+    def test_a_cache_error_on_commit_does_not_lose_the_kick(self):
+        from orchestration import security_policy
+
+        real = security_policy.bump_room_access_epoch
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("cache down")
+            return real()
+
+        async def scenario():
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=False, user=self.user, room=team)
+            with patch(
+                "orchestration.security_policy.bump_room_access_epoch",
+                new=flaky,
+            ):
+                await sync_to_async(self._remove)(team, self.member)
+            return await self._wait_for_close(comm)
+
+        self.assertEqual(self._run(scenario()), 4003)
+
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_deleting_the_room_rechecks_and_closes_its_sockets(self):
         for v2 in (False, True):
             with self.subTest(v2=v2):

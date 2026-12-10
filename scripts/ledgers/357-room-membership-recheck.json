@@ -39,8 +39,8 @@
       "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_removed_member_is_kicked_at_once_and_others_keep_frames",
       "mutation": {
         "file": "chatbot/signals.py",
-        "old": "    if action == \"post_remove\" and user_ids:\n        _after_commit(instance.id, {\n            \"type\": \"membership_revoked\", \"user_ids\": user_ids,\n        })",
-        "new": "    if action == \"post_remove\" and user_ids:\n        pass"
+        "old": "        if user_ids:\n            _after_commit(instance.id, {\n                \"type\": \"membership_revoked\", \"user_ids\": user_ids,\n            })",
+        "new": "        if user_ids:\n            pass"
       }
     },
     {
@@ -105,7 +105,7 @@
       "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cache_entry_cached_before_commit_cannot_survive_the_removal",
       "mutation": {
         "file": "chatbot/signals.py",
-        "old": "    bump_room_access_epoch()\n    transaction.on_commit(bump_room_access_epoch)",
+        "old": "    bump_room_access_epoch()\n    transaction.on_commit(bump_room_access_epoch, robust=True)",
         "new": "    bump_room_access_epoch()"
       }
     },
@@ -118,6 +118,28 @@
         "file": "chatbot/consumers.py",
         "old": "            return bool(await user_has_room_access(user_id, room_id))",
         "new": "            from django.core.cache import cache as _cache\n            from orchestration.security_policy import _room_access_cache_key\n\n            _cache.delete(_room_access_cache_key(user_id, room_id))\n            return bool(await user_has_room_access(user_id, room_id))"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r2",
+      "rule": "A participants removal bumps the access epoch now and at commit, so an answer cached from pre-commit rows cannot survive commit.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cache_entry_cached_before_a_participant_removal_cannot_survive_commit",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "        # A stable cache key can be repopulated by a beat after a commit-time\n        # delete; the epoch bump makes every answer read pre-commit unreachable.\n        _bump_room_access_epoch_now_and_after_commit()",
+        "new": "        # A stable cache key can be repopulated by a beat after a commit-time\n        # delete; the epoch bump makes every answer read pre-commit unreachable.\n        pass"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r2",
+      "rule": "A cache error in the commit-time epoch bump is swallowed, so the queued membership kick still reaches the sockets.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cache_error_on_commit_does_not_lose_the_kick",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    transaction.on_commit(bump_room_access_epoch, robust=True)",
+        "new": "    transaction.on_commit(bump_room_access_epoch)"
       }
     }
   ]

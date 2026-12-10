@@ -22,7 +22,7 @@ def _bump_room_access_epoch_now_and_after_commit():
     from orchestration.security_policy import bump_room_access_epoch
 
     bump_room_access_epoch()
-    transaction.on_commit(bump_room_access_epoch)
+    transaction.on_commit(bump_room_access_epoch, robust=True)
 
 
 def _after_commit(room_id, event):
@@ -64,14 +64,20 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
     from orchestration.security_policy import invalidate_room_access_cache
 
     user_ids = list(Member.objects.filter(id__in=pk_set or set()).values_list("User_id", flat=True))
+    if action == "post_remove":
+        # A stable cache key can be repopulated by a beat after a commit-time
+        # delete; the epoch bump makes every answer read pre-commit unreachable.
+        _bump_room_access_epoch_now_and_after_commit()
+        if user_ids:
+            _after_commit(instance.id, {
+                "type": "membership_revoked", "user_ids": user_ids,
+            })
+        return
     invalidate_room_access_cache(user_ids, [instance.id])
     transaction.on_commit(
         lambda: invalidate_room_access_cache(user_ids, [instance.id]),
+        robust=True,
     )
-    if action == "post_remove" and user_ids:
-        _after_commit(instance.id, {
-            "type": "membership_revoked", "user_ids": user_ids,
-        })
 
 
 @receiver(post_delete, sender=Member)

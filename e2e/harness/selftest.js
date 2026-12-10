@@ -179,8 +179,9 @@ async function main() {
         const main = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js/main.js'), 'utf8');
         for (const source of [template, main]) {
             assert.match(source, /window\.KaziAccessClose\.handleClose\(e\.code/);
-            assert.match(source, /if \(window\.KaziAccessClose\.handleClose/);
         }
+        assert.match(template, /if \(window\.KaziAccessClose\.handleClose/);
+        assert.match(main, /if \(window\.KaziAccessClose && window\.KaziAccessClose\.handleClose/);
         assert.match(template, /setTimeout\(connectWebSocket, 3000\)/);
     });
 

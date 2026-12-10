@@ -12,6 +12,19 @@ from chatbot.models import Chatroom, Member
 logger = logging.getLogger(__name__)
 
 
+def _bump_room_access_epoch_now_and_after_commit():
+    """Bump now (in-transaction readers) and again at commit.
+
+    A beat that read rows mid-transaction can cache its answer under the epoch
+    the first bump created; the post-commit bump makes that entry unreachable
+    once the removal is visible.
+    """
+    from orchestration.security_policy import bump_room_access_epoch
+
+    bump_room_access_epoch()
+    transaction.on_commit(bump_room_access_epoch)
+
+
 def _after_commit(room_id, event):
     """Deliver a room membership event once the change commits.
 
@@ -42,9 +55,7 @@ def _after_commit(room_id, event):
 def _invalidate_room_access_on_membership_change(sender, instance, action, pk_set, **kwargs):
     if action == "post_clear":
         # Rows are already gone; we cannot enumerate the affected users.
-        from orchestration.security_policy import bump_room_access_epoch
-
-        bump_room_access_epoch()
+        _bump_room_access_epoch_now_and_after_commit()
         _after_commit(instance.id, {"type": "membership_recheck"})
         return
     if action not in ("post_add", "post_remove"):
@@ -54,6 +65,9 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
 
     user_ids = list(Member.objects.filter(id__in=pk_set or set()).values_list("User_id", flat=True))
     invalidate_room_access_cache(user_ids, [instance.id])
+    transaction.on_commit(
+        lambda: invalidate_room_access_cache(user_ids, [instance.id]),
+    )
     if action == "post_remove" and user_ids:
         _after_commit(instance.id, {
             "type": "membership_revoked", "user_ids": user_ids,
@@ -64,15 +78,11 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
 def _bump_room_access_epoch_on_member_delete(sender, instance, **kwargs):
     # Cascading deletes bypass m2m_changed, so a removed member's room rows can
     # disappear without a precise invalidation signal — nuke the epoch instead.
-    from orchestration.security_policy import bump_room_access_epoch
-
-    bump_room_access_epoch()
+    _bump_room_access_epoch_now_and_after_commit()
 
 
 @receiver(post_delete, sender=Chatroom)
 def _bump_room_access_epoch_on_room_delete(sender, instance, **kwargs):
-    from orchestration.security_policy import bump_room_access_epoch
-
-    bump_room_access_epoch()
+    _bump_room_access_epoch_now_and_after_commit()
     # The room cannot name its remaining members; every socket re-checks.
     _after_commit(instance.id, {"type": "membership_recheck"})

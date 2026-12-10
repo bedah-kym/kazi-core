@@ -124,8 +124,9 @@ class RoomMembershipTests(StreamV2TestCase):
             raise RuntimeError("roll back")
 
     def _clear_then_readd(self, room, member):
-        room.participants.clear()
-        room.participants.add(member)
+        with transaction.atomic():
+            room.participants.clear()
+            room.participants.add(member)
 
     def _team_room(self):
         from chatbot.kazi_messages import get_kazi_member
@@ -144,21 +145,26 @@ class RoomMembershipTests(StreamV2TestCase):
                     team = await sync_to_async(self._team_room)()
                     removed = await self._open(v2=v2, user=self.user, room=team)
                     stays = await self._open(v2=v2, user=self.other, room=team)
+                    layer = get_channel_layer()
+                    group = f"chat_{team.id}"
+                    before = set(layer.groups.get(group, set()))
                     await sync_to_async(self._remove)(team, self.member)
                     code = await self._wait_for_close(removed)
                     seen = await self._room_frame(team, stays)
-                    return code, seen, removed._seen
+                    after = set(layer.groups.get(group, set()))
+                    return code, seen, before, after
 
-                code, stays_seen, removed_seen = self._run(scenario())
+                code, stays_seen, before, after = self._run(scenario())
                 self.assertEqual(code, 4003)
                 self.assertTrue(
                     any(f.get("from") == MARKER for f in stays_seen.frames),
                     stays_seen.frames,
                 )
-                self.assertFalse(
-                    any(f.get("from") == MARKER for f in removed_seen.frames),
-                    removed_seen.frames,
-                )
+                # Exactly the kicked socket left the room group, so a later
+                # room frame cannot reach it while the other member still can.
+                self.assertEqual(len(before), 2)
+                self.assertEqual(len(after), 1)
+                self.assertTrue(after.issubset(before))
 
     @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_a_removal_inside_a_rolled_back_transaction_closes_nothing(self):
@@ -216,6 +222,29 @@ class RoomMembershipTests(StreamV2TestCase):
                     any(f.get("from") == MARKER for f in seen.frames),
                     seen.frames,
                 )
+
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
+    def test_a_cache_entry_cached_before_commit_cannot_survive_the_removal(self):
+        from asgiref.sync import async_to_sync
+
+        from django.core.cache import cache
+
+        from orchestration.security_policy import (
+            _room_access_cache_key,
+            user_has_room_access,
+        )
+
+        team = self._team_room()
+        with transaction.atomic():
+            team.participants.clear()
+            # A concurrent beat read the pre-clear rows and cached "allowed"
+            # under the epoch the in-transaction bump had already created.
+            cache.set(
+                _room_access_cache_key(self.user.id, team.id), 1, 300,
+            )
+        self.assertFalse(
+            async_to_sync(user_has_room_access)(self.user.id, team.id),
+        )
 
     @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_deleting_the_room_rechecks_and_closes_its_sockets(self):

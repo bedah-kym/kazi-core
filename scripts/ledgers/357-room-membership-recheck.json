@@ -4,6 +4,8 @@
   "suites": [
     "chatbot.test_room_membership",
     "chatbot.test_presence",
+    "chatbot.test_stream_v2_typed_frames",
+    "chatbot.test_stream_v2_approval_resolved_r4",
     "chatbot.test_turn_db_hops",
     "orchestration.test_directive_cost"
   ],
@@ -59,8 +61,8 @@
       "test": "chatbot.test_room_membership.RoomMembershipTests.test_post_clear_rechecks_every_socket_and_keeps_the_readded_member",
       "mutation": {
         "file": "chatbot/signals.py",
-        "old": "        bump_room_access_epoch()\n        _after_commit(instance.id, {\"type\": \"membership_recheck\"})\n        return",
-        "new": "        bump_room_access_epoch()\n        return"
+        "old": "        _bump_room_access_epoch_now_and_after_commit()\n        _after_commit(instance.id, {\"type\": \"membership_recheck\"})\n        return",
+        "new": "        _bump_room_access_epoch_now_and_after_commit()\n        return"
       }
     },
     {
@@ -92,8 +94,30 @@
       "test": "chatbot.test_room_membership.RoomMembershipTests.test_deleting_the_room_rechecks_and_closes_its_sockets",
       "mutation": {
         "file": "chatbot/signals.py",
-        "old": "    bump_room_access_epoch()\n    # The room cannot name its remaining members; every socket re-checks.\n    _after_commit(instance.id, {\"type\": \"membership_recheck\"})",
-        "new": "    bump_room_access_epoch()\n    # The room cannot name its remaining members; every socket re-checks.\n    pass"
+        "old": "    _bump_room_access_epoch_now_and_after_commit()\n    # The room cannot name its remaining members; every socket re-checks.\n    _after_commit(instance.id, {\"type\": \"membership_recheck\"})",
+        "new": "    _bump_room_access_epoch_now_and_after_commit()\n    # The room cannot name its remaining members; every socket re-checks.\n    pass"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "An access answer cached from pre-commit rows cannot survive a membership removal: the cache is invalidated again at commit.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cache_entry_cached_before_commit_cannot_survive_the_removal",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    bump_room_access_epoch()\n    transaction.on_commit(bump_room_access_epoch)",
+        "new": "    bump_room_access_epoch()"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A steady-state presence beat with a warm membership cache adds no DB query.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_steady_state_beat_with_a_warm_cache_runs_no_query",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            return bool(await user_has_room_access(user_id, room_id))",
+        "new": "            from django.core.cache import cache as _cache\n            from orchestration.security_policy import _room_access_cache_key\n\n            _cache.delete(_room_access_cache_key(user_id, room_id))\n            return bool(await user_has_room_access(user_id, room_id))"
       }
     }
   ]

@@ -937,6 +937,8 @@ class TypedFrameTests(StreamV2TestCase):
             reply = self._run(scenario())
         return counted["n"], reply
 
+    # Pin the beat out: its cold membership check would land in the count window.
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_t10_a_v2_reload_costs_the_same_queries_as_v1(self):
         v1_count, _v1_reply = self._fetch_query_count(v2=False)
         Message.objects.all().delete()

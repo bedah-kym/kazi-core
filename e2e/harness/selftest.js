@@ -217,6 +217,7 @@ async function main() {
         const listeners = {};
         const target = {
             addEventListener(name, fn) { listeners[name] = fn; },
+            removeEventListener(name) { delete listeners[name]; },
             dispatchEvent(event) { if (listeners[event.type]) listeners[event.type](event); },
         };
         const documentStub = {

@@ -254,6 +254,9 @@ def sweep_stuck_approvals(limit: int = None) -> Dict[str, int]:
     from orchestration import turns as turns_mod
 
     expired_turns = 0
+    # Sends are deferred until every pass has moved its rows: a stalled
+    # channel layer must not hold the approval-row or execution passes.
+    terminals = []
     paused = list(
         turns_mod.Turn.objects.filter(
             state='paused', pause_expires_at__lte=now,
@@ -284,10 +287,7 @@ def sweep_stuck_approvals(limit: int = None) -> Dict[str, int]:
                     "decision": "expired",
                     "by": None,
                 }]
-            turns_mod.emit_terminal(
-                turn_id, room_id, "turn.expired", before=before,
-                reason="pause_expired",
-            )
+            terminals.append((turn_id, room_id, before))
 
     # An expired pause keeps its body only long enough for a late reply; a
     # superseded one is never executable. Clear both after the reply window.
@@ -304,47 +304,54 @@ def sweep_stuck_approvals(limit: int = None) -> Dict[str, int]:
             | models.Q(expires_at__isnull=True, created_at__lt=age_cutoff)
         ).order_by('expires_at', 'created_at').values_list('id', flat=True)[:batch_limit]
     )
-    if not stuck_ids:
-        return {"swept": 0, "failed_executions": 0, "expired_turns": expired_turns}
-
-    swept = WorkflowApprovalRecord.objects.filter(
-        id__in=stuck_ids,
-        status='pending',
-    ).update(
-        status='timed_out',
-        reviewed_at=now,
-        review_comment='Swept: approval expired with no reviewer.',
-    )
-
-    execution_ids = list(
-        WorkflowApprovalRecord.objects.filter(
-            id__in=stuck_ids,
-            kind='workflow',
-            execution_id__isnull=False,
-        ).values_list('execution_id', flat=True)
-    )
-
+    swept = 0
     failed_executions = 0
-    if execution_ids:
-        summary, recovery = build_failure_summary(
-            step_id=None,
-            error_message='Approval expired while the run was waiting on a human review.',
-            waiting_on='approval',
-        )
-        failed_executions = WorkflowExecution.objects.filter(
-            id__in=execution_ids,
-            status='waiting',
+    if stuck_ids:
+        swept = WorkflowApprovalRecord.objects.filter(
+            id__in=stuck_ids,
+            status='pending',
         ).update(
-            status='failed',
-            waiting_on='',
-            error_message='Stuck approval swept: pending approval timed out with no reviewer.',
-            failure_summary=summary,
-            recovery_suggestion=recovery,
+            status='timed_out',
+            reviewed_at=now,
+            review_comment='Swept: approval expired with no reviewer.',
         )
-        WorkflowExecution.objects.filter(
-            id__in=execution_ids,
-            pending_approval_id__in=stuck_ids,
-        ).update(pending_approval=None)
+
+        execution_ids = list(
+            WorkflowApprovalRecord.objects.filter(
+                id__in=stuck_ids,
+                kind='workflow',
+                execution_id__isnull=False,
+            ).values_list('execution_id', flat=True)
+        )
+
+        if execution_ids:
+            summary, recovery = build_failure_summary(
+                step_id=None,
+                error_message='Approval expired while the run was waiting on a human review.',
+                waiting_on='approval',
+            )
+            failed_executions = WorkflowExecution.objects.filter(
+                id__in=execution_ids,
+                status='waiting',
+            ).update(
+                status='failed',
+                waiting_on='',
+                error_message='Stuck approval swept: pending approval timed out with no reviewer.',
+                failure_summary=summary,
+                recovery_suggestion=recovery,
+            )
+            WorkflowExecution.objects.filter(
+                id__in=execution_ids,
+                pending_approval_id__in=stuck_ids,
+            ).update(pending_approval=None)
+
+    # Every pass has moved its rows; now each won Turn's frames go out, in the
+    # order the Turns were processed. This also runs on the no-stuck-rows path.
+    for turn_id, room_id, before in terminals:
+        turns_mod.emit_terminal(
+            turn_id, room_id, "turn.expired", before=before,
+            reason="pause_expired",
+        )
 
     return {
         "swept": swept,

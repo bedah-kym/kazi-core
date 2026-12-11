@@ -295,6 +295,7 @@ async def _end_waiting_pause_on_stop(
     from orchestration.stream_seq import emit_terminal
     from orchestration.turns import (
         USER_CANCEL,
+        approval_short_id_for_turn,
         approval_short_id_from_state,
         atransition,
         get_paused_turn,
@@ -317,10 +318,16 @@ async def _end_waiting_pause_on_stop(
         )
         # Read the approval id before the paused->cancelled CAS clears it. The
         # waiting-pause stop is an approval pause only when it has one.
-        approval_id = (
-            approval_short_id_from_state(held_state)
-            if getattr(paused, "pause_kind", None) == "approval" else ""
-        )
+        approval_id = ""
+        if getattr(paused, "pause_kind", None) == "approval":
+            approval_id = approval_short_id_from_state(held_state)
+            if not approval_id:
+                # The deadline passed after the row was captured, so the
+                # loader returned None while the row is still paused and this
+                # CAS can win. Read the captured row.
+                approval_id = await sync_to_async(
+                    approval_short_id_for_turn,
+                )(paused)
         before = []
         if approval_id:
             by = username

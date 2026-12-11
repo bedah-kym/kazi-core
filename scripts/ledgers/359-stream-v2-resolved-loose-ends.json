@@ -1,0 +1,84 @@
+{
+  "pr": 359,
+  "branch": "feat/stream-v2-resolved-loose-ends",
+  "suites": ["chatbot.test_stream_v2_resolved_loose_ends"],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "The stop's paused branch resolves an approval card when the loader lost the deadline and the paused row still wins the cancel CAS.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.StopDeadlineRaceTests.test_the_stop_paused_branch_resolves_on_a_deadline_race",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                    if not paused_approval_id:",
+        "new": "                    if False:"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The stop's waiting branch resolves an approval card when the loader lost the deadline and the waiting row still wins the cancel CAS.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.StopDeadlineRaceTests.test_the_stop_waiting_branch_resolves_on_a_deadline_race",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                        if not waiting_approval_id:",
+        "new": "                        if False:"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The waiting-pause stop resolves an approval card when the loader lost the deadline and the paused row still wins the cancel CAS.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.StopDeadlineRaceTests.test_the_turn_runner_stop_resolves_on_a_deadline_race",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "            if not approval_id:",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "The sweep finishes its paused-Turn, approval-row and execution passes before sending any terminal, in processing order.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.SweepOrderTests.test_the_sends_come_after_the_row_and_execution_passes",
+      "mutation": {
+        "file": "workflows/tasks.py",
+        "old": "            terminals.append((turn_id, room_id, before))",
+        "new": "            turns_mod.emit_terminal(\n                turn_id, room_id, \"turn.expired\", before=before,\n                reason=\"pause_expired\",\n            )"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "The sweep still sends each won Turn's frames on the no-stuck-approval-rows path.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.SweepOrderTests.test_the_early_return_path_still_sends_the_terminals",
+      "mutation": {
+        "file": "workflows/tasks.py",
+        "old": "    swept = 0\n    failed_executions = 0\n    if stuck_ids:",
+        "new": "    swept = 0\n    failed_executions = 0\n    if not stuck_ids:\n        return {\"swept\": swept, \"failed_executions\": failed_executions, \"expired_turns\": expired_turns}\n    if stuck_ids:"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A reset of an approval pause pays exactly one room-key read for the card id.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.ResetReadPinTests.test_a_reset_of_an_approval_pause_pays_one_room_key_read",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "    if room_key is None:\n        state = get_turn_paused_state(turn)",
+        "new": "    if room_key is None:\n        state = get_turn_paused_state(turn)\n        state = get_turn_paused_state(turn)"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A reset of a budget pause pays no room-key read for a card id.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.ResetReadPinTests.test_a_reset_of_a_budget_pause_pays_no_read",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "    if turn is None or getattr(turn, \"pause_kind\", None) != \"approval\":",
+        "new": "    if turn is None:"
+      }
+    }
+  ]
+}

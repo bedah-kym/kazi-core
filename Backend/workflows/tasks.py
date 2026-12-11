@@ -254,97 +254,108 @@ def sweep_stuck_approvals(limit: int = None) -> Dict[str, int]:
     from orchestration import turns as turns_mod
 
     expired_turns = 0
-    paused = list(
+    # Sends are deferred until every pass has moved its rows: a stalled
+    # channel layer must not hold the approval-row or execution passes. The
+    # finally sends them even when a later step raises, the Turn loop included.
+    terminals = []
+    swept = 0
+    failed_executions = 0
+    try:
+        paused = list(
+            turns_mod.Turn.objects.filter(
+                state='paused', pause_expires_at__lte=now,
+            ).values_list(
+                'id', 'version', 'room_id', 'pause_kind', 'paused_state_enc',
+            )[:batch_limit]
+        )
+        for turn_id, version, room_id, pause_kind, state_enc in paused:
+            # Read the approval id before the CAS; an approval exit also clears its
+            # card. A budget or quota pause has none.
+            short_id = ""
+            if pause_kind == 'approval' and state_enc:
+                state = turns_mod.decrypt_paused_state(
+                    room_id, state_enc, turn_id=turn_id,
+                )
+                if isinstance(state, dict):
+                    short_id = str(state.get('approval_short_id') or "")
+            if turns_mod.transition(
+                str(turn_id), version, 'expired',
+                from_state='paused', end_reason='pause_expired',
+            ):
+                expired_turns += 1
+                before = []
+                if short_id:
+                    before = [{
+                        "type": "approval.resolved",
+                        "approval_id": short_id,
+                        "decision": "expired",
+                        "by": None,
+                    }]
+                terminals.append((turn_id, room_id, before))
+
+        # An expired pause keeps its body only long enough for a late reply; a
+        # superseded one is never executable. Clear both after the reply window.
+        reply_window = timedelta(seconds=3600)
         turns_mod.Turn.objects.filter(
-            state='paused', pause_expires_at__lte=now,
-        ).values_list(
-            'id', 'version', 'room_id', 'pause_kind', 'paused_state_enc',
-        )[:batch_limit]
-    )
-    for turn_id, version, room_id, pause_kind, state_enc in paused:
-        # Read the approval id before the CAS; an approval exit also clears its
-        # card. A budget or quota pause has none.
-        short_id = ""
-        if pause_kind == 'approval' and state_enc:
-            state = turns_mod.decrypt_paused_state(
-                room_id, state_enc, turn_id=turn_id,
+            state__in=('expired', 'superseded'),
+            ended_at__lte=now - reply_window,
+            paused_state_enc__isnull=False,
+        ).update(paused_state_enc=None)
+
+        stuck_ids = list(
+            WorkflowApprovalRecord.objects.filter(status='pending').filter(
+                models.Q(expires_at__lte=now)
+                | models.Q(expires_at__isnull=True, created_at__lt=age_cutoff)
+            ).order_by('expires_at', 'created_at').values_list('id', flat=True)[:batch_limit]
+        )
+        if stuck_ids:
+            swept = WorkflowApprovalRecord.objects.filter(
+                id__in=stuck_ids,
+                status='pending',
+            ).update(
+                status='timed_out',
+                reviewed_at=now,
+                review_comment='Swept: approval expired with no reviewer.',
             )
-            if isinstance(state, dict):
-                short_id = str(state.get('approval_short_id') or "")
-        if turns_mod.transition(
-            str(turn_id), version, 'expired',
-            from_state='paused', end_reason='pause_expired',
-        ):
-            expired_turns += 1
-            before = []
-            if short_id:
-                before = [{
-                    "type": "approval.resolved",
-                    "approval_id": short_id,
-                    "decision": "expired",
-                    "by": None,
-                }]
+
+            execution_ids = list(
+                WorkflowApprovalRecord.objects.filter(
+                    id__in=stuck_ids,
+                    kind='workflow',
+                    execution_id__isnull=False,
+                ).values_list('execution_id', flat=True)
+            )
+
+            if execution_ids:
+                summary, recovery = build_failure_summary(
+                    step_id=None,
+                    error_message='Approval expired while the run was waiting on a human review.',
+                    waiting_on='approval',
+                )
+                failed_executions = WorkflowExecution.objects.filter(
+                    id__in=execution_ids,
+                    status='waiting',
+                ).update(
+                    status='failed',
+                    waiting_on='',
+                    error_message='Stuck approval swept: pending approval timed out with no reviewer.',
+                    failure_summary=summary,
+                    recovery_suggestion=recovery,
+                )
+                WorkflowExecution.objects.filter(
+                    id__in=execution_ids,
+                    pending_approval_id__in=stuck_ids,
+                ).update(pending_approval=None)
+    finally:
+        # Every pass has moved its rows; now each won Turn's frames go out, in the
+        # order the Turns were processed. This also runs on the no-stuck-rows path,
+        # and when a pass raised: those Turns are already expired, and no later
+        # sweep finds them again.
+        for turn_id, room_id, before in terminals:
             turns_mod.emit_terminal(
                 turn_id, room_id, "turn.expired", before=before,
                 reason="pause_expired",
             )
-
-    # An expired pause keeps its body only long enough for a late reply; a
-    # superseded one is never executable. Clear both after the reply window.
-    reply_window = timedelta(seconds=3600)
-    turns_mod.Turn.objects.filter(
-        state__in=('expired', 'superseded'),
-        ended_at__lte=now - reply_window,
-        paused_state_enc__isnull=False,
-    ).update(paused_state_enc=None)
-
-    stuck_ids = list(
-        WorkflowApprovalRecord.objects.filter(status='pending').filter(
-            models.Q(expires_at__lte=now)
-            | models.Q(expires_at__isnull=True, created_at__lt=age_cutoff)
-        ).order_by('expires_at', 'created_at').values_list('id', flat=True)[:batch_limit]
-    )
-    if not stuck_ids:
-        return {"swept": 0, "failed_executions": 0, "expired_turns": expired_turns}
-
-    swept = WorkflowApprovalRecord.objects.filter(
-        id__in=stuck_ids,
-        status='pending',
-    ).update(
-        status='timed_out',
-        reviewed_at=now,
-        review_comment='Swept: approval expired with no reviewer.',
-    )
-
-    execution_ids = list(
-        WorkflowApprovalRecord.objects.filter(
-            id__in=stuck_ids,
-            kind='workflow',
-            execution_id__isnull=False,
-        ).values_list('execution_id', flat=True)
-    )
-
-    failed_executions = 0
-    if execution_ids:
-        summary, recovery = build_failure_summary(
-            step_id=None,
-            error_message='Approval expired while the run was waiting on a human review.',
-            waiting_on='approval',
-        )
-        failed_executions = WorkflowExecution.objects.filter(
-            id__in=execution_ids,
-            status='waiting',
-        ).update(
-            status='failed',
-            waiting_on='',
-            error_message='Stuck approval swept: pending approval timed out with no reviewer.',
-            failure_summary=summary,
-            recovery_suggestion=recovery,
-        )
-        WorkflowExecution.objects.filter(
-            id__in=execution_ids,
-            pending_approval_id__in=stuck_ids,
-        ).update(pending_approval=None)
 
     return {
         "swept": swept,

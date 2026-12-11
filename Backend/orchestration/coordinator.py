@@ -1747,10 +1747,18 @@ class OrchestrationCoordinator:
                 held_state = await load_pending_state(
                     room_id, user_id, turn_id=str(paused.pk),
                 )
-                paused_approval_id = (
-                    approval_short_id_from_state(held_state)
-                    if getattr(paused, "pause_kind", None) == "approval" else ""
-                )
+                paused_approval_id = ""
+                if getattr(paused, "pause_kind", None) == "approval":
+                    paused_approval_id = approval_short_id_from_state(
+                        held_state,
+                    )
+                    if not paused_approval_id:
+                        # The deadline passed after this row was captured, so
+                        # the loader returned None while the row is still
+                        # paused and this CAS can win. Read the captured row.
+                        paused_approval_id = await sync_to_async(
+                            approval_short_id_for_turn,
+                        )(paused)
                 moved_pause = await atransition(
                     str(paused.pk), paused.version, "cancelled",
                     from_state="paused", end_reason=USER_CANCEL,
@@ -1823,11 +1831,16 @@ class OrchestrationCoordinator:
                     waiting_state = await load_pending_state(
                         room_id, user_id, turn_id=str(waiting.pk),
                     )
-                    waiting_approval_id = (
-                        approval_short_id_from_state(waiting_state)
-                        if getattr(waiting, "pause_kind", None) == "approval"
-                        else ""
-                    )
+                    waiting_approval_id = ""
+                    if getattr(waiting, "pause_kind", None) == "approval":
+                        waiting_approval_id = approval_short_id_from_state(
+                            waiting_state,
+                        )
+                        if not waiting_approval_id:
+                            # Same deadline race as the paused branch above.
+                            waiting_approval_id = await sync_to_async(
+                                approval_short_id_for_turn,
+                            )(waiting)
                     moved_waiting = await atransition(
                         str(waiting.pk), waiting.version, "cancelled",
                         from_state="paused", end_reason=USER_CANCEL,

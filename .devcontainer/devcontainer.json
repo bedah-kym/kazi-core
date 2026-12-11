@@ -7,7 +7,9 @@
   "features": {
     // Lets `docker compose up` and `bash scripts/demo.sh` run the full stack
     // (Postgres + Redis + web + Celery) inside the codespace.
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    // Lets `gh codespace ssh` (and tools that drive a codespace over SSH) in.
+    "ghcr.io/devcontainers/features/sshd:1": {}
   },
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "containerEnv": {
@@ -18,7 +20,9 @@
   },
   "forwardPorts": [8000],
   "portsAttributes": {
-    "8000": { "label": "Kazi web", "onAutoForward": "notify" }
+    "8000": { "label": "Kazi web", "onAutoForward": "notify" },
+    // sshd listens here; gh codespace ssh reaches it through its own tunnel.
+    "2222": { "onAutoForward": "ignore" }
   },
   "customizations": {
     "vscode": {

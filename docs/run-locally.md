@@ -17,7 +17,8 @@ swap demo connectors for real ones.
 
 On the repo page, **Code → Codespaces → Create codespace on main**. The
 `.devcontainer/` config installs `requirements.lock`, the CI dev tools and
-scikit-learn, adds Docker, and runs `manage.py check`. Skip the clone step
+scikit-learn, adds Docker and an SSH server (so `gh codespace ssh` works),
+and runs `manage.py check`. Skip the clone step
 below and run the rest in the codespace terminal. Put API keys in Codespaces
 secrets (GitHub **Settings → Codespaces → Secrets**), never in the repo.
 

@@ -124,8 +124,8 @@
       "test": "orchestration.test_consent_postdates_prompt.ConsentPostdatesPromptTests.test_a_stale_approval_id_does_not_resume_a_budget_pause",
       "mutation": {
         "file": "orchestration/coordinator.py",
-        "old": "            paused_turn is None\n            or getattr(paused_turn, \"pause_kind\", None) == \"approval\"",
-        "new": "            True"
+        "old": "        if id_reply is not None and not pending_budget and (\n            paused_turn is None\n            or getattr(paused_turn, \"pause_kind\", None) == \"approval\"\n        ):",
+        "new": "        if id_reply is not None and True and (\n            True\n        ):"
       }
     },
     {
@@ -137,6 +137,17 @@
         "file": "orchestration/turns.py",
         "old": "        if last_sent is not None:",
         "new": "        if False:"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r2",
+      "rule": "Another member's id reply never approves the owner's waiting pause: the owner's card and state stay, no approval.resolved is sent, and their own reply is an ordinary answer.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_another_members_id_reply_does_not_approve",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "            if (\n                paused_turn is None\n                and not pending_confirmation\n                and not pending_budget\n            ):\n                turn_box[\"pending_note\"] = APPROVAL_ID_NO_PAUSE_FACT",
+        "new": "            if False:\n                turn_box[\"pending_note\"] = APPROVAL_ID_NO_PAUSE_FACT"
       }
     }
   ]

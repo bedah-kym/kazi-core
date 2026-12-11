@@ -335,6 +335,9 @@ class ApprovalIdReplyTests(StreamV2TestCase):
         self.assertIn(
             APPROVAL_ID_NO_PAUSE_FACT, json.dumps(last_call["messages"]),
         )
+        self.assertNotIn(
+            "waiting for your approval", json.dumps(last_call["messages"]),
+        )
         self.assertFalse(any(
             f.get("type") == "notice" for f in frames
         ), frames)

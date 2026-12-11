@@ -104,7 +104,10 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
         turn.refresh_from_db()
         return turn
 
-    def _handle(self, query, message, *, resume=None, arm=None, user=None):
+    def _handle(
+        self, query, message, *, resume=None, arm=None, user=None,
+        real_budget=False,
+    ):
         captured = {}
         actor = user or self.user
 
@@ -134,6 +137,9 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
             "orchestration.coordinator._conversation_tainted": MagicMock(return_value=False),
             "orchestration.shell.autopilot.arm": arm,
         }
+        if real_budget:
+            # Let the coordinator read the paused Turn's real pause kind.
+            patches.pop("orchestration.coordinator.has_pending_budget_state")
         send_chunk = AsyncMock()
 
         async def _call():
@@ -205,7 +211,7 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
         other = User.objects.create_user(
             username="consent-other", password="fake-token",  # nosec B106
         )
-        other_member = Member.objects.create(User=other)
+        other_member = Member.objects.select_related("User").get(User=other)
         self.room.participants.add(other_member)
         short_id = "a1b2c3d4"
         turn = self._paused_turn(short_id=short_id)
@@ -244,7 +250,7 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
         message = self._message(f"yes {stale_id}", timezone.now())
 
         result, _captured, _chunks, resume, _arm = self._handle(
-            f"yes {stale_id}", message,
+            f"yes {stale_id}", message, real_budget=True,
         )
 
         resume.assert_not_called()

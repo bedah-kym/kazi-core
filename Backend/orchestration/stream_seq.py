@@ -105,6 +105,24 @@ def build_terminal_frame(
     return frame
 
 
+def _buffer_before_broadcast(
+    room_id: Any, frames: List[Dict[str, Any]],
+) -> None:
+    """Copy an out-of-run writer's frames into the turn buffer.
+
+    This path pays at most the one room-key read ``append_out_of_run`` makes;
+    a failed buffer write is counted there and never stops the broadcast.
+    """
+    try:
+        from orchestration.turn_buffer import append_out_of_run
+
+        append_out_of_run(room_id, frames)
+    except Exception as exc:  # noqa: BLE001 - a won CAS still owes its frame
+        logger.warning(
+            "Turn buffer append skipped: %s", exc.__class__.__name__,
+        )
+
+
 def broadcast_terminal(room_id: Any, frame: Dict[str, Any]) -> bool:
     """Send one already-built v2 terminal frame to the room's sockets.
 
@@ -120,6 +138,7 @@ def broadcast_terminal(room_id: Any, frame: Dict[str, Any]) -> bool:
     layer = get_channel_layer()
     if layer is None:
         return False
+    _buffer_before_broadcast(room_id, [frame])
     return send_group_sync(
         layer,
         f"chat_{room_id}",
@@ -147,6 +166,7 @@ def broadcast_frames(room_id: Any, frames: List[Dict[str, Any]]) -> bool:
     layer = get_channel_layer()
     if layer is None:
         return False
+    _buffer_before_broadcast(room_id, list(frames))
     return send_group_sync(
         layer,
         f"chat_{room_id}",

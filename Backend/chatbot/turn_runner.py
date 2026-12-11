@@ -1366,6 +1366,7 @@ class TurnRunner:
             v2_transport=transport,
             room_id=room.id,
             user_id=turn.user_id,
+            room=room,
         )
         # The claimed turn is the one this run answers with. A paused turn it
         # later adopts switches the sink to that turn and its stored seq.

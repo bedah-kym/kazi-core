@@ -1115,8 +1115,29 @@ class GroupStreamTransport:
         self.room_id: Any = None
         self.user_id: Any = None
         self.event_turn_id = ""
+        # The sink attaches these when the run has its room: every v2 frame
+        # that leaves here is also buffered for ``turn.resume`` (217a-3-1).
+        self.buffer: Any = None
+        self.buffer_room: Any = None
+
+    async def _remember(self, frames: List[Dict], turn_id: str) -> None:
+        """Copy the frames into the turn buffer; a lost buffer never raises."""
+        if self.buffer is None or not frames:
+            return
+        try:
+            await self.buffer.append(
+                frames, turn_id=turn_id, room=self.buffer_room,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the live frame still goes out
+            logger.warning(
+                "Turn buffer append failed: %s", exc.__class__.__name__,
+            )
 
     async def _send(self, message_type: str, payload: Dict[str, Any]) -> bool:
+        if self.v2:
+            await self._remember(self.v2, self.event_turn_id)
         if self._layer is None:
             return True
         payload["v2"] = self.v2
@@ -1161,17 +1182,19 @@ class GroupStreamTransport:
     ) -> bool:
         if self._layer is None or not frames:
             return True
+        resolved_turn_id = (
+            turn_id
+            or self.event_turn_id
+            or str((frames[0] or {}).get("turn_id") or "")
+        )
+        await self._remember(frames, resolved_turn_id)
         return await self._group_send(
             {"type": "stream_v2", "frames": frames},
             kind=kind or self.event_kind or "stream_v2",
             is_final=(
                 self.event_is_final if is_final is None else is_final
             ),
-            turn_id=(
-                turn_id
-                or self.event_turn_id
-                or str((frames[0] or {}).get("turn_id") or "")
-            ),
+            turn_id=resolved_turn_id,
         )
 
     async def _group_send(
@@ -1683,12 +1706,15 @@ def build_stream_sink(
     v2_transport: Optional[GroupStreamTransport] = None,
     room_id: Any = None,
     user_id: Any = None,
+    room: Any = None,
 ) -> TurnEventSink:
     """Build the sink the coordinator and runner share for one turn.
 
     With ``v2_transport`` the sink renders v2 too and sends both protocols in
     that transport's one group message. Without it the sink is v1 only, which
-    keeps direct coordinator callers and the existing tests unchanged.
+    keeps direct coordinator callers and the existing tests unchanged. ``room``
+    is the row the run already holds; when it is present every v2 frame that
+    leaves the transport is also buffered, so ``turn.resume`` can replay it.
     """
     adapter = V1Adapter(
         send_chunk,
@@ -1698,6 +1724,11 @@ def build_stream_sink(
         send_saved=send_saved,
     )
     v2 = V2Adapter() if v2_transport is not None else None
+    if v2_transport is not None and room is not None:
+        from orchestration.turn_buffer import get_turn_buffer
+
+        v2_transport.buffer = get_turn_buffer()
+        v2_transport.buffer_room = room
     return TurnEventSink(
         adapter, v2=v2, transport=v2_transport,
         room_id=room_id, user_id=user_id,

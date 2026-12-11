@@ -1,0 +1,204 @@
+{
+  "pr": 373,
+  "branch": "feat/stream-v2-replay-buffer",
+  "suites": [
+    "chatbot.test_stream_v2_turn_resume",
+    "chatbot.test_turn_db_hops",
+    "orchestration.test_directive_cost",
+    "chatbot.test_stream_v2",
+    "chatbot.test_stream_protocol",
+    "chatbot.test_stream_v2_delta_cadence",
+    "chatbot.test_stream_v2_typed_frames",
+    "chatbot.test_room_membership",
+    "chatbot.test_client_access_close"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Every numbered v2 frame that reaches a group also lands in the turn buffer, both in a v1-riding render and in a standalone send_v2.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_numbered_frame_lands_in_the_buffer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        await self._remember(frames, resolved_turn_id)",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A frame with no seq (turn.queued) and a frame with no turn_id are not buffered.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_numbered_frame_lands_in_the_buffer",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        return str(frame.get(\"turn_id\") or \"\") == turn_id",
+        "new": "        return True"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A failed buffer append returns false instead of raising, so the live turn carries on, and that turn's buffer is marked broken.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_failed_append_keeps_the_turn_and_denies_replay",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        except Exception as exc:  # noqa: BLE001 - a lost buffer never ends a turn\n            logger.warning(\n                \"Turn buffer append failed for %s: %s\",\n                tid, exc.__class__.__name__,\n            )\n            self._mark_broken(tid)\n            return False",
+        "new": "        except ZeroDivisionError as exc:  # noqa: BLE001\n            self._mark_broken(tid)\n            return False"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A room with no usable key stores nothing and reports the append as failed.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_room_without_a_key_stores_nothing",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                if blob is None:\n                    # A room with no usable key stores nothing (fail closed).\n                    self._mark_broken(tid)\n                    return False",
+        "new": "                if False:\n                    self._mark_broken(tid)\n                    return False"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "A replay holds exactly the buffered frames after last_seq, in seq order.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_resume_replays_after_the_clients_last_seq",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            and int(frame.get(\"seq\", -1)) > last_seq",
+        "new": "            and True"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A buffer past its TTL is gone, so the resume is unavailable.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_an_expired_buffer_is_unavailable",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        for key in [k for k, v in self._memory.items() if v.expires_at <= now]:\n            self._memory.pop(key, None)",
+        "new": "        for key in []:\n            self._memory.pop(key, None)"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A resume that starts before the oldest kept frame is unavailable, while a resume from the tail replays.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_past_500_frames_only_the_tail_resumes",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            if len(state.entries) > self._max_frames:",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A turn of another room and a turn that does not exist get the identical resume_denied answer.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_foreign_turn_and_a_missing_turn_answer_identically",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if row is None or str(row[\"room_id\"]) != str(room_id):",
+        "new": "        if row is None:"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A resume re-checks current membership, and a miss or a lookup error closes the socket with 4003.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_revoked_member_and_a_failing_check_close_4003",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if not await self._membership_allows(room_id, self.scope[\"user\"].id):\n            await self._close_removed()\n            return",
+        "new": "        if False:\n            await self._close_removed()\n            return"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "Past a few resumes in the window a socket gets resume_limited instead of a replay.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_resume_limits_are_per_turn_and_per_minute",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if len(self._resume_times) >= RESUME_RATE_LIMIT:\n            return False",
+        "new": "        if False:\n            return False"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A malformed turn.resume is answered resume_denied before any buffer read.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_malformed_resume_is_denied_without_a_read",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if (\n            not isinstance(raw_turn_id, str)\n            or isinstance(last_seq, bool)\n            or not isinstance(last_seq, int)\n            or last_seq < 0\n        ):",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "Every buffered frame is encrypted, so the stored blob never contains the answer text.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_the_stored_frames_hold_no_plaintext",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                blob = encrypt_body(room_obj, frame, turn_id=tid, seq=seq)",
+        "new": "                blob = json.dumps(frame)"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "Lite evicts the oldest live buffer once the global cap is reached.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_lite_evicts_the_oldest_buffer",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            while len(self._memory) >= max(1, self._max_live):",
+        "new": "            while False:"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "A buffered terminal frame is replayed whatever its seq, even at or below the client's last_seq.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_buffered_terminal_is_sent_whatever_its_seq",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        if terminal is not None:\n            after.append(terminal)",
+        "new": "        if terminal is not None and int(terminal.get(\"seq\", -1)) > last_seq:\n            after.append(terminal)"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "session.ready keeps resumable false until the resync PR lands.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_session_ready_keeps_resumable_false",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            \"resumable\": False,",
+        "new": "            \"resumable\": True,"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "A requested range that starts before the oldest kept frame is unavailable, even when only a terminal remains.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_buffered_terminal_is_sent_whatever_its_seq",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            if entries and int(last_seq) + 1 < entries[0][0]:\n                # The requested range starts before the oldest kept frame.\n                return None",
+        "new": "            if False:\n                return None"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "The full profile stores its frames in one list per turn with a bounded length and a TTL.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_full_profile_keeps_one_shared_list",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            pipe.rpush(key, json.dumps({\"seq\": seq, \"blob\": blob}))",
+        "new": "            pass"
+      }
+    }
+  ]
+}

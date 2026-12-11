@@ -92,6 +92,24 @@
         "old": "    finally:\n        # Every pass has moved its rows",
         "new": "    except Exception:\n        raise\n    if True:\n        # Every pass has moved its rows"
       }
+    },
+    {
+      "id": "L09",
+      "since": "r1-cr1",
+      "rule": "A Turn whose expiry won still gets its terminal when a later Turn's expiry in the same sweep raises.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.SweepOrderTests.test_a_failing_later_expiry_still_sends_the_earlier_won_terminal",
+      "mutation": [
+        {
+          "file": "workflows/tasks.py",
+          "old": "    try:\n        paused = list(",
+          "new": "    if True:\n        paused = list("
+        },
+        {
+          "file": "workflows/tasks.py",
+          "old": "    finally:\n        # Every pass has moved its rows",
+          "new": "    try:\n        pass\n    finally:\n        # Every pass has moved its rows"
+        }
+      ]
     }
   ]
 }

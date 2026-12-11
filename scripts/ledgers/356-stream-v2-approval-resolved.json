@@ -49,8 +49,8 @@
         },
         {
           "file": "workflows/tasks.py",
-          "old": "            if short_id:\n                before = [{",
-          "new": "            if False:\n                before = [{"
+          "old": "            if short_id:",
+          "new": "            if False:"
         }
       ]
     },

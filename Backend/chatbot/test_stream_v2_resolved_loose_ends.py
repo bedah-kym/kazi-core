@@ -513,6 +513,41 @@ class SweepOrderTests(TransactionTestCase):
         )
         self._assert_turn_frames(frames, turns[1], ["turn.expired"])
 
+    def test_a_failing_later_expiry_still_sends_the_earlier_won_terminal(self):
+        # The first Turn's expiry wins; the second's CAS raises. The first is
+        # never found by a later sweep, so its terminal must still go out.
+        from django.db import OperationalError
+
+        turns = [
+            self._pending_turn("approval", "ap1"),
+            self._pending_turn("approval", "ap2"),
+        ]
+        real_transition = turns_mod.transition
+        won = []
+
+        def second_raises(turn_id, *args, **kwargs):
+            if won:
+                raise OperationalError("database went away")
+            won.append(str(turn_id))
+            return real_transition(turn_id, *args, **kwargs)
+
+        layer = _RecorderLayer()
+        with patch(
+            "channels.layers.get_channel_layer", return_value=layer,
+        ), patch(
+            "orchestration.turns.transition", side_effect=second_raises,
+        ):
+            with self.assertRaisesMessage(OperationalError, "database went away"):
+                sweep_stuck_approvals()
+        self.assertEqual(len(won), 1)
+        first = next(t for t in turns if str(t.pk) == won[0])
+        other = next(t for t in turns if str(t.pk) != won[0])
+        frames = self._frames(layer)
+        self._assert_turn_frames(
+            frames, first, ["approval.resolved", "turn.expired"],
+        )
+        self._assert_turn_frames(frames, other, [])
+
 
 class ResetReadPinTests(StreamV2TestCase):
     """The reset pays its approval read once, and a budget reset pays none."""

@@ -98,8 +98,9 @@ enforces this, whatever a client shows.
 
 When a user stops being a member of a room (removed from it, or their account
 deactivated), the server closes each of their sockets in that room with close
-code **4003**, in v1 and v2 alike. It does so when the change is committed. A
-re-check on each presence beat closes any socket that the first close missed.
+code **4003**, in v1 and v2 alike. It tries to do so when the change is
+committed. That first close is best-effort: if it is not delivered, a re-check
+on each presence beat closes any socket it missed.
 Other people's sockets stay open; they see the user go offline.
 
 - **4003 is final.** The client stops reconnecting and tells the user, once,
@@ -275,12 +276,14 @@ another writer won).
   `turn.paused` carries. The owner may answer with it: a reply that is
   itself a whole approval or decline, followed by the id as its last word
   (`yes <id>`, `no <id>`; any case; an `@kazi` mention may come first and a
-  trailing "please" or "thanks" may follow). A matching id answers that pause
+  trailing "please" or "thanks" may follow). An id is eight hex digits
+  (`0-9`, `a-f`, in any case); a reply whose last word is anything else is
+  not an id reply and is handled like any other reply. A matching id answers that pause
   exactly as the bare reply does. If an approval pause is waiting and the id
   doesn't match, or a budget or quota pause is waiting, nothing changes and
   the reply says that approval is no longer waiting. If the sender has no
-  pause waiting, the message is an ordinary message: nothing is approved or
-  run because of it.
+  pause waiting, the message is an ordinary message: it approves, declines and
+  resumes nothing, and the agent handles it as it would any other message.
 - `owner`: the username `turn.started` sent as `user`. Every v2 socket in the
   room gets the card; only the owner can answer it.
 - `prompt_text`: the exact approval prompt. The `notice` may add a line after

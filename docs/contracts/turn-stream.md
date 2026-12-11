@@ -94,6 +94,22 @@ negotiated protocol. A v1 socket in the same room keeps getting v1 frames.
 Only the turn's owner can answer an approval or cancel the turn. The server
 enforces this, whatever a client shows.
 
+### Losing access
+
+When a user stops being a member of a room (removed from it, or their account
+deactivated), the server closes each of their sockets in that room with close
+code **4003**, in v1 and v2 alike. It does so when the change is committed. A
+re-check on each presence beat closes any socket that the first close missed.
+Other people's sockets stay open; they see the user go offline.
+
+- **4003 is final.** The client stops reconnecting and tells the user, once,
+  that they no longer have access. Any other close (such as 1006) keeps the
+  usual reconnect.
+- **The server denies when it can't check.** If the membership check errors,
+  the socket is closed with 4003.
+- A new connection without access is refused at the handshake, before the
+  socket opens; a browser reports that refusal as 1006, not 4003.
+
 ## Turn frames
 
 ### `turn.started`
@@ -256,7 +272,15 @@ effect (a stop at the pause, a pause that could not be stored, or a pause
 another writer won).
 
 - `approval_id`: the pause's short id, the same id the prompt shows and
-  `turn.paused` carries.
+  `turn.paused` carries. The owner may answer with it: a reply that is
+  itself a whole approval or decline, followed by the id as its last word
+  (`yes <id>`, `no <id>`; any case; an `@kazi` mention may come first and a
+  trailing "please" or "thanks" may follow). A matching id answers that pause
+  exactly as the bare reply does. If an approval pause is waiting and the id
+  doesn't match, or a budget or quota pause is waiting, nothing changes and
+  the reply says that approval is no longer waiting. If the sender has no
+  pause waiting, the message is an ordinary message: nothing is approved or
+  run because of it.
 - `owner`: the username `turn.started` sent as `user`. Every v2 socket in the
   room gets the card; only the owner can answer it.
 - `prompt_text`: the exact approval prompt. The `notice` may add a line after
@@ -329,15 +353,20 @@ approval pause, one `approval.resolved` comes directly before either.
 ### Terminal frames
 
 A turn gets **exactly one** terminal frame, whoever ends it. Nothing for that
-turn follows it. The one exception: a turn whose room was deleted has nobody
-left to tell, so it gets none.
+turn follows it. Two exceptions get no terminal:
+
+- A turn whose room was deleted has nobody left to tell.
+- The owner's answer to a pause ("yes", "no", or the same with the approval
+  id) that the paused turn takes over is never announced: it gets no frames
+  of its own, no `turn.started` and no terminal. The paused turn carries on,
+  with `turn.resumed` or its own terminal frame.
 
 | `type` | Fields | When |
 |---|---|---|
 | `turn.completed` | `final_message_id`, `final_text?`, `end_reason` | The turn finished and its reply is saved, or it saved none on purpose (`final_message_id` is then `null`). |
 | `turn.failed` | `reason_code`, `partial`, `final_message_id?` | The turn could not finish, including when the server shut down mid-turn (`shutdown`). |
 | `turn.cancelled` | `reason`, `partial` | The owner stopped or declined it, or a reset ended it. |
-| `turn.superseded` | `by_turn_id` | Another turn carries on instead: a newer pause replaced this one, or this turn was the owner's "yes" and the paused turn it answered took over (`by_turn_id` is that paused turn). |
+| `turn.superseded` | `by_turn_id` | A newer pause replaced this one; `by_turn_id` is the turn that carries on. |
 | `turn.expired` | `reason` | It waited too long while paused (`pause_expired`), or it was still queued when the server restarted (`restart`). |
 
 - `final_message_id` is the saved reply's message id. On `turn.completed` it
@@ -469,6 +498,10 @@ the only form.
 
 When that card is settled, v2 sends `approval.resolved` with the decision
 and who made it. v1 has no such frame: the reply that follows is the only sign.
+
+Both protocols close a socket with 4003 when its user loses access to the
+room mid-session (removed, or deactivated). Before this, a removed member's
+open socket kept receiving the room's frames until it reconnected.
 
 ## Breaking changes
 

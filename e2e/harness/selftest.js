@@ -41,6 +41,87 @@ async function metricsFor(browser, fixture, width) {
 
 const ids = (items) => items.map((item) => item.id).sort();
 
+const CLIENT_FILES = [
+    'reconnecting-websocket.js', 'reconnecting-websocket.min.js',
+    'access-close.js', 'main.js',
+];
+
+function clientScriptFiles(template) {
+    const files = [];
+    const re = /<script src="\{% static 'js\/([^']+)'%\}"[^>]*><\/script>/g;
+    for (const match of template.matchAll(re)) {
+        if (CLIENT_FILES.includes(match[1])) files.push(match[1]);
+    }
+    return files;
+}
+
+function inlineScript(template) {
+    const blocks = [];
+    const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
+    for (const match of template.matchAll(re)) blocks.push(match[1]);
+    return blocks.join('\n')
+        .replace(/\{\{\s*room_name\s*\}\}/g, '1')
+        .replace(/\{\{\s*room_id\s*\}\}/g, '1')
+        .replace(/\{\{\s*user\.username\s*\}\}/g, 'tester');
+}
+
+async function runClientPage(browser, templateRel, mode, code) {
+    const root = path.resolve(__dirname, '..', '..');
+    const template = fs.readFileSync(path.join(root, templateRel), 'utf8');
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.addInitScript(() => {
+        window.__sockets = [];
+        class FakeWebSocket {
+            constructor(url) {
+                this.url = url;
+                this.readyState = 0;
+                window.__sockets.push(this);
+            }
+            send() {}
+            close() { this.readyState = 3; }
+        }
+        FakeWebSocket.CONNECTING = 0;
+        FakeWebSocket.OPEN = 1;
+        FakeWebSocket.CLOSING = 2;
+        FakeWebSocket.CLOSED = 3;
+        window.WebSocket = FakeWebSocket;
+    });
+    await page.setContent('<body><div id="chat-messages"></div><div id="messages-room-1"></div><div id="chat-rooms-container"></div></body>');
+    for (const file of clientScriptFiles(template)) {
+        const source = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js', file), 'utf8');
+        await page.addScriptTag({ content: source });
+    }
+    if (mode === 'inline') {
+        await page.addScriptTag({ content: inlineScript(template) });
+    } else {
+        await page.evaluate(() => {
+            connectToChat(1);
+            const socket = window.__sockets[window.__sockets.length - 1];
+            if (socket && socket.reconnectInterval !== undefined) {
+                socket.reconnectInterval = 5;
+                socket.maxReconnectInterval = 5;
+            }
+        });
+    }
+    const initial = await page.evaluate(() => window.__sockets.length);
+    await page.evaluate((closeCode) => {
+        const socket = window.__sockets[window.__sockets.length - 1];
+        if (socket && socket.onclose) {
+            socket.onclose({ code: closeCode, reason: '', wasClean: false });
+        }
+    }, code);
+    await page.clock.fastForward(60000);
+    const count = await page.evaluate(() => window.__sockets.length);
+    const message = await page.locator('[data-access-lost="1"]').count()
+        ? await page.locator('[data-access-lost="1"]').first().textContent()
+        : null;
+    await context.close();
+    return { initial, count, message };
+}
+
+
 async function main() {
     const browser = await launchBrowser();
     try {
@@ -69,6 +150,22 @@ async function main() {
                 { overflowRight: 0, smallTapTargets: 0, smallInputs: 0, smallText: 0 },
             );
         });
+        for (const [template, mode] of [
+            ['Backend/chatbot/templates/chatbot/chatbase.html', 'main'],
+            ['Backend/chatbot/templates/chatbot/chatbot.html', 'inline'],
+        ]) {
+            await check(`${path.basename(template)}: 4003 shows one line and opens no socket`, async () => {
+                const result = await runClientPage(browser, template, mode, 4003);
+                assert.ok(result.initial >= 1, 'the page must open a socket');
+                assert.strictEqual(result.count, result.initial, '4003 must not reconnect');
+                assert.strictEqual(result.message, 'You no longer have access to this room.');
+            });
+            await check(`${path.basename(template)}: 1006 reconnects`, async () => {
+                const result = await runClientPage(browser, template, mode, 1006);
+                assert.ok(result.count > result.initial, '1006 must reconnect');
+                assert.strictEqual(result.message, null);
+            });
+        }
     } finally {
         await browser.close();
     }

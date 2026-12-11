@@ -11,7 +11,7 @@ import json
 from base64 import b64encode
 from contextlib import ExitStack
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import sync_to_async
 from channels.layers import channel_layers, get_channel_layer
@@ -937,15 +937,18 @@ class TypedFrameTests(StreamV2TestCase):
             reply = self._run(scenario())
         return counted["n"], reply
 
-    # Pin the beat out: its cold membership check would land in the count window.
-    @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_t10_a_v2_reload_costs_the_same_queries_as_v1(self):
-        v1_count, _v1_reply = self._fetch_query_count(v2=False)
-        Message.objects.all().delete()
-        Turn.objects.all().delete()
-        RoomReadState.objects.all().delete()
-        cache.clear()
-        v2_count, v2_reply = self._fetch_query_count(v2=True)
+        # No presence task: a beat's cold membership check cannot enter the window.
+        with patch(
+            "chatbot.consumers.ChatConsumer._presence_loop",
+            new=AsyncMock(return_value=None),
+        ):
+            v1_count, _v1_reply = self._fetch_query_count(v2=False)
+            Message.objects.all().delete()
+            Turn.objects.all().delete()
+            RoomReadState.objects.all().delete()
+            cache.clear()
+            v2_count, v2_reply = self._fetch_query_count(v2=True)
         self.assertTrue(
             all("turn_id" in m for m in v2_reply["messages"]), v2_reply,
         )

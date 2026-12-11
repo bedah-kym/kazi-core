@@ -488,7 +488,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         """The cached active flag, backed by one query on a cold cache."""
         from chatbot.access_cache import (
             read_active,
-            remember_active,
+            remember_active_if_absent,
             remember_inactive,
         )
 
@@ -502,7 +502,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
             active = await sync_to_async(_check)()
             if active:
-                remember_active(user_id)
+                remember_active_if_absent(user_id)
             else:
                 remember_inactive(user_id)
             return bool(active)

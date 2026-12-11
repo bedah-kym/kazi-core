@@ -117,6 +117,15 @@ def _remember_active_before_user_save(sender, instance, **kwargs):
 @receiver(post_save, sender=User)
 def _remember_or_kick_on_user_save(sender, instance, created, **kwargs):
     user_id = instance.pk
+    update_fields = kwargs.get("update_fields")
+    activity_saved = update_fields is None or "is_active" in update_fields
+    if not activity_saved:
+        # A stale instance can claim active while the DB says otherwise; clear
+        # the marker so the next beat reads the DB instead of trusting it.
+        from chatbot.access_cache import forget_active
+
+        transaction.on_commit(lambda: forget_active(user_id), robust=True)
+        return
     if instance.is_active:
         from chatbot.access_cache import remember_active
 

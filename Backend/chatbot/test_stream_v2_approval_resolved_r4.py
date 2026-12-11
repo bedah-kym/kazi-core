@@ -12,7 +12,6 @@ from unittest.mock import AsyncMock, patch
 from asgiref.sync import sync_to_async
 from django.db import connection
 from django.db.backends.utils import CursorWrapper
-from django.test import override_settings
 
 from chatbot.stream_v2_testkit import (
     TERMINAL_TYPES,
@@ -337,8 +336,6 @@ class TurnCancelFallbackTests(StreamV2TestCase):
         self.assertEqual(len(cancelled), 1)
         self.assertEqual(resolved[0]["seq"] + 1, cancelled[0]["seq"])
 
-    # Pin the beat out: its cold membership check would land in the count window.
-    @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_a_normal_turn_cancel_query_count(self):
         self._queue_pause()
 
@@ -371,4 +368,8 @@ class TurnCancelFallbackTests(StreamV2TestCase):
 
         # Measured on 0503dc6 and on this head; the fallback is race-only.
         expected = 19 if connection.vendor == "sqlite" else 16
-        self.assertEqual(self._run(scenario()), expected)
+        with patch(
+            "chatbot.consumers.ChatConsumer._presence_loop",
+            new=AsyncMock(return_value=None),
+        ):
+            self.assertEqual(self._run(scenario()), expected)

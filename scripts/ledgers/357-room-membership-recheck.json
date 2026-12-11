@@ -181,11 +181,18 @@
       "since": "r2",
       "rule": "Saving an active user (any other field change) closes no socket.",
       "test": "chatbot.test_room_membership.RoomMembershipTests.test_saving_an_active_user_closes_nothing",
-      "mutation": {
-        "file": "chatbot/signals.py",
-        "old": "    if instance.is_active:\n        from chatbot.access_cache import remember_active",
-        "new": "    if False:\n        from chatbot.access_cache import remember_active"
-      }
+      "mutation": [
+        {
+          "file": "chatbot/signals.py",
+          "old": "    if not activity_saved:",
+          "new": "    if False:"
+        },
+        {
+          "file": "chatbot/signals.py",
+          "old": "    if instance.is_active:\n        from chatbot.access_cache import remember_active",
+          "new": "    if False:\n        from chatbot.access_cache import remember_active"
+        }
+      ]
     },
     {
       "id": "L17",
@@ -262,6 +269,83 @@
         "file": "chatbot/static/js/access-close.js",
         "old": "        if (code !== CLOSE_CODE) return false;",
         "new": "        if (code === CLOSE_CODE) return false;"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r3",
+      "rule": "The live room page does not load the unpatched minified reconnect wrapper after the patched one.",
+      "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_the_live_page_loads_the_handler_and_our_wrapper",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'js/reconnecting-websocket.js'%}\"></script>",
+        "new": "    <script src=\"{% static 'js/reconnecting-websocket.js'%}\"></script>\n    <script src=\"{% static 'js/reconnecting-websocket.min.js'%}\"></script>"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r3",
+      "rule": "A cache error in the active check during a beat closes the socket with 4003.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_raising_active_cache_read_closes_the_socket",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        except Exception:\n            logger.warning(\"User active check failed; closing the socket\", exc_info=True)\n            return False",
+        "new": "        except Exception:\n            logger.warning(\"User active check failed; closing the socket\", exc_info=True)\n            return True"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r3",
+      "rule": "A cache write error in the active check during a beat closes the socket with 4003.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_raising_active_cache_write_closes_the_socket",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            if active:\n                remember_active_if_absent(user_id)",
+        "new": "            if active:\n                pass"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r3",
+      "rule": "A cache error in a membership recheck closes the socket with 4003.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_raising_cache_read_on_a_recheck_closes_the_socket",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        except Exception:\n            logger.warning(\"User active check failed; closing the socket\", exc_info=True)\n            return False",
+        "new": "        except Exception:\n            logger.warning(\"User active check failed; closing the socket\", exc_info=True)\n            return True"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r3",
+      "rule": "A cache failure while writing the inactive marker cannot suppress the deactivation kick.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_raising_inactive_marker_write_still_kicks",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "        try:\n            remember_inactive(user_id)\n        except Exception:\n            logger.warning(\"Inactive flag write failed\", exc_info=True)",
+        "new": "        remember_inactive(user_id)"
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r3",
+      "rule": "A cold active read cannot overwrite a deactivation marker written before it stores.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cold_active_store_cannot_overwrite_a_deactivation",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                remember_active_if_absent(user_id)",
+        "new": "                from django.core.cache import cache as _cache\n                _cache.set(f\"user_active:v1:{user_id}\", 1, 300)"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r3",
+      "rule": "A save whose update_fields excludes is_active changes no activity marker, so a stale active instance cannot hide a deactivation.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_stale_update_fields_save_cannot_keep_a_deactivated_socket",
+      "mutation": {
+        "file": "chatbot/signals.py",
+        "old": "    if not activity_saved:",
+        "new": "    if False:"
       }
     }
   ]

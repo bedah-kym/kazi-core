@@ -16,6 +16,15 @@ def remember_active(user_id) -> None:
     cache.set(active_key(user_id), 1, USER_ACTIVE_TTL_SECONDS)
 
 
+def remember_active_if_absent(user_id) -> bool:
+    """Store "active" only when no marker exists, so a deactivation wins."""
+    return bool(cache.add(active_key(user_id), 1, USER_ACTIVE_TTL_SECONDS))
+
+
+def forget_active(user_id) -> None:
+    cache.delete(active_key(user_id))
+
+
 def remember_inactive(user_id) -> None:
     cache.set(active_key(user_id), 0, USER_ACTIVE_TTL_SECONDS)
 

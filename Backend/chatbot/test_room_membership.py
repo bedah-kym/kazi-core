@@ -318,6 +318,126 @@ class RoomMembershipTests(StreamV2TestCase):
 
                 self.assertEqual(self._run(scenario()), 4003)
 
+    def test_a_raising_active_cache_read_closes_the_socket(self):
+        async def scenario():
+            await sync_to_async(self._set_active)(True)
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=True, user=self.user, room=team)
+            with patch(
+                "chatbot.access_cache.read_active",
+                side_effect=RuntimeError("cache down"),
+            ):
+                return await self._wait_for_close(comm, timeout=8)
+
+        self.assertEqual(self._run(scenario()), 4003)
+
+    def test_a_raising_active_cache_write_closes_the_socket(self):
+        from django.core.cache import cache
+
+        async def scenario():
+            await sync_to_async(self._set_active)(True)
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=True, user=self.user, room=team)
+            from chatbot.access_cache import active_key
+
+            cache.delete(active_key(self.user.id))
+            with patch(
+                "chatbot.access_cache.remember_active", create=True,
+                side_effect=RuntimeError("cache write down"),
+            ), patch(
+                "chatbot.access_cache.remember_active_if_absent", create=True,
+                side_effect=RuntimeError("cache write down"),
+            ):
+                return await self._wait_for_close(comm, timeout=8)
+
+        self.assertEqual(self._run(scenario()), 4003)
+
+    def test_a_raising_cache_read_on_a_recheck_closes_the_socket(self):
+        async def scenario():
+            await sync_to_async(self._set_active)(True)
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=True, user=self.user, room=team)
+            with patch(
+                "chatbot.access_cache.read_active",
+                side_effect=RuntimeError("cache down"),
+            ):
+                await get_channel_layer().group_send(
+                    f"chat_{team.id}", {"type": "membership_recheck"},
+                )
+                return await self._wait_for_close(comm, timeout=8)
+
+        self.assertEqual(self._run(scenario()), 4003)
+
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
+    def test_a_raising_inactive_marker_write_still_kicks(self):
+        async def scenario():
+            await sync_to_async(self._set_active)(True)
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=True, user=self.user, room=team)
+            with patch(
+                "chatbot.access_cache.remember_inactive",
+                side_effect=RuntimeError("cache down"),
+            ):
+                await sync_to_async(self._set_active)(False)
+            return await self._wait_for_close(comm)
+
+        self.assertEqual(self._run(scenario()), 4003)
+
+    def test_a_cold_active_store_cannot_overwrite_a_deactivation(self):
+        from django.core.cache import cache
+
+        async def scenario():
+            await sync_to_async(self._set_active)(True)
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=True, user=self.user, room=team)
+            from chatbot.access_cache import active_key
+
+            cache.delete(active_key(self.user.id))
+            import chatbot.access_cache as access_cache
+
+            real_if_absent = getattr(
+                access_cache, "remember_active_if_absent", None,
+            )
+            real_remember = getattr(access_cache, "remember_active", None)
+
+            def racing_if_absent(user_id):
+                access_cache.remember_inactive(user_id)
+                return real_if_absent(user_id) if real_if_absent else False
+
+            def racing_remember(user_id):
+                access_cache.remember_inactive(user_id)
+                if real_remember is not None:
+                    return real_remember(user_id)
+                return None
+
+            with patch(
+                "chatbot.access_cache.remember_active_if_absent",
+                create=True, new=racing_if_absent,
+            ), patch(
+                "chatbot.access_cache.remember_active",
+                create=True, new=racing_remember,
+            ):
+                return await self._wait_for_close(comm, timeout=8)
+
+        self.assertEqual(self._run(scenario()), 4003)
+
+    def test_a_stale_update_fields_save_cannot_keep_a_deactivated_socket(self):
+        async def scenario():
+            await sync_to_async(self._set_active)(True)
+            team = await sync_to_async(self._team_room)()
+            comm = await self._open(v2=True, user=self.user, room=team)
+
+            def deactivate_without_signal():
+                type(self.user).objects.filter(pk=self.user.pk).update(
+                    is_active=False,
+                )
+
+            await sync_to_async(deactivate_without_signal)()
+            await sync_to_async(self._rename_user)()
+            return await self._wait_for_close(comm, timeout=8)
+
+        self.assertEqual(self._run(scenario()), 4003)
+
     @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_post_clear_rechecks_every_socket_and_keeps_the_readded_member(self):
         for v2 in (False, True):

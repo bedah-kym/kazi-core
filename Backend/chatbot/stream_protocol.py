@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -40,6 +41,10 @@ TEXT_CHANNEL_ANSWER = "answer"
 TEXT_CHANNEL_NARRATION = "narration"
 TEXT_CHANNEL_HARNESS = "harness"
 
+# v2 sends at most one text.delta per part per this window (217a delta cadence).
+# v1 keeps its own chunk timing; only v2 text is paced.
+V2_TEXT_WINDOW_SECONDS = 0.08
+
 
 @dataclass(frozen=True)
 class TextSegment:
@@ -48,6 +53,28 @@ class TextSegment:
     kind: str
     channel: str
     text: str
+
+
+def _merge_text_segments(segments: List[TextSegment]) -> List[TextSegment]:
+    """Join adjacent text of one channel so a held window renders one delta.
+
+    Harness pieces stay separate: each is its own notice, as it was before the
+    cadence, and they never share a window with text.
+    """
+    merged: List[TextSegment] = []
+    for segment in segments:
+        if (
+            merged
+            and segment.kind != "harness"
+            and merged[-1].kind == segment.kind
+            and merged[-1].channel == segment.channel
+        ):
+            merged[-1] = TextSegment(
+                segment.kind, segment.channel, merged[-1].text + segment.text,
+            )
+        else:
+            merged.append(segment)
+    return merged
 
 
 @dataclass
@@ -1181,6 +1208,11 @@ class TurnEventSink:
         # once that frame is rendered, so a later shutdown never resolves the
         # same card twice.
         self.resume_approval_id = ""
+        # v2 text held inside the current window, the last release time and the
+        # timer that releases it when the model goes quiet (one per turn).
+        self._held_text: Dict[str, TurnEvent] = {}
+        self._last_text_at: Dict[str, float] = {}
+        self._release_timers: Dict[str, asyncio.Task] = {}
 
     def set_resume_approval(self, approval_id: Any) -> None:
         self.resume_approval_id = str(approval_id or "")
@@ -1205,6 +1237,9 @@ class TurnEventSink:
 
     def mark_turn_ended(self, turn_id: Any) -> None:
         """Mark a turn whose terminal this run lost; it renders nothing more."""
+        if turn_id:
+            self._cancel_release(str(turn_id))
+            self._held_text.pop(str(turn_id), None)
         if self._v2 is not None:
             self._v2.mark_ended(turn_id)
         try:
@@ -1263,9 +1298,175 @@ class TurnEventSink:
             )
             return False
 
+    def _event_turn_id(self, event: TurnEvent) -> str:
+        return str((event.data or {}).get("turn_id") or self.active_turn_id() or "")
+
+    def _cancel_release(self, turn_id: str) -> None:
+        timer = self._release_timers.pop(turn_id, None)
+        if timer is None or timer.done():
+            return
+        try:
+            if timer is asyncio.current_task():
+                # The timer is the caller: let its own send finish.
+                return
+        except RuntimeError:  # no running loop (sync caller)
+            pass
+        timer.cancel()
+
+    def _combined_event(
+        self, turn_id: str, held: Optional[TurnEvent], event: TurnEvent,
+    ) -> TurnEvent:
+        """One text event carrying held text plus this event, one delta a part."""
+        segments: List[TextSegment] = []
+        if held is not None:
+            segments.extend(V2Adapter._segments(held))
+        segments.extend(V2Adapter._segments(event))
+        segments = _merge_text_segments(segments)
+        channel = segments[0].channel if segments else (event.channel or TEXT_CHANNEL_ANSWER)
+        kind = "harness" if segments and all(seg.kind == "harness" for seg in segments) else "text"
+        data = dict(event.data or {})
+        data["turn_id"] = turn_id
+        return TurnEvent(
+            kind=kind,
+            text="".join(segment.text for segment in segments),
+            channel=channel,
+            is_final=event.is_final,
+            segments=segments,
+            data=data,
+        )
+
+    async def _send_v2_event(self, event: TurnEvent) -> bool:
+        if self._v2 is None:
+            return False
+        frames = self._v2.render(event)
+        if not frames or self._transport is None:
+            return True
+        self._transport.event_kind = event.kind
+        self._transport.event_is_final = bool(event.is_final)
+        self._transport.room_id = self._room_id
+        self._transport.user_id = self._user_id
+        self._transport.event_turn_id = self._event_turn_id(event)
+        return bool(await self._transport.send_v2(frames))
+
+    async def _flush_text(self, turn_id: str, *, cancel: bool = True) -> bool:
+        """Send text held by the window now, before anything else this turn."""
+        if cancel:
+            self._cancel_release(turn_id)
+        event = self._held_text.pop(turn_id, None)
+        if event is None:
+            return True
+        self._last_text_at[turn_id] = time.monotonic()
+        return await self._send_v2_event(event)
+
+    async def _release_combined(self, turn_id: str, event: TurnEvent) -> bool:
+        self._cancel_release(turn_id)
+        held = self._held_text.pop(turn_id, None)
+        if held is not None:
+            event = self._combined_event(turn_id, held, event)
+        self._last_text_at[turn_id] = time.monotonic()
+        return await self._send_v2_event(event)
+
+    def _schedule_release(self, turn_id: str) -> None:
+        """Release held text when its window ends, even if no token follows."""
+        if turn_id in self._release_timers:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        remaining = V2_TEXT_WINDOW_SECONDS - (time.monotonic() - self._last_text_at.get(turn_id, 0.0))
+        self._release_timers[turn_id] = loop.create_task(
+            self._release_after(turn_id, max(0.0, remaining)),
+        )
+
+    async def _release_after(self, turn_id: str, remaining: float) -> None:
+        try:
+            while self._release_timers.get(turn_id) is asyncio.current_task():
+                await asyncio.sleep(max(0.0, remaining))
+                remaining = V2_TEXT_WINDOW_SECONDS - (time.monotonic() - self._last_text_at.get(turn_id, 0.0))
+                if remaining <= 0:
+                    await self._flush_text(turn_id)
+                    return
+        finally:
+            if self._release_timers.get(turn_id) is asyncio.current_task():
+                self._release_timers.pop(turn_id, None)
+
+    async def _pace_text(self, event: TurnEvent, turn_id: str) -> bool:
+        """Hold v2 text until its part's window ends; the first text goes now."""
+        if not turn_id:
+            return True
+        segments = V2Adapter._segments(event)
+        state = self._v2._state(turn_id)
+        part = state.get("part")
+        first_of_part = part is None
+        switched = part is not None and any(
+            segment.channel != part["channel"] for segment in segments
+        )
+        due = (
+            time.monotonic() - self._last_text_at.get(turn_id, 0.0)
+        ) >= V2_TEXT_WINDOW_SECONDS
+        if event.is_final or first_of_part or switched or due:
+            return await self._release_combined(turn_id, event)
+        held = self._held_text.get(turn_id)
+        combined = self._combined_event(turn_id, held, event)
+        self._held_text[turn_id] = combined
+        self._schedule_release(turn_id)
+        return True
+
+    async def _emit_v1_now(self, event: TurnEvent) -> Optional[bool]:
+        """Render this event through v1 alone, leaving its v2 text paced."""
+        if self._adapter is None:
+            return None
+        if self._transport is not None:
+            self._transport.v2 = []
+            self._transport.v2_pass = True
+            self._transport.event_kind = event.kind
+            self._transport.event_is_final = bool(event.is_final)
+            self._transport.room_id = self._room_id
+            self._transport.user_id = self._user_id
+            self._transport.event_turn_id = self._event_turn_id(event)
+        return await self._adapter.emit(event)
+
+    async def _emit_paced_text(self, event: TurnEvent, turn_id: str) -> bool:
+        """Send v1's old chunk now and pace v2's text behind the window."""
+        rendered = await self._emit_v1_now(event)
+        if rendered is False:
+            # One failed event, one recorded failure: the same layer would drop
+            # its v2 text too, so do not count it twice.
+            return False
+        sent = await self._pace_text(event, turn_id)
+        return bool(rendered) if rendered is not None else sent
+
+    def _is_paced_text(self, event: TurnEvent) -> bool:
+        """Only v2 text parts are paced; a notice or an empty final is not."""
+        if self._v2 is None or event.kind not in ("text", "harness"):
+            return False
+        segments = V2Adapter._segments(event)
+        return bool(segments) and all(
+            segment.kind != "harness"
+            and segment.channel != TEXT_CHANNEL_HARNESS
+            for segment in segments
+        )
+
+    async def _flush_before(self, event: TurnEvent, turn_id: str) -> None:
+        """Held text goes before every other frame, terminal or not."""
+        if event.kind == "terminal":
+            # Then no release timer may outlive the turn.
+            self._cancel_release(turn_id)
+            await self._flush_text(turn_id, cancel=False)
+        else:
+            # A notice, a tool line, a pause, the next part's first text.
+            await self._flush_text(turn_id)
+
     async def emit(self, event: TurnEvent) -> bool:
         v2_frames: List[Dict] = []
         try:
+            turn_id = self._event_turn_id(event)
+            if self._is_paced_text(event):
+                # v1 keeps its old chunk boundary now; only v2 waits for the
+                # window. A v1 socket reads the same frames it always did.
+                return await self._emit_paced_text(event, turn_id)
+            await self._flush_before(event, turn_id)
             if self._v2 is not None:
                 v2_frames = self._v2.render(event)
             if event.kind == "resumed" and (event.data or {}).get(
@@ -1280,10 +1481,7 @@ class TurnEventSink:
                 self._transport.event_is_final = bool(event.is_final)
                 self._transport.room_id = self._room_id
                 self._transport.user_id = self._user_id
-                self._transport.event_turn_id = str(
-                    (event.data or {}).get("turn_id")
-                    or self.active_turn_id() or ""
-                )
+                self._transport.event_turn_id = turn_id
             rendered = None
             if self._adapter is not None:
                 rendered = await self._adapter.emit(event)
@@ -1347,20 +1545,29 @@ class TurnEventSink:
             return False
 
     async def emit_v2_only(self, event: TurnEvent) -> bool:
-        """Render one event through the v2 adapter and nothing else."""
+        """Render one event through the v2 adapter and nothing else.
+
+        Used to force text out before a terminal, so it never waits for the
+        window: held text goes first, then this event, in that order.
+        """
         if self._v2 is None:
             return False
         try:
+            turn_id = self._event_turn_id(event)
+            if event.kind in ("text", "harness"):
+                return await self._release_combined(turn_id, event)
+            if event.kind == "terminal":
+                self._cancel_release(turn_id)
+                await self._flush_text(turn_id, cancel=False)
+            else:
+                await self._flush_text(turn_id)
             frames = self._v2.render(event)
             if self._transport is not None:
                 self._transport.event_kind = event.kind
                 self._transport.event_is_final = bool(event.is_final)
                 self._transport.room_id = self._room_id
                 self._transport.user_id = self._user_id
-                self._transport.event_turn_id = str(
-                    (event.data or {}).get("turn_id")
-                    or self.active_turn_id() or ""
-                )
+                self._transport.event_turn_id = turn_id
             if frames and self._transport is not None:
                 return bool(await self._transport.send_v2(frames))
             return True

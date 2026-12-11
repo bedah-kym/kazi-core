@@ -1,0 +1,87 @@
+{
+  "pr": 370,
+  "branch": "feat/stream-v2-delta-cadence",
+  "suites": [
+    "chatbot.test_stream_v2_delta_cadence",
+    "chatbot.test_stream_protocol"
+  ],
+  "entries": [
+    {
+      "id": "L1",
+      "since": "r1",
+      "rule": "While one part streams, a v2 socket gets at most one text.delta for that part per 80 ms window.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_two_second_stream_sends_at_most_26_deltas",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            if self._is_paced_text(event):",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "L2",
+      "since": "r1",
+      "rule": "The first text of each part goes out immediately, without waiting for a window.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_the_first_text_of_a_part_goes_at_once",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        first_of_part = part is None",
+        "new": "        first_of_part = False"
+      }
+    },
+    {
+      "id": "L3",
+      "since": "r1",
+      "rule": "Held text is sent before any other frame of the same turn (a notice, a tool line or a pause).",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_held_text_precedes_a_tool_frame",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            # A notice, a tool line, a pause, the next part's first text.\n            await self._flush_text(turn_id)",
+        "new": "            # A notice, a tool line, a pause, the next part's first text.\n            pass"
+      }
+    },
+    {
+      "id": "L4",
+      "since": "r1",
+      "rule": "Held text is sent before the turn's terminal, including a stop or cancel.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_held_text_precedes_the_terminal",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            # Then no release timer may outlive the turn.\n            self._cancel_release(turn_id)\n            await self._flush_text(turn_id, cancel=False)",
+        "new": "            # Then no release timer may outlive the turn.\n            self._cancel_release(turn_id)\n            pass"
+      }
+    },
+    {
+      "id": "L5",
+      "since": "r1",
+      "rule": "When the model goes quiet, held text is released within the window, before the next token.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_quiet_gap_releases_held_text_before_the_next_token",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        self._schedule_release(turn_id)",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "L6",
+      "since": "r1",
+      "rule": "A terminal cancels the held-text release, so no text reaches the socket after it.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_nothing_reaches_the_socket_after_the_terminal",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if event.kind == \"terminal\":\n            # Then no release timer may outlive the turn.\n            self._cancel_release(turn_id)",
+        "new": "        if event.kind == \"terminal\":\n            # Then no release timer may outlive the turn.\n            pass"
+      }
+    },
+    {
+      "id": "L7",
+      "since": "r1",
+      "rule": "v1 text chunks keep their base boundaries and separator, byte for byte.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_v1_chunks_are_unchanged",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        rendered = await self._emit_v1_now(event)",
+        "new": "        rendered = None"
+      }
+    }
+  ]
+}

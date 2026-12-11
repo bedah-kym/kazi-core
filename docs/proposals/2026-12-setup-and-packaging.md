@@ -27,7 +27,7 @@ Plans under `docs/plans/` named in this file are maintainer notes; not all of th
 1. **An image is already published.** `release-container.yml` pushes `ghcr.io/bedah-kym/kazi-core`
    (`vX.Y.Z` and `latest`) on every release, with cosign signatures, an SBOM and provenance.
    - It's two months stale: the last one is v0.7.0, from 2026-10-04.
-   - It installs `requirements.txt`, not the lock, so the image isn't the set CI tests. The
+   - Its `Dockerfile` (which the workflow builds) installs `requirements.txt`, not the lock, so the image isn't the set CI tests. The
      compose-smoke plan flagged this too.
    - No compose file pulls it.
 
@@ -53,7 +53,7 @@ Plans under `docs/plans/` named in this file are maintainer notes; not all of th
    can use `standard` only with the host's Docker socket, and access to that socket amounts to root on
    the host. Section 2 puts this choice to Bedan.
 6. **B2 is narrower than it looks.** A room with exactly one person plus Kazi answers every message
-   (`consumers.py:1539`, `turn_runner.py:1326`). `@kazi` is needed only in shared rooms. The
+   (`consumers.py:1648` and `:1703`, `turn_runner.py:1326`). `@kazi` is needed only in shared rooms. The
    superuser's signal already creates that one-person General Room, so the hint belongs in shared
    rooms.
 7. **A naming trap for step 4:** the protected glob `docker-compose*.yml` doesn't match a file named
@@ -224,7 +224,7 @@ end):
 
 | Loop step | Kazi piece today | Missing |
 |---|---|---|
-| 1. Start a coder round | A step runs as `run_step_activity` → `execute_workflow_step` → the connector registry. The workflow catalog lists the `shell` service, so a step can name `run_command` (risk `high`, confirmation `always`). | **Launch and return.** `run_command` is synchronous and capped by `SHELL_EXEC_TIMEOUT_MAX` (600 s), and a coder round takes 1–2 h. So the step must start the round and return a handle; the end arrives as an event (row 2). **Launch once.** Step activities retry (`max_attempts` defaults to 3), so a retry or replay could start a second coder. The launch needs an idempotency key (run id + round) that's checked before launching, and `max_attempts: 1` |
+| 1. Start a coder round | A step runs as `run_step_activity` → `execute_workflow_step` → the connector registry. The workflow catalog lists the `shell` service, so a step can name `run_command` (risk `high`, confirmation `always`). | **Launch and return.** `run_command` is synchronous and capped by `SHELL_EXEC_TIMEOUT_MAX` (default 600 s, set by env), and a coder round takes 1–2 h. So the step must start the round and return a handle; the end arrives as an event (row 2). **Launch once.** Step activities retry (`max_attempts` defaults to 3), so a retry or replay could start a second coder. The launch needs an idempotency key (run id + round) that's checked before launching, and `max_attempts: 1` |
 | 2. Wait on CI | Signals exist only for approvals and cancelling (`submit_approval`, `record_approval_decision`, `cancel_run`). Webhook handlers exist for Calendly and IntaSend, and they **start** workflows (`webhook_handlers.py`) | A **wait-for-event step**: a named signal with a timeout. An **inbound webhook that signals a running run** instead of starting a new one. For GitHub, that means verifying the request's signature and mapping it to the execution by an id the run registered |
 | 3. Wait on the review bot; re-request once after ~2 h | Timeouts exist only on approval waits (`get_approval_timeout_minutes`, default 60) | The same event wait with a timeout, then a step that runs once. Its "already done" mark lives in workflow state, so it survives replay and restarts |
 | 4. Run QA; on failure, loop back with findings | Steps run once, top to bottom; `condition` can only skip a step | **Rounds.** Either a bounded loop construct, or continue-as-new per round, carrying the round number and the findings (O11). Continue-as-new also keeps each run's history short (O8) |
@@ -235,9 +235,12 @@ end):
 - **Coder launch:** a standing grant (`StandingGrant`, `always_allow`), scoped to this workflow,
   version, trigger and the `shell` capability, given by Bedan on a real approval card. It lapses on a
   new workflow version, an out-of-scope attempt, or expiry, and every autonomous run writes a receipt.
-- **Merge:** a fresh approval every time, never a standing grant. Today a grant can satisfy any step
-  that needs approval (`resolve_step_grant` runs before the approval). So the loop needs a per-step
-  "approval only, no grant" marker (part of step 25).
+- **Merge:** a fresh approval every time, never a standing grant. Today a grant matching the run's version,
+  trigger and capability satisfies an approval step (`resolve_step_grant` runs before the approval),
+  unless the user's per-action "always ask" setting comes first (`grants.py:126`). Grants are keyed by
+  capability, not action, so a coder-launch grant on `shell` would also cover a merge done through
+  `run_command` (O10a). That makes the per-step "approval only, no grant" marker (part of step 25)
+  required, not optional.
 - **GitHub credentials** come as a scoped, short-lived token per step. Never a standing token in the
   sidecar (non-negotiable 5).
 

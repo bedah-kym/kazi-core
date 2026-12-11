@@ -13,6 +13,14 @@ That's it. Anthropic / Gmail / Calendly / WhatsApp credentials are
 **not** required for local development; they are only needed when you
 swap demo connectors for real ones.
 
+## In GitHub Codespaces
+
+On the repo page, **Code → Codespaces → Create codespace on main**. The
+`.devcontainer/` config installs `requirements.lock`, the CI dev tools and
+scikit-learn, adds Docker, and runs `manage.py check`. Skip the clone step
+below and run the rest in the codespace terminal. Put API keys in Codespaces
+secrets (GitHub **Settings → Codespaces → Secrets**), never in the repo.
+
 ## The 10-minute path
 
 ```bash

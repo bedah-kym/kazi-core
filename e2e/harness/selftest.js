@@ -95,6 +95,11 @@ async function runClientPage(browser, templateRel, mode, code) {
     }
     if (mode === 'inline') {
         await page.addScriptTag({ content: inlineScript(template) });
+        await page.evaluate(() => {
+            if (window.__sockets.length === 0 && typeof connectWebSocket === 'function') {
+                connectWebSocket();
+            }
+        });
     } else {
         await page.evaluate(() => {
             connectToChat(1);

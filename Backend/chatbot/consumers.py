@@ -503,6 +503,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
             active = await sync_to_async(_check)()
             if active:
                 remember_active_if_absent(user_id)
+                # A marker stored since the DB read wins (a racing deactivation
+                # leaves 0). None means the cache dropped the write: the DB stands.
+                winner = read_active(user_id)
+                if winner is not None:
+                    return winner
             else:
                 remember_inactive(user_id)
             return bool(active)

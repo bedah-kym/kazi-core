@@ -347,6 +347,39 @@
         "old": "    if not activity_saved:",
         "new": "    if False:"
       }
+    },
+    {
+      "id": "L31",
+      "since": "r4-lead",
+      "rule": "A cold active check that loses its store to a racing deactivation denies in that same check.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cold_check_that_loses_to_a_deactivation_denies_at_once",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                winner = read_active(user_id)",
+        "new": "                winner = None"
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r4-lead",
+      "rule": "A cold active check that loses its store to a concurrent active marker keeps access.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cold_check_that_loses_to_an_active_marker_keeps_access",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    return winner",
+        "new": "                    return False"
+      }
+    },
+    {
+      "id": "L33",
+      "since": "r4-lead",
+      "rule": "When the cache swallows its errors (django-redis IGNORE_EXCEPTIONS), the active check uses the DB answer: active keeps access, inactive is denied.",
+      "test": "chatbot.test_room_membership.RoomMembershipTests.test_a_cache_outage_falls_back_to_the_db_answer",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                if winner is not None:",
+        "new": "                if True:"
+      }
     }
   ]
 }

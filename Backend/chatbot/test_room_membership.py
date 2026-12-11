@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import ExitStack
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import sync_to_async
@@ -420,6 +421,63 @@ class RoomMembershipTests(StreamV2TestCase):
                 return await self._wait_for_close(comm, timeout=8)
 
         self.assertEqual(self._run(scenario()), 4003)
+
+    def _cold_active_check(self, store_first=None, cache_backend=None, active=True):
+        """One cold-cache active check, as a beat runs it.
+
+        ``store_first`` writes a marker just before the check's own store, the
+        way a concurrent signal would after the check's DB read.
+        """
+        import chatbot.access_cache as access_cache
+        from chatbot.consumers import ChatConsumer
+
+        self._set_active(active)
+        access_cache.forget_active(self.user.id)
+        real_if_absent = access_cache.remember_active_if_absent
+
+        def racing_if_absent(user_id):
+            if store_first is not None:
+                store_first(user_id)
+            return real_if_absent(user_id)
+
+        with ExitStack() as stack:
+            stack.enter_context(patch(
+                "chatbot.access_cache.remember_active_if_absent",
+                new=racing_if_absent,
+            ))
+            if cache_backend is not None:
+                stack.enter_context(
+                    patch("chatbot.access_cache.cache", new=cache_backend),
+                )
+            return self._run(ChatConsumer()._user_is_active(self.user.id))
+
+    def test_a_cold_check_that_loses_to_a_deactivation_denies_at_once(self):
+        import chatbot.access_cache as access_cache
+
+        # A 0 stored after the DB read must deny in this check, not one beat later.
+        self.assertIs(self._cold_active_check(access_cache.remember_inactive), False)
+
+    def test_a_cold_check_that_loses_to_an_active_marker_keeps_access(self):
+        import chatbot.access_cache as access_cache
+
+        self.assertIs(self._cold_active_check(access_cache.remember_active), True)
+
+    def test_a_cache_outage_falls_back_to_the_db_answer(self):
+        from django_redis.cache import RedisCache
+
+        # The production cache config: django-redis swallowing a refused
+        # connection. Every cache call returns nothing; the DB says active.
+        down = RedisCache("redis://127.0.0.1:1/0", {"OPTIONS": {
+            "IGNORE_EXCEPTIONS": True,
+            "SOCKET_CONNECT_TIMEOUT": 0.5,
+            "SOCKET_TIMEOUT": 0.5,
+        }})
+        with self.assertLogs("django_redis", level="ERROR"):
+            self.assertIs(self._cold_active_check(cache_backend=down), True)
+        with self.assertLogs("django_redis", level="ERROR"):
+            self.assertIs(
+                self._cold_active_check(cache_backend=down, active=False), False,
+            )
 
     def test_a_stale_update_fields_save_cannot_keep_a_deactivated_socket(self):
         async def scenario():

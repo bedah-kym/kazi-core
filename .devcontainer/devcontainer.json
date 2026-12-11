@@ -1,7 +1,9 @@
 {
   "name": "kazi-core",
   // Python 3.12 matches the newest CI lane (CI tests 3.11 and 3.12).
-  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  // Use the maintained 3.x image line: the frozen 1.x images ship a Yarn apt
+  // source whose signing key is gone, so any apt-get update in a feature fails.
+  "image": "mcr.microsoft.com/devcontainers/python:3-3.12-bookworm",
   "features": {
     // Lets `docker compose up` and `bash scripts/demo.sh` run the full stack
     // (Postgres + Redis + web + Celery) inside the codespace.

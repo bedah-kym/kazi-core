@@ -238,7 +238,7 @@ Examples:
 - `test(connectors): cover Calendly OAuth refresh path`
 - `docs(readme): clarify local setup`
 
-Each commit for an issue ends its message with a `Refs #N` trailer (before `Co-Authored-By`).
+Each commit for an issue names it in a `Refs: #N` trailer, in the same final block as `Co-Authored-By` (the colon makes it a Git trailer; `git interpret-trailers --parse` lists both).
 
 **PR rules:**
 - **Every PR links an issue.** Put `Closes #N` (the PR finishes it) or `Part of #N` (one step of it) in the PR body, and keep the line when the body is rewritten. No issue yet? Open one first; a found bug gets its own issue, labelled and on the release milestone. When the PR merges, tick its item in the epic's checklist. This is how a later maintainer finds why a change was made.

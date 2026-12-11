@@ -258,6 +258,17 @@
         "old": "            if (\n                self._v2 is not None\n                and event.kind in (\"text\", \"harness\")\n                and self._has_harness(event)\n            ):",
         "new": "            if False:"
       }
+    },
+    {
+      "id": "L24",
+      "since": "r2-lead",
+      "rule": "A turn switch whose flush of the old turn's held text is cancelled still points the sink at the new turn, so the new turn's ending carries its stored number.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_cancelled_set_turn_still_points_at_the_new_turn",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        try:\n            if switching:\n                # The old turn's held text must go out under its own id before\n                # the adapter is pointed at the new turn.\n                await self._flush_text(old)\n        finally:",
+        "new": "        if True:\n            if switching:\n                # The old turn's held text must go out under its own id before\n                # the adapter is pointed at the new turn.\n                await self._flush_text(old)\n        if True:"
+      }
     }
   ]
 }

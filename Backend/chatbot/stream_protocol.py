@@ -1236,15 +1236,20 @@ class TurnEventSink:
 
     async def set_turn(self, turn_id: Any, **kwargs: Any) -> None:
         old = self.active_turn_id()
-        if old and str(turn_id or "") != old:
-            # The old turn's held text must go out under its own id before the
-            # adapter is pointed at the new turn.
-            await self._flush_text(old)
-            self._cancel_release(old)
-            self._last_text_at.pop(old, None)
-            self._v1_failure_owed.pop(old, None)
-        if self._v2 is not None:
-            self._v2.set_turn(turn_id, **kwargs)
+        switching = bool(old) and str(turn_id or "") != old
+        try:
+            if switching:
+                # The old turn's held text must go out under its own id before
+                # the adapter is pointed at the new turn.
+                await self._flush_text(old)
+        finally:
+            # Even a cancelled flush switches: the new turn's ending must carry
+            # its stored number, never a fresh turn's 0.
+            if switching:
+                self._last_text_at.pop(old, None)
+                self._v1_failure_owed.pop(old, None)
+            if self._v2 is not None:
+                self._v2.set_turn(turn_id, **kwargs)
 
     def set_owner(self, user: Optional[str], persona: Optional[Dict[str, Any]]) -> None:
         if self._v2 is not None:

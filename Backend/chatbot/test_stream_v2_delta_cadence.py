@@ -747,6 +747,43 @@ class DeltaCadenceTests(StreamV2TestCase):
             "old held text arrived after the new turn started",
         )
 
+    def test_a_cancelled_set_turn_still_points_at_the_new_turn(self):
+        """A turn switch cancelled while it waits to flush still switches.
+
+        The resumed turn's ending must carry its stored number, not start a
+        fresh turn at 0, even when the run is cancelled mid-switch.
+        """
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = await self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("A"))
+                clock.now = 0.0
+                await sink.emit(self._text("B"))
+                gate = self._gate_next_text_send()
+                clock.now = 0.09
+                await asyncio.wait_for(gate.entered.wait(), timeout=1.5)
+                switch = asyncio.create_task(
+                    sink.set_turn("turn_new", next_seq=8, started=True),
+                )
+                for _ in range(3):
+                    await asyncio.sleep(0)
+                switch.cancel()
+                gate.release.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(switch, timeout=3)
+                await sink.emit(self._terminal(turn_id="turn_new"))
+            return await self._drain_to(comm, "turn.completed")
+
+        frames = self._run(scenario())
+        new = [
+            (f.get("type"), f.get("seq")) for f in frames
+            if f.get("turn_id") == "turn_new"
+        ]
+        self.assertEqual(new, [("turn.completed", 8)], new)
+
     def test_the_coordinator_flushes_held_text_before_rendering_a_pause(self):
         source = (
             Path(__file__).resolve().parents[1]

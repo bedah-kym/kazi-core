@@ -157,8 +157,9 @@ function activateRoomUI(roomId) {
         messagesList.scrollTop = messagesList.scrollHeight;
     }
 
-    // Update Context Panel
-    if (window.contextPanel) {
+    // Update Context Panel. Until context-panel.js's DOMContentLoaded handler runs,
+    // window.contextPanel is the <div id="contextPanel"> element, not the panel.
+    if (window.contextPanel && typeof window.contextPanel.updateRoom === 'function') {
         window.contextPanel.updateRoom(roomId);
     }
 

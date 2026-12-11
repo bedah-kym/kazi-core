@@ -48,7 +48,7 @@ const CLIENT_FILES = [
 
 function clientScriptFiles(template) {
     const files = [];
-    const re = /<script src="\{% static 'js\/([^']+)'%\}"[^>]*><\/script>/g;
+    const re = /<script src="\{%\s*static\s+'js\/([^']+)'\s*%\}"[^>]*><\/script>/g;
     for (const match of template.matchAll(re)) {
         if (CLIENT_FILES.includes(match[1])) files.push(match[1]);
     }

@@ -87,6 +87,7 @@ from orchestration.tool_calls import (
 )
 from orchestration.tool_record import tool_record_input
 from orchestration.shell.chat_intents import (
+    approval_reply_with_id,
     is_approval_reply,
     is_autopilot_request,
     is_budget_extend_reply,
@@ -141,6 +142,15 @@ UNRECORDED_PAUSE_NOTICE = (
 )
 DECLINED_ALREADY_ANSWERED_NOTICE = (
     "That approval had already ended, so nothing changed."
+)
+APPROVAL_ID_NO_LONGER_WAITING_NOTICE = (
+    "That approval is no longer waiting, so nothing changed."
+)
+# #358 round 2: with no pause waiting, an id reply is an ordinary answer. The
+# model gets the fact; no notice frame is sent and nothing is approved.
+APPROVAL_ID_NO_PAUSE_FACT = (
+    "[Harness: no approval is waiting; nothing was run or approved by this "
+    "reply. Answer the user's message.]"
 )
 # How long the v2 text flush before a terminal may take; the terminal is
 # attempted either way.
@@ -3351,9 +3361,31 @@ class OrchestrationCoordinator:
             paused_turn = None
         else:
             paused_turn = await aget_paused_turn(room_id, user_id)
+        # #358 item 1: "yes <id>" / "no <id>" answers the waiting approval
+        # pause exactly as the bare reply. Only the pause's full short id
+        # counts; a budget/quota pause has no id to answer.
+        id_reply = approval_reply_with_id(query)
+        waiting_approval_id = ""
+        if id_reply is not None and not pending_budget and (
+            paused_turn is None
+            or getattr(paused_turn, "pause_kind", None) == "approval"
+        ):
+            if loop_state is not None:
+                waiting_approval_id = approval_short_id_from_state(loop_state)
+            if not waiting_approval_id and paused_turn is not None:
+                waiting_approval_id = await sync_to_async(
+                    approval_short_id_for_turn,
+                )(paused_turn)
+        id_matches = bool(
+            id_reply is not None
+            and waiting_approval_id
+            and id_reply[1] == waiting_approval_id.lower()
+        )
+        id_mismatch = bool(id_reply is not None and not id_matches)
+        consent_query = id_reply[0] if id_matches else query
         consent_reply = bool(
             pending_confirmation
-            and (is_autopilot_request(query) or is_approval_reply(query))
+            and (is_autopilot_request(query) or is_approval_reply(consent_query))
         )
         consent_postdates_prompt = bool(
             consent_reply
@@ -3365,13 +3397,13 @@ class OrchestrationCoordinator:
         armable_shell = bool(autopilot_request and await _pending_armable_shell())
         approval_continues = bool(
             pending_confirmation and (
-                is_cancel_request(query) or is_decline_reply(query)
+                is_cancel_request(query) or is_decline_reply(consent_query)
                 or autopilot_request
-                or (is_approval_reply(query) and consent_postdates_prompt)
+                or (is_approval_reply(consent_query) and consent_postdates_prompt)
             )
         )
         budget_yes = bool(
-            is_budget_extend_reply(query) or is_approval_reply(query)
+            is_budget_extend_reply(query) or is_approval_reply(consent_query)
         )
         # A budget/quota "continue" is consent only if it postdates the pause
         # (#216b-3, item 6). A late no or cancel still cancels whichever stamp
@@ -3382,7 +3414,7 @@ class OrchestrationCoordinator:
         )
         budget_continues = bool(
             pending_budget and (
-                budget_consent or is_decline_reply(query)
+                budget_consent or is_decline_reply(consent_query)
                 or is_cancel_command(query)
             )
         )
@@ -3461,6 +3493,24 @@ class OrchestrationCoordinator:
 
         pending_left = False
 
+        # A well-formed id that does not answer the waiting approval pause
+        # changes nothing (#358 item 1): the pause keeps its card and state,
+        # and no model call is made. With no pause of any kind waiting, the
+        # reply is an ordinary answer: the model gets the fact and decides
+        # what to say (round 2).
+        if id_mismatch and not pending_handled:
+            if (
+                paused_turn is None
+                and not pending_confirmation
+                and not pending_budget
+            ):
+                turn_box["pending_note"] = APPROVAL_ID_NO_PAUSE_FACT
+            else:
+                await emit_text(
+                    APPROVAL_ID_NO_LONGER_WAITING_NOTICE, harness=True,
+                )
+                pending_handled = True
+
         # A late reply to a pause that already expired is answered honestly,
         # never treated as consent. A late yes/continue resumes with is_error
         # results for the calls that never ran; a late no/cancel closes the
@@ -3516,7 +3566,7 @@ class OrchestrationCoordinator:
                     await _handle_agent_resume(ctx_prompt, mem_sum, env_block)
 
                 # Cancel is checked first: a refusal must never be read as consent.
-                if is_cancel_request(query) or is_decline_reply(query):
+                if is_cancel_request(query) or is_decline_reply(consent_query):
                     # Read the held calls before the swap moves the Turn to
                     # running and it no longer looks like a pause.
                     held_state = await load_pending_state(
@@ -3654,7 +3704,7 @@ class OrchestrationCoordinator:
                             turn_box["hold"] = True
                         pending_left = True
                         pending_handled = True
-                elif is_approval_reply(query) and consent_postdates_prompt:
+                elif is_approval_reply(consent_query) and consent_postdates_prompt:
                     if await _resume_turn(turn_box["ref"]):
                         await _resume_confirmed()
                     else:
@@ -3787,7 +3837,7 @@ class OrchestrationCoordinator:
                 else:
                     await _resume_lost()
                 pending_handled = True
-            elif is_decline_reply(query) or is_cancel_command(query):
+            elif is_decline_reply(consent_query) or is_cancel_command(query):
                 # A whole-message no/stop ends the paused turn for good.
                 if not await _adopt_paused_turn():
                     await emit_text(
@@ -3852,7 +3902,7 @@ class OrchestrationCoordinator:
             pending_left = True
 
         if not pending_handled and not pending_confirmation and not pending_budget:
-            if is_approval_reply(query) or is_decline_reply(query):
+            if is_approval_reply(consent_query) or is_decline_reply(consent_query):
                 turn_box["nothing_pending"] = True
 
         if not pending_handled:

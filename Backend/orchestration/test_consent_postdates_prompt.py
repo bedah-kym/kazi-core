@@ -42,7 +42,7 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
         self.room.chats.add(message)
         return message
 
-    def _paused_turn(self, call=None):
+    def _paused_turn(self, call=None, short_id=""):
         call = call or {
             "id": "t1", "name": "send_email", "input": {"to": "a@b.c"},
         }
@@ -63,6 +63,7 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
             "pending_tier": None,
             "pending_args_hashes": {call["id"]: _args_hash(call["input"])},
             "paused_for_confirmation": True,
+            "approval_short_id": short_id,
             "active_seconds": 0.0,
         }
         self.assertTrue(turns_mod.pause_turn(
@@ -72,17 +73,43 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
         turn.refresh_from_db()
         return turn
 
-    def _save_pending(self, turn, call=None):
+    def _save_pending(self, turn, call=None, short_id=""):
         call = call or {
             "id": "t1", "name": "send_email", "input": {"to": "a@b.c"},
         }
         return async_to_sync(save_pending_confirmation)(
             self.room.id, self.user.id, call, "Send the email?",
-            turn_id=turn.pk,
+            turn_id=turn.pk, short_id=short_id,
         )
 
-    def _handle(self, query, message, *, resume=None, arm=None):
+    def _budget_turn(self, stale_id):
+        """A budget pause whose loop state still carries an old card id."""
+        turn = Turn.objects.create(
+            room=self.room, user=self.user, state="running",
+            version=0, started_at=timezone.now(), attempt=1,
+        )
+        payload = {
+            "messages": [],
+            "pending_tools": [],
+            "pending_tool": None,
+            "paused_for_confirmation": False,
+            "awaiting_budget": True,
+            "approval_short_id": stale_id,
+            "active_seconds": 0.0,
+        }
+        self.assertTrue(turns_mod.pause_turn(
+            str(turn.pk), turn.version,
+            state_payload=payload, pause_kind="budget",
+        ))
+        turn.refresh_from_db()
+        return turn
+
+    def _handle(
+        self, query, message, *, resume=None, arm=None, user=None,
+        real_budget=False,
+    ):
         captured = {}
+        actor = user or self.user
 
         if resume is None:
             resume = MagicMock(side_effect=AssertionError("must not resume"))
@@ -110,14 +137,17 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
             "orchestration.coordinator._conversation_tainted": MagicMock(return_value=False),
             "orchestration.shell.autopilot.arm": arm,
         }
+        if real_budget:
+            # Let the coordinator read the paused Turn's real pause kind.
+            patches.pop("orchestration.coordinator.has_pending_budget_state")
         send_chunk = AsyncMock()
 
         async def _call():
             return await OrchestrationCoordinator().handle_message(
                 query=query,
-                user_id=self.user.id,
+                user_id=actor.id,
                 room_id=self.room.id,
-                username=self.user.username,
+                username=actor.username,
                 message_id=message.id,
                 send_chunk=send_chunk,
                 send_step_event=AsyncMock(),
@@ -157,6 +187,77 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
         self.assertIn("waiting for your approval", captured.get("pending_note", ""))
         self.assertIn("Should I go ahead?", result.full_response)
         self.assertEqual(Turn.objects.filter(state="completed").count(), 1)
+
+    def test_an_earlier_yes_with_the_id_does_not_approve_a_new_prompt(self):
+        short_id = "a1b2c3d4"
+        message = self._message(
+            f"yes {short_id}", timezone.now() - timedelta(seconds=10),
+        )
+        turn = self._paused_turn(short_id=short_id)
+        self._save_pending(turn, short_id=short_id)
+
+        result, captured, _chunks, resume, _arm = self._handle(
+            f"yes {short_id}", message,
+        )
+
+        resume.assert_not_called()
+        self.assertEqual(self._pending_record().status, "pending")
+        turn.refresh_from_db()
+        self.assertEqual(turn.state, "paused")
+        self.assertIn("waiting for your approval", captured.get("pending_note", ""))
+        self.assertIn("Should I go ahead?", result.full_response)
+
+    def test_another_members_yes_with_the_id_does_not_approve(self):
+        other = User.objects.create_user(
+            username="consent-other", password="fake-token",  # nosec B106
+        )
+        other_member = Member.objects.select_related("User").get(User=other)
+        self.room.participants.add(other_member)
+        short_id = "a1b2c3d4"
+        turn = self._paused_turn(short_id=short_id)
+        self._save_pending(turn, short_id=short_id)
+        message = self._message(
+            f"yes {short_id}", timezone.now() + timedelta(seconds=10),
+        )
+        message.member = other_member
+        message.save(update_fields=["member"])
+
+        _result, captured, _chunks, resume, _arm = self._handle(
+            f"yes {short_id}", message, user=other,
+        )
+
+        resume.assert_not_called()
+        self.assertEqual(self._pending_record().status, "pending")
+        turn.refresh_from_db()
+        self.assertEqual(turn.state, "paused")
+        self.assertIn("no approval is waiting", captured.get("pending_note", ""))
+        self.assertNotIn(
+            "waiting for your approval", captured.get("pending_note", ""),
+        )
+
+    def test_a_stale_approval_id_does_not_resume_a_budget_pause(self):
+        stale_id = "a1b2c3d4"
+        ended = self._paused_turn(short_id=stale_id)
+        self._save_pending(ended, short_id=stale_id)
+        self.assertTrue(turns_mod.transition(
+            str(ended.pk), ended.version, "cancelled",
+            from_state="paused", end_reason="cancelled",
+        ))
+        WorkflowApprovalRecord.objects.filter(
+            kind="agent_loop", room_id=self.room.id, requested_by=self.user,
+        ).update(status="cancelled")
+        budget = self._budget_turn(stale_id)
+        message = self._message(f"yes {stale_id}", timezone.now())
+
+        result, _captured, _chunks, resume, _arm = self._handle(
+            f"yes {stale_id}", message, real_budget=True,
+        )
+
+        resume.assert_not_called()
+        budget.refresh_from_db()
+        self.assertEqual(budget.state, "paused")
+        self.assertEqual(budget.pause_kind, "budget")
+        self.assertIn("no longer waiting", result.full_response)
 
     def test_an_earlier_yes_does_not_approve_a_reused_row(self):
         old_created = timezone.now() - timedelta(days=1)

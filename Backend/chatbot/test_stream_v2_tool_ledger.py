@@ -170,21 +170,17 @@ class TurnStartedTimingTests(ToolLedgerTestCase):
             return paused, after
 
         paused, after = self._run(scenario())
-        placeholder_ids = {
-            f["turn_id"] for f in self._turn_frames(after, types={"turn.superseded"})
-        }
-        self.assertEqual(len(placeholder_ids), 1, after)
-        turn_ids = {str(paused.pk)} | placeholder_ids
+        # 217a-2b-5d (#358, ruling A): the adopted "yes" sends no frames of
+        # its own, so every turn frame after it belongs to the paused turn.
+        self.assertEqual(
+            {f["turn_id"] for f in self._turn_frames(after)}, {str(paused.pk)},
+            after,
+        )
         self.assertEqual(
             self._turn_frames(after, types={"turn.started"}), [], after,
         )
         resumed = self._turn_frames(after, turn_id=paused.pk, types={"turn.resumed"})
         self.assertEqual(len(resumed), 1, after)
-        for turn_id in turn_ids:
-            self.assertNotIn(
-                "turn.started",
-                [f["type"] for f in self._turn_frames(after, turn_id=turn_id)],
-            )
 
 
 class ToolLedgerTests(ToolLedgerTestCase):

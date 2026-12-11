@@ -1,7 +1,9 @@
 {
   "pr": 359,
   "branch": "feat/stream-v2-resolved-loose-ends",
-  "suites": ["chatbot.test_stream_v2_resolved_loose_ends"],
+  "suites": [
+    "chatbot.test_stream_v2_resolved_loose_ends"
+  ],
   "entries": [
     {
       "id": "L01",
@@ -54,8 +56,8 @@
       "test": "chatbot.test_stream_v2_resolved_loose_ends.SweepOrderTests.test_the_early_return_path_still_sends_the_terminals",
       "mutation": {
         "file": "workflows/tasks.py",
-        "old": "    swept = 0\n    failed_executions = 0\n    if stuck_ids:",
-        "new": "    swept = 0\n    failed_executions = 0\n    if not stuck_ids:\n        return {\"swept\": swept, \"failed_executions\": failed_executions, \"expired_turns\": expired_turns}\n    if stuck_ids:"
+        "old": "        for turn_id, room_id, before in terminals:",
+        "new": "        for turn_id, room_id, before in (terminals if swept else []):"
       }
     },
     {
@@ -78,6 +80,17 @@
         "file": "orchestration/turns.py",
         "old": "    if turn is None or getattr(turn, \"pause_kind\", None) != \"approval\":",
         "new": "    if turn is None:"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1-lead",
+      "rule": "A later sweep pass that raises still sends the terminals of the Turns whose expiry already won, and the error still surfaces.",
+      "test": "chatbot.test_stream_v2_resolved_loose_ends.SweepOrderTests.test_a_failing_later_pass_still_sends_the_won_terminals",
+      "mutation": {
+        "file": "workflows/tasks.py",
+        "old": "    finally:\n        # Every pass has moved its rows",
+        "new": "    except Exception:\n        raise\n    if True:\n        # Every pass has moved its rows"
       }
     }
   ]

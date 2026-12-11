@@ -489,6 +489,30 @@ class SweepOrderTests(TransactionTestCase):
         )
         self._assert_turn_frames(frames, turns[1], ["turn.expired"])
 
+    def test_a_failing_later_pass_still_sends_the_won_terminals(self):
+        # A Turn whose expiry already won is never found by the next sweep, so
+        # a later pass raising must not swallow its terminal (contract: a
+        # terminal is always attempted). The error still surfaces.
+        turns = [
+            self._pending_turn("approval", "ap1"),
+            self._pending_turn("budget", ""),
+        ]
+        self._stuck_workflow()
+        layer = _RecorderLayer()
+        with patch(
+            "channels.layers.get_channel_layer", return_value=layer,
+        ), patch(
+            "workflows.tasks.build_failure_summary",
+            side_effect=RuntimeError("execution pass down"),
+        ):
+            with self.assertRaisesMessage(RuntimeError, "execution pass down"):
+                sweep_stuck_approvals()
+        frames = self._frames(layer)
+        self._assert_turn_frames(
+            frames, turns[0], ["approval.resolved", "turn.expired"],
+        )
+        self._assert_turn_frames(frames, turns[1], ["turn.expired"])
+
 
 class ResetReadPinTests(StreamV2TestCase):
     """The reset pays its approval read once, and a budget reset pays none."""

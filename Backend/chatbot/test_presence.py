@@ -255,6 +255,14 @@ class ConsumerPresenceTests(SimpleTestCase):
 
         consumers_mod._reset_last_seen_throttle()
         self.addCleanup(consumers_mod._reset_last_seen_throttle)
+        # These unit-level consumers have no real room row; membership is
+        # covered by test_room_membership with real sockets and real rooms.
+        membership = patch(
+            "orchestration.security_policy.user_has_room_access",
+            new=AsyncMock(return_value=True),
+        )
+        membership.start()
+        self.addCleanup(membership.stop)
 
     def _consumer(self, room_id, user_id, username, members):
         from chatbot.consumers import ChatConsumer
@@ -276,6 +284,7 @@ class ConsumerPresenceTests(SimpleTestCase):
         consumer.get_current_chatroom = AsyncMock(return_value=SimpleNamespace(id=room_id))
         consumer.initialize_secure_session = AsyncMock(return_value=True)
         consumer.get_chatroom_participants = AsyncMock(return_value=members)
+        consumer._user_is_active = AsyncMock(return_value=True)
         return consumer
 
     def test_connect_snapshot_has_the_human_online_and_the_agent(self):

@@ -368,4 +368,8 @@ class TurnCancelFallbackTests(StreamV2TestCase):
 
         # Measured on 0503dc6 and on this head; the fallback is race-only.
         expected = 19 if connection.vendor == "sqlite" else 16
-        self.assertEqual(self._run(scenario()), expected)
+        with patch(
+            "chatbot.consumers.ChatConsumer._presence_loop",
+            new=AsyncMock(return_value=None),
+        ):
+            self.assertEqual(self._run(scenario()), expected)

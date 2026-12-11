@@ -5,11 +5,18 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
 const { parseArgs } = require('./run');
+let accessClose = null;
+try {
+    accessClose = require('../../Backend/chatbot/static/js/access-close.js');
+} catch (err) {
+    accessClose = null;
+}
 
 const results = [];
 async function check(name, fn) {
@@ -33,6 +40,123 @@ async function metricsFor(browser, fixture, width) {
 }
 
 const ids = (items) => items.map((item) => item.id).sort();
+
+const CLIENT_FILES = [
+    'reconnecting-websocket.js', 'reconnecting-websocket.min.js',
+    'access-close.js', 'main.js',
+];
+
+function clientScriptFiles(template) {
+    const files = [];
+    const re = /<script src="\{%\s*static\s+'js\/([^']+)'\s*%\}"[^>]*><\/script>/g;
+    for (const match of template.matchAll(re)) {
+        if (CLIENT_FILES.includes(match[1])) files.push(match[1]);
+    }
+    return files;
+}
+
+function inlineScript(template) {
+    const blocks = [];
+    const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
+    for (const match of template.matchAll(re)) blocks.push(match[1]);
+    return blocks.join('\n')
+        .replace(/\{\{\s*room_name\s*\}\}/g, '1')
+        .replace(/\{\{\s*room_id\s*\}\}/g, '1')
+        .replace(/\{\{\s*user\.username\s*\}\}/g, 'tester');
+}
+
+async function runClientPage(browser, templateRel, mode, code) {
+    const root = path.resolve(__dirname, '..', '..');
+    const template = fs.readFileSync(path.join(root, templateRel), 'utf8');
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.setContent('<body><div id="chat-messages"></div><div id="messages-room-1"></div><div id="chat-rooms-container"></div></body>');
+    await page.evaluate(() => {
+        window.__sockets = [];
+        class FakeWebSocket {
+            constructor(url) {
+                this.url = url;
+                this.readyState = 0;
+                window.__sockets.push(this);
+            }
+            send() {}
+            close() { this.readyState = 3; }
+        }
+        FakeWebSocket.CONNECTING = 0;
+        FakeWebSocket.OPEN = 1;
+        FakeWebSocket.CLOSING = 2;
+        FakeWebSocket.CLOSED = 3;
+        window.WebSocket = FakeWebSocket;
+    });
+    for (const file of clientScriptFiles(template)) {
+        const source = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js', file), 'utf8');
+        await page.addScriptTag({ content: source });
+    }
+    if (mode === 'inline') {
+        await page.addScriptTag({ content: inlineScript(template) });
+        await page.evaluate(() => {
+            if (window.__sockets.length === 0 && typeof connectWebSocket === 'function') {
+                connectWebSocket();
+            }
+        });
+    } else {
+        await page.evaluate(() => {
+            connectToChat(1);
+            const socket = window.__sockets[window.__sockets.length - 1];
+            if (socket && socket.reconnectInterval !== undefined) {
+                socket.reconnectInterval = 5;
+                socket.maxReconnectInterval = 5;
+            }
+        });
+    }
+    const initial = await page.evaluate(() => window.__sockets.length);
+    await page.evaluate((closeCode) => {
+        const socket = window.__sockets[window.__sockets.length - 1];
+        if (socket && socket.onclose) {
+            socket.onclose({ code: closeCode, reason: '', wasClean: false });
+        }
+    }, code);
+    await page.clock.fastForward(60000);
+    const count = await page.evaluate(() => window.__sockets.length);
+    const message = await page.locator('[data-access-lost="1"]').count()
+        ? await page.locator('[data-access-lost="1"]').first().textContent()
+        : null;
+    await context.close();
+    return { initial, count, message };
+}
+
+
+async function openRoomPage(browser, realPanel) {
+    // The room page as chatbase.html builds it: its <div id="contextPanel"> makes
+    // window.contextPanel that element until context-panel.js's DOMContentLoaded
+    // handler replaces it, and main.js's handler (registered first) runs before it.
+    const root = path.resolve(__dirname, '..', '..');
+    const template = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbase.html'), 'utf8');
+    assert.match(template, /id="contextPanel"/, 'the room page must still have the panel element');
+    assert.ok(template.indexOf('js/main.js') < template.indexOf('js/context-panel.js'),
+        'main.js loads before context-panel.js, so its handler runs first');
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.setContent('<body><div id="chat-rooms-container"></div><div class="context-panel" id="contextPanel"></div></body>');
+    await page.evaluate((withPanel) => {
+        window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };
+        window.__marked = [];
+        window.__panelRooms = [];
+        window.notificationCenter = { markRoomRead: (id) => window.__marked.push(id) };
+        if (withPanel) window.contextPanel = { updateRoom: (id) => window.__panelRooms.push(id) };
+    }, realPanel);
+    for (const file of clientScriptFiles(template)) {
+        const source = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js', file), 'utf8');
+        await page.addScriptTag({ content: source });
+    }
+    const error = await page.evaluate(() => {
+        try { initRoom(1); return null; } catch (e) { return String(e); }
+    });
+    const result = await page.evaluate(() => ({ marked: window.__marked, panelRooms: window.__panelRooms }));
+    await context.close();
+    return { error, ...result };
+}
 
 async function main() {
     const browser = await launchBrowser();
@@ -61,6 +185,33 @@ async function main() {
                 Object.fromEntries(Object.entries(clean).map(([k, v]) => [k, v.length])),
                 { overflowRight: 0, smallTapTargets: 0, smallInputs: 0, smallText: 0 },
             );
+        });
+        for (const [template, mode] of [
+            ['Backend/chatbot/templates/chatbot/chatbase.html', 'main'],
+            ['Backend/chatbot/templates/chatbot/chatbot.html', 'inline'],
+        ]) {
+            await check(`${path.basename(template)}: 4003 shows one line and opens no socket`, async () => {
+                const result = await runClientPage(browser, template, mode, 4003);
+                assert.ok(result.initial >= 1, 'the page must open a socket');
+                assert.strictEqual(result.count, result.initial, '4003 must not reconnect');
+                assert.strictEqual(result.message, 'You no longer have access to this room.');
+            });
+            await check(`${path.basename(template)}: 1006 reconnects`, async () => {
+                const result = await runClientPage(browser, template, mode, 1006);
+                assert.ok(result.count > result.initial, '1006 must reconnect');
+                assert.strictEqual(result.message, null);
+            });
+        }
+        await check('chatbase.html: opening the room before the panel loads throws nothing and marks it read', async () => {
+            const result = await openRoomPage(browser, false);
+            assert.strictEqual(result.error, null);
+            assert.deepStrictEqual(result.marked, [1]);
+        });
+        await check('chatbase.html: once the panel exists, opening a room tells it the room', async () => {
+            const result = await openRoomPage(browser, true);
+            assert.strictEqual(result.error, null);
+            assert.deepStrictEqual(result.panelRooms, [1]);
+            assert.deepStrictEqual(result.marked, [1]);
         });
     } finally {
         await browser.close();
@@ -119,6 +270,136 @@ async function main() {
         assert.throws(() => parseArgs(['--check', '--base-ref']), /--base-ref needs a value/);
         assert.throws(() => parseArgs(['--only', '']), /--only needs a value/);
         assert.strictEqual(parseArgs(['--check', '--base-ref', 'origin/main']).baseRef, 'origin/main');
+    });
+
+    function fakeCloseDom() {
+        const children = [];
+        let nextId = 1;
+        return {
+            document: {
+                createElement: () => {
+                    const el = {
+                        id: nextId++,
+                        textContent: '',
+                        attributes: {},
+                        setAttribute(name, value) { this.attributes[name] = value; },
+                    };
+                    return el;
+                },
+            },
+            container: {
+                children,
+                appendChild(el) { children.push(el); },
+                querySelector(selector) {
+                    return children.find((el) => el.attributes['data-access-lost'] === '1') || null;
+                },
+            },
+        };
+    }
+
+    await check('4003 stops the socket and shows exactly one plain access line', () => {
+        if (!accessClose) throw new Error('access-close.js is missing');
+        const dom = fakeCloseDom();
+        const closed = [];
+        const socket = { close() { closed.push(1); } };
+        assert.strictEqual(accessClose.handleClose(4003, {
+            socket, container: dom.container, document: dom.document,
+        }), true);
+        assert.strictEqual(accessClose.handleClose(4003, {
+            socket, container: dom.container, document: dom.document,
+        }), true);
+        assert.deepStrictEqual(closed, [1, 1]);
+        assert.strictEqual(dom.container.children.length, 1);
+        assert.strictEqual(dom.container.children[0].textContent, 'You no longer have access to this room.');
+    });
+
+    await check('a 1006 close still reconnects: no close call, no access line', () => {
+        if (!accessClose) throw new Error('access-close.js is missing');
+        const dom = fakeCloseDom();
+        const closed = [];
+        const socket = { close() { closed.push(1); } };
+        assert.strictEqual(accessClose.handleClose(1006, {
+            socket, container: dom.container, document: dom.document,
+        }), false);
+        assert.deepStrictEqual(closed, []);
+        assert.strictEqual(dom.container.children.length, 0);
+    });
+
+    await check('both clients route their close through the shared handler', () => {
+        const root = path.resolve(__dirname, '..', '..');
+        const template = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbot.html'), 'utf8');
+        const chatbase = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbase.html'), 'utf8');
+        const main = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js/main.js'), 'utf8');
+        for (const source of [template, main]) {
+            assert.match(source, /window\.KaziAccessClose\.handleClose\(e\.code/);
+        }
+        assert.match(template, /if \(window\.KaziAccessClose && window\.KaziAccessClose\.handleClose/);
+        assert.match(main, /if \(window\.KaziAccessClose && window\.KaziAccessClose\.handleClose/);
+        assert.match(template, /setTimeout\(connectWebSocket, 3000\)/);
+        assert.match(chatbase, /js\/access-close\.js/);
+        assert.match(chatbase, /js\/reconnecting-websocket\.js/);
+        assert.doesNotMatch(chatbase, /reconnecting-websocket\.min\.js/);
+    });
+
+    await check('the reconnecting wrapper passes the code and refuses a forced reconnect', () => {
+        const root = path.resolve(__dirname, '..', '..');
+        const source = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js/reconnecting-websocket.js'), 'utf8');
+        assert.match(source, /closed\.code = event\.code;/);
+        assert.match(source, /closeEvent\.code = event\.code;/);
+        assert.match(source, /if \(forcedClose\) return;/);
+
+        const sockets = [];
+        function FakeWebSocket(url) {
+            this.url = url;
+            this.close = () => {};
+            sockets.push(this);
+        }
+        FakeWebSocket.CONNECTING = 0;
+        FakeWebSocket.OPEN = 1;
+        FakeWebSocket.CLOSING = 2;
+        FakeWebSocket.CLOSED = 3;
+        const listeners = {};
+        const target = {
+            addEventListener(name, fn) { listeners[name] = fn; },
+            removeEventListener(name) { delete listeners[name]; },
+            dispatchEvent(event) { if (listeners[event.type]) listeners[event.type](event); },
+        };
+        const documentStub = {
+            createElement: () => target,
+            createEvent: () => ({
+                initCustomEvent(type, bubbles, cancelable, detail) {
+                    this.type = type;
+                    this.detail = detail;
+                },
+            }),
+        };
+        const windowStub = { WebSocket: FakeWebSocket };
+        const sandbox = {
+            window: windowStub, document: documentStub, WebSocket: FakeWebSocket,
+            setTimeout, clearTimeout, console,
+        };
+        windowStub.document = documentStub;
+        vm.createContext(sandbox);
+        vm.runInContext(source, sandbox);
+        const Wrapper = sandbox.ReconnectingWebSocket;
+        assert.ok(Wrapper);
+
+        const stopped = new Wrapper('ws://stopped', null, { automaticOpen: false });
+        stopped.open(false);
+        let code = null;
+        stopped.onclose = (event) => { code = event.code; stopped.close(); };
+        sockets[0].onclose({ code: 4003, reason: 'gone', wasClean: false });
+        assert.strictEqual(code, 4003);
+        const afterStop = sockets.length;
+        stopped.open(true);
+        assert.strictEqual(sockets.length, afterStop, 'a forced close must not reopen');
+
+        const retried = new Wrapper('ws://retried', null, { automaticOpen: false });
+        retried.open(false);
+        sockets[sockets.length - 1].onclose({ code: 1006, reason: '', wasClean: false });
+        const afterDrop = sockets.length;
+        retried.open(true);
+        assert.strictEqual(sockets.length, afterDrop + 1, 'a 1006 close must reopen');
     });
 
     let failed = 0;

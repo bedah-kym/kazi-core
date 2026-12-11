@@ -157,8 +157,9 @@ function activateRoomUI(roomId) {
         messagesList.scrollTop = messagesList.scrollHeight;
     }
 
-    // Update Context Panel
-    if (window.contextPanel) {
+    // Update Context Panel. Until context-panel.js's DOMContentLoaded handler runs,
+    // window.contextPanel is the <div id="contextPanel"> element, not the panel.
+    if (window.contextPanel && typeof window.contextPanel.updateRoom === 'function') {
         window.contextPanel.updateRoom(roomId);
     }
 
@@ -199,6 +200,13 @@ function connectToChat(roomId) {
     };
 
     socket.onclose = function (e) {
+        if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {
+            socket: socket,
+            container: document.getElementById(`messages-room-${roomId}`),
+            document: document,
+        })) {
+            return;
+        }
         console.error(`❌ Chat socket closed for room ${roomId}`);
     };
 

@@ -366,6 +366,28 @@
         "old": "            user_id=turn.user_id,\n            room=room,",
         "new": "            user_id=turn.user_id,"
       }
+    },
+    {
+      "id": "L33",
+      "since": "r2-lead",
+      "rule": "A failed append marks the turn broken, so a frame lost right before the terminal never passes as a complete replay.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_lost_frame_before_the_terminal_is_unavailable",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                tid, exc.__class__.__name__,\n            )\n            self._mark_broken(tid)\n            return False",
+        "new": "                tid, exc.__class__.__name__,\n            )\n            return False"
+      }
+    },
+    {
+      "id": "L34",
+      "since": "r2-lead",
+      "rule": "The shared broken sentinel makes every worker refuse a broken turn, not only the worker that saw the failure.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_another_worker_never_replays_a_broken_turn",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                if stored.get(\"broken\"):\n                    return None",
+        "new": "                if stored.get(\"broken\"):\n                    continue"
+      }
     }
   ]
 }

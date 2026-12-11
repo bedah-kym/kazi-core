@@ -1001,3 +1001,64 @@ class ResumeTestCase(StreamV2TestCase):
         frames = self._run(scenario())
         ready = next(frame for frame in frames if frame.get("type") == "session.ready")
         self.assertIs(ready["resumable"], False)
+
+    def test_a_lost_frame_before_the_terminal_is_unavailable(self):
+        turn_buffer = self._buffer_module()
+        turn_id = str(self.turn.pk)
+        real_store = turn_buffer.TurnBuffer._store
+        calls = {"count": 0}
+
+        def flaky_store(buffer, tid, blobs):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise RuntimeError("store down")
+            return real_store(buffer, tid, blobs)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_store", autospec=True,
+                side_effect=flaky_store,
+            ):
+                await self._append([_frame(turn_id, 0), _frame(turn_id, 1)])
+                await self._append([_frame(turn_id, 2)])
+                await self._append([_frame(turn_id, 3, "turn.completed")])
+            comm = await self._open()
+            await self._resume(comm, turn_id, 1)
+            return await self._wait_for_error(comm, "resume_unavailable")
+
+        frames = self._run(scenario())
+        # Contiguity can't see a hole right before a terminal: only the
+        # broken mark keeps "turn.completed" alone from passing as complete.
+        self.assertEqual(_error(frames)["code"], "resume_unavailable")
+        self.assertFalse(
+            any(frame.get("type") == "turn.completed" for frame in frames),
+            frames,
+        )
+
+    def test_another_worker_never_replays_a_broken_turn(self):
+        turn_buffer = self._buffer_module()
+        fake = _FakeRedis()
+        turn_id = str(self.turn.pk)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                worker_a = turn_buffer.TurnBuffer(lite=False)
+                worker_b = turn_buffer.TurnBuffer(lite=False)
+                await worker_a.append(
+                    [_frame(turn_id, 0)], turn_id=turn_id, room=self.room,
+                )
+                with patch.object(
+                    turn_buffer.TurnBuffer, "_store",
+                    side_effect=RuntimeError("store down"),
+                ):
+                    await worker_a.append(
+                        [_frame(turn_id, 1)], turn_id=turn_id,
+                        room=self.room,
+                    )
+                # Worker B has no in-process memory of the break: only the
+                # shared sentinel can tell it.
+                return await worker_b.read(turn_id, 0, room=self.room)
+
+        self.assertIsNone(self._run(scenario()))

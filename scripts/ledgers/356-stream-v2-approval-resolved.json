@@ -392,8 +392,8 @@
       "test": "chatbot.test_stream_v2_approval_resolved_r4.ShutdownResolvedTests.test_a_shutdown_later_in_the_resumed_turn_resolves_the_card_once",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
-        "old": "                # The resolved has its number now: it is sent, never re-sent.\n                self.resume_approval_id = \"\"",
-        "new": "                # The resolved has its number now: it is sent, never re-sent.\n                pass"
+        "old": "                    # The resolved has its number now: sent, never re-sent.\n                    self.resume_approval_id = \"\"",
+        "new": "                    # The resolved has its number now: sent, never re-sent.\n                    pass"
       }
     },
     {

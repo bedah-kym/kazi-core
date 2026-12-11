@@ -1,0 +1,274 @@
+{
+  "pr": 370,
+  "branch": "feat/stream-v2-delta-cadence",
+  "suites": [
+    "chatbot.test_stream_v2_delta_cadence",
+    "chatbot.test_stream_protocol"
+  ],
+  "entries": [
+    {
+      "id": "L1",
+      "since": "r1",
+      "rule": "While one part streams, a v2 socket gets at most one text.delta for that part per 80 ms window.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_two_second_stream_sends_at_most_26_deltas",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            if self._is_paced_text(event):",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "L2",
+      "since": "r1",
+      "rule": "The first text of each part goes out immediately, without waiting for a window.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_the_first_text_of_a_part_goes_at_once",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        first_of_part = part is None",
+        "new": "        first_of_part = False"
+      }
+    },
+    {
+      "id": "L3",
+      "since": "r1",
+      "rule": "Held text is sent before any other frame of the same turn (a notice, a tool line or a pause).",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_held_text_precedes_a_tool_frame",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                # Held text goes before every other frame, terminal or not;\n                # the lock keeps an in-flight timer send ahead of this one.\n                await self._flush_text_locked(turn_id)",
+        "new": "                # Held text goes before every other frame, terminal or not;\n                # the lock keeps an in-flight timer send ahead of this one.\n                pass"
+      }
+    },
+    {
+      "id": "L4",
+      "since": "r1",
+      "rule": "Held text is sent before the turn's terminal, including a stop or cancel.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_held_text_precedes_the_terminal",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                # Held text goes before every other frame, terminal or not;\n                # the lock keeps an in-flight timer send ahead of this one.\n                await self._flush_text_locked(turn_id)",
+        "new": "                # Held text goes before every other frame, terminal or not;\n                # the lock keeps an in-flight timer send ahead of this one.\n                pass"
+      }
+    },
+    {
+      "id": "L5",
+      "since": "r1",
+      "rule": "When the model goes quiet, held text is released within the window, before the next token.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_quiet_gap_releases_held_text_before_the_next_token",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        self._schedule_release(turn_id)",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "L6",
+      "since": "r1",
+      "rule": "A terminal cancels the held-text release, so no text reaches the socket after it.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_nothing_reaches_the_socket_after_the_terminal",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        self._cancel_release(turn_id)\n        event = self._held_text.pop(turn_id, None)",
+        "new": "        event = self._held_text.pop(turn_id, None)"
+      }
+    },
+    {
+      "id": "L7",
+      "since": "r1",
+      "rule": "v1 text chunks keep their base boundaries and separator, byte for byte.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_v1_chunks_are_unchanged",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        \"\"\"Send v1's old chunk now and pace v2's text behind the window.\"\"\"\n        rendered = await self._emit_v1_now(event)",
+        "new": "        \"\"\"Send v1's old chunk now and pace v2's text behind the window.\"\"\"\n        rendered = None"
+      }
+    },
+    {
+      "id": "L8",
+      "since": "r1",
+      "rule": "The first text of a part that starts after a tool also goes out immediately.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_every_part_starts_at_once",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        first_of_part = part is None",
+        "new": "        first_of_part = part is None and state[\"part_count\"] == 0"
+      }
+    },
+    {
+      "id": "L9",
+      "since": "r1",
+      "rule": "A channel switch opens the next part at once, without waiting for the window.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_every_part_starts_at_once",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            segment.channel != part[\"channel\"] for segment in segments",
+        "new": "            False for segment in segments"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "Held text and a new channel's first text are never merged into one part on a switch.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_channel_switch_keeps_held_text_in_its_own_part",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            and merged[-1].channel == segment.channel",
+        "new": "            and True"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "Held text goes out before turn.paused and before the approval card that rides it.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_held_text_precedes_a_paused_frame",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        turn_id = (\n            self._event_turn_id(event) if event is not None\n            else self.active_turn_id()\n        )\n        async with self._v2_lock:\n            return await self._flush_text_locked(turn_id)",
+        "new": "        turn_id = (\n            self._event_turn_id(event) if event is not None\n            else self.active_turn_id()\n        )\n        async with self._v2_lock:\n            return True"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A forced v2 tail sends held text first, then the new tail.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_emit_v2_only_sends_held_text_first",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                    return await self._release_combined_locked(turn_id, event)",
+        "new": "                    return await self._send_v2_event(event)"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "A lost terminal also cancels the release timer and drops held text.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_mark_turn_ended_drops_held_text_and_its_timer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            self._cancel_release(tid)",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r2",
+      "rule": "Every v2 render-and-send takes the sink lock, so a timer send in flight cannot be overtaken by a tool, terminal, same-part text or pause (4 paths).",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_frames_arrive_in_seq_order_around_a_blocked_timer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "                    async with self._v2_lock:\n                        if self._release_timers.get(turn_id) is asyncio.current_task():",
+        "new": "                    if True:\n                        if self._release_timers.get(turn_id) is asyncio.current_task():"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "A terminal waits for an in-flight held-text send, and no frame of the turn reaches the socket after turn.completed.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_frames_arrive_in_seq_order_around_a_blocked_timer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            async with self._v2_lock:\n                # Held text goes before every other frame, terminal or not;",
+        "new": "            if True:\n                # Held text goes before every other frame, terminal or not;"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r2",
+      "rule": "A failed v1 chunk send still delivers the same event's v2 text.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_failed_v1_send_still_delivers_v2_text",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        sent = await self._pace_text(event, turn_id)",
+        "new": "        sent = False"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "Switching turns first flushes the old turn's held text and cancels its timer.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_set_turn_flushes_the_old_turns_held_text",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            await self._flush_text(old)",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "An exception inside the held-text timer is logged with its turn id, never left as an unretrieved task exception.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_timer_exception_is_logged_with_the_turn",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            logger.warning(\n                \"Held text release failed for turn %s: %s\",\n                turn_id, exc.__class__.__name__,\n            )",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "A split text event whose v1 and v2 sends both fail is counted once, not twice.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_split_text_failure_is_counted_once",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    if _SUPPRESS_SEND_FAILURE.get():",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "A forced v2-only text send waits for an in-flight timer send before it renders and sends.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_frames_arrive_in_seq_order_around_a_blocked_timer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            async with self._v2_lock:\n                if event.kind in (\"text\", \"harness\"):",
+        "new": "            if True:\n                if event.kind in (\"text\", \"harness\"):"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "A pause frame send waits for an in-flight timer send, so the pause never overtakes held text.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_frames_arrive_in_seq_order_around_a_blocked_timer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            async with self._v2_lock:\n                return bool(await self._transport.send_v2(",
+        "new": "            if True:\n                return bool(await self._transport.send_v2("
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "The coordinator flushes held text before it renders and numbers turn.paused.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_the_coordinator_flushes_held_text_before_rendering_a_pause",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                        flusher = getattr(sink, \"flush_held_text\", None)\n                        if callable(flusher):\n                            await flusher(paused_event)",
+        "new": "                        pass"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r2",
+      "rule": "A mixed text+harness event still delivers its v2 text and notice when the same event's v1 chunk send fails.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_failed_v1_send_still_delivers_a_mixed_text_notice",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            if (\n                self._v2 is not None\n                and event.kind in (\"text\", \"harness\")\n                and self._has_harness(event)\n            ):",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r2-lead",
+      "rule": "A turn switch whose flush of the old turn's held text is cancelled still points the sink at the new turn, so the new turn's ending carries its stored number.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_cancelled_set_turn_still_points_at_the_new_turn",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        try:\n            if switching:\n                # The old turn's held text must go out under its own id before\n                # the adapter is pointed at the new turn.\n                await self._flush_text(old)\n        finally:",
+        "new": "        if True:\n            if switching:\n                # The old turn's held text must go out under its own id before\n                # the adapter is pointed at the new turn.\n                await self._flush_text(old)\n        if True:"
+      }
+    }
+  ]
+}

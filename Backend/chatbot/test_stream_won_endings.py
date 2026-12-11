@@ -412,7 +412,7 @@ class WonEndingTests(StreamV2TestCase):
                 v2_transport=transport,
                 room_id=self.room.id, user_id=self.user.id,
             )
-            sink.set_turn(str(turn.pk), next_seq=0, started=False)
+            await sink.set_turn(str(turn.pk), next_seq=0, started=False)
             release = asyncio.Event()
             real_transition = turns_mod.atransition
 
@@ -473,7 +473,7 @@ class WonEndingTests(StreamV2TestCase):
                 v2_transport=transport,
                 room_id=self.room.id, user_id=self.user.id,
             )
-            sink.set_turn(str(turn.pk), next_seq=0, started=False)
+            await sink.set_turn(str(turn.pk), next_seq=0, started=False)
             release = asyncio.Event()
             real_transition = turns_mod.atransition
 
@@ -737,7 +737,7 @@ class WonEndingTests(StreamV2TestCase):
                 v2_transport=transport,
                 room_id=self.room.id, user_id=self.user.id,
             )
-            sink.set_turn(str(turn.pk), next_seq=0, started=False)
+            await sink.set_turn(str(turn.pk), next_seq=0, started=False)
             loop = asyncio.get_running_loop()
             self.runner._shutdown_deadline = loop.time() + 0.05
             try:
@@ -1305,7 +1305,7 @@ class WonEndingTests(StreamV2TestCase):
                 v2_transport=transport,
                 room_id=self.room.id, user_id=self.user.id,
             )
-            sink.set_turn(str(turn.pk), next_seq=0, started=False)
+            await sink.set_turn(str(turn.pk), next_seq=0, started=False)
             release = asyncio.Event()
             started = asyncio.Event()
             real_transition = turns_mod.atransition

@@ -1243,7 +1243,7 @@ class OrchestrationCoordinator:
             _register_turn(ref.id)
             return ref
 
-        def _sync_sink_turn(
+        async def _sync_sink_turn(
             ref: Optional[TurnRef], *, resumed: bool = False,
             request_message_id: Any = None,
         ) -> None:
@@ -1258,12 +1258,12 @@ class OrchestrationCoordinator:
                 return
             base = int(getattr(ref, "stream_seq", 0) or 0)
             if resumed:
-                setter(
+                await setter(
                     ref.id, next_seq=base + 1, started=True,
                     request_message_id=request_message_id,
                 )
             else:
-                setter(
+                await setter(
                     ref.id, next_seq=0, started=False,
                     request_message_id=request_message_id,
                 )
@@ -1463,7 +1463,7 @@ class OrchestrationCoordinator:
                 return False
             turn_box["ref"] = new_ref
             turn_box["paused_turn"] = None
-            _sync_sink_turn(new_ref, resumed=True)
+            await _sync_sink_turn(new_ref, resumed=True)
             return True
 
         async def _resume_turn(ref: TurnRef) -> bool:
@@ -1497,7 +1497,7 @@ class OrchestrationCoordinator:
                     return False
                 turn_box["ref"] = new_ref
                 turn_box["paused_turn"] = None
-                _sync_sink_turn(
+                await _sync_sink_turn(
                     new_ref, resumed=True, request_message_id=message_id,
                 )
                 await _emit_resumed(message_id, approval_id)
@@ -1533,7 +1533,7 @@ class OrchestrationCoordinator:
             turn_box["ref"] = ref
             _register_turn(ref.id)
             await alink_message(ref.id, message_id)
-            _sync_sink_turn(
+            await _sync_sink_turn(
                 ref, resumed=True,
                 request_message_id=message_id,
             )
@@ -2750,6 +2750,11 @@ class OrchestrationCoordinator:
                     }
                     render_paused = getattr(sink, "render_paused", None)
                     if callable(render_paused):
+                        # Held text is a frame of this turn and must precede
+                        # the pause (and its card) before the pause is numbered.
+                        flusher = getattr(sink, "flush_held_text", None)
+                        if callable(flusher):
+                            await flusher(paused_event)
                         # Render first: the paused frame's number is whatever
                         # the frames between the loop's pause and it turned out
                         # to be. Store it before any socket sees the frame, then
@@ -3436,7 +3441,7 @@ class OrchestrationCoordinator:
         else:
             await _start_turn()
         if turn_box["ref"] is not None:
-            _sync_sink_turn(
+            await _sync_sink_turn(
                 turn_box["ref"], request_message_id=message_id,
             )
         if turn_box["ref"] is None and (

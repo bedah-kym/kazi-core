@@ -15,8 +15,10 @@ event and each socket reads only its own protocol.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -32,6 +34,12 @@ logger = logging.getLogger(__name__)
 # send that outlived its handler cannot be garbage-collected mid-flight.
 _DETACHED_SENDS: set = set()
 
+# A v1 chunk failure is already counted; the same event's v2 send gets one
+# suppressed failure record so a split text event is not counted twice.
+_SUPPRESS_SEND_FAILURE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "kazi_suppress_send_failure", default=False,
+)
+
 SendChunk = Callable[[str, str, bool], Awaitable[None]]
 SendStepEvent = Callable[[str, dict], Awaitable[None]]
 SendSaved = Callable[["TurnEvent"], Awaitable[None]]
@@ -39,6 +47,10 @@ SendSaved = Callable[["TurnEvent"], Awaitable[None]]
 TEXT_CHANNEL_ANSWER = "answer"
 TEXT_CHANNEL_NARRATION = "narration"
 TEXT_CHANNEL_HARNESS = "harness"
+
+# v2 sends at most one text.delta per part per this window (217a delta cadence).
+# v1 keeps its own chunk timing; only v2 text is paced.
+V2_TEXT_WINDOW_SECONDS = 0.08
 
 
 @dataclass(frozen=True)
@@ -48,6 +60,28 @@ class TextSegment:
     kind: str
     channel: str
     text: str
+
+
+def _merge_text_segments(segments: List[TextSegment]) -> List[TextSegment]:
+    """Join adjacent text of one channel so a held window renders one delta.
+
+    Harness pieces stay separate: each is its own notice, as it was before the
+    cadence, and they never share a window with text.
+    """
+    merged: List[TextSegment] = []
+    for segment in segments:
+        if (
+            merged
+            and segment.kind != "harness"
+            and merged[-1].kind == segment.kind
+            and merged[-1].channel == segment.channel
+        ):
+            merged[-1] = TextSegment(
+                segment.kind, segment.channel, merged[-1].text + segment.text,
+            )
+        else:
+            merged.append(segment)
+    return merged
 
 
 @dataclass
@@ -870,6 +904,8 @@ def _record_send_failed(
     room_id: Any = None, user_id: Any = None, is_final: bool = False,
 ) -> None:
     logger.warning("Stream send failed: %s", exc.__class__.__name__)
+    if _SUPPRESS_SEND_FAILURE.get():
+        return
     try:
         from orchestration.telemetry import record_event
 
@@ -1181,6 +1217,15 @@ class TurnEventSink:
         # once that frame is rendered, so a later shutdown never resolves the
         # same card twice.
         self.resume_approval_id = ""
+        # v2 text held inside the current window, the last release time, the
+        # timer that releases it and v1 failures already counted (one per turn).
+        self._held_text: Dict[str, TurnEvent] = {}
+        self._last_text_at: Dict[str, float] = {}
+        self._release_timers: Dict[str, asyncio.Task] = {}
+        self._v1_failure_owed: Dict[str, int] = {}
+        # One lock per sink: every v2 render-and-send is serialized so frames
+        # reach the transport in seq order whoever renders them.
+        self._v2_lock = asyncio.Lock()
 
     def set_resume_approval(self, approval_id: Any) -> None:
         self.resume_approval_id = str(approval_id or "")
@@ -1189,9 +1234,22 @@ class TurnEventSink:
     def correlation_id(self) -> str:
         return self._adapter.correlation_id if self._adapter else ""
 
-    def set_turn(self, turn_id: Any, **kwargs: Any) -> None:
-        if self._v2 is not None:
-            self._v2.set_turn(turn_id, **kwargs)
+    async def set_turn(self, turn_id: Any, **kwargs: Any) -> None:
+        old = self.active_turn_id()
+        switching = bool(old) and str(turn_id or "") != old
+        try:
+            if switching:
+                # The old turn's held text must go out under its own id before
+                # the adapter is pointed at the new turn.
+                await self._flush_text(old)
+        finally:
+            # Even a cancelled flush switches: the new turn's ending must carry
+            # its stored number, never a fresh turn's 0.
+            if switching:
+                self._last_text_at.pop(old, None)
+                self._v1_failure_owed.pop(old, None)
+            if self._v2 is not None:
+                self._v2.set_turn(turn_id, **kwargs)
 
     def set_owner(self, user: Optional[str], persona: Optional[Dict[str, Any]]) -> None:
         if self._v2 is not None:
@@ -1205,6 +1263,12 @@ class TurnEventSink:
 
     def mark_turn_ended(self, turn_id: Any) -> None:
         """Mark a turn whose terminal this run lost; it renders nothing more."""
+        if turn_id:
+            tid = str(turn_id)
+            self._cancel_release(tid)
+            self._held_text.pop(tid, None)
+            self._last_text_at.pop(tid, None)
+            self._v1_failure_owed.pop(tid, None)
         if self._v2 is not None:
             self._v2.mark_ended(turn_id)
         try:
@@ -1219,10 +1283,12 @@ class TurnEventSink:
     ) -> Tuple[List[Dict], Optional[int], Callable[[], None]]:
         """Render ``turn.paused`` without sending, report its number and a rollback.
 
-        The coordinator writes that number before the frame reaches any socket
-        (one write per pause), then calls :meth:`send_v2_frames`. If the write
-        fails, the rollback restores the adapter so the fail-closed frames stay
-        contiguous.
+        The coordinator flushes held text first (:meth:`flush_held_text`), so
+        this synchronous render is the only writer between that flush and
+        :meth:`send_v2_frames`; the send itself takes the sink lock. The
+        coordinator writes the number before the frame reaches any socket (one
+        write per pause); if the write fails, the rollback restores the adapter
+        so the fail-closed frames stay contiguous.
         """
         if self._v2 is None:
             return [], None, (lambda: None)
@@ -1252,9 +1318,10 @@ class TurnEventSink:
         self._transport.user_id = self._user_id
         self._transport.event_turn_id = turn_id
         try:
-            return bool(await self._transport.send_v2(
-                frames, kind="paused", is_final=False, turn_id=turn_id,
-            ))
+            async with self._v2_lock:
+                return bool(await self._transport.send_v2(
+                    frames, kind="paused", is_final=False, turn_id=turn_id,
+                ))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
@@ -1263,37 +1330,273 @@ class TurnEventSink:
             )
             return False
 
+    def _event_turn_id(self, event: TurnEvent) -> str:
+        return str((event.data or {}).get("turn_id") or self.active_turn_id() or "")
+
+    def _cancel_release(self, turn_id: str) -> None:
+        timer = self._release_timers.pop(turn_id, None)
+        if timer is None or timer.done() or timer is asyncio.current_task():
+            # The timer is the caller: let its own send finish.
+            return
+        timer.cancel()
+
+    def _configure(
+        self, event: TurnEvent, turn_id: str, *,
+        ride: Optional[List[Dict]] = None, passes: bool = False,
+    ) -> None:
+        """One place for the transport fields every v2 send sets."""
+        if self._transport is None:
+            return
+        self._transport.event_kind = event.kind
+        self._transport.event_is_final = bool(event.is_final)
+        self._transport.room_id = self._room_id
+        self._transport.user_id = self._user_id
+        self._transport.event_turn_id = turn_id
+        if ride is not None:
+            self._transport.v2 = ride
+            self._transport.v2_pass = passes
+
+    def _combined_event(
+        self, turn_id: str, held: Optional[TurnEvent], event: TurnEvent,
+    ) -> TurnEvent:
+        """One text event carrying held text plus this event, one delta a part."""
+        segments: List[TextSegment] = []
+        if held is not None:
+            segments.extend(V2Adapter._segments(held))
+        segments.extend(V2Adapter._segments(event))
+        segments = _merge_text_segments(segments)
+        channel = segments[0].channel if segments else (event.channel or TEXT_CHANNEL_ANSWER)
+        kind = "harness" if segments and all(seg.kind == "harness" for seg in segments) else "text"
+        data = dict(event.data or {})
+        data["turn_id"] = turn_id
+        return TurnEvent(
+            kind=kind,
+            text="".join(segment.text for segment in segments),
+            channel=channel,
+            is_final=event.is_final,
+            segments=segments,
+            data=data,
+        )
+
+    def _take_v1_failure_credit(self, turn_id: str) -> bool:
+        owed = self._v1_failure_owed.get(turn_id, 0)
+        if owed <= 0:
+            return False
+        if owed == 1:
+            self._v1_failure_owed.pop(turn_id, None)
+        else:
+            self._v1_failure_owed[turn_id] = owed - 1
+        return True
+
+    async def _send_v2_event(self, event: TurnEvent) -> bool:
+        """Render and send one v2 event; the caller holds ``_v2_lock``."""
+        if self._v2 is None:
+            return False
+        turn_id = self._event_turn_id(event)
+        suppress = self._take_v1_failure_credit(turn_id)
+        frames = self._v2.render(event)
+        if not frames or self._transport is None:
+            return True
+        self._configure(event, turn_id)
+        token = _SUPPRESS_SEND_FAILURE.set(True) if suppress else None
+        try:
+            sent = bool(await self._transport.send_v2(frames))
+        finally:
+            if token is not None:
+                _SUPPRESS_SEND_FAILURE.reset(token)
+        if sent:
+            # A delivered v2 event cannot owe a suppression to a later one.
+            self._v1_failure_owed.pop(turn_id, None)
+        return sent
+
+    async def flush_held_text(self, event: Optional[TurnEvent] = None) -> bool:
+        """Send text the window is holding, before a pause frame goes out."""
+        turn_id = (
+            self._event_turn_id(event) if event is not None
+            else self.active_turn_id()
+        )
+        async with self._v2_lock:
+            return await self._flush_text_locked(turn_id)
+
+    async def _flush_text_locked(self, turn_id: str) -> bool:
+        """Send held text now; the caller holds ``_v2_lock``."""
+        self._cancel_release(turn_id)
+        event = self._held_text.pop(turn_id, None)
+        if event is None:
+            return True
+        self._last_text_at[turn_id] = time.monotonic()
+        return await self._send_v2_event(event)
+
+    async def _flush_text(self, turn_id: str) -> bool:
+        async with self._v2_lock:
+            return await self._flush_text_locked(turn_id)
+
+    async def _release_combined_locked(
+        self, turn_id: str, event: TurnEvent,
+    ) -> bool:
+        self._cancel_release(turn_id)
+        held = self._held_text.pop(turn_id, None)
+        if held is not None:
+            event = self._combined_event(turn_id, held, event)
+        self._last_text_at[turn_id] = time.monotonic()
+        return await self._send_v2_event(event)
+
+    def _schedule_release(self, turn_id: str) -> None:
+        """Release held text when its window ends, even if no token follows."""
+        if turn_id in self._release_timers:
+            return
+        remaining = V2_TEXT_WINDOW_SECONDS - (time.monotonic() - self._last_text_at.get(turn_id, 0.0))
+        self._release_timers[turn_id] = asyncio.get_running_loop().create_task(
+            self._release_after(turn_id, max(0.0, remaining)),
+        )
+
+    async def _release_after(self, turn_id: str, remaining: float) -> None:
+        try:
+            while self._release_timers.get(turn_id) is asyncio.current_task():
+                await asyncio.sleep(max(0.0, remaining))
+                remaining = V2_TEXT_WINDOW_SECONDS - (time.monotonic() - self._last_text_at.get(turn_id, 0.0))
+                if remaining <= 0:
+                    async with self._v2_lock:
+                        if self._release_timers.get(turn_id) is asyncio.current_task():
+                            await self._flush_text_locked(turn_id)
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a timer must never die silently
+            logger.warning(
+                "Held text release failed for turn %s: %s",
+                turn_id, exc.__class__.__name__,
+            )
+        finally:
+            if self._release_timers.get(turn_id) is asyncio.current_task():
+                self._release_timers.pop(turn_id, None)
+
+    async def _pace_text_locked(self, event: TurnEvent, turn_id: str) -> bool:
+        """Hold v2 text until its part's window ends; the first text goes now."""
+        if not turn_id:
+            return True
+        segments = V2Adapter._segments(event)
+        state = self._v2._state(turn_id)
+        part = state.get("part")
+        first_of_part = part is None
+        switched = part is not None and any(
+            segment.channel != part["channel"] for segment in segments
+        )
+        due = (
+            time.monotonic() - self._last_text_at.get(turn_id, 0.0)
+        ) >= V2_TEXT_WINDOW_SECONDS
+        if event.is_final or first_of_part or switched or due:
+            return await self._release_combined_locked(turn_id, event)
+        held = self._held_text.get(turn_id)
+        combined = self._combined_event(turn_id, held, event)
+        self._held_text[turn_id] = combined
+        self._schedule_release(turn_id)
+        return True
+
+    async def _pace_text(self, event: TurnEvent, turn_id: str) -> bool:
+        async with self._v2_lock:
+            return await self._pace_text_locked(event, turn_id)
+
+    async def _emit_v1_now(self, event: TurnEvent) -> Optional[bool]:
+        """Render this event through v1 alone, leaving its v2 text paced."""
+        if self._adapter is None:
+            return None
+        self._configure(
+            event, self._event_turn_id(event), ride=[], passes=False,
+        )
+        return await self._adapter.emit(event)
+
+    async def _emit_paced_text(self, event: TurnEvent, turn_id: str) -> bool:
+        """Send v1's old chunk now and pace v2's text behind the window."""
+        rendered = await self._emit_v1_now(event)
+        if rendered is False:
+            # v1's failure is v1's alone: still deliver v2, and suppress the
+            # v2 failure record so the split event is counted once.
+            self._v1_failure_owed[turn_id] = (
+                self._v1_failure_owed.get(turn_id, 0) + 1
+            )
+        sent = await self._pace_text(event, turn_id)
+        return bool(rendered) if rendered is not None else sent
+
+    @staticmethod
+    def _has_harness(event: TurnEvent) -> bool:
+        return any(
+            segment.kind == "harness"
+            or segment.channel == TEXT_CHANNEL_HARNESS
+            for segment in V2Adapter._segments(event)
+        )
+
+    def _is_paced_text(self, event: TurnEvent) -> bool:
+        """Only v2 text parts are paced; a notice or an empty final is not.
+
+        A harness segment in the same event closes the part and is a frame in
+        its own right: its text must go before that notice, never after it, so
+        that event is sent whole rather than held.
+        """
+        if self._v2 is None or event.kind not in ("text", "harness"):
+            return False
+        segments = V2Adapter._segments(event)
+        return bool(segments) and all(
+            segment.kind != "harness"
+            and segment.channel != TEXT_CHANNEL_HARNESS
+            for segment in segments
+        )
+
     async def emit(self, event: TurnEvent) -> bool:
         v2_frames: List[Dict] = []
         try:
-            if self._v2 is not None:
-                v2_frames = self._v2.render(event)
-            if event.kind == "resumed" and (event.data or {}).get(
-                "approval_resolved",
+            turn_id = self._event_turn_id(event)
+            if (
+                self._v2 is not None
+                and event.kind in ("text", "harness")
+                and self._has_harness(event)
             ):
-                # The resolved has its number now: it is sent, never re-sent.
-                self.resume_approval_id = ""
-            if self._transport is not None:
-                self._transport.v2 = v2_frames
-                self._transport.v2_pass = not v2_frames
-                self._transport.event_kind = event.kind
-                self._transport.event_is_final = bool(event.is_final)
-                self._transport.room_id = self._room_id
-                self._transport.user_id = self._user_id
-                self._transport.event_turn_id = str(
-                    (event.data or {}).get("turn_id")
-                    or self.active_turn_id() or ""
+                # A notice closes the part and must not wait for the window.
+                # Send v1 first, then v2 under the lock, so a failed v1 chunk
+                # never drops the notice or the text that precedes it.
+                rendered = await self._emit_v1_now(event)
+                if rendered is False:
+                    self._v1_failure_owed[turn_id] = (
+                        self._v1_failure_owed.get(turn_id, 0) + 1
+                    )
+                async with self._v2_lock:
+                    return await self._release_combined_locked(
+                        turn_id, event,
+                    )
+            if self._is_paced_text(event):
+                # v1 keeps its old chunk boundary now; only v2 waits for the
+                # window. A v1 socket reads the same frames it always did.
+                return await self._emit_paced_text(event, turn_id)
+            async with self._v2_lock:
+                # Held text goes before every other frame, terminal or not;
+                # the lock keeps an in-flight timer send ahead of this one.
+                await self._flush_text_locked(turn_id)
+                if self._v2 is not None:
+                    v2_frames = self._v2.render(event)
+                if event.kind == "resumed" and (event.data or {}).get(
+                    "approval_resolved",
+                ):
+                    # The resolved has its number now: sent, never re-sent.
+                    self.resume_approval_id = ""
+                self._configure(
+                    event, turn_id, ride=v2_frames,
+                    passes=not v2_frames,
                 )
-            rendered = None
-            if self._adapter is not None:
-                rendered = await self._adapter.emit(event)
-            if rendered is not None:
-                # v1 rendered this event; any v2 frames rode in that same
-                # group message. A failed send already counted itself once.
-                return bool(rendered)
-            if self._transport is not None and v2_frames:
-                return bool(await self._transport.send_v2(v2_frames))
-            return True
+                rendered = None
+                if self._adapter is not None:
+                    rendered = await self._adapter.emit(event)
+                if rendered is not None:
+                    # v1 rendered this event; any v2 frames rode in that same
+                    # group message. A failed send already counted itself once.
+                    sent = bool(rendered)
+                elif self._transport is not None and v2_frames:
+                    sent = bool(await self._transport.send_v2(v2_frames))
+                else:
+                    sent = True
+                if event.kind == "terminal":
+                    self._last_text_at.pop(turn_id, None)
+                    self._v1_failure_owed.pop(turn_id, None)
+                return sent
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn
@@ -1323,19 +1626,11 @@ class TurnEventSink:
         """
         if self._adapter is None:
             return False
-        if self._transport is not None:
-            # This v1-only emission carries no v2 render; never let a stale
-            # list from the previous emit ride its group message.
-            self._transport.v2 = []
-            self._transport.v2_pass = False
-            self._transport.event_kind = event.kind
-            self._transport.event_is_final = bool(event.is_final)
-            self._transport.room_id = self._room_id
-            self._transport.user_id = self._user_id
-            self._transport.event_turn_id = str(
-                (event.data or {}).get("turn_id")
-                or self.active_turn_id() or ""
-            )
+        # This v1-only emission carries no v2 render; never let a stale list
+        # from the previous emit ride its group message.
+        self._configure(
+            event, self._event_turn_id(event), ride=[], passes=False,
+        )
         try:
             return bool(await self._adapter.emit(event))
         except asyncio.CancelledError:
@@ -1347,23 +1642,28 @@ class TurnEventSink:
             return False
 
     async def emit_v2_only(self, event: TurnEvent) -> bool:
-        """Render one event through the v2 adapter and nothing else."""
+        """Render one event through the v2 adapter and nothing else.
+
+        Used to force text out before a terminal, so it never waits for the
+        window: held text goes first, then this event, in that order.
+        """
         if self._v2 is None:
             return False
         try:
-            frames = self._v2.render(event)
-            if self._transport is not None:
-                self._transport.event_kind = event.kind
-                self._transport.event_is_final = bool(event.is_final)
-                self._transport.room_id = self._room_id
-                self._transport.user_id = self._user_id
-                self._transport.event_turn_id = str(
-                    (event.data or {}).get("turn_id")
-                    or self.active_turn_id() or ""
-                )
-            if frames and self._transport is not None:
-                return bool(await self._transport.send_v2(frames))
-            return True
+            turn_id = self._event_turn_id(event)
+            async with self._v2_lock:
+                if event.kind in ("text", "harness"):
+                    return await self._release_combined_locked(turn_id, event)
+                await self._flush_text_locked(turn_id)
+                frames = self._v2.render(event)
+                self._configure(event, turn_id)
+                sent = True
+                if frames and self._transport is not None:
+                    sent = bool(await self._transport.send_v2(frames))
+                if event.kind == "terminal":
+                    self._last_text_at.pop(turn_id, None)
+                    self._v1_failure_owed.pop(turn_id, None)
+                return sent
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn

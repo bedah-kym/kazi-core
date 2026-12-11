@@ -206,6 +206,7 @@
         };
 
         this.open = function (reconnectAttempt) {
+            if (forcedClose) return;
             ws = new WebSocket(self.url, protocols || []);
             ws.binaryType = this.binaryType;
 
@@ -251,7 +252,11 @@
                 ws = null;
                 if (forcedClose) {
                     self.readyState = WebSocket.CLOSED;
-                    eventTarget.dispatchEvent(generateEvent('close'));
+                    var closed = generateEvent('close');
+                    closed.code = event.code;
+                    closed.reason = event.reason;
+                    closed.wasClean = event.wasClean;
+                    eventTarget.dispatchEvent(closed);
                 } else {
                     self.readyState = WebSocket.CONNECTING;
                     var e = generateEvent('connecting');
@@ -263,7 +268,11 @@
                         if (self.debug || ReconnectingWebSocket.debugAll) {
                             console.debug('ReconnectingWebSocket', 'onclose', self.url);
                         }
-                        eventTarget.dispatchEvent(generateEvent('close'));
+                        var closeEvent = generateEvent('close');
+                        closeEvent.code = event.code;
+                        closeEvent.reason = event.reason;
+                        closeEvent.wasClean = event.wasClean;
+                        eventTarget.dispatchEvent(closeEvent);
                     }
 
                     var timeout = self.reconnectInterval * Math.pow(self.reconnectDecay, self.reconnectAttempts);

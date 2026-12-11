@@ -16,7 +16,7 @@
     {
       "id": "L01",
       "since": "r1",
-      "rule": "Every numbered v2 frame that reaches a group also lands in the turn buffer, both in a v1-riding render and in a standalone send_v2.",
+      "rule": "A standalone send_v2 render lands in the turn buffer.",
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_numbered_frame_lands_in_the_buffer",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
@@ -27,7 +27,7 @@
     {
       "id": "L02",
       "since": "r1",
-      "rule": "A frame with no seq (turn.queued) and a frame with no turn_id are not buffered.",
+      "rule": "A frame with no turn_id is not buffered.",
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_numbered_frame_lands_in_the_buffer",
       "mutation": {
         "file": "orchestration/turn_buffer.py",
@@ -192,12 +192,100 @@
     {
       "id": "L17",
       "since": "r1",
-      "rule": "The full profile stores its frames in one list per turn with a bounded length and a TTL.",
+      "rule": "The full profile trims its per-turn list to the frame cap.",
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_full_profile_keeps_one_shared_list",
       "mutation": {
         "file": "orchestration/turn_buffer.py",
-        "old": "            pipe.rpush(key, json.dumps({\"seq\": seq, \"blob\": blob}))",
+        "old": "            client.ltrim(key, -self._max_frames, -1)",
         "new": "            pass"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "A v1-riding v2 render also lands in the turn buffer.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_numbered_frame_lands_in_the_buffer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "        if self.v2:\n            await self._remember(self.v2, self.event_turn_id)",
+        "new": "        if self.v2:\n            pass"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "A frame with no seq (turn.queued) is not buffered.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_numbered_frame_lands_in_the_buffer",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        if not isinstance(seq, int) or isinstance(seq, bool) or seq < 0:\n            return False",
+        "new": "        if False:\n            return False"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r1",
+      "rule": "emit_terminal's frames land in the turn buffer.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_an_out_of_run_terminal_lands_in_the_buffer",
+      "mutation": {
+        "file": "orchestration/stream_seq.py",
+        "old": "    _buffer_before_broadcast(room_id, list(frames), room=room)",
+        "new": "    pass"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r1",
+      "rule": "broadcast_terminal's frame lands in the turn buffer.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_queued_turns_terminal_lands_in_the_buffer",
+      "mutation": {
+        "file": "orchestration/stream_seq.py",
+        "old": "    _buffer_before_broadcast(room_id, [frame], room=room)",
+        "new": "    pass"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r1",
+      "rule": "A replay goes to the resuming socket only, never the room group.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_replay_goes_to_one_socket_and_live_frames_keep_flowing",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        # This socket only; live sends are never paused for a replay.\n        await self._send_v2_frames(frames)",
+        "new": "        # This socket only; live sends are never paused for a replay.\n        await send_group(\n            self.channel_layer, self.room_group_name,\n            {\"type\": \"stream_v2\", \"frames\": frames},\n        )"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r1",
+      "rule": "A resume_limited refusal never closes the socket.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_resume_limits_are_per_turn_and_per_minute",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if not self._resume_allowed(turn_id):\n            await self._send_v2_error(\"resume_limited\")\n            return",
+        "new": "        if not self._resume_allowed(turn_id):\n            await self._send_v2_error(\"resume_limited\")\n            await self.close(code=4000)\n            return"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r1",
+      "rule": "A resume_denied refusal never closes the socket.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_malformed_resume_is_denied_without_a_read",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        ):\n            await self._send_v2_error(\"resume_denied\")\n            return",
+        "new": "        ):\n            await self._send_v2_error(\"resume_denied\")\n            await self.close(code=4000)\n            return"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r1",
+      "rule": "The full profile sets the buffer TTL on every append.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_full_profile_keeps_one_shared_list",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        client.expire(key, int(self._ttl))",
+        "new": "        pass"
       }
     }
   ]

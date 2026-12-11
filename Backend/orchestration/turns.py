@@ -1089,6 +1089,7 @@ def expire_pause(turn: Turn) -> bool:
         )
         emit_terminal(
             turn.pk, turn.room_id, "turn.expired", before=before,
+            room=getattr(turn, "room", None),
             reason="pause_expired",
         )
     return moved
@@ -1128,6 +1129,7 @@ def supersede_pause(turn: Turn, by_turn_id: Any) -> bool:
         )
         emit_terminal(
             turn.pk, turn.room_id, "turn.superseded", before=before,
+            room=getattr(turn, "room", None),
             by_turn_id=str(by_turn_id) if by_turn_id else None,
         )
     return moved

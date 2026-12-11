@@ -165,6 +165,23 @@ class ResumeTestCase(StreamV2TestCase):
             await asyncio.sleep(0.02)
         return None
 
+    async def _assert_open(self, comm):
+        """A refusal keeps the socket: a room frame still reaches it."""
+        await get_channel_layer().group_send(
+            f"chat_{comm._room_id}",
+            {"type": "typing_message", "from": MARKER},
+        )
+        seen = await self._drain(
+            comm,
+            done=lambda frames: any(
+                frame.get("from") == MARKER for frame in frames
+            ),
+            timeout=3.0,
+        )
+        self.assertTrue(
+            any(frame.get("from") == MARKER for frame in seen), seen,
+        )
+
     # --- deliverable 1/2: the buffer gets exactly the group's frames -----
 
     def test_every_numbered_frame_lands_in_the_buffer(self):
@@ -340,6 +357,103 @@ class ResumeTestCase(StreamV2TestCase):
         self.assertEqual([frame["seq"] for frame in got], [3, 4, 5])
         self.assertEqual(len(got), 3)
 
+    def test_an_out_of_run_terminal_lands_in_the_buffer(self):
+        from orchestration.stream_seq import emit_terminal
+
+        self.assertIn(
+            "room", inspect.signature(emit_terminal).parameters,
+            "emit_terminal cannot buffer without the room (217a-3-1)",
+        )
+        turn_id = str(self.turn.pk)
+
+        async def scenario():
+            seq = await sync_to_async(emit_terminal)(
+                self.turn.pk, self.room.id, "turn.completed",
+                room=self.room, reason="completed",
+            )
+            buffer = self._buffer()
+            return seq, await buffer.read(turn_id, 0, room=self.room)
+
+        seq, replayed = self._run(scenario())
+        self.assertEqual(seq, 1)
+        self.assertEqual(
+            [frame["type"] for frame in replayed], ["turn.completed"],
+        )
+
+    def test_a_queued_turns_terminal_lands_in_the_buffer(self):
+        from orchestration.stream_seq import (
+            broadcast_terminal,
+            build_terminal_frame,
+        )
+
+        self.assertIn(
+            "room", inspect.signature(broadcast_terminal).parameters,
+            "broadcast_terminal cannot buffer without the room (217a-3-1)",
+        )
+        turn_id = str(self.turn.pk)
+        frame = build_terminal_frame(
+            self.turn.pk, "turn.cancelled", 0, reason="user_cancel",
+        )
+
+        async def scenario():
+            ok = await sync_to_async(broadcast_terminal)(
+                self.room.id, frame, room=self.room,
+            )
+            buffer = self._buffer()
+            return ok, await buffer.read(turn_id, -1, room=self.room)
+
+        ok, replayed = self._run(scenario())
+        self.assertTrue(ok)
+        self.assertEqual(replayed, [frame])
+
+    def test_a_replay_goes_to_one_socket_and_live_frames_keep_flowing(self):
+        turn_id = str(self.turn.pk)
+
+        async def scenario():
+            await self._append([_frame(turn_id, 0), _frame(turn_id, 1)])
+            first = await self._open()
+            second = await self._open()
+            await self._resume(first, turn_id, 0)
+            first_seen = await self._drain(
+                first,
+                done=lambda frames: any(
+                    frame.get("turn_id") == turn_id for frame in frames
+                ),
+            )
+            second_seen = await self._drain(second)
+            await get_channel_layer().group_send(
+                f"chat_{self.room.id}", {
+                    "type": "stream_v2",
+                    "frames": [{"v": 2, "type": "typing", "from": MARKER}],
+                },
+            )
+            first_live = await self._drain(
+                first,
+                done=lambda frames: any(
+                    frame.get("from") == MARKER for frame in frames
+                ),
+            )
+            second_live = await self._drain(
+                second,
+                done=lambda frames: any(
+                    frame.get("from") == MARKER for frame in frames
+                ),
+            )
+            return first_seen, second_seen, first_live, second_live
+
+        first_seen, second_seen, first_live, second_live = self._run(scenario())
+        self.assertEqual(
+            [frame["seq"] for frame in self._turn_frames(first_seen)], [1],
+        )
+        # The replay never reached the room, and live frames did.
+        self.assertEqual(self._turn_frames(second_seen), [])
+        self.assertTrue(
+            any(frame.get("from") == MARKER for frame in first_live),
+        )
+        self.assertTrue(
+            any(frame.get("from") == MARKER for frame in second_live),
+        )
+
     def test_a_buffered_terminal_is_sent_whatever_its_seq(self):
         turn_id = str(self.turn.pk)
         only_terminal = self._create_turn("failed")
@@ -469,6 +583,7 @@ class ResumeTestCase(StreamV2TestCase):
                     })
                     seen = await self._wait_for_error(comm, "resume_denied")
                     errors.append(_error(seen))
+                await self._assert_open(comm)
                 self.assertEqual(read.await_count, 0)
             return errors
 
@@ -501,6 +616,8 @@ class ResumeTestCase(StreamV2TestCase):
                     ),
                 )
                 codes.append(_error(seen)["code"])
+            await self._assert_open(same)
+            await self._assert_open(rate)
             return repeat, codes
 
         repeat, codes = self._run(scenario())

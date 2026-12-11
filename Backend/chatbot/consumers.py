@@ -102,10 +102,10 @@ DECRYPT_FAILED = "Error: Could not decrypt message."
 V2_ERROR_MESSAGES = {
     "cancel_denied": "That turn cannot be cancelled.",
     "turn_ended": "That turn has already ended.",
+    "server_error": "Something went wrong on our side. Please try again.",
     "resume_denied": "That turn cannot be resumed.",
     "resume_unavailable": "That turn cannot be replayed in full. Reload the messages.",
     "resume_limited": "Too many resume requests on this connection.",
-    "server_error": "Something went wrong on our side. Please try again.",
     "unknown_command": "That command is not supported.",
     "fetch_failed": "Messages could not be loaded.",
     "invalid_sender": "The sender does not match this connection.",
@@ -205,7 +205,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         # turn.resume state: the room row read at connect (no key read at
         # resume), the turns this socket already replayed, and their times.
         self._room_row = None
-        self._resumed_turns: set = set()
+        self._resumed_turns: dict = {}
         self._resume_times: list = []
 
     async def connect(self):
@@ -1061,11 +1061,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
             at for at in self._resume_times
             if now - at < RESUME_RATE_WINDOW_SECONDS
         ]
+        self._resumed_turns = {
+            tid: at for tid, at in self._resumed_turns.items()
+            if now - at < RESUME_RATE_WINDOW_SECONDS
+        }
         if turn_id in self._resumed_turns:
             return False
         if len(self._resume_times) >= RESUME_RATE_LIMIT:
             return False
-        self._resumed_turns.add(turn_id)
+        self._resumed_turns[turn_id] = now
         self._resume_times.append(now)
         return True
 

@@ -8,6 +8,7 @@ room key and bound to ``turn_id:seq``.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -55,13 +56,12 @@ def _load_room(room_id: Any) -> Any:
 
 
 class _LiteTurn:
-    __slots__ = ("entries", "broken", "expires_at", "dropped")
+    __slots__ = ("entries", "broken", "expires_at")
 
     def __init__(self) -> None:
         self.entries: List[Tuple[int, str]] = []
         self.broken = False
         self.expires_at = 0.0
-        self.dropped = False
 
 
 class TurnBuffer:
@@ -85,8 +85,14 @@ class TurnBuffer:
         self, frames: List[Dict[str, Any]], *, turn_id: Any,
         room: Any = None, room_id: Any = None,
     ) -> bool:
-        return self._append(
-            frames, turn_id=turn_id, room=room, room_id=room_id,
+        if self._lite:
+            return self._append(
+                frames, turn_id=turn_id, room=room, room_id=room_id,
+            )
+        # The Redis cache client is synchronous; keep it off the event loop.
+        return await asyncio.to_thread(
+            self._append, frames, turn_id=turn_id, room=room,
+            room_id=room_id,
         )
 
     def append_sync(
@@ -146,6 +152,16 @@ class TurnBuffer:
         room: Any = None, room_id: Any = None,
     ) -> Optional[List[Dict[str, Any]]]:
         """The whole replay, or ``None`` (missing, expired, broken, gap, bad frame)."""
+        if self._lite:
+            return self._read(turn_id, last_seq, room=room, room_id=room_id)
+        return await asyncio.to_thread(
+            self._read, turn_id, last_seq, room=room, room_id=room_id,
+        )
+
+    def _read(
+        self, turn_id: Any, last_seq: int, *,
+        room: Any = None, room_id: Any = None,
+    ) -> Optional[List[Dict[str, Any]]]:
         from orchestration.tool_calls import decrypt_body
 
         tid = str(turn_id or "")
@@ -246,7 +262,6 @@ class TurnBuffer:
             if len(state.entries) > self._max_frames:
                 drop = len(state.entries) - self._max_frames
                 del state.entries[:drop]
-                state.dropped = True
             state.expires_at = time.monotonic() + self._ttl
             return
         client = self._client()
@@ -317,12 +332,14 @@ def reset_turn_buffers() -> None:
     _DEFAULT = None
 
 
-def append_out_of_run(room_id: Any, frames: List[Dict[str, Any]]) -> bool:
-    """Buffer an out-of-run writer's frames, paying at most one key read."""
+def append_out_of_run(
+    room_id: Any, frames: List[Dict[str, Any]], room: Any = None,
+) -> bool:
+    """Buffer an out-of-run writer's frames; one key read only when needed."""
     if room_id is None or not frames:
         return False
     buffer = get_turn_buffer()
-    room = _load_room(room_id)
+    room = room if room is not None else _load_room(room_id)
     ok = True
     for frame in frames:
         turn_id = str((frame or {}).get("turn_id") or "")

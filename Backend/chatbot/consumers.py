@@ -1024,6 +1024,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 _cleanup_declined,
                 lambda: sync_to_async(emit_terminal)(
                     turn_id, room_id, "turn.cancelled", before=before,
+                    room=self._room_row,
                     reason="cancelled", partial=False,
                 ),
                 timeout=won_terminal_timeout(),
@@ -1049,6 +1050,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                         turn_id, "turn.cancelled", 0,
                         reason="user_cancel", partial=False,
                     ),
+                    room=self._room_row,
                 )
             return
         # Any other resting state has already ended for this command's purpose.
@@ -1094,6 +1096,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             or last_seq < 0
         ):
             await self._send_v2_error("resume_denied")
+            await self.close(code=4000)
             return
         try:
             turn_id = str(uuid.UUID(raw_turn_id))

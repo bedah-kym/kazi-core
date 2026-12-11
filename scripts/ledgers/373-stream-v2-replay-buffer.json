@@ -9,6 +9,8 @@
     "chatbot.test_stream_protocol",
     "chatbot.test_stream_v2_delta_cadence",
     "chatbot.test_stream_v2_typed_frames",
+    "chatbot.test_stream_v2_approval_resolved_r2",
+    "chatbot.test_stream_v2_approval_resolved_r4",
     "chatbot.test_room_membership",
     "chatbot.test_client_access_close"
   ],

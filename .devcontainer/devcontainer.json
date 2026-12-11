@@ -1,9 +1,14 @@
 {
   "name": "kazi-core",
   // Python 3.12 matches the newest CI lane (CI tests 3.11 and 3.12).
-  // No container features: the image alone is enough for tests and
-  // runserver on SQLite, and features download at build time.
+  // Use the maintained 3.x image line: the frozen 1.x images ship a Yarn apt
+  // source whose signing key is gone, so any apt-get update in a feature fails.
   "image": "mcr.microsoft.com/devcontainers/python:3-3.12-bookworm",
+  "features": {
+    // Lets `docker compose up` and `bash scripts/demo.sh` run the full stack
+    // (Postgres + Redis + web + Celery) inside the codespace.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "containerEnv": {
     // Dev mode: Django generates and keeps a local secret key and encryption
@@ -22,7 +27,8 @@
         "GitHub.copilot-chat",
         "ms-python.python",
         "ms-python.vscode-pylance",
-        "ms-python.flake8"
+        "ms-python.flake8",
+        "ms-azuretools.vscode-docker"
       ],
       "settings": {
         "python.defaultInterpreterPath": "/usr/local/bin/python",

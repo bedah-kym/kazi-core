@@ -61,8 +61,8 @@
       "test": "chatbot.test_stream_v2_approval_resolved.ApprovalResolvedTests.test_the_sweep_sends_an_expired_terminal_frame",
       "mutation": {
         "file": "workflows/tasks.py",
-        "old": "            turns_mod.emit_terminal(",
-        "new": "            None and turns_mod.emit_terminal("
+        "old": "        turns_mod.emit_terminal(",
+        "new": "        None and turns_mod.emit_terminal("
       }
     },
     {
@@ -203,8 +203,8 @@
         },
         {
           "file": "chatbot/turn_runner.py",
-          "old": "            approval_short_id_from_state(held_state)\n            if getattr(paused, \"pause_kind\", None) == \"approval\" else \"\"",
-          "new": "            approval_short_id_from_state(held_state)\n            if True else \"\""
+          "old": "        if getattr(paused, \"pause_kind\", None) == \"approval\":",
+          "new": "        if True:"
         },
         {
           "file": "orchestration/turns.py",
@@ -304,8 +304,8 @@
       "test": "chatbot.test_stream_v2_approval_resolved_r2.StaleApprovalIdTests.test_a_stale_approval_id_on_a_budget_pause_sends_no_resolved",
       "mutation": {
         "file": "orchestration/coordinator.py",
-        "old": "                paused_approval_id = (\n                    approval_short_id_from_state(held_state)\n                    if getattr(paused, \"pause_kind\", None) == \"approval\" else \"\"\n                )",
-        "new": "                paused_approval_id = (\n                    approval_short_id_from_state(held_state)\n                    if True else \"\"\n                )"
+        "old": "                if getattr(paused, \"pause_kind\", None) == \"approval\":",
+        "new": "                if True:"
       }
     },
     {
@@ -337,8 +337,8 @@
       "test": "chatbot.test_stream_v2_approval_resolved_r2.WaitingResumeStopTests.test_the_waiting_branch_sends_no_resolved_for_a_stale_budget_pause",
       "mutation": {
         "file": "orchestration/coordinator.py",
-        "old": "                    waiting_approval_id = (\n                        approval_short_id_from_state(waiting_state)\n                        if getattr(waiting, \"pause_kind\", None) == \"approval\"\n                        else \"\"\n                    )",
-        "new": "                    waiting_approval_id = (\n                        approval_short_id_from_state(waiting_state)\n                        if True else \"\"\n                    )"
+        "old": "                    if getattr(waiting, \"pause_kind\", None) == \"approval\":",
+        "new": "                    if True:"
       }
     },
     {

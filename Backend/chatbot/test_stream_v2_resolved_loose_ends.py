@@ -411,7 +411,12 @@ class SweepOrderTests(TransactionTestCase):
         result = {}
 
         def run_sweep():
-            result["value"] = sweep_stuck_approvals()
+            try:
+                result["value"] = sweep_stuck_approvals()
+            finally:
+                from django.db import connection
+
+                connection.close()
 
         with patch(
             "channels.layers.get_channel_layer", return_value=layer,

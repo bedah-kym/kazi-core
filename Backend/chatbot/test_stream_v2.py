@@ -161,16 +161,14 @@ class StreamV2Tests(StreamV2TestCase):
         self.assertEqual(paused.stream_seq, paused_frame[0]["seq"])
         terminals = [f for f in turn_frames if f["type"] in TERMINAL_TYPES]
         self.assertEqual([f["type"] for f in terminals], ["turn.completed"])
-        # The "yes" placeholder is superseded exactly once. It never sent a
-        # frame, so its only frame is its terminal at seq 0 (contract, seq
-        # rules); a 1 would read as a lost frame 0.
-        superseded = self._turn_frames(frames, types={"turn.superseded"})
-        self.assertEqual(len(superseded), 1)
-        self.assertEqual(superseded[0]["by_turn_id"], str(paused.pk))
-        self.assertEqual(superseded[0]["seq"], 0)
+        # 217a-2b-5d (#358, ruling A): the paused turn adopts the "yes", so
+        # the reply's placeholder sends no frames of its own. Every turn frame
+        # in this run belongs to the paused turn, and nothing is superseded.
         self.assertEqual(
-            self._turn_frames(frames, turn_id=superseded[0]["turn_id"]),
-            superseded,
+            self._turn_frames(frames, types={"turn.superseded"}), [],
+        )
+        self.assertEqual(
+            {f["turn_id"] for f in self._turn_frames(frames)}, {str(paused.pk)},
         )
         part_ids = [
             f["part_id"] for f in turn_frames if f["type"] == "part.started"

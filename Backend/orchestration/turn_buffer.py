@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 import time
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
@@ -25,8 +26,9 @@ logger = logging.getLogger(__name__)
 MAX_FRAMES = 500
 BUFFER_TTL_SECONDS = 600
 MAX_LIVE_BUFFERS = 200
+BUFFER_APPEND_TIMEOUT_SECONDS = 0.5
 KEY_PREFIX = "turnbuf:"
-_BROKEN_SUFFIX = ":broken"
+_BROKEN_ENTRY = {"broken": True}
 
 
 def _full_profile() -> bool:
@@ -55,6 +57,17 @@ def _load_room(room_id: Any) -> Any:
         return None
 
 
+def buffer_room(room_id: Any, cache: Optional[dict] = None) -> Any:
+    """One room row per room id; a sweep passes a dict so a room is read once."""
+    if room_id is None:
+        return None
+    if cache is None:
+        return _load_room(room_id)
+    if room_id not in cache:
+        cache[room_id] = _load_room(room_id)
+    return cache[room_id]
+
+
 class _LiteTurn:
     __slots__ = ("entries", "broken", "expires_at")
 
@@ -80,20 +93,38 @@ class TurnBuffer:
         self._ttl = float(ttl_seconds)
         self._max_live = int(max_live_buffers)
         self._memory: "OrderedDict[str, _LiteTurn]" = OrderedDict()
+        self._lock = threading.Lock()
+        self._broken: set = set()
 
     async def append(
         self, frames: List[Dict[str, Any]], *, turn_id: Any,
         room: Any = None, room_id: Any = None,
     ) -> bool:
+        tid = str(turn_id or "")
         if self._lite:
             return self._append(
                 frames, turn_id=turn_id, room=room, room_id=room_id,
             )
-        # The Redis cache client is synchronous; keep it off the event loop.
-        return await asyncio.to_thread(
-            self._append, frames, turn_id=turn_id, room=room,
-            room_id=room_id,
-        )
+        # The Redis client is synchronous; keep it off the event loop, and
+        # never make a live frame wait on a slow Redis (G11).
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._append, frames, turn_id=turn_id, room=room,
+                    room_id=room_id,
+                ),
+                timeout=BUFFER_APPEND_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            self._broken.add(tid)
+            try:
+                await asyncio.wait_for(
+                    asyncio.to_thread(self._mark_broken, tid),
+                    timeout=BUFFER_APPEND_TIMEOUT_SECONDS,
+                )
+            except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+                logger.warning("Turn buffer broken mark timed out")
+            return False
 
     def append_sync(
         self, frames: List[Dict[str, Any]], *, turn_id: Any,
@@ -110,6 +141,8 @@ class TurnBuffer:
         from orchestration.tool_calls import encrypt_body
 
         tid = str(turn_id or "")
+        if tid and tid in self._broken:
+            return False
         wanted = [
             frame for frame in (frames or [])
             if self._is_numbered(frame, tid)
@@ -222,9 +255,13 @@ class TurnBuffer:
 
     def reset(self) -> None:
         """Drop every in-process buffer (tests only; Redis is never cleared)."""
-        self._memory.clear()
+        with self._lock:
+            self._memory.clear()
+            self._broken.clear()
 
-    def _live_state(self, turn_id: str, create: bool) -> Optional[_LiteTurn]:
+    def _live_state_locked(
+        self, turn_id: str, create: bool,
+    ) -> Optional[_LiteTurn]:
         now = time.monotonic()
         for key in [k for k, v in self._memory.items() if v.expires_at <= now]:
             self._memory.pop(key, None)
@@ -240,65 +277,75 @@ class TurnBuffer:
         return state
 
     def _mark_broken(self, turn_id: str) -> None:
+        self._broken.add(turn_id)
         if self._lite:
-            state = self._live_state(turn_id, create=True)
-            if state is not None:
-                state.broken = True
-                state.expires_at = time.monotonic() + self._ttl
+            with self._lock:
+                state = self._live_state_locked(turn_id, create=True)
+                if state is not None:
+                    state.broken = True
+                    state.expires_at = time.monotonic() + self._ttl
             return
         try:
-            self._client().setex(
-                self._key(turn_id) + _BROKEN_SUFFIX, int(self._ttl), "1",
-            )
+            client = self._client()
+            key = self._key(turn_id)
+            pipe = client.pipeline()
+            # Delete the list and leave a sentinel in its place, in the same
+            # transaction: a later append can never turn a hole into a replay.
+            pipe.delete(key)
+            pipe.rpush(key, json.dumps(_BROKEN_ENTRY))
+            pipe.expire(key, int(self._ttl))
+            pipe.execute()
         except Exception:  # noqa: BLE001 - the read still fails closed
             logger.warning("Turn buffer broken mark failed", exc_info=True)
 
     def _store(self, turn_id: str, blobs: List[Tuple[int, str]]) -> None:
         if self._lite:
-            state = self._live_state(turn_id, create=True)
-            if state is None or state.broken:
-                return
-            state.entries.extend(blobs)
-            if len(state.entries) > self._max_frames:
-                drop = len(state.entries) - self._max_frames
-                del state.entries[:drop]
-            state.expires_at = time.monotonic() + self._ttl
+            with self._lock:
+                state = self._live_state_locked(turn_id, create=True)
+                if state is None or state.broken:
+                    return
+                state.entries.extend(blobs)
+                if len(state.entries) > self._max_frames:
+                    drop = len(state.entries) - self._max_frames
+                    del state.entries[:drop]
+                state.expires_at = time.monotonic() + self._ttl
             return
         client = self._client()
         key = self._key(turn_id)
         pipe = client.pipeline()
         for seq, blob in blobs:
             pipe.rpush(key, json.dumps({"seq": seq, "blob": blob}))
-        pipe.llen(key)
-        results = pipe.execute()
-        if int(results[-1]) > self._max_frames:
-            client.ltrim(key, -self._max_frames, -1)
-        client.expire(key, int(self._ttl))
+        pipe.ltrim(key, -self._max_frames, -1)
+        pipe.expire(key, int(self._ttl))
+        pipe.execute()
 
     def _load(self, turn_id: str) -> Optional[List[Tuple[int, str]]]:
-        if not turn_id:
+        if not turn_id or turn_id in self._broken:
             return None
         if self._lite:
-            state = self._live_state(turn_id, create=False)
-            if state is None or state.broken:
-                return None
-            return list(state.entries)
+            with self._lock:
+                state = self._live_state_locked(turn_id, create=False)
+                if state is None or state.broken:
+                    return None
+                return list(state.entries)
         try:
-            client = self._client()
-            if client.exists(self._key(turn_id) + _BROKEN_SUFFIX):
-                return None
-            raw = client.lrange(self._key(turn_id), 0, -1)
+            raw = self._client().lrange(self._key(turn_id), 0, -1)
         except Exception:  # noqa: BLE001 - a read error denies the replay
             logger.warning("Turn buffer read failed", exc_info=True)
             return None
+        if not raw:
+            # A missing or expired key is not an empty replay.
+            return None
         entries: List[Tuple[int, str]] = []
-        for item in raw or []:
+        for item in raw:
             try:
                 stored = json.loads(_text(item))
+                if stored.get("broken"):
+                    return None
                 entries.append((int(stored["seq"]), stored["blob"]))
             except (TypeError, ValueError, KeyError):
                 return None
-        return entries
+        return entries or None
 
     def _client(self) -> Any:
         from django.core.cache import cache

@@ -1136,12 +1136,14 @@ class GroupStreamTransport:
             )
 
     async def _send(self, message_type: str, payload: Dict[str, Any]) -> bool:
-        if self.v2:
-            await self._remember(self.v2, self.event_turn_id)
+        rides = self.v2
+        passes = self.v2_pass
+        if rides:
+            await self._remember(rides, self.event_turn_id)
         if self._layer is None:
             return True
-        payload["v2"] = self.v2
-        payload["v2_pass"] = self.v2_pass
+        payload["v2"] = rides
+        payload["v2_pass"] = passes
         return await self._group_send(
             {"type": message_type, **payload},
             kind=self.event_kind or message_type,

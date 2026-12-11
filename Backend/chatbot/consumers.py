@@ -104,8 +104,8 @@ V2_ERROR_MESSAGES = {
     "turn_ended": "That turn has already ended.",
     "server_error": "Something went wrong on our side. Please try again.",
     "resume_denied": "That turn cannot be resumed.",
-    "resume_unavailable": "That turn cannot be replayed in full. Reload the messages.",
-    "resume_limited": "Too many resume requests on this connection.",
+    "resume_unavailable": "That turn can't be replayed. Reload the messages.",
+    "resume_limited": "Too many resume requests.",
     "unknown_command": "That command is not supported.",
     "fetch_failed": "Messages could not be loaded.",
     "invalid_sender": "The sender does not match this connection.",
@@ -1056,8 +1056,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         # Any other resting state has already ended for this command's purpose.
         await self._send_v2_error("turn_ended", turn_id)
 
-    def _resume_allowed(self, turn_id: str) -> bool:
-        """One resume per turn per socket and a few a minute; a miss is limited."""
+    def _resume_rate_allows(self) -> bool:
+        """Count every well-formed resume before any turn lookup."""
         now = monotonic()
         self._resume_times = [
             at for at in self._resume_times
@@ -1067,23 +1067,28 @@ class ChatConsumer(AsyncWebsocketConsumer):
             tid: at for tid, at in self._resumed_turns.items()
             if now - at < RESUME_RATE_WINDOW_SECONDS
         }
-        if turn_id in self._resumed_turns:
-            return False
         if len(self._resume_times) >= RESUME_RATE_LIMIT:
             return False
-        self._resumed_turns[turn_id] = now
         self._resume_times.append(now)
+        return True
+
+    def _resume_turn_allows(self, turn_id: str) -> bool:
+        """One resume per turn per socket; the window resets it after 60 s."""
+        if turn_id in self._resumed_turns:
+            return False
+        self._resumed_turns[turn_id] = monotonic()
         return True
 
     async def _handle_turn_resume(self, data) -> None:
         """Answer ``turn.resume`` with a whole replay or one error (217a-3-1).
 
-        The contract's order: a malformed command is refused, then the turn's
-        room is checked against this socket's room (a miss is indistinguishable
-        from a turn that does not exist), then current membership (a miss or an
-        error closes 4003), then the per-socket limits. Nothing is replayed from
-        a buffer that is missing, expired, broken, evicted, or holds a frame
-        that will not decrypt.
+        The contract's order: a malformed command is refused, the per-minute
+        window is charged, then the turn's room is checked against this
+        socket's room (a miss is indistinguishable from a turn that does not
+        exist), then current membership (a miss or an error closes 4003), then
+        the one-per-turn rule. Nothing is replayed from a buffer that is
+        missing, expired, broken, evicted, or holds a frame that will not
+        decrypt.
         """
         if getattr(self, "stream_protocol", 1) != 2:
             return
@@ -1096,14 +1101,19 @@ class ChatConsumer(AsyncWebsocketConsumer):
             or last_seq < 0
         ):
             await self._send_v2_error("resume_denied")
-            await self.close(code=4000)
             return
         try:
             turn_id = str(uuid.UUID(raw_turn_id))
         except (ValueError, TypeError, AttributeError):
             await self._send_v2_error("resume_denied")
             return
-        room_id = getattr(self, "room_name", None)
+        if not self._resume_rate_allows():
+            await self._send_v2_error("resume_limited")
+            return
+        room_id = (
+            self._room_row.pk if getattr(self, "_room_row", None) is not None
+            else None
+        )
 
         def _lookup():
             from orchestration.models import Turn
@@ -1121,7 +1131,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if not await self._membership_allows(room_id, self.scope["user"].id):
             await self._close_removed()
             return
-        if not self._resume_allowed(turn_id):
+        if not self._resume_turn_allows(turn_id):
             await self._send_v2_error("resume_limited")
             return
         from orchestration.turn_buffer import get_turn_buffer

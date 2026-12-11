@@ -1,3 +1,7 @@
+## Linked issue
+
+<!-- Required. `Closes #N` if this PR finishes the issue, `Part of #N` if it is one step. No issue yet? Open one first. -->
+
 ## Summary
 
 <!-- What changed and why? -->

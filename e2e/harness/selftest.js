@@ -127,6 +127,37 @@ async function runClientPage(browser, templateRel, mode, code) {
 }
 
 
+async function openRoomPage(browser, realPanel) {
+    // The room page as chatbase.html builds it: its <div id="contextPanel"> makes
+    // window.contextPanel that element until context-panel.js's DOMContentLoaded
+    // handler replaces it, and main.js's handler (registered first) runs before it.
+    const root = path.resolve(__dirname, '..', '..');
+    const template = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbase.html'), 'utf8');
+    assert.match(template, /id="contextPanel"/, 'the room page must still have the panel element');
+    assert.ok(template.indexOf('js/main.js') < template.indexOf('js/context-panel.js'),
+        'main.js loads before context-panel.js, so its handler runs first');
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.setContent('<body><div id="chat-rooms-container"></div><div class="context-panel" id="contextPanel"></div></body>');
+    await page.evaluate((withPanel) => {
+        window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };
+        window.__marked = [];
+        window.__panelRooms = [];
+        window.notificationCenter = { markRoomRead: (id) => window.__marked.push(id) };
+        if (withPanel) window.contextPanel = { updateRoom: (id) => window.__panelRooms.push(id) };
+    }, realPanel);
+    for (const file of clientScriptFiles(template)) {
+        const source = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js', file), 'utf8');
+        await page.addScriptTag({ content: source });
+    }
+    const error = await page.evaluate(() => {
+        try { initRoom(1); return null; } catch (e) { return String(e); }
+    });
+    const result = await page.evaluate(() => ({ marked: window.__marked, panelRooms: window.__panelRooms }));
+    await context.close();
+    return { error, ...result };
+}
+
 async function main() {
     const browser = await launchBrowser();
     try {
@@ -171,6 +202,17 @@ async function main() {
                 assert.strictEqual(result.message, null);
             });
         }
+        await check('chatbase.html: opening the room before the panel loads throws nothing and marks it read', async () => {
+            const result = await openRoomPage(browser, false);
+            assert.strictEqual(result.error, null);
+            assert.deepStrictEqual(result.marked, [1]);
+        });
+        await check('chatbase.html: once the panel exists, opening a room tells it the room', async () => {
+            const result = await openRoomPage(browser, true);
+            assert.strictEqual(result.error, null);
+            assert.deepStrictEqual(result.panelRooms, [1]);
+            assert.deepStrictEqual(result.marked, [1]);
+        });
     } finally {
         await browser.close();
     }

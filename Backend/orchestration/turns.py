@@ -764,17 +764,19 @@ def continue_pause(
             get_run_seq,
         )
 
-        # A placeholder that never sent a frame ends at seq 0 (contract, seq
-        # rules); one that did continues after its last frame.
+        # A placeholder that never sent a frame is adopted silently: it gets
+        # no frames of its own (#358 item 2). One that did announce itself
+        # still gets its one terminal, after its last frame.
         last_sent = get_run_seq(placeholder.pk)
         seq = 0 if last_sent is None else int(last_sent) + 1
-        broadcast_terminal(
-            placeholder.room_id,
-            build_terminal_frame(
-                placeholder.pk, "turn.superseded", seq,
-                by_turn_id=str(paused_turn.pk),
-            ),
-        )
+        if last_sent is not None:
+            broadcast_terminal(
+                placeholder.room_id,
+                build_terminal_frame(
+                    placeholder.pk, "turn.superseded", seq,
+                    by_turn_id=str(paused_turn.pk),
+                ),
+            )
         clear_run_seq(placeholder.pk)
     return TurnRef(
         id=str(paused_turn.pk),

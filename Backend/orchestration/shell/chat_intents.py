@@ -22,6 +22,10 @@ _MAX_REPLY_CHARS = 300
 _APPROVAL_EDGE = re.compile(r"^[\s,:;]+|[\s.!,]+$")
 _APPROVAL_LEAD = re.compile(r"^(?:yes|yeah|yep|yup|ok|okay|sure)[\s,.!]+")
 _APPROVAL_TAIL = re.compile(r"[\s,]+(?:please|pls|thanks|thank you)$")
+# #358 item 1: a whole approval/decline reply followed by the waiting pause's
+# eight-hex short id. ``fullmatch`` keeps a prefix, a longer id or any other
+# extra word out.
+_ID_REPLY = re.compile(r"(.+?) ([0-9a-f]{8})")
 _TRIM = re.compile(r"[\s.!]+$")
 # Politeness around the exact phrase is still consent ("sure, autopilot",
 # "autopilot please"). Anything else in the message is not.
@@ -105,6 +109,26 @@ def is_decline_reply(text: Any) -> bool:
     characters before normalization return False.
     """
     return _reply_core(text) in _DECLINE
+
+
+def approval_reply_with_id(text: Any) -> Optional[Tuple[str, str]]:
+    """``(consent_head, short_id)`` for "yes <id>" / "no <id>", else ``None``.
+
+    The id must be the message's last word (a trailing "please"/"thanks" is
+    normalized away) and exactly eight lowercase hex characters. The rest of
+    the message must itself be a whole approval or decline, so a prefix, a
+    longer id, a second id or any other extra word is never consent.
+    """
+    core = _reply_core(text)
+    if not core:
+        return None
+    match = _ID_REPLY.fullmatch(core)
+    if not match:
+        return None
+    head, token = match.group(1), match.group(2)
+    if not (is_approval_reply(head) or is_decline_reply(head)):
+        return None
+    return head, token
 
 
 def is_autopilot_request(text: Any) -> bool:

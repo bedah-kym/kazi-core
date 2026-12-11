@@ -1,0 +1,87 @@
+{
+  "pr": 361,
+  "branch": "feat/stream-v2-approval-id-reply",
+  "suites": [
+    "chatbot.test_stream_v2_approval_id_reply",
+    "orchestration.test_approval_id_reply"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A reply that is a whole approval plus the waiting approval pause's full short id resumes that pause exactly as the bare approval does.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_yes_with_the_card_id_resumes_like_a_bare_yes",
+      "mutation": {
+        "file": "orchestration/shell/chat_intents.py",
+        "old": "    if not (is_approval_reply(head) or is_decline_reply(head)):",
+        "new": "    if not is_decline_reply(head):"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A reply that is a whole decline plus the waiting approval pause's full short id declines that pause exactly as the bare decline does.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_no_with_the_card_id_declines_like_a_bare_no",
+      "mutation": {
+        "file": "orchestration/shell/chat_intents.py",
+        "old": "    if not (is_approval_reply(head) or is_decline_reply(head)):",
+        "new": "    if not is_approval_reply(head):"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A well-formed id that does not match the waiting approval pause gets one harness reply and leaves the pause, its version and its card unchanged, with no model call.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_a_wrong_id_changes_nothing",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "        if id_mismatch and not pending_handled:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "An id reply while a budget pause waits gets one harness reply and leaves the budget pause, its version and its approval rows unchanged, with no model call.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_an_id_while_a_budget_pause_waits_changes_nothing",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "        if id_mismatch and not pending_handled:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Words after the id keep the message a new request, never consent to the waiting pause.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_extra_words_are_not_consent",
+      "mutation": {
+        "file": "orchestration/shell/chat_intents.py",
+        "old": "    match = _ID_REPLY.fullmatch(core)",
+        "new": "    match = _ID_REPLY.search(core)"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A short id is matched in full, so a prefix or a longer hex string is not an id reply at all.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_a_prefix_or_a_longer_id_is_not_a_match",
+      "mutation": {
+        "file": "orchestration/shell/chat_intents.py",
+        "old": "_ID_REPLY = re.compile(r\"(.+?) ([0-9a-f]{8})\")",
+        "new": "_ID_REPLY = re.compile(r\"(.+?) ([0-9a-f]{7,})\")"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A placeholder Turn that never sent a frame before the paused turn adopted it sends no v2 frames of its own.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_an_adopted_yes_sends_no_frames_for_the_placeholder",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "        if last_sent is not None:",
+        "new": "        if True:"
+      }
+    }
+  ]
+}

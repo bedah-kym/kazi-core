@@ -7,7 +7,10 @@ are real; only the clock is pinned.
 """
 from __future__ import annotations
 
+import asyncio
+import inspect
 from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from channels.layers import get_channel_layer
@@ -22,6 +25,13 @@ from chatbot.stream_protocol import (
 from chatbot.stream_v2_testkit import PinnedClock, StreamV2TestCase
 
 TURN_ID = "turn_delta_cadence"
+
+
+async def _set_turn(sink, turn_id, **kwargs):
+    """The sink's set_turn, awaited on the head and plain on the base."""
+    result = sink.set_turn(turn_id, **kwargs)
+    if inspect.isawaitable(result):
+        await result
 
 
 @contextmanager
@@ -44,27 +54,57 @@ class DeltaCadenceTests(StreamV2TestCase):
         self.addCleanup(setattr, layer, "capacity", layer.capacity)
         layer.capacity = 10000
 
-    def _sink(self):
+    async def _sink(self, layer=None):
         transport = GroupStreamTransport(
-            get_channel_layer(), f"chat_{self.room.id}",
+            layer or get_channel_layer(), f"chat_{self.room.id}",
         )
+        self.transport = transport
         sink = build_stream_sink(
             transport.send_chunk, transport.send_step,
             v2_transport=transport,
             room_id=self.room.id, user_id=self.user.id,
         )
-        sink.set_turn(TURN_ID)
+        await _set_turn(sink, TURN_ID)
         return sink
 
+    def _gate_next_text_send(self):
+        """Block the next text.delta send at the transport seam, once."""
+        real = self.transport.send_v2
+        gate = SimpleNamespace(
+            armed=True,
+            entered=asyncio.Event(),
+            release=asyncio.Event(),
+        )
+
+        async def send_v2(frames, **kwargs):
+            if gate.armed and any(
+                frame.get("type") == "text.delta" for frame in frames
+            ):
+                gate.armed = False
+                gate.entered.set()
+                await gate.release.wait()
+            return await real(frames, **kwargs)
+
+        self.transport.send_v2 = send_v2
+        return gate
+
+    async def _pause(self, sink):
+        pause = TurnEvent(
+            kind="paused", pause_kind="quota", data={"turn_id": TURN_ID},
+        )
+        await sink.flush_held_text(pause)
+        frames, _, _ = sink.render_paused(pause)
+        await sink.send_v2_frames(frames)
+
     @staticmethod
-    def _text(text, channel="answer", is_final=False):
+    def _text(text, channel="answer", is_final=False, turn_id=TURN_ID):
         return TurnEvent(
             kind="text",
             text=text,
             channel=channel,
             is_final=is_final,
             segments=[TextSegment("text", channel, text)],
-            data={"turn_id": TURN_ID},
+            data={"turn_id": turn_id},
         )
 
     @staticmethod
@@ -90,10 +130,10 @@ class DeltaCadenceTests(StreamV2TestCase):
         )
 
     @staticmethod
-    def _terminal(frame="turn.completed"):
+    def _terminal(frame="turn.completed", turn_id=TURN_ID):
         return TurnEvent(
             kind="terminal",
-            data={"turn_id": TURN_ID, "frame": frame, "fields": {}},
+            data={"turn_id": turn_id, "frame": frame, "fields": {}},
         )
 
     @staticmethod
@@ -111,7 +151,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_a_two_second_stream_sends_at_most_26_deltas(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 for index in range(200):
@@ -141,7 +181,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_the_first_text_of_a_part_goes_at_once(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -168,7 +208,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_held_text_precedes_a_tool_frame(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -193,7 +233,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_held_text_precedes_the_terminal(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -220,7 +260,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_every_part_starts_at_once(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -248,7 +288,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_a_channel_switch_keeps_held_text_in_its_own_part(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -282,7 +322,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_held_text_precedes_a_paused_frame(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -312,7 +352,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_emit_v2_only_sends_held_text_first(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -333,7 +373,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_mark_turn_ended_drops_held_text_and_its_timer(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -358,7 +398,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_a_quiet_gap_releases_held_text_before_the_next_token(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -390,7 +430,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_nothing_reaches_the_socket_after_the_terminal(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -418,7 +458,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_v1_chunks_are_unchanged(self):
         async def scenario():
             comm, _ = await self._connect()
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -454,7 +494,7 @@ class DeltaCadenceTests(StreamV2TestCase):
     def test_a_channel_switch_keeps_every_part_and_its_text(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
-            sink = self._sink()
+            sink = await self._sink()
             clock = PinnedClock()
             with _pinned(clock):
                 clock.now = 0.0
@@ -496,3 +536,168 @@ class DeltaCadenceTests(StreamV2TestCase):
         )
         seqs = [frame["seq"] for frame in frames if "seq" in frame]
         self.assertEqual(seqs, list(range(len(seqs))), "seq has a gap")
+
+    def test_frames_arrive_in_seq_order_around_a_blocked_timer(self):
+        async def scenario(kind):
+            comm, _ = await self._connect(hello=True)
+            sink = await self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("A"))
+                clock.now = 0.0
+                await sink.emit(self._text("B"))
+                gate = self._gate_next_text_send()
+                clock.now = 0.09
+                await asyncio.wait_for(gate.entered.wait(), timeout=1.5)
+                if kind == "tool":
+                    task = asyncio.create_task(sink.emit(self._tool()))
+                elif kind == "terminal":
+                    task = asyncio.create_task(sink.emit(self._terminal()))
+                elif kind == "text":
+                    # Past a full window, so the next part text is due now.
+                    clock.now = 0.19
+                    task = asyncio.create_task(sink.emit(self._text("C")))
+                else:
+                    task = asyncio.create_task(self._pause(sink))
+                for _ in range(3):
+                    await asyncio.sleep(0)
+                gate.release.set()
+                await task
+                if kind not in ("terminal", "pause"):
+                    await sink.emit(self._terminal())
+            done = "turn.paused" if kind == "pause" else "turn.completed"
+            return await self._drain_to(comm, done)
+
+        for kind in ("tool", "terminal", "text", "pause"):
+            with self.subTest(kind=kind):
+                frames = self._run(scenario(kind))
+                seqs = [frame["seq"] for frame in frames if "seq" in frame]
+                self.assertEqual(
+                    seqs, list(range(len(seqs))),
+                    f"{kind}: frames did not arrive in seq order",
+                )
+                deltas = self._deltas(frames)
+                text = "".join(frame["text"] for frame in deltas)
+                self.assertIn("AB", text, f"{kind}: text was lost")
+                if kind == "tool":
+                    tool = next(
+                        f for f in frames if f.get("type") == "tool.started"
+                    )
+                    self.assertLess(
+                        frames.index(deltas[-1]), frames.index(tool),
+                        "held text arrived after tool.started",
+                    )
+                elif kind == "terminal":
+                    terminal = next(
+                        f for f in frames
+                        if f.get("type") == "turn.completed"
+                    )
+                    self.assertLess(
+                        frames.index(deltas[-1]), frames.index(terminal),
+                        "held text arrived after the terminal",
+                    )
+                    self.assertEqual(
+                        frames[frames.index(terminal) + 1:], [],
+                        "a frame of the turn arrived after turn.completed",
+                    )
+                elif kind == "text":
+                    self.assertEqual(text, "ABC")
+                else:
+                    paused = next(
+                        f for f in frames if f.get("type") == "turn.paused"
+                    )
+                    self.assertLess(
+                        frames.index(deltas[-1]), frames.index(paused),
+                        "held text arrived after turn.paused",
+                    )
+
+    def test_a_failed_v1_send_still_delivers_v2_text(self):
+        real = get_channel_layer()
+
+        class V1Fails:
+            async def group_send(self, group, message):
+                if message.get("type") == "ai_stream_chunk":
+                    raise RuntimeError("v1 down")
+                return await real.group_send(group, message)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = await self._sink(layer=V1Fails())
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("A"))
+                await sink.emit(self._terminal())
+            return await self._drain_to(comm, "turn.completed")
+
+        frames = self._run(scenario())
+        self.assertEqual(
+            "".join(frame["text"] for frame in self._deltas(frames)),
+            "A",
+            "v1's failure dropped v2 text",
+        )
+
+    def test_set_turn_flushes_the_old_turns_held_text(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = await self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("A"))
+                clock.now = 0.0
+                await sink.emit(self._text("B"))
+                await _set_turn(sink, "turn_new")
+                pending = dict(getattr(sink, "_release_timers", {}))
+                held = dict(getattr(sink, "_held_text", {}))
+                await sink.emit(self._text("N", turn_id="turn_new"))
+                await sink.emit(self._terminal(turn_id="turn_new"))
+            return pending, held, await self._drain_to(
+                comm, "turn.completed",
+            )
+
+        pending, held, frames = self._run(scenario())
+        self.assertEqual(pending, {}, "the old turn's timer survived")
+        self.assertEqual(held, {}, "the old turn's text stayed held")
+        old = [f for f in frames if f.get("turn_id") == TURN_ID]
+        new = [f for f in frames if f.get("turn_id") == "turn_new"]
+        old_deltas = [f for f in old if f.get("type") == "text.delta"]
+        self.assertEqual(
+            "".join(f["text"] for f in old_deltas), "AB",
+            "the old turn's text did not go out under its id",
+        )
+        self.assertLess(
+            frames.index(old_deltas[-1]), frames.index(new[0]),
+            "old held text arrived after the new turn started",
+        )
+
+    def test_a_timer_exception_is_logged_with_the_turn(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = await self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("A"))
+                clock.now = 0.0
+                await sink.emit(self._text("B"))
+                entered = asyncio.Event()
+
+                def boom(event):
+                    entered.set()
+                    raise RuntimeError("render down")
+
+                sink._v2.render = boom
+                clock.now = 0.09
+                with self.assertLogs(
+                    stream_protocol.logger, level="WARNING",
+                ) as logs:
+                    await asyncio.wait_for(entered.wait(), timeout=1.5)
+            return logs.output
+
+        logs = self._run(scenario())
+        self.assertTrue(
+            any(TURN_ID in line for line in logs),
+            f"the timer did not log its turn id: {logs}",
+        )

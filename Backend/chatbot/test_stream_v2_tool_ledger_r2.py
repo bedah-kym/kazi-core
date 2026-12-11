@@ -266,7 +266,7 @@ class RoundTwoTransportTests(ToolLedgerTestCase):
                 room_id=self.room.id, user_id=self.user.id,
             )
             turn_id = "t-late"
-            sink.set_turn(turn_id, started=True)
+            await sink.set_turn(turn_id, started=True)
             await sink.emit(TurnEvent(
                 kind="text", text="hi", channel="answer",
             ))

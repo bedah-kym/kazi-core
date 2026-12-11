@@ -1369,7 +1369,7 @@ class TurnRunner:
         )
         # The claimed turn is the one this run answers with. A paused turn it
         # later adopts switches the sink to that turn and its stored seq.
-        sink.set_turn(
+        await sink.set_turn(
             str(turn.pk),
             next_seq=0,
             started=False,
@@ -1434,7 +1434,7 @@ class TurnRunner:
                     # ordinary resume does, never from 0.
                     setter = getattr(box.get("sink"), "set_turn", None)
                     if callable(setter):
-                        setter(
+                        await setter(
                             ref.id,
                             next_seq=int(getattr(ref, "stream_seq", 0) or 0) + 1,
                             started=True,

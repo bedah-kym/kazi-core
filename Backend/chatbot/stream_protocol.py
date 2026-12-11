@@ -1278,10 +1278,12 @@ class TurnEventSink:
     ) -> Tuple[List[Dict], Optional[int], Callable[[], None]]:
         """Render ``turn.paused`` without sending, report its number and a rollback.
 
-        The coordinator writes that number before the frame reaches any socket
-        (one write per pause), then calls :meth:`send_v2_frames`. If the write
-        fails, the rollback restores the adapter so the fail-closed frames stay
-        contiguous.
+        The coordinator flushes held text first (:meth:`flush_held_text`), so
+        this synchronous render is the only writer between that flush and
+        :meth:`send_v2_frames`; the send itself takes the sink lock. The
+        coordinator writes the number before the frame reaches any socket (one
+        write per pause); if the write fails, the rollback restores the adapter
+        so the fail-closed frames stay contiguous.
         """
         if self._v2 is None:
             return [], None, (lambda: None)
@@ -1385,18 +1387,22 @@ class TurnEventSink:
         """Render and send one v2 event; the caller holds ``_v2_lock``."""
         if self._v2 is None:
             return False
+        turn_id = self._event_turn_id(event)
+        suppress = self._take_v1_failure_credit(turn_id)
         frames = self._v2.render(event)
         if not frames or self._transport is None:
             return True
-        turn_id = self._event_turn_id(event)
         self._configure(event, turn_id)
-        suppress = self._take_v1_failure_credit(turn_id)
         token = _SUPPRESS_SEND_FAILURE.set(True) if suppress else None
         try:
-            return bool(await self._transport.send_v2(frames))
+            sent = bool(await self._transport.send_v2(frames))
         finally:
             if token is not None:
                 _SUPPRESS_SEND_FAILURE.reset(token)
+        if sent:
+            # A delivered v2 event cannot owe a suppression to a later one.
+            self._v1_failure_owed.pop(turn_id, None)
+        return sent
 
     async def flush_held_text(self, event: Optional[TurnEvent] = None) -> bool:
         """Send text the window is holding, before a pause frame goes out."""
@@ -1507,6 +1513,14 @@ class TurnEventSink:
         sent = await self._pace_text(event, turn_id)
         return bool(rendered) if rendered is not None else sent
 
+    @staticmethod
+    def _has_harness(event: TurnEvent) -> bool:
+        return any(
+            segment.kind == "harness"
+            or segment.channel == TEXT_CHANNEL_HARNESS
+            for segment in V2Adapter._segments(event)
+        )
+
     def _is_paced_text(self, event: TurnEvent) -> bool:
         """Only v2 text parts are paced; a notice or an empty final is not.
 
@@ -1527,6 +1541,23 @@ class TurnEventSink:
         v2_frames: List[Dict] = []
         try:
             turn_id = self._event_turn_id(event)
+            if (
+                self._v2 is not None
+                and event.kind in ("text", "harness")
+                and self._has_harness(event)
+            ):
+                # A notice closes the part and must not wait for the window.
+                # Send v1 first, then v2 under the lock, so a failed v1 chunk
+                # never drops the notice or the text that precedes it.
+                rendered = await self._emit_v1_now(event)
+                if rendered is False:
+                    self._v1_failure_owed[turn_id] = (
+                        self._v1_failure_owed.get(turn_id, 0) + 1
+                    )
+                async with self._v2_lock:
+                    return await self._release_combined_locked(
+                        turn_id, event,
+                    )
             if self._is_paced_text(event):
                 # v1 keeps its old chunk boundary now; only v2 waits for the
                 # window. A v1 socket reads the same frames it always did.
@@ -1596,13 +1627,7 @@ class TurnEventSink:
             event, self._event_turn_id(event), ride=[], passes=False,
         )
         try:
-            sent = bool(await self._adapter.emit(event))
-            if sent is False:
-                turn_id = self._event_turn_id(event)
-                self._v1_failure_owed[turn_id] = (
-                    self._v1_failure_owed.get(turn_id, 0) + 1
-                )
-            return sent
+            return bool(await self._adapter.emit(event))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a lost frame must not end a turn

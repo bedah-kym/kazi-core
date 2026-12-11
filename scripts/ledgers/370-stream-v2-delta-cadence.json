@@ -79,8 +79,8 @@
       "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_v1_chunks_are_unchanged",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
-        "old": "        rendered = await self._emit_v1_now(event)",
-        "new": "        rendered = None"
+        "old": "        \"\"\"Send v1's old chunk now and pace v2's text behind the window.\"\"\"\n        rendered = await self._emit_v1_now(event)",
+        "new": "        \"\"\"Send v1's old chunk now and pace v2's text behind the window.\"\"\"\n        rendered = None"
       }
     },
     {
@@ -202,6 +202,61 @@
         "file": "chatbot/stream_protocol.py",
         "old": "            logger.warning(\n                \"Held text release failed for turn %s: %s\",\n                turn_id, exc.__class__.__name__,\n            )",
         "new": "            pass"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "A split text event whose v1 and v2 sends both fail is counted once, not twice.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_split_text_failure_is_counted_once",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "    if _SUPPRESS_SEND_FAILURE.get():",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "A forced v2-only text send waits for an in-flight timer send before it renders and sends.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_frames_arrive_in_seq_order_around_a_blocked_timer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            async with self._v2_lock:\n                if event.kind in (\"text\", \"harness\"):",
+        "new": "            if True:\n                if event.kind in (\"text\", \"harness\"):"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "A pause frame send waits for an in-flight timer send, so the pause never overtakes held text.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_frames_arrive_in_seq_order_around_a_blocked_timer",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            async with self._v2_lock:\n                return bool(await self._transport.send_v2(",
+        "new": "            if True:\n                return bool(await self._transport.send_v2("
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "The coordinator flushes held text before it renders and numbers turn.paused.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_the_coordinator_flushes_held_text_before_rendering_a_pause",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                        flusher = getattr(sink, \"flush_held_text\", None)\n                        if callable(flusher):\n                            await flusher(paused_event)",
+        "new": "                        pass"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r2",
+      "rule": "A mixed text+harness event still delivers its v2 text and notice when the same event's v1 chunk send fails.",
+      "test": "chatbot.test_stream_v2_delta_cadence.DeltaCadenceTests.test_a_failed_v1_send_still_delivers_a_mixed_text_notice",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "            if (\n                self._v2 is not None\n                and event.kind in (\"text\", \"harness\")\n                and self._has_harness(event)\n            ):",
+        "new": "            if False:"
       }
     }
   ]

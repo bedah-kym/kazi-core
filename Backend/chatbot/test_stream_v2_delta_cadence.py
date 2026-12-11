@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -558,18 +559,35 @@ class DeltaCadenceTests(StreamV2TestCase):
                     # Past a full window, so the next part text is due now.
                     clock.now = 0.19
                     task = asyncio.create_task(sink.emit(self._text("C")))
+                elif kind == "v2_only":
+                    clock.now = 0.19
+                    task = asyncio.create_task(
+                        sink.emit_v2_only(self._text("C")),
+                    )
+                elif kind == "send_frames":
+                    pause = TurnEvent(
+                        kind="paused", pause_kind="quota",
+                        data={"turn_id": TURN_ID},
+                    )
+                    frames, _, _ = sink.render_paused(pause)
+                    task = asyncio.create_task(sink.send_v2_frames(frames))
                 else:
                     task = asyncio.create_task(self._pause(sink))
                 for _ in range(3):
                     await asyncio.sleep(0)
                 gate.release.set()
-                await task
-                if kind not in ("terminal", "pause"):
-                    await sink.emit(self._terminal())
-            done = "turn.paused" if kind == "pause" else "turn.completed"
+                await asyncio.wait_for(task, timeout=3)
+                if kind not in ("terminal", "pause", "send_frames"):
+                    await asyncio.wait_for(
+                        sink.emit(self._terminal()), timeout=3,
+                    )
+            done = (
+                "turn.paused" if kind in ("pause", "send_frames")
+                else "turn.completed"
+            )
             return await self._drain_to(comm, done)
 
-        for kind in ("tool", "terminal", "text", "pause"):
+        for kind in ("tool", "terminal", "text", "v2_only", "pause", "send_frames"):
             with self.subTest(kind=kind):
                 frames = self._run(scenario(kind))
                 seqs = [frame["seq"] for frame in frames if "seq" in frame]
@@ -601,7 +619,7 @@ class DeltaCadenceTests(StreamV2TestCase):
                         frames[frames.index(terminal) + 1:], [],
                         "a frame of the turn arrived after turn.completed",
                     )
-                elif kind == "text":
+                elif kind in ("text", "v2_only"):
                     self.assertEqual(text, "ABC")
                 else:
                     paused = next(
@@ -638,6 +656,63 @@ class DeltaCadenceTests(StreamV2TestCase):
             "v1's failure dropped v2 text",
         )
 
+    def test_a_failed_v1_send_still_delivers_a_mixed_text_notice(self):
+        real = get_channel_layer()
+
+        class V1Fails:
+            async def group_send(self, group, message):
+                if message.get("type") == "ai_stream_chunk":
+                    raise RuntimeError("v1 down")
+                return await real.group_send(group, message)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = await self._sink(layer=V1Fails())
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(TurnEvent(
+                    kind="text",
+                    text="hi",
+                    channel="answer",
+                    segments=[
+                        TextSegment("text", "answer", "hi"),
+                        TextSegment("harness", "harness", "note"),
+                    ],
+                    data={"turn_id": TURN_ID},
+                ))
+                await sink.emit(self._terminal())
+            return await self._drain_to(comm, "turn.completed")
+
+        frames = self._run(scenario())
+        self.assertEqual(
+            "".join(frame["text"] for frame in self._deltas(frames)), "hi",
+        )
+        self.assertEqual(
+            [frame["text"] for frame in frames if frame["type"] == "notice"],
+            ["note"],
+        )
+
+    def test_a_split_text_failure_is_counted_once(self):
+        class AllFails:
+            async def group_send(self, group, message):
+                raise RuntimeError("down")
+
+        async def scenario():
+            sink = await self._sink(layer=AllFails())
+            with patch("orchestration.telemetry.record_event") as record:
+                await sink.emit(self._text("A"))
+            return [
+                call for call in record.call_args_list
+                if call.args and call.args[0] == "stream_send_failed"
+            ]
+
+        failures = self._run(scenario())
+        self.assertEqual(
+            len(failures), 1,
+            "one split text event was counted more than once",
+        )
+
     def test_set_turn_flushes_the_old_turns_held_text(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
@@ -670,6 +745,20 @@ class DeltaCadenceTests(StreamV2TestCase):
         self.assertLess(
             frames.index(old_deltas[-1]), frames.index(new[0]),
             "old held text arrived after the new turn started",
+        )
+
+    def test_the_coordinator_flushes_held_text_before_rendering_a_pause(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "orchestration" / "coordinator.py"
+        ).read_text(encoding="utf-8")
+        flush = source.find("await flusher(paused_event)")
+        render = source.find("render_paused(paused_event)")
+        self.assertGreaterEqual(flush, 0, "the pause flush is not wired")
+        self.assertGreaterEqual(render, 0, "the pause render moved")
+        self.assertLess(
+            flush, render,
+            "the coordinator renders turn.paused before flushing held text",
         )
 
     def test_a_timer_exception_is_logged_with_the_turn(self):

@@ -105,7 +105,27 @@ def build_terminal_frame(
     return frame
 
 
-def broadcast_terminal(room_id: Any, frame: Dict[str, Any]) -> bool:
+def _buffer_before_broadcast(
+    room_id: Any, frames: List[Dict[str, Any]], room: Any = None,
+) -> None:
+    """Copy an out-of-run writer's frames into the turn buffer.
+
+    A caller that already holds the room passes it, so an in-run path pays no
+    extra query; otherwise ``append_out_of_run`` makes the one key read.
+    """
+    try:
+        from orchestration.turn_buffer import append_out_of_run
+
+        append_out_of_run(room_id, frames, room=room)
+    except Exception as exc:  # noqa: BLE001 - a won CAS still owes its frame
+        logger.warning(
+            "Turn buffer append skipped: %s", exc.__class__.__name__,
+        )
+
+
+def broadcast_terminal(
+    room_id: Any, frame: Dict[str, Any], *, room: Any = None,
+) -> bool:
     """Send one already-built v2 terminal frame to the room's sockets.
 
     Best effort: a writer outside the run has already won its CAS and must
@@ -120,6 +140,7 @@ def broadcast_terminal(room_id: Any, frame: Dict[str, Any]) -> bool:
     layer = get_channel_layer()
     if layer is None:
         return False
+    _buffer_before_broadcast(room_id, [frame], room=room)
     return send_group_sync(
         layer,
         f"chat_{room_id}",
@@ -131,7 +152,9 @@ def broadcast_terminal(room_id: Any, frame: Dict[str, Any]) -> bool:
     )
 
 
-def broadcast_frames(room_id: Any, frames: List[Dict[str, Any]]) -> bool:
+def broadcast_frames(
+    room_id: Any, frames: List[Dict[str, Any]], *, room: Any = None,
+) -> bool:
     """Send one already-built group of v2 frames in one group message.
 
     Used by a writer outside the run that rides a frame directly before its
@@ -147,6 +170,7 @@ def broadcast_frames(room_id: Any, frames: List[Dict[str, Any]]) -> bool:
     layer = get_channel_layer()
     if layer is None:
         return False
+    _buffer_before_broadcast(room_id, list(frames), room=room)
     return send_group_sync(
         layer,
         f"chat_{room_id}",
@@ -160,7 +184,8 @@ def broadcast_frames(room_id: Any, frames: List[Dict[str, Any]]) -> bool:
 
 def emit_terminal(
     turn_id: Any, room_id: Any, frame_type: str, *,
-    before: Optional[List[Dict[str, Any]]] = None, **fields: Any,
+    before: Optional[List[Dict[str, Any]]] = None, room: Any = None,
+    **fields: Any,
 ) -> Optional[int]:
     """Allocate the next out-of-run ``seq`` block and broadcast one group message.
 
@@ -191,7 +216,7 @@ def emit_terminal(
                 turn_id, leading_type, start + offset, **extra,
             ))
         frames.append(build_terminal_frame(turn_id, frame_type, seq, **fields))
-        broadcast_frames(room_id, frames)
+        broadcast_frames(room_id, frames, room=room)
         return seq
     except Exception as exc:  # noqa: BLE001 - a won CAS must never be undone
         logger.warning(

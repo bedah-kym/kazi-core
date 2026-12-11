@@ -477,6 +477,9 @@ def request_stop_for_key(room_id: Any, user_id: Any) -> StopResult:
             state="cancelled", reason=USER_CANCEL,
         )]
         cancelled = len(cancelled_ids)
+    from orchestration.turn_buffer import buffer_room
+
+    room = buffer_room(room_id) if cancelled_ids else None
     for turn_pk in cancelled_ids:
         # A queued turn never ran, so it has no frames to collide with: its
         # terminal uses seq 0 and costs no write.
@@ -488,6 +491,7 @@ def request_stop_for_key(room_id: Any, user_id: Any) -> StopResult:
                 turn_pk, "turn.cancelled", 0,
                 reason=USER_CANCEL, partial=False,
             ),
+            room=room,
         )
     return StopResult(
         active=True,
@@ -1089,6 +1093,7 @@ def expire_pause(turn: Turn) -> bool:
         )
         emit_terminal(
             turn.pk, turn.room_id, "turn.expired", before=before,
+            room=getattr(turn, "room", None),
             reason="pause_expired",
         )
     return moved
@@ -1128,6 +1133,7 @@ def supersede_pause(turn: Turn, by_turn_id: Any) -> bool:
         )
         emit_terminal(
             turn.pk, turn.room_id, "turn.superseded", before=before,
+            room=getattr(turn, "room", None),
             by_turn_id=str(by_turn_id) if by_turn_id else None,
         )
     return moved
@@ -1343,12 +1349,16 @@ def expire_queued_for_key(
         [room_id, user_id, cutoff],
         state="expired", reason=reason,
     )]
+    from orchestration.turn_buffer import buffer_room
+
+    room = buffer_room(room_id) if expired_ids else None
     for turn_pk in expired_ids:
         from orchestration.stream_seq import broadcast_terminal, build_terminal_frame
 
         broadcast_terminal(
             room_id,
             build_terminal_frame(turn_pk, "turn.expired", 0, reason=reason),
+            room=room,
         )
     return len(expired_ids)
 
@@ -1380,12 +1390,16 @@ def expire_all_queued_for_key(
     except Exception as exc:
         # The rows are already ended: their terminals go out regardless.
         logger.warning("Queued-expiry notice not saved: %s", type(exc).__name__)
+    from orchestration.turn_buffer import buffer_room
+
+    room = buffer_room(room_id)
     for turn_pk in queued_ids:
         from orchestration.stream_seq import broadcast_terminal, build_terminal_frame
 
         broadcast_terminal(
             room_id,
             build_terminal_frame(turn_pk, "turn.expired", 0, reason=reason),
+            room=room,
         )
     return count
 
@@ -1580,6 +1594,9 @@ def reap_lapsed_turns() -> Dict[str, int]:
         )
     )
     orphan_counts: Dict[tuple, int] = {}
+    from orchestration.turn_buffer import buffer_room
+
+    orphan_rooms: Dict[Any, Any] = {}
     for turn in orphans:
         live = Turn.objects.filter(
             Q(lease_expires_at__isnull=True) | Q(lease_expires_at__gt=Now()),
@@ -1612,6 +1629,7 @@ def reap_lapsed_turns() -> Dict[str, int]:
                 build_terminal_frame(
                     turn.pk, "turn.expired", 0, reason="restart",
                 ),
+                room=buffer_room(turn.room_id, orphan_rooms),
             )
             key = (turn.room_id, turn.user_id)
             orphan_counts[key] = orphan_counts.get(key, 0) + updated
@@ -1680,7 +1698,9 @@ def reap_boot_rows() -> Dict[str, int]:
             broadcast_terminal,
             build_terminal_frame,
         )
+        from orchestration.turn_buffer import buffer_room
 
+        boot_rooms: Dict[Any, Any] = {}
         for turn_pk, room_id in restart_rows:
             if room_id is not None:
                 broadcast_terminal(
@@ -1688,6 +1708,7 @@ def reap_boot_rows() -> Dict[str, int]:
                     build_terminal_frame(
                         turn_pk, "turn.expired", 0, reason="restart",
                     ),
+                    room=buffer_room(room_id, boot_rooms),
                 )
     return {"reaped": reaped, "queued": expired, "room_gone": room_gone}
 

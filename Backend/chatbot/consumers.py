@@ -58,6 +58,10 @@ User = get_user_model()
 LAST_SEEN_WRITE_INTERVAL_SECONDS = 60.0
 _LAST_SEEN_WRITES: dict = {}
 
+# turn.resume abuse bounds: one resume per turn per socket, and a few a minute.
+RESUME_RATE_LIMIT = 5
+RESUME_RATE_WINDOW_SECONDS = 60.0
+
 
 def _reset_last_seen_throttle() -> None:
     """Clear the per-process throttle (tests only)."""
@@ -99,6 +103,9 @@ V2_ERROR_MESSAGES = {
     "cancel_denied": "That turn cannot be cancelled.",
     "turn_ended": "That turn has already ended.",
     "server_error": "Something went wrong on our side. Please try again.",
+    "resume_denied": "That turn cannot be resumed.",
+    "resume_unavailable": "That turn can't be replayed. Reload the messages.",
+    "resume_limited": "Too many resume requests.",
     "unknown_command": "That command is not supported.",
     "fetch_failed": "Messages could not be loaded.",
     "invalid_sender": "The sender does not match this connection.",
@@ -195,6 +202,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
         # Initialize key rotation attributes
         self.messages_since_rotation = 0
         self.last_key_rotation = timezone.now()
+        # turn.resume state: the room row read at connect (no key read at
+        # resume), the turns this socket already replayed, and their times.
+        self._room_row = None
+        self._resumed_turns: dict = {}
+        self._resume_times: list = []
 
     async def connect(self):
         # 1. Auth check
@@ -211,6 +223,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if not current_chat:
             await self.close(code=4003)
             return
+        # The row the handshake already loaded; turn.resume decrypts with its
+        # key, so a replay pays no extra room read.
+        self._room_row = current_chat
 
         # 4. Secure session init
         initialized = await self.initialize_secure_session(self.room_name)
@@ -1009,6 +1024,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 _cleanup_declined,
                 lambda: sync_to_async(emit_terminal)(
                     turn_id, room_id, "turn.cancelled", before=before,
+                    room=self._room_row,
                     reason="cancelled", partial=False,
                 ),
                 timeout=won_terminal_timeout(),
@@ -1034,10 +1050,100 @@ class ChatConsumer(AsyncWebsocketConsumer):
                         turn_id, "turn.cancelled", 0,
                         reason="user_cancel", partial=False,
                     ),
+                    room=self._room_row,
                 )
             return
         # Any other resting state has already ended for this command's purpose.
         await self._send_v2_error("turn_ended", turn_id)
+
+    def _resume_rate_allows(self) -> bool:
+        """Count every well-formed resume before any turn lookup."""
+        now = monotonic()
+        self._resume_times = [
+            at for at in self._resume_times
+            if now - at < RESUME_RATE_WINDOW_SECONDS
+        ]
+        self._resumed_turns = {
+            tid: at for tid, at in self._resumed_turns.items()
+            if now - at < RESUME_RATE_WINDOW_SECONDS
+        }
+        if len(self._resume_times) >= RESUME_RATE_LIMIT:
+            return False
+        self._resume_times.append(now)
+        return True
+
+    def _resume_turn_allows(self, turn_id: str) -> bool:
+        """One resume per turn per socket; the window resets it after 60 s."""
+        if turn_id in self._resumed_turns:
+            return False
+        self._resumed_turns[turn_id] = monotonic()
+        return True
+
+    async def _handle_turn_resume(self, data) -> None:
+        """Answer ``turn.resume`` with a whole replay or one error (217a-3-1).
+
+        The contract's order: a malformed command is refused, the per-minute
+        window is charged, then the turn's room is checked against this
+        socket's room (a miss is indistinguishable from a turn that does not
+        exist), then current membership (a miss or an error closes 4003), then
+        the one-per-turn rule. Nothing is replayed from a buffer that is
+        missing, expired, broken, evicted, or holds a frame that will not
+        decrypt.
+        """
+        if getattr(self, "stream_protocol", 1) != 2:
+            return
+        raw_turn_id = data.get("turn_id")
+        last_seq = data.get("last_seq")
+        if (
+            not isinstance(raw_turn_id, str)
+            or isinstance(last_seq, bool)
+            or not isinstance(last_seq, int)
+            or last_seq < 0
+        ):
+            await self._send_v2_error("resume_denied")
+            return
+        try:
+            turn_id = str(uuid.UUID(raw_turn_id))
+        except (ValueError, TypeError, AttributeError):
+            await self._send_v2_error("resume_denied")
+            return
+        if not self._resume_rate_allows():
+            await self._send_v2_error("resume_limited")
+            return
+        room_id = (
+            self._room_row.pk if getattr(self, "_room_row", None) is not None
+            else None
+        )
+
+        def _lookup():
+            from orchestration.models import Turn
+
+            return Turn.objects.filter(pk=turn_id).values("room_id").first()
+
+        try:
+            row = await sync_to_async(_lookup)()
+        except Exception:
+            row = None
+        if row is None or str(row["room_id"]) != str(room_id):
+            # The same frame for a foreign and a missing turn: no existence leak.
+            await self._send_v2_error("resume_denied")
+            return
+        if not await self._membership_allows(room_id, self.scope["user"].id):
+            await self._close_removed()
+            return
+        if not self._resume_turn_allows(turn_id):
+            await self._send_v2_error("resume_limited")
+            return
+        from orchestration.turn_buffer import get_turn_buffer
+
+        frames = await get_turn_buffer().read(
+            turn_id, last_seq, room=self._room_row,
+        )
+        if frames is None:
+            await self._send_v2_error("resume_unavailable", turn_id)
+            return
+        # This socket only; live sends are never paused for a replay.
+        await self._send_v2_frames(frames)
 
     async def receive(self, text_data):
         try:
@@ -1049,6 +1155,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 return
             if data.get("type") == "turn.cancel":
                 await self._handle_turn_cancel(data)
+                return
+            if data.get("type") == "turn.resume":
+                await self._handle_turn_resume(data)
                 return
 
             if command == 'typing':

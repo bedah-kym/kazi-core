@@ -128,6 +128,10 @@ class DeltaCadenceTests(StreamV2TestCase):
             len(deltas), 26,
             f"one delta per ~80 ms window: got {len(deltas)} for 2 s",
         )
+        self.assertGreaterEqual(
+            len(deltas), 22,
+            f"the window is too wide: got {len(deltas)} for 2 s",
+        )
         self.assertEqual(
             "".join(frame["text"] for frame in deltas),
             "ab" * 200 + "end",
@@ -213,6 +217,144 @@ class DeltaCadenceTests(StreamV2TestCase):
             "held text arrived after the terminal",
         )
 
+    def test_every_part_starts_at_once(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("Think ", "narration"))
+                clock.now = 0.0
+                await sink.emit(self._text("Answer "))
+                switched_held = dict(getattr(sink, "_held_text", {}))
+                await sink.emit(self._tool())
+                clock.now = 0.0
+                await sink.emit(self._text("More"))
+                tool_held = dict(getattr(sink, "_held_text", {}))
+                await sink.emit(self._terminal())
+            return switched_held, tool_held, await self._drain_to(
+                comm, "turn.completed",
+            )
+
+        switched_held, tool_held, frames = self._run(scenario())
+        self.assertEqual(switched_held, {}, "the switch waited for a window")
+        self.assertEqual(tool_held, {}, "the part after the tool waited")
+        self.assertEqual(
+            "".join(frame["text"] for frame in self._deltas(frames)),
+            "Think Answer More",
+        )
+
+    def test_a_channel_switch_keeps_held_text_in_its_own_part(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("A"))
+                clock.now = 0.0
+                await sink.emit(self._text("B"))
+                await sink.emit(self._text("N", "narration"))
+                await sink.emit(self._terminal())
+            return await self._drain_to(comm, "turn.completed")
+
+        frames = self._run(scenario())
+        started = [
+            frame for frame in frames if frame.get("type") == "part.started"
+        ]
+        by_part = {}
+        for frame in frames:
+            if frame.get("type") == "text.delta":
+                by_part.setdefault(frame["part_id"], []).append(frame["text"])
+        self.assertEqual(
+            [frame["channel"] for frame in started], ["answer", "narration"],
+        )
+        self.assertEqual(
+            [
+                "".join(by_part.get(frame["part_id"], []))
+                for frame in started
+            ],
+            ["AB", "N"],
+            "held answer text moved into the narration part",
+        )
+
+    def test_held_text_precedes_a_paused_frame(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("Hello "))
+                clock.now = 0.0
+                await sink.emit(self._text("world"))
+                pause = TurnEvent(
+                    kind="paused", pause_kind="quota",
+                    data={"turn_id": TURN_ID},
+                )
+                await sink.flush_held_text(pause)
+                frames, _, _ = sink.render_paused(pause)
+                await sink.send_v2_frames(frames)
+            return await self._drain_to(comm, "turn.paused")
+
+        frames = self._run(scenario())
+        deltas = self._deltas(frames)
+        paused = next(f for f in frames if f.get("type") == "turn.paused")
+        self.assertEqual(
+            "".join(frame["text"] for frame in deltas), "Hello world",
+        )
+        self.assertLess(
+            frames.index(deltas[-1]), frames.index(paused),
+            "held text arrived after turn.paused",
+        )
+
+    def test_emit_v2_only_sends_held_text_first(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("Hello "))
+                clock.now = 0.0
+                await sink.emit(self._text("world"))
+                await sink.emit_v2_only(self._text("!"))
+                await sink.emit(self._terminal())
+            return await self._drain_to(comm, "turn.completed")
+
+        frames = self._run(scenario())
+        self.assertEqual(
+            "".join(frame["text"] for frame in self._deltas(frames)),
+            "Hello world!",
+            "the forced tail overtook the held text",
+        )
+
+    def test_mark_turn_ended_drops_held_text_and_its_timer(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            sink = self._sink()
+            clock = PinnedClock()
+            with _pinned(clock):
+                clock.now = 0.0
+                await sink.emit(self._text("Hello "))
+                clock.now = 0.0
+                await sink.emit(self._text("world"))
+                sink.mark_turn_ended(TURN_ID)
+                pending = dict(getattr(sink, "_release_timers", {}))
+                held = dict(getattr(sink, "_held_text", {}))
+                await sink.emit(self._text("late"))
+            return pending, held, await self._drain(comm)
+
+        pending, held, frames = self._run(scenario())
+        self.assertEqual(pending, {}, "a release timer outlived its turn")
+        self.assertEqual(held, {}, "held text outlived its turn")
+        self.assertEqual(
+            "".join(frame["text"] for frame in self._deltas(frames)),
+            "Hello ",
+            "text reached the socket after the turn ended",
+        )
+
     def test_a_quiet_gap_releases_held_text_before_the_next_token(self):
         async def scenario():
             comm, _ = await self._connect(hello=True)
@@ -233,6 +375,7 @@ class DeltaCadenceTests(StreamV2TestCase):
                         frame.get("type") == "text.delta"
                         and "held-" in frame.get("text", "")
                     ),
+                    timeout=0.5,
                 )
                 await sink.emit(self._terminal())
             return arrived, await self._drain_to(comm, "turn.completed")

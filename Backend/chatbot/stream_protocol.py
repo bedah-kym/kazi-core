@@ -1348,6 +1348,14 @@ class TurnEventSink:
         self._transport.event_turn_id = self._event_turn_id(event)
         return bool(await self._transport.send_v2(frames))
 
+    async def flush_held_text(self, event: Optional[TurnEvent] = None) -> bool:
+        """Send text the window is holding, before a pause frame goes out."""
+        turn_id = (
+            self._event_turn_id(event) if event is not None
+            else self.active_turn_id()
+        )
+        return await self._flush_text(turn_id)
+
     async def _flush_text(self, turn_id: str, *, cancel: bool = True) -> bool:
         """Send text held by the window now, before anything else this turn."""
         if cancel:
@@ -1438,7 +1446,12 @@ class TurnEventSink:
         return bool(rendered) if rendered is not None else sent
 
     def _is_paced_text(self, event: TurnEvent) -> bool:
-        """Only v2 text parts are paced; a notice or an empty final is not."""
+        """Only v2 text parts are paced; a notice or an empty final is not.
+
+        A harness segment in the same event closes the part and is a frame in
+        its own right: its text must go before that notice, never after it, so
+        that event is sent whole rather than held.
+        """
         if self._v2 is None or event.kind not in ("text", "harness"):
             return False
         segments = V2Adapter._segments(event)

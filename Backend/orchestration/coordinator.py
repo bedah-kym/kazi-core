@@ -2750,6 +2750,11 @@ class OrchestrationCoordinator:
                     }
                     render_paused = getattr(sink, "render_paused", None)
                     if callable(render_paused):
+                        # Held text is a frame of this turn and must precede
+                        # the pause (and its card) before the pause is numbered.
+                        flusher = getattr(sink, "flush_held_text", None)
+                        if callable(flusher):
+                            await flusher(paused_event)
                         # Render first: the paused frame's number is whatever
                         # the frames between the loop's pause and it turned out
                         # to be. Store it before any socket sees the frame, then

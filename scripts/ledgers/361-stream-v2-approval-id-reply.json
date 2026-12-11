@@ -3,7 +3,8 @@
   "branch": "feat/stream-v2-approval-id-reply",
   "suites": [
     "chatbot.test_stream_v2_approval_id_reply",
-    "orchestration.test_approval_id_reply"
+    "orchestration.test_approval_id_reply",
+    "orchestration.test_consent_postdates_prompt"
   ],
   "entries": [
     {
@@ -81,6 +82,61 @@
         "file": "orchestration/turns.py",
         "old": "        if last_sent is not None:",
         "new": "        if True:"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r2",
+      "rule": "With no pause of any kind waiting, an id reply reaches the model with the no-approval harness fact, sends no notice frame, and runs nothing.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ApprovalIdReplyTests.test_an_id_reply_with_no_pause_reaches_the_model",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "            if (\n                paused_turn is None\n                and not pending_confirmation\n                and not pending_budget\n            ):\n                turn_box[\"pending_note\"] = APPROVAL_ID_NO_PAUSE_FACT",
+        "new": "            if False:\n                turn_box[\"pending_note\"] = APPROVAL_ID_NO_PAUSE_FACT"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r2",
+      "rule": "Another member's id reply never sees or approves the owner's waiting pause; their reply is an ordinary answer.",
+      "test": "orchestration.test_consent_postdates_prompt.ConsentPostdatesPromptTests.test_another_members_yes_with_the_id_does_not_approve",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "        Turn.objects.filter(room_id=room_id, user_id=user_id, state=\"paused\")",
+        "new": "        Turn.objects.filter(room_id=room_id, state=\"paused\")"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r2",
+      "rule": "An id reply that predates the prompt is refused exactly as a bare yes that predates it is refused.",
+      "test": "orchestration.test_consent_postdates_prompt.ConsentPostdatesPromptTests.test_an_earlier_yes_with_the_id_does_not_approve_a_new_prompt",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "        consent_postdates_prompt = bool(\n            consent_reply\n            and await _consent_postdates_prompt(room_id, user_id, message_id)\n        )",
+        "new": "        consent_postdates_prompt = bool(\n            consent_reply\n        )"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r2",
+      "rule": "A stale id from an ended approval card does not resume a budget pause whose state still carries it.",
+      "test": "orchestration.test_consent_postdates_prompt.ConsentPostdatesPromptTests.test_a_stale_approval_id_does_not_resume_a_budget_pause",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "            paused_turn is None\n            or getattr(paused_turn, \"pause_kind\", None) == \"approval\"",
+        "new": "            True"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r2",
+      "rule": "A placeholder that did send a frame before it was adopted still gets exactly one turn.superseded after its last frame.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ContinuePauseAnnouncedPlaceholderTests.test_an_announced_placeholder_gets_its_superseded_terminal",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "        if last_sent is not None:",
+        "new": "        if False:"
       }
     }
   ]

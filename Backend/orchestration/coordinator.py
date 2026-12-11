@@ -146,6 +146,12 @@ DECLINED_ALREADY_ANSWERED_NOTICE = (
 APPROVAL_ID_NO_LONGER_WAITING_NOTICE = (
     "That approval is no longer waiting, so nothing changed."
 )
+# #358 round 2: with no pause waiting, an id reply is an ordinary answer. The
+# model gets the fact; no notice frame is sent and nothing is approved.
+APPROVAL_ID_NO_PAUSE_FACT = (
+    "[Harness: no approval is waiting; nothing was run or approved by this "
+    "reply. Answer the user's message.]"
+)
 # How long the v2 text flush before a terminal may take; the terminal is
 # attempted either way.
 PRE_TERMINAL_FLUSH_SECONDS = 5.0
@@ -3488,11 +3494,22 @@ class OrchestrationCoordinator:
         pending_left = False
 
         # A well-formed id that does not answer the waiting approval pause
-        # (or no approval pause is waiting) changes nothing (#358 item 1): the
-        # pause keeps its card and state, and no model call is made.
+        # changes nothing (#358 item 1): the pause keeps its card and state,
+        # and no model call is made. With no pause of any kind waiting, the
+        # reply is an ordinary answer: the model gets the fact and decides
+        # what to say (round 2).
         if id_mismatch and not pending_handled:
-            await emit_text(APPROVAL_ID_NO_LONGER_WAITING_NOTICE, harness=True)
-            pending_handled = True
+            if (
+                paused_turn is None
+                and not pending_confirmation
+                and not pending_budget
+            ):
+                turn_box["pending_note"] = APPROVAL_ID_NO_PAUSE_FACT
+            else:
+                await emit_text(
+                    APPROVAL_ID_NO_LONGER_WAITING_NOTICE, harness=True,
+                )
+                pending_handled = True
 
         # A late reply to a pause that already expired is answered honestly,
         # never treated as consent. A late yes/continue resumes with is_error

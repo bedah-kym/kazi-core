@@ -10,6 +10,8 @@ as the shared kit does.
 """
 from __future__ import annotations
 
+import json
+
 from asgiref.sync import sync_to_async
 from django.test import override_settings
 
@@ -26,6 +28,10 @@ from workflows.models import WorkflowApprovalRecord
 SEND_EMAIL = {"to": "a@b.c", "body": "hi"}
 APPROVAL_ID_NO_LONGER_WAITING_NOTICE = (
     "That approval is no longer waiting, so nothing changed."
+)
+APPROVAL_ID_NO_PAUSE_FACT = (
+    "[Harness: no approval is waiting; nothing was run or approved by this "
+    "reply. Answer the user's message.]"
 )
 _VOLATILE_IDS = {
     "message_id", "request_message_id", "final_message_id", "by_turn_id",
@@ -57,6 +63,15 @@ class ApprovalIdReplyTests(StreamV2TestCase):
 
         room = self.room.__class__.objects.create()
         room.participants.add(self.member, get_kazi_member())
+        return room
+
+    def _team_room(self):
+        from chatbot.kazi_messages import get_kazi_member
+
+        room = self.room.__class__.objects.create()
+        room.participants.add(
+            self.member, self.other_member, get_kazi_member(),
+        )
         return room
 
     def _queue_pause(self):
@@ -241,6 +256,10 @@ class ApprovalIdReplyTests(StreamV2TestCase):
         self.assertFalse(any(
             f.get("type") == "approval.requested" for f in frames
         ), frames)
+        # Nothing for the waiting pause arrives after the wrong-id reply.
+        self.assertEqual(
+            self._turn_frames(frames, turn_id=paused.pk), [], frames,
+        )
 
     def test_an_id_while_a_budget_pause_waits_changes_nothing(self):
         async def scenario():
@@ -284,6 +303,111 @@ class ApprovalIdReplyTests(StreamV2TestCase):
                 and f.get("type") == "notice"
             ],
             [APPROVAL_ID_NO_LONGER_WAITING_NOTICE],
+        )
+
+    def test_an_id_reply_with_no_pause_reaches_the_model(self):
+        async def scenario():
+            room = await sync_to_async(self._fresh_room)()
+            comm, _ = await self._connect(hello=True, room=room)
+            self.llm.queue(_response([_text("Yes, that is your account.")]))
+            calls_before = len(self.llm.calls)
+            runs_before = self.execute_tool.await_count
+            await self._send(comm, "@kazi yes 52345678")
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(
+                    room=room, state="completed",
+                ).exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            frames = await self._drain(comm, done=lambda seen: bool(
+                self._turn_frames(seen, types={"turn.completed"}),
+            ))
+            return (
+                len(self.llm.calls) - calls_before,
+                self.execute_tool.await_count - runs_before,
+                frames,
+                self.llm.calls[-1] if self.llm.calls else None,
+            )
+
+        calls, runs, frames, last_call = self._run(scenario())
+        self.assertEqual(calls, 1)
+        self.assertEqual(runs, 0)
+        self.assertIn(
+            APPROVAL_ID_NO_PAUSE_FACT, json.dumps(last_call["messages"]),
+        )
+        self.assertFalse(any(
+            f.get("type") == "notice" for f in frames
+        ), frames)
+        self.assertEqual(
+            "".join(
+                f.get("text") or "" for f in frames
+                if f.get("type") == "text.delta"
+            ),
+            "Yes, that is your account.",
+        )
+
+    def test_another_members_id_reply_does_not_approve(self):
+        async def scenario():
+            room = await sync_to_async(self._team_room)()
+            owner, _ = await self._connect(
+                user=self.user, hello=True, room=room,
+            )
+            other, _ = await self._connect(
+                user=self.other, hello=True, room=room,
+            )
+            self._queue_pause()
+            await self._send(owner, "@kazi send it")
+            paused, before = await self._pause(owner, room)
+            card = self._card(before)
+            version = paused.version
+            await self._drain(other)
+            runs_before = self.execute_tool.await_count
+            calls_before = len(self.llm.calls)
+            self.llm.queue(_response([_text("Noted.")]))
+            await self._send(
+                other, f"@kazi yes {card['approval_id']}", user=self.other,
+            )
+            self.assertTrue(await self._wait_for(
+                lambda: Turn.objects.filter(
+                    room=room, state="completed",
+                ).exists(),
+            ))
+            await self.runner.drain(timeout=15)
+            owner_frames = await self._drain(owner)
+            other_frames = await self._drain(other)
+            return (
+                paused, card, version, runs_before, calls_before,
+                owner_frames, other_frames, self.llm.calls[-1],
+            )
+
+        (
+            paused, card, version, runs_before, calls_before,
+            owner_frames, other_frames, last_call,
+        ) = self._run(scenario())
+        paused.refresh_from_db()
+        self.assertEqual(paused.state, "paused")
+        self.assertEqual(paused.version, version)
+        row = self._row(paused)
+        self.assertIsNotNone(row)
+        self.assertEqual(row.status, "pending")
+        self.assertEqual(row.metadata["short_id"], card["approval_id"])
+        self.assertEqual(self.execute_tool.await_count, runs_before)
+        self.assertEqual(len(self.llm.calls), calls_before + 1)
+        self.assertEqual(
+            self._turn_frames(owner_frames, turn_id=paused.pk), [],
+        )
+        self.assertFalse(any(
+            f.get("type") == "approval.resolved"
+            and str(f.get("turn_id")) == str(paused.pk)
+            for f in owner_frames + other_frames
+        ))
+        # The other member has no pause of their own: their reply is an
+        # ordinary answer, never the owner's approval prompt.
+        self.assertIn(
+            APPROVAL_ID_NO_PAUSE_FACT, json.dumps(last_call["messages"]),
+        )
+        self.assertNotIn(
+            "waiting for your approval", json.dumps(last_call["messages"]),
         )
 
     # --- item 1 guards: these forms stay a new request -------------------
@@ -448,3 +572,43 @@ class ApprovalIdReplyTests(StreamV2TestCase):
         paused, frames = self._run(scenario())
         self.assertFalse(any(f.get("v") == 2 for f in frames))
         self.assertEqual([normalise(f) for f in frames], expected)
+
+
+class ContinuePauseAnnouncedPlaceholderTests(StreamV2TestCase):
+    """The kept branch: an announced placeholder still gets its one terminal."""
+
+    def test_an_announced_placeholder_gets_its_superseded_terminal(self):
+        from orchestration.stream_seq import set_run_seq
+        from orchestration.turns import continue_pause
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            paused = await sync_to_async(self._create_turn)(
+                "paused", pause_kind="approval",
+            )
+            placeholder = await sync_to_async(self._create_turn)("running")
+            await sync_to_async(set_run_seq)(placeholder.pk, 3)
+            ref = await sync_to_async(continue_pause)(placeholder, paused)
+            return paused, placeholder, ref, await self._drain(
+                comm,
+                done=lambda seen: bool(self._turn_frames(
+                    seen, turn_id=placeholder.pk,
+                    types={"turn.superseded"},
+                )),
+            )
+
+        paused, placeholder, ref, frames = self._run(scenario())
+        self.assertEqual(ref.id, str(paused.pk))
+        self.assertEqual(ref.state, "running")
+        terminal = self._turn_frames(
+            frames, turn_id=placeholder.pk, types={"turn.superseded"},
+        )
+        self.assertEqual(len(terminal), 1, frames)
+        self.assertEqual(terminal[0]["seq"], 4)
+        self.assertEqual(terminal[0]["by_turn_id"], str(paused.pk))
+        self.assertEqual(
+            [f["type"] for f in self._turn_frames(
+                frames, turn_id=placeholder.pk,
+            )],
+            ["turn.superseded"],
+        )

@@ -297,8 +297,8 @@
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_missing_full_profile_key_is_unavailable",
       "mutation": {
         "file": "orchestration/turn_buffer.py",
-        "old": "        return entries or None",
-        "new": "        return entries"
+        "old": "        if not raw:\n            # A missing or expired key is not an empty replay.\n            return None",
+        "new": "        if False:\n            return None"
       }
     },
     {

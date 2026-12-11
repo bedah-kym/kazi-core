@@ -345,7 +345,7 @@ class TurnBuffer:
                 entries.append((int(stored["seq"]), stored["blob"]))
             except (TypeError, ValueError, KeyError):
                 return None
-        return entries or None
+        return entries
 
     def _client(self) -> Any:
         from django.core.cache import cache

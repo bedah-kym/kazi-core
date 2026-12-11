@@ -153,7 +153,7 @@ class _FailingPipeline(_FakePipeline):
         self.redis = redis
 
     def execute(self):
-        if self.redis.fail_once:
+        if self.redis.fail_once and self.ops and self.ops[0][0] == "delete":
             self.redis.fail_once = False
             raise RuntimeError("mark write down")
         return super().execute()

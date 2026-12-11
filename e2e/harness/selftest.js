@@ -71,7 +71,8 @@ async function runClientPage(browser, templateRel, mode, code) {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.clock.install();
-    await page.addInitScript(() => {
+    await page.setContent('<body><div id="chat-messages"></div><div id="messages-room-1"></div><div id="chat-rooms-container"></div></body>');
+    await page.evaluate(() => {
         window.__sockets = [];
         class FakeWebSocket {
             constructor(url) {
@@ -88,7 +89,6 @@ async function runClientPage(browser, templateRel, mode, code) {
         FakeWebSocket.CLOSED = 3;
         window.WebSocket = FakeWebSocket;
     });
-    await page.setContent('<body><div id="chat-messages"></div><div id="messages-room-1"></div><div id="chat-rooms-container"></div></body>');
     for (const file of clientScriptFiles(template)) {
         const source = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js', file), 'utf8');
         await page.addScriptTag({ content: source });

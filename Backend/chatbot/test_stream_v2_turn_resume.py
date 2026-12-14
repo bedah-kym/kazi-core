@@ -541,6 +541,9 @@ class ResumeTestCase(StreamV2TestCase):
 
     def test_a_resume_replays_after_the_clients_last_seq(self):
         turn_id = str(self.turn.pk)
+        Turn.objects.filter(pk=self.turn.pk).update(
+            state="running", stream_seq=5,
+        )
 
         async def scenario():
             await self._append([_frame(turn_id, seq) for seq in range(6)])
@@ -604,6 +607,9 @@ class ResumeTestCase(StreamV2TestCase):
 
     def test_a_replay_goes_to_one_socket_and_live_frames_keep_flowing(self):
         turn_id = str(self.turn.pk)
+        Turn.objects.filter(pk=self.turn.pk).update(
+            state="running", stream_seq=1,
+        )
 
         async def scenario():
             await self._append([_frame(turn_id, 0), _frame(turn_id, 1)])
@@ -683,6 +689,9 @@ class ResumeTestCase(StreamV2TestCase):
     def test_an_expired_buffer_is_unavailable(self):
         turn_buffer = self._buffer_module()
         turn_id = str(self.turn.pk)
+        Turn.objects.filter(pk=self.turn.pk).update(
+            state="running", stream_seq=1,
+        )
         clock = PinnedClock()
 
         async def scenario():
@@ -690,39 +699,73 @@ class ResumeTestCase(StreamV2TestCase):
                 await self._append([_frame(turn_id, 0), _frame(turn_id, 1)])
                 clock.advance(turn_buffer.BUFFER_TTL_SECONDS + 1)
                 comm = await self._open()
-                with patch(
-                    "chatbot.consumers._resync_state",
-                    side_effect=RuntimeError("turn read failed"),
-                ):
-                    await self._resume(comm, turn_id, 0)
-                    return await self._wait_for_error(
-                        comm, "resume_unavailable",
-                    )
+                await self._resume(comm, turn_id, 0)
+                resync = await self._wait_for_resync(comm)
+            error_comm = await self._open()
+            with patch(
+                "chatbot.consumers._resync_state",
+                side_effect=RuntimeError("turn read failed"),
+            ):
+                await self._resume(error_comm, turn_id, 0)
+                frames = await self._wait_for_error(
+                    error_comm, "resume_unavailable",
+                )
+            return resync, frames
 
-        frames = self._run(scenario())
+        resync, frames = self._run(scenario())
+        self.assertEqual(
+            [
+                frame for frame in resync
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync",
+                "turn_id": turn_id, "state": "running",
+                "final_message_id": None,
+            }],
+            resync,
+        )
         self.assertEqual(_error(frames)["code"], "resume_unavailable")
 
     def test_past_500_frames_only_the_tail_resumes(self):
         turn_id = str(self.turn.pk)
         total = self._buffer_module().MAX_FRAMES + 5
+        Turn.objects.filter(pk=self.turn.pk).update(
+            state="running", stream_seq=total - 1,
+        )
 
         async def scenario():
             await self._append([_frame(turn_id, seq) for seq in range(total)])
             first = await self._open()
+            await self._resume(first, turn_id, 0)
+            resync = await self._wait_for_resync(first)
+            error_comm = await self._open()
             with patch(
                 "chatbot.consumers._resync_state",
                 side_effect=RuntimeError("turn read failed"),
             ):
-                await self._resume(first, turn_id, 0)
+                await self._resume(error_comm, turn_id, 0)
                 denied = await self._wait_for_error(
-                    first, "resume_unavailable",
+                    error_comm, "resume_unavailable",
                 )
             tail = await self._open()
             await self._resume(tail, turn_id, total - 2)
             replayed = await self._drain(tail)
-            return denied, replayed
+            return resync, denied, replayed
 
-        denied, replayed = self._run(scenario())
+        resync, denied, replayed = self._run(scenario())
+        self.assertEqual(
+            [
+                frame for frame in resync
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync",
+                "turn_id": turn_id, "state": "running",
+                "final_message_id": None,
+            }],
+            resync,
+        )
         self.assertEqual(_error(denied)["code"], "resume_unavailable")
         got = self._turn_frames(replayed, turn_id=self.turn.pk)
         self.assertEqual([frame["seq"] for frame in got], [total - 1])
@@ -925,6 +968,9 @@ class ResumeTestCase(StreamV2TestCase):
         turn_buffer = self._buffer_module()
         fake = _FakeRedis()
         turn_id = str(self.turn.pk)
+        Turn.objects.filter(pk=self.turn.pk).update(
+            state="running", stream_seq=0,
+        )
 
         async def scenario():
             buffer = turn_buffer.TurnBuffer(lite=False)
@@ -934,36 +980,71 @@ class ResumeTestCase(StreamV2TestCase):
                 turn_buffer.TurnBuffer, "_client", return_value=fake,
             ):
                 comm = await self._open()
+                await self._resume(comm, turn_id, 0)
+                resync = await self._wait_for_resync(comm)
+                error_comm = await self._open()
                 with patch(
                     "chatbot.consumers._resync_state",
                     side_effect=RuntimeError("turn read failed"),
                 ):
-                    await self._resume(comm, turn_id, 0)
-                    return await self._wait_for_error(
-                        comm, "resume_unavailable",
+                    await self._resume(error_comm, turn_id, 0)
+                    frames = await self._wait_for_error(
+                        error_comm, "resume_unavailable",
                     )
+            return resync, frames
 
-        frames = self._run(scenario())
+        resync, frames = self._run(scenario())
+        self.assertEqual(
+            [
+                frame for frame in resync
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync",
+                "turn_id": turn_id, "state": "running",
+                "final_message_id": None,
+            }],
+            resync,
+        )
         self.assertEqual(_error(frames)["code"], "resume_unavailable")
 
     def test_a_gap_in_the_buffer_is_unavailable(self):
         turn_id = str(self.turn.pk)
+        Turn.objects.filter(pk=self.turn.pk).update(
+            state="running", stream_seq=5,
+        )
 
         async def scenario():
             await self._append([
                 _frame(turn_id, seq) for seq in (0, 1, 2, 4, 5)
             ])
             comm = await self._open()
+            await self._resume(comm, turn_id, 1)
+            resync = await self._wait_for_resync(comm)
+            error_comm = await self._open()
             with patch(
                 "chatbot.consumers._resync_state",
                 side_effect=RuntimeError("turn read failed"),
             ):
-                await self._resume(comm, turn_id, 1)
-                return await self._wait_for_error(
-                    comm, "resume_unavailable",
+                await self._resume(error_comm, turn_id, 1)
+                frames = await self._wait_for_error(
+                    error_comm, "resume_unavailable",
                 )
+            return resync, frames
 
-        frames = self._run(scenario())
+        resync, frames = self._run(scenario())
+        self.assertEqual(
+            [
+                frame for frame in resync
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync",
+                "turn_id": turn_id, "state": "running",
+                "final_message_id": None,
+            }],
+            resync,
+        )
         self.assertEqual(_error(frames)["code"], "resume_unavailable")
 
     def test_a_broken_buffer_is_never_replayed(self):
@@ -1169,23 +1250,39 @@ class ResumeTestCase(StreamV2TestCase):
                 await self._append([_frame(turn_id, 2)])
                 await self._append([_frame(turn_id, 3, "turn.completed")])
             comm = await self._open()
+            await self._resume(comm, turn_id, 1)
+            resync = await self._wait_for_resync(comm)
+            error_comm = await self._open()
             with patch(
                 "chatbot.consumers._resync_state",
                 side_effect=RuntimeError("turn read failed"),
             ):
-                await self._resume(comm, turn_id, 1)
-                return await self._wait_for_error(
-                    comm, "resume_unavailable",
+                await self._resume(error_comm, turn_id, 1)
+                frames = await self._wait_for_error(
+                    error_comm, "resume_unavailable",
                 )
+            return resync, frames
 
-        frames = self._run(scenario())
+        resync, frames = self._run(scenario())
         # Contiguity can't see a hole right before a terminal: only the
         # broken mark keeps "turn.completed" alone from passing as complete.
-        self.assertEqual(_error(frames)["code"], "resume_unavailable")
+        self.assertEqual(
+            [
+                frame for frame in resync
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync",
+                "turn_id": turn_id, "state": "ended",
+                "final_message_id": None,
+            }],
+            resync,
+        )
         self.assertFalse(
             any(frame.get("type") == "turn.completed" for frame in frames),
             frames,
         )
+        self.assertEqual(_error(frames)["code"], "resume_unavailable")
 
     def test_another_worker_never_replays_a_broken_turn(self):
         turn_buffer = self._buffer_module()
@@ -1767,6 +1864,7 @@ class ResumeTestCase(StreamV2TestCase):
         self,
     ):
         turn_id = str(self.turn.pk)
+        Turn.objects.filter(pk=self.turn.pk).update(stream_seq=5)
         terminal = _frame(
             turn_id, 5, "turn.completed", reason="completed",
         )
@@ -1939,3 +2037,243 @@ class ResumeTestCase(StreamV2TestCase):
                 self.assertLessEqual(size, bound)
                 self.assertEqual(size, bound)
                 self.assertIsNone(oldest)
+
+    def test_a_lost_terminal_prefix_answers_turn_resync(self):
+        from orchestration import turn_buffer
+
+        fake = _RecoveringRedis()
+        turn = self._create_turn("failed", stream_seq=2)
+        tid = str(turn.pk)
+        worker_a = turn_buffer.TurnBuffer(lite=False)
+        worker_b = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker_a.reset)
+        self.addCleanup(worker_b.reset)
+        self.addCleanup(setattr, fake, "down", False)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker_a.append(
+                    [_frame(tid, 0), _frame(tid, 1)],
+                    turn_id=tid, room=self.room,
+                )
+                fake.down = True
+                failed = await worker_a.append(
+                    [_frame(
+                        tid, 2, "turn.completed", reason="completed",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker_b,
+                ):
+                    frames = await self._resume_on_new_socket(
+                        turn, last_seq=0,
+                    )
+                return failed, frames
+
+        failed, frames = self._run(scenario())
+        self.assertFalse(failed)
+        self.assertEqual(
+            [
+                frame for frame in frames
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync", "turn_id": tid,
+                "state": "ended", "final_message_id": None,
+            }],
+            frames,
+        )
+        self.assertEqual(
+            self._turn_frames(frames, turn_id=turn.pk), [], frames,
+        )
+
+    def test_a_lost_pause_prefix_answers_turn_resync_paused(self):
+        from orchestration import turn_buffer
+
+        fake = _RecoveringRedis()
+        turn = self._create_turn("paused", stream_seq=2)
+        tid = str(turn.pk)
+        worker_a = turn_buffer.TurnBuffer(lite=False)
+        worker_b = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker_a.reset)
+        self.addCleanup(worker_b.reset)
+        self.addCleanup(setattr, fake, "down", False)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker_a.append(
+                    [_frame(tid, 0), _frame(tid, 1)],
+                    turn_id=tid, room=self.room,
+                )
+                fake.down = True
+                failed = await worker_a.append(
+                    [_frame(tid, 2, "turn.paused", reason="approval")],
+                    turn_id=tid, room=self.room,
+                )
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker_b,
+                ):
+                    frames = await self._resume_on_new_socket(
+                        turn, last_seq=0,
+                    )
+                return failed, frames
+
+        failed, frames = self._run(scenario())
+        self.assertFalse(failed)
+        self.assertEqual(
+            [
+                frame for frame in frames
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync", "turn_id": tid,
+                "state": "paused", "final_message_id": None,
+            }],
+            frames,
+        )
+        self.assertEqual(
+            self._turn_frames(frames, turn_id=turn.pk), [], frames,
+        )
+
+    def test_a_full_healthy_replay_of_an_ended_turn_is_sent(self):
+        from chatbot.kazi_messages import get_kazi_member
+        from orchestration import turn_buffer
+
+        fake = _FakeRedis()
+        turn = self._create_turn("completed", stream_seq=2)
+        tid = str(turn.pk)
+        reply = Message.objects.create(
+            member=get_kazi_member(), content="saved reply",
+            timestamp=timezone.now(),
+        )
+        Message.objects.filter(pk=reply.pk).update(turn_id=tid)
+        frames_in = [
+            _frame(tid, 0), _frame(tid, 1),
+            _frame(
+                tid, 2, "turn.completed", reason="completed",
+                final_message_id=reply.id,
+            ),
+        ]
+        worker = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker.reset)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker.append(
+                    frames_in, turn_id=tid, room=self.room,
+                )
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker,
+                ):
+                    comm = await self._open()
+                    await self._resume(comm, tid, 0)
+                    return await self._drain(
+                        comm,
+                        done=lambda seen: any(
+                            frame.get("type") in TERMINAL_TYPES
+                            or frame.get("type") in ("turn.resync", "error")
+                            for frame in seen
+                        ),
+                        timeout=3.0,
+                    )
+
+        frames = self._run(scenario())
+        self.assertEqual(
+            self._turn_frames(frames, turn_id=turn.pk),
+            frames_in[1:],
+            frames,
+        )
+        self.assertEqual(
+            [
+                frame.get("type") for frame in frames
+                if frame.get("type") in ("turn.resync", "error")
+            ],
+            [],
+            frames,
+        )
+
+    def test_an_empty_replay_at_last_seq_still_sends_nothing(self):
+        from orchestration import turn_buffer
+
+        fake = _FakeRedis()
+        turn = self._create_turn("running", stream_seq=3)
+        tid = str(turn.pk)
+        worker = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker.reset)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker.append(
+                    [_frame(tid, seq) for seq in range(4)],
+                    turn_id=tid, room=self.room,
+                )
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker,
+                ):
+                    comm = await self._open()
+                    await self._resume(comm, tid, 3)
+                    await self._resume(comm, tid, 3)
+                    return await self._wait_for_error(
+                        comm, "resume_limited",
+                    )
+
+        frames = self._run(scenario())
+        self.assertEqual(
+            [frame.get("type") for frame in frames], ["error"], frames,
+        )
+        self.assertEqual(frames[0].get("code"), "resume_limited")
+
+    def test_a_failing_row_read_after_a_buffer_hit_is_resume_unavailable(
+        self,
+    ):
+        from orchestration import turn_buffer
+
+        fake = _FakeRedis()
+        turn = self._create_turn("running", stream_seq=1)
+        tid = str(turn.pk)
+        worker = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker.reset)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker.append(
+                    [_frame(tid, 0), _frame(tid, 1)],
+                    turn_id=tid, room=self.room,
+                )
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker,
+                ):
+                    comm = await self._open()
+                    with patch(
+                        "chatbot.consumers._resync_state",
+                        side_effect=RuntimeError("turn read failed"),
+                    ):
+                        await self._resume(comm, tid, 0)
+                        return await self._wait_for_error(
+                            comm, "resume_unavailable",
+                        )
+
+        frames = self._run(scenario())
+        self.assertEqual(
+            frames,
+            [{
+                "v": 2, "type": "error",
+                "code": "resume_unavailable",
+                "message": (
+                    "That turn can't be replayed. Reload the messages."
+                ),
+                "turn_id": tid,
+            }],
+            frames,
+        )

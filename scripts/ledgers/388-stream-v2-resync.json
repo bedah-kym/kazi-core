@@ -48,8 +48,8 @@
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_unreplayable_resume_answers_turn_resync",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "        return \"ended\", _saved_reply_message_id(turn_id)",
-        "new": "        return \"ended\", None"
+        "old": "        return \"ended\", _saved_reply_message_id(turn_id), stream_seq",
+        "new": "        return \"ended\", None, stream_seq"
       }
     },
     {
@@ -59,8 +59,8 @@
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_resync_read_error_answers_resume_unavailable",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "            except Exception:\n                resync = None",
-        "new": "            except Exception:\n                resync = (\"running\", None)"
+        "old": "        except Exception:\n            resync = None",
+        "new": "        except Exception:\n            resync = (\"running\", None, 0)"
       }
     },
     {
@@ -237,6 +237,61 @@
         "file": "chatbot/consumers.py",
         "old": "        if state in (\"cancelled\", \"superseded\", \"expired\"):",
         "new": "        if state in (\"cancelled\", \"expired\"):"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r3",
+      "rule": "An ended turn whose lost terminal leaves only a stale prefix answers turn.resync, never the prefix.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_lost_terminal_prefix_answers_turn_resync",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    return not ended_without_terminal and reached >= int(stream_seq)",
+        "new": "    return True"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r3",
+      "rule": "A paused turn whose lost pause frame is past the buffered tail answers turn.resync paused.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_lost_pause_prefix_answers_turn_resync_paused",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    reached = int(frames[-1].get(\"seq\", -1)) if frames else int(last_seq)",
+        "new": "    reached = int(stream_seq)"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r3",
+      "rule": "A failing row read after a buffer hit answers plain resume_unavailable.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_failing_row_read_after_a_buffer_hit_is_resume_unavailable",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if resync is None:\n            # Both the completeness and resync reads fail closed.\n            await self._send_v2_error(\"resume_unavailable\", turn_id)\n            return",
+        "new": "        if resync is None:\n            resync = (\"running\", None, 0)"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r3",
+      "rule": "A complete healthy replay of an ended turn is still sent, terminal included.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_full_healthy_replay_of_an_ended_turn_is_sent",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    return not ended_without_terminal and reached >= int(stream_seq)",
+        "new": "    return False"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r3",
+      "rule": "An empty replay of a turn still at last_seq sends nothing.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_an_empty_replay_at_last_seq_still_sends_nothing",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    reached = int(frames[-1].get(\"seq\", -1)) if frames else int(last_seq)",
+        "new": "    reached = int(frames[-1].get(\"seq\", -1)) if frames else int(stream_seq) - 1"
       }
     }
   ]

@@ -26,7 +26,9 @@ logger = logging.getLogger(__name__)
 MAX_FRAMES = 500
 BUFFER_TTL_SECONDS = 600
 MAX_LIVE_BUFFERS = 200
+MAX_BROKEN_TURNS = 256
 BUFFER_APPEND_TIMEOUT_SECONDS = 0.5
+BROKEN_RETRY_SECONDS = 0.05
 KEY_PREFIX = "turnbuf:"
 _BROKEN_ENTRY = {"broken": True}
 
@@ -87,14 +89,20 @@ class TurnBuffer:
         max_frames: int = MAX_FRAMES,
         ttl_seconds: float = BUFFER_TTL_SECONDS,
         max_live_buffers: int = MAX_LIVE_BUFFERS,
+        max_broken_turns: int = MAX_BROKEN_TURNS,
     ) -> None:
         self._lite = (not _full_profile()) if lite is None else bool(lite)
         self._max_frames = int(max_frames)
         self._ttl = float(ttl_seconds)
         self._max_live = int(max_live_buffers)
+        self._max_broken = max(1, int(max_broken_turns))
         self._memory: "OrderedDict[str, _LiteTurn]" = OrderedDict()
         self._lock = threading.Lock()
-        self._broken: set = set()
+        self._broken: "OrderedDict[str, float]" = OrderedDict()
+        self._pending_marks: "OrderedDict[str, float]" = OrderedDict()
+        self._overflow_until = 0.0
+        self._retry_event = threading.Event()
+        self._retry_thread: Optional[threading.Thread] = None
 
     async def append(
         self, frames: List[Dict[str, Any]], *, turn_id: Any,
@@ -116,13 +124,14 @@ class TurnBuffer:
                 timeout=BUFFER_APPEND_TIMEOUT_SECONDS,
             )
         except asyncio.TimeoutError:
-            self._broken.add(tid)
+            self._record_broken(tid)
             try:
                 await asyncio.wait_for(
                     asyncio.to_thread(self._mark_broken, tid),
                     timeout=BUFFER_APPEND_TIMEOUT_SECONDS,
                 )
             except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+                self._queue_pending_mark(tid)
                 logger.warning("Turn buffer broken mark timed out")
             return False
 
@@ -141,7 +150,9 @@ class TurnBuffer:
         from orchestration.tool_calls import encrypt_body
 
         tid = str(turn_id or "")
-        if tid and tid in self._broken:
+        if tid and self._is_broken(tid):
+            if not self._lite:
+                self._retry_event.set()
             return False
         wanted = [
             frame for frame in (frames or [])
@@ -258,6 +269,35 @@ class TurnBuffer:
         with self._lock:
             self._memory.clear()
             self._broken.clear()
+            self._pending_marks.clear()
+            self._overflow_until = 0.0
+            thread = self._retry_thread
+            self._retry_thread = None
+        self._retry_event.set()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=0.2)
+
+    def _prune_tracking_locked(self, now: float) -> None:
+        for mapping in (self._broken, self._pending_marks):
+            while mapping and next(iter(mapping.values())) <= now:
+                mapping.popitem(last=False)
+
+    def _record_broken(self, turn_id: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            self._prune_tracking_locked(now)
+            self._broken[turn_id] = now + self._ttl
+            self._broken.move_to_end(turn_id)
+            while len(self._broken) > self._max_broken:
+                self._broken.popitem(last=False)
+
+    def _is_broken(self, turn_id: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            self._prune_tracking_locked(now)
+            return now < self._overflow_until or (
+                turn_id in self._broken or turn_id in self._pending_marks
+            )
 
     def _live_state_locked(
         self, turn_id: str, create: bool,
@@ -276,8 +316,61 @@ class TurnBuffer:
             self._memory.move_to_end(turn_id)
         return state
 
+    def _write_broken_mark(self, turn_id: str) -> None:
+        key = self._key(turn_id)
+        pipe = self._client().pipeline()
+        # Delete the list and leave a sentinel in its place, in the same
+        # transaction: a later append can never turn a hole into a replay.
+        pipe.delete(key)
+        pipe.rpush(key, json.dumps(_BROKEN_ENTRY))
+        pipe.expire(key, int(self._ttl))
+        pipe.execute()
+
+    def _queue_pending_mark(self, turn_id: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            self._prune_tracking_locked(now)
+            self._pending_marks[turn_id] = now + self._ttl
+            self._pending_marks.move_to_end(turn_id)
+            while len(self._pending_marks) > self._max_broken:
+                _tid, expires = self._pending_marks.popitem(last=False)
+                self._overflow_until = max(self._overflow_until, expires)
+            thread = self._retry_thread
+            if thread is None or not thread.is_alive():
+                self._retry_thread = threading.Thread(
+                    target=self._retry_marks, name="turnbuf-retry", daemon=True,
+                )
+                self._retry_thread.start()
+        self._retry_event.set()
+
+    def _retry_marks(self) -> None:
+        delay = BROKEN_RETRY_SECONDS
+        while True:
+            with self._lock:
+                self._prune_tracking_locked(time.monotonic())
+                pending = list(self._pending_marks)
+            if not pending:
+                with self._lock:
+                    if not self._pending_marks:
+                        self._retry_thread = None
+                        return
+                continue
+            landed = False
+            for tid in pending:
+                try:
+                    self._write_broken_mark(tid)
+                except Exception:  # noqa: BLE001 - retry off the live path
+                    pass
+                else:
+                    landed = True
+                    with self._lock:
+                        self._pending_marks.pop(tid, None)
+            delay = BROKEN_RETRY_SECONDS if landed else min(delay * 2, 2.0)
+            self._retry_event.wait(timeout=delay)
+            self._retry_event.clear()
+
     def _mark_broken(self, turn_id: str) -> None:
-        self._broken.add(turn_id)
+        self._record_broken(turn_id)
         if self._lite:
             with self._lock:
                 state = self._live_state_locked(turn_id, create=True)
@@ -286,17 +379,10 @@ class TurnBuffer:
                     state.expires_at = time.monotonic() + self._ttl
             return
         try:
-            client = self._client()
-            key = self._key(turn_id)
-            pipe = client.pipeline()
-            # Delete the list and leave a sentinel in its place, in the same
-            # transaction: a later append can never turn a hole into a replay.
-            pipe.delete(key)
-            pipe.rpush(key, json.dumps(_BROKEN_ENTRY))
-            pipe.expire(key, int(self._ttl))
-            pipe.execute()
+            self._write_broken_mark(turn_id)
         except Exception:  # noqa: BLE001 - the read still fails closed
             logger.warning("Turn buffer broken mark failed", exc_info=True)
+            self._queue_pending_mark(turn_id)
 
     def _store(self, turn_id: str, blobs: List[Tuple[int, str]]) -> None:
         if self._lite:
@@ -320,7 +406,7 @@ class TurnBuffer:
         pipe.execute()
 
     def _load(self, turn_id: str) -> Optional[List[Tuple[int, str]]]:
-        if not turn_id or turn_id in self._broken:
+        if not turn_id or self._is_broken(turn_id):
             return None
         if self._lite:
             with self._lock:

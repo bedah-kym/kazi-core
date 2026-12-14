@@ -136,6 +136,22 @@ def _v2_error_frame(code, turn_id=None) -> dict:
     return frame
 
 
+def _resync_state(turn_id):
+    """The turn's state now and saved reply id for ``turn.resync`` (G14)."""
+    from orchestration.models import Turn
+    from orchestration.turns import TERMINAL_STATES, _saved_reply_message_id
+
+    row = Turn.objects.filter(pk=turn_id).values("state").first()
+    if row is None:
+        return None
+    state = row["state"]
+    if state == "paused":
+        return "paused", None
+    if state in TERMINAL_STATES:
+        return "ended", _saved_reply_message_id(turn_id)
+    return "running", None
+
+
 # Interim: a turn's own save still reaches v2 as ``ai_message_saved`` (its
 # terminal names it), and keeps ``command`` beside ``type`` because existing v2
 # tests read ``command``. Out-of-turn saves are ``message.created`` (217a-2b-2).
@@ -796,7 +812,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "v": 2,
             "type": "session.ready",
             "protocol": self.stream_protocol,
-            "resumable": False,
+            "resumable": self.stream_protocol == 2,
         }))
 
     async def _send_v2_error(self, code: str, turn_id=None) -> None:
@@ -1140,7 +1156,23 @@ class ChatConsumer(AsyncWebsocketConsumer):
             turn_id, last_seq, room=self._room_row,
         )
         if frames is None:
-            await self._send_v2_error("resume_unavailable", turn_id)
+            try:
+                resync = await sync_to_async(_resync_state)(turn_id)
+            except Exception:
+                resync = None
+            if resync is None:
+                # The resync's own read failed closed: never guess the state.
+                await self._send_v2_error("resume_unavailable", turn_id)
+                return
+            state, final_message_id = resync
+            resync_frame = {
+                "v": 2,
+                "type": "turn.resync",
+                "turn_id": str(turn_id),
+                "state": state,
+                "final_message_id": final_message_id,
+            }
+            await self._send_v2_frames([resync_frame])
             return
         # This socket only; live sends are never paused for a replay.
         await self._send_v2_frames(frames)

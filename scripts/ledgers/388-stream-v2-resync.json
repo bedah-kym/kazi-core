@@ -1,0 +1,144 @@
+{
+  "pr": 388,
+  "branch": "feat/stream-v2-resync",
+  "suites": [
+    "chatbot.test_stream_v2_turn_resume",
+    "chatbot.test_stream_v2",
+    "chatbot.test_turn_db_hops",
+    "orchestration.test_directive_cost"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Every resume that cannot replay in full answers turn.resync instead of resume_unavailable.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_unreplayable_resume_answers_turn_resync",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            await self._send_v2_frames([resync_frame])",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "turn.resync goes to the resuming socket only, never the room group.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_running_turn_resync_keeps_live_frames",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            await self._send_v2_frames([resync_frame])",
+        "new": "            await send_group(\n                self.channel_layer, self.room_group_name,\n                {\"type\": \"stream_v2\", \"frames\": [resync_frame]},\n            )"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "turn.resync carries the Turn row's state now: running, paused or ended.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_unreplayable_resume_answers_turn_resync",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    if state == \"paused\":\n        return \"paused\", None",
+        "new": "    if state == \"paused\":\n        return \"running\", None"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "An ended turn's turn.resync carries the saved reply id; a non-ended one carries null.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_unreplayable_resume_answers_turn_resync",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    if state in TERMINAL_STATES:\n        return \"ended\", _saved_reply_message_id(turn_id)",
+        "new": "    if state in TERMINAL_STATES:\n        return \"ended\", None"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "If the resync's own Turn read fails, the answer is the plain resume_unavailable error and nothing else.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_resync_read_error_answers_resume_unavailable",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            except Exception:\n                resync = None",
+        "new": "            except Exception:\n                resync = (\"running\", None)"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "session.ready reports resumable true on v2 and false on v1.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_session_ready_is_resumable_on_v2_only",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            \"resumable\": self.stream_protocol == 2,",
+        "new": "            \"resumable\": False,"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A failed broken-mark write is retried off the live path until it lands, so no worker replays the leftover prefix.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_worker_retries_a_failed_broken_mark_so_no_worker_replays",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            logger.warning(\"Turn buffer broken mark failed\", exc_info=True)\n            self._queue_pending_mark(turn_id)",
+        "new": "            logger.warning(\"Turn buffer broken mark failed\", exc_info=True)\n            pass"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "The per-process broken set is capped, so it cannot grow for the life of the worker.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_broken_set_is_bounded_and_pruned_turn_is_not_replayed",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            while len(self._broken) > self._max_broken:\n                self._broken.popitem(last=False)",
+        "new": "            while False:\n                self._broken.popitem(last=False)"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "An id pruned from the broken set never makes its turn replayable.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_broken_set_is_bounded_and_pruned_turn_is_not_replayed",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                if state is None or state.broken:\n                    return None",
+        "new": "                if state is None:\n                    return None"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A skip in seq before an out-of-run terminal still replays that terminal.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_frame_skip_before_an_out_of_run_terminal_still_replays",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        if terminal is not None:\n            after.append(terminal)",
+        "new": "        if terminal is not None and int(terminal.get(\"seq\", -1)) <= last_seq:\n            after.append(terminal)"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "The pending broken-mark retry map is capped like the broken set.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_pending_broken_marks_are_bounded_and_fail_closed",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            while len(self._pending_marks) > self._max_broken:\n                _tid, expires = self._pending_marks.popitem(last=False)",
+        "new": "            while False:\n                _tid, expires = self._pending_marks.popitem(last=False)"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A pending broken mark dropped at the cap still fails closed for that turn.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_pending_broken_marks_are_bounded_and_fail_closed",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                self._overflow_until = max(self._overflow_until, expires)",
+        "new": "                pass"
+      }
+    }
+  ]
+}

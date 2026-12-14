@@ -1170,6 +1170,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         frames = await get_turn_buffer().read(
             turn_id, last_seq, room=self._room_row,
         )
+        # The row is read after the buffer, so it is never older than the replay; reading it earlier reopens the short-replay race.
         try:
             resync = await sync_to_async(_resync_state)(turn_id)
         except Exception:

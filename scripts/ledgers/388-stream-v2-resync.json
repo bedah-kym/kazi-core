@@ -293,6 +293,17 @@
         "old": "    reached = int(frames[-1].get(\"seq\", -1)) if frames else int(last_seq)",
         "new": "    reached = int(frames[-1].get(\"seq\", -1)) if frames else int(stream_seq) - 1"
       }
+    },
+    {
+      "id": "L27",
+      "since": "r4",
+      "rule": "An in-run ended turn whose lost terminal leaves a prefix reaching stream_seq answers turn.resync, never the prefix.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_an_in_run_lost_terminal_prefix_answers_turn_resync",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    ended_without_terminal = state == \"ended\" and not any(",
+        "new": "    ended_without_terminal = False and not any("
+      }
     }
   ]
 }

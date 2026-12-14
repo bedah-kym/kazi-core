@@ -2090,6 +2090,58 @@ class ResumeTestCase(StreamV2TestCase):
             self._turn_frames(frames, turn_id=turn.pk), [], frames,
         )
 
+    def test_an_in_run_lost_terminal_prefix_answers_turn_resync(self):
+        from orchestration import turn_buffer
+
+        fake = _RecoveringRedis()
+        turn = self._create_turn("completed", stream_seq=1)
+        tid = str(turn.pk)
+        worker_a = turn_buffer.TurnBuffer(lite=False)
+        worker_b = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker_a.reset)
+        self.addCleanup(worker_b.reset)
+        self.addCleanup(setattr, fake, "down", False)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker_a.append(
+                    [_frame(tid, 0), _frame(tid, 1)],
+                    turn_id=tid, room=self.room,
+                )
+                fake.down = True
+                failed = await worker_a.append(
+                    [_frame(
+                        tid, 2, "turn.completed", reason="completed",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker_b,
+                ):
+                    frames = await self._resume_on_new_socket(
+                        turn, last_seq=0,
+                    )
+                return failed, frames
+
+        failed, frames = self._run(scenario())
+        self.assertFalse(failed)
+        self.assertEqual(
+            [
+                frame for frame in frames
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync", "turn_id": tid,
+                "state": "ended", "final_message_id": None,
+            }],
+            frames,
+        )
+        self.assertEqual(
+            self._turn_frames(frames, turn_id=turn.pk), [], frames,
+        )
+
     def test_a_lost_pause_prefix_answers_turn_resync_paused(self):
         from orchestration import turn_buffer
 

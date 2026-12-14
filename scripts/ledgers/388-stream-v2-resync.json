@@ -48,8 +48,8 @@
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_unreplayable_resume_answers_turn_resync",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "    if state in TERMINAL_STATES:\n        return \"ended\", _saved_reply_message_id(turn_id)",
-        "new": "    if state in TERMINAL_STATES:\n        return \"ended\", None"
+        "old": "        return \"ended\", _saved_reply_message_id(turn_id)",
+        "new": "        return \"ended\", None"
       }
     },
     {
@@ -136,8 +136,107 @@
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_pending_broken_marks_are_bounded_and_fail_closed",
       "mutation": {
         "file": "orchestration/turn_buffer.py",
-        "old": "                self._overflow_until = max(self._overflow_until, expires)",
+        "old": "                self._overflow_marks[_tid] = expires",
         "new": "                pass"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r2",
+      "rule": "Past the pending cap, an evicted mark is kept and retried so another worker never replays its prefix.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_pending_overflow_never_drops_an_evicted_turns_mark",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                pending = (\n                    list(self._pending_marks)\n                    + list(self._overflow_marks)\n                )",
+        "new": "                pending = list(self._pending_marks)"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r2",
+      "rule": "A turn whose append is refused while the pending set is full is still marked broken.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_pending_overflow_marks_every_refused_turn",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        tid = str(turn_id or \"\")\n        if tid and self._is_broken(tid):\n            return False",
+        "new": "        tid = str(turn_id or \"\")\n        if tid and (self._is_broken(tid) or self._pending_marks):\n            return False"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "A broken turn's live frames do not reset the retry backoff.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_broken_turns_frames_do_not_reset_the_retry_backoff",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        if tid and self._is_broken(tid):\n            return False",
+        "new": "        if tid and self._is_broken(tid):\n            if not self._lite:\n                self._retry_event.set()\n            return False"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r2",
+      "rule": "A missing full-profile buffer key answers turn.resync.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_unreplayable_resume_answers_turn_resync",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        if not raw:\n            # A missing or expired key is not an empty replay.\n            return None",
+        "new": "        if not raw:\n            return []"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "A gap in the buffered frames answers turn.resync.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_every_unreplayable_resume_answers_turn_resync",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        if [int(frame[\"seq\"]) for frame in after] != expected:\n            return None",
+        "new": "        if False:\n            return None"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "Cancelled, superseded and expired turns answer state ended.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_maps_active_and_terminal_states",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    if state in TERMINAL_STATES:",
+        "new": "    if state in (\"completed\", \"failed\"):"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "Queued and committing turns answer state running.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_maps_active_and_terminal_states",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    return \"running\", None",
+        "new": "    return \"ended\", None"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "A paused turn answers state paused.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_maps_active_and_terminal_states",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "    if state == \"paused\":\n        return \"paused\", None",
+        "new": "    if False:\n        return \"paused\", None"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "A superseded turn's saved prompt is not its final_message_id.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_cancelled_at_pause_and_superseded_prompt_are_not_final",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if state in (\"cancelled\", \"superseded\", \"expired\"):",
+        "new": "        if state in (\"cancelled\", \"expired\"):"
       }
     }
   ]

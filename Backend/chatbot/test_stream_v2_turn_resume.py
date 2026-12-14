@@ -182,25 +182,83 @@ class _RecoveringPipeline(_FakePipeline):
         self.redis = redis
 
     def execute(self):
-        if self.ops and self.ops[0][0] == "delete":
-            if self.redis.down:
-                raise RuntimeError("redis down")
-            result = super().execute()
+        is_mark = bool(self.ops and self.ops[0][0] == "delete")
+        if is_mark:
+            self.redis.mark_attempts += 1
+        if self.redis.down:
+            raise RuntimeError("redis down")
+        result = super().execute()
+        if is_mark:
             self.redis.mark_landed.set()
-            return result
-        return super().execute()
+            with self.redis.cond:
+                self.redis.marked.add(self.ops[0][1])
+                self.redis.cond.notify_all()
+        return result
 
 
 class _RecoveringRedis(_FakeRedis):
-    """A full-profile client that stays down for marks until the test recovers."""
+    """A full-profile client that stays down until the test recovers it."""
 
     def __init__(self):
         super().__init__()
         self.down = False
+        self.mark_attempts = 0
         self.mark_landed = threading.Event()
+        self.marked = set()
+        self.cond = threading.Condition()
 
     def pipeline(self):
         return _RecoveringPipeline(self.store, self.expires, self)
+
+    def wait_for_mark(self, key, timeout=2.0):
+        with self.cond:
+            return self.cond.wait_for(
+                lambda: key in self.marked, timeout=timeout,
+            )
+
+
+class _ManualEvent:
+    """A retry event controlled by the test with a real condition."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self._is_set = False
+        self._released = False
+        self.set_calls = 0
+        self.wait_calls = []
+        self.waiting_count = 0
+
+    def set(self):
+        with self.cond:
+            self.set_calls += 1
+            self._is_set = True
+            self.cond.notify_all()
+
+    def clear(self):
+        with self.cond:
+            self._is_set = False
+
+    def release_wait(self):
+        with self.cond:
+            self._released = True
+            self.cond.notify_all()
+
+    def wait(self, timeout=None):
+        with self.cond:
+            self.wait_calls.append(timeout)
+            self.waiting_count += 1
+            self.cond.notify_all()
+            self.cond.wait_for(
+                lambda: self._released or self._is_set, timeout=5,
+            )
+            self._released = False
+            return self._is_set
+
+    def wait_for_count(self, count, timeout=2.0):
+        with self.cond:
+            return self.cond.wait_for(
+                lambda: self.waiting_count >= count, timeout=timeout,
+            )
 
 
 def _error(frames):
@@ -1165,7 +1223,10 @@ class ResumeTestCase(StreamV2TestCase):
         from orchestration import turn_buffer
 
         clock = PinnedClock()
-        causes = ("expired", "broken", "evicted", "before_oldest")
+        causes = (
+            "expired", "broken", "evicted", "before_oldest",
+            "missing_key", "gap",
+        )
         states = ("running", "paused", "completed")
         turns = {}
         replies = {}
@@ -1247,6 +1308,33 @@ class ResumeTestCase(StreamV2TestCase):
                 answers[("before_oldest", state)] = (
                     await self._resume_on_new_socket(turn, buffer=buffer)
                 )
+            for state in states:
+                turn = turns[("missing_key", state)]
+                buffer = turn_buffer.TurnBuffer(lite=False)
+                with patch.object(
+                    turn_buffer.TurnBuffer, "_client",
+                    return_value=_FakeRedis(),
+                ):
+                    answers[("missing_key", state)] = (
+                        await self._resume_on_new_socket(
+                            turn, buffer=buffer,
+                        )
+                    )
+            for state in states:
+                turn = turns[("gap", state)]
+                buffer = turn_buffer.TurnBuffer(lite=True, max_frames=10)
+                await buffer.append(
+                    [
+                        _frame(turn.pk, seq)
+                        for seq in (0, 1, 2, 4, 5)
+                    ],
+                    turn_id=turn.pk, room=self.room,
+                )
+                answers[("gap", state)] = (
+                    await self._resume_on_new_socket(
+                        turn, last_seq=1, buffer=buffer,
+                    )
+                )
             return answers
 
         answers = self._run(scenario())
@@ -1271,6 +1359,294 @@ class ResumeTestCase(StreamV2TestCase):
                     self.assertEqual(
                         got, [expected], answers[(cause, state)],
                     )
+
+    def test_turn_resync_maps_active_and_terminal_states(self):
+        from chatbot.kazi_messages import get_kazi_member
+        from django.contrib.auth import get_user_model
+
+        kazi = get_kazi_member()
+        User = get_user_model()
+        labels = {
+            "running": "running", "queued": "running",
+            "committing": "running", "paused": "paused",
+            "completed": "ended", "failed": "ended",
+            "cancelled": "ended", "superseded": "ended",
+            "expired": "ended",
+        }
+        turns = {}
+        reply_ids = {}
+        for state in labels:
+            user = User.objects.create_user(
+                username=f"resync-map-{state}",
+                password="pw",  # nosec B106 - fake test credential
+            )
+            turn = self._create_turn(state, user=user)
+            turns[state] = turn
+            if state in ("completed", "failed"):
+                reply = Message.objects.create(
+                    member=kazi, content="saved reply",
+                    timestamp=timezone.now(),
+                )
+                Message.objects.filter(pk=reply.pk).update(
+                    turn_id=str(turn.pk),
+                )
+                reply_ids[state] = reply.id
+            elif state in ("cancelled", "superseded", "expired"):
+                prompt = Message.objects.create(
+                    member=kazi, content="approval prompt",
+                    timestamp=timezone.now(),
+                )
+                Message.objects.filter(pk=prompt.pk).update(
+                    turn_id=str(turn.pk),
+                )
+
+        async def scenario():
+            return {
+                state: await self._resume_on_new_socket(turn)
+                for state, turn in turns.items()
+            }
+
+        answers = self._run(scenario())
+        for state in labels:
+            with self.subTest(state=state):
+                turn = turns[state]
+                expected = {
+                    "v": 2, "type": "turn.resync",
+                    "turn_id": str(turn.pk),
+                    "state": labels[state],
+                    "final_message_id": reply_ids.get(state),
+                }
+                got = [
+                    frame for frame in answers[state]
+                    if frame.get("type") == "turn.resync"
+                ]
+                self.assertEqual(got, [expected], answers[state])
+
+    def test_cancelled_at_pause_and_superseded_prompt_are_not_final(
+        self,
+    ):
+        from chatbot.kazi_messages import get_kazi_member
+        from django.contrib.auth import get_user_model
+
+        kazi = get_kazi_member()
+        User = get_user_model()
+        turns = {}
+        for state in ("cancelled", "superseded"):
+            user = User.objects.create_user(
+                username=f"resync-prompt-{state}",
+                password="pw",  # nosec B106 - fake test credential
+            )
+            turn = self._create_turn(state, user=user)
+            prompt = Message.objects.create(
+                member=kazi, content="approval prompt",
+                timestamp=timezone.now(),
+            )
+            Message.objects.filter(pk=prompt.pk).update(
+                turn_id=str(turn.pk),
+            )
+            turns[state] = turn
+
+        async def scenario():
+            return {
+                state: await self._resume_on_new_socket(turn)
+                for state, turn in turns.items()
+            }
+
+        answers = self._run(scenario())
+        for state, turn in turns.items():
+            with self.subTest(state=state):
+                got = [
+                    frame for frame in answers[state]
+                    if frame.get("type") == "turn.resync"
+                ]
+                self.assertEqual(
+                    got,
+                    [{
+                        "v": 2, "type": "turn.resync",
+                        "turn_id": str(turn.pk), "state": "ended",
+                        "final_message_id": None,
+                    }],
+                    answers[state],
+                )
+
+    def test_pending_overflow_never_drops_an_evicted_turns_mark(self):
+        from orchestration import turn_buffer
+
+        fake = _RecoveringRedis()
+        cap = 2
+        turns = [self._create_turn("failed") for _ in range(3)]
+        ids = [str(turn.pk) for turn in turns]
+        worker_a = turn_buffer.TurnBuffer(
+            lite=False, max_broken_turns=cap,
+        )
+        worker_b = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker_a.reset)
+        self.addCleanup(worker_b.reset)
+        self.addCleanup(setattr, fake, "down", False)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker_a.append(
+                    [_frame(ids[0], 0), _frame(ids[0], 1)],
+                    turn_id=ids[0], room=self.room,
+                )
+                fake.down = True
+                for tid in ids:
+                    with patch.object(
+                        turn_buffer.TurnBuffer, "_store",
+                        side_effect=RuntimeError("store down"),
+                    ):
+                        await worker_a.append(
+                            [_frame(tid, 2)], turn_id=tid,
+                            room=self.room,
+                        )
+                fake.down = False
+                landed = await asyncio.to_thread(
+                    fake.wait_for_mark, f"turnbuf:{ids[0]}", 2.0,
+                )
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker_b,
+                ):
+                    frames = await self._resume_on_new_socket(
+                        turns[0], last_seq=0,
+                    )
+                return landed, frames
+
+        landed, frames = self._run(scenario())
+        self.assertEqual(
+            [
+                frame for frame in frames
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync", "turn_id": ids[0],
+                "state": "ended", "final_message_id": None,
+            }],
+            frames,
+        )
+        self.assertTrue(landed, "evicted pending mark was never retried")
+
+    def test_pending_overflow_marks_every_refused_turn(self):
+        from orchestration import turn_buffer
+
+        fake = _RecoveringRedis()
+        cap = 2
+        broken = [self._create_turn("failed") for _ in range(3)]
+        turn = self._create_turn("failed")
+        refused_id = str(turn.pk)
+        worker_a = turn_buffer.TurnBuffer(
+            lite=False, max_broken_turns=cap,
+        )
+        worker_b = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker_a.reset)
+        self.addCleanup(worker_b.reset)
+        self.addCleanup(setattr, fake, "down", False)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker_a.append(
+                    [_frame(refused_id, 0), _frame(refused_id, 1)],
+                    turn_id=refused_id, room=self.room,
+                )
+                fake.down = True
+                with patch.object(
+                    turn_buffer.TurnBuffer, "_store",
+                    side_effect=RuntimeError("store down"),
+                ):
+                    for broken_turn in broken:
+                        await worker_a.append(
+                            [_frame(broken_turn.pk, 0)],
+                            turn_id=str(broken_turn.pk),
+                            room=self.room,
+                        )
+                refused = await worker_a.append(
+                    [_frame(refused_id, 2, "turn.completed")],
+                    turn_id=refused_id, room=self.room,
+                )
+                fake.down = False
+                landed = await asyncio.to_thread(
+                    fake.wait_for_mark,
+                    f"turnbuf:{refused_id}", 2.0,
+                )
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker_b,
+                ):
+                    frames = await self._resume_on_new_socket(
+                        turn, last_seq=0,
+                    )
+                return refused, landed, frames
+
+        refused, landed, frames = self._run(scenario())
+        self.assertFalse(refused)
+        self.assertEqual(
+            [
+                frame for frame in frames
+                if frame.get("type") == "turn.resync"
+            ],
+            [{
+                "v": 2, "type": "turn.resync",
+                "turn_id": refused_id, "state": "ended",
+                "final_message_id": None,
+            }],
+            frames,
+        )
+        self.assertTrue(
+            landed, "refused append was not marked broken",
+        )
+
+    def test_a_broken_turns_frames_do_not_reset_the_retry_backoff(self):
+        from orchestration import turn_buffer
+
+        fake = _RecoveringRedis()
+        fake.down = True
+        buffer = turn_buffer.TurnBuffer(lite=False)
+        manual = _ManualEvent()
+        buffer._retry_event = manual
+        self.addCleanup(buffer.reset)
+        self.addCleanup(setattr, fake, "down", False)
+        tid = str(self.turn.pk)
+        clock = PinnedClock()
+
+        async def scenario():
+            with clock.patcher(turn_buffer), patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                buffer._mark_broken(tid)
+                self.assertTrue(
+                    await asyncio.to_thread(
+                        manual.wait_for_count, 1, 2.0,
+                    ),
+                )
+                first_wait = manual.wait_calls[-1]
+                attempts = fake.mark_attempts
+                for seq in range(20):
+                    self.assertFalse(
+                        await buffer.append(
+                            [_frame(tid, seq)], turn_id=tid,
+                            room=self.room,
+                        ),
+                    )
+                self.assertEqual(manual.set_calls, 0)
+                self.assertEqual(fake.mark_attempts, attempts)
+                self.assertEqual(manual.wait_calls[-1], first_wait)
+                manual.release_wait()
+                self.assertTrue(
+                    await asyncio.to_thread(
+                        manual.wait_for_count, 2, 2.0,
+                    ),
+                )
+                self.assertGreater(fake.mark_attempts, attempts)
+                return first_wait, manual.wait_calls[-1]
+
+        first_wait, second_wait = self._run(scenario())
+        self.assertEqual(
+            second_wait,
+            min(first_wait * 2, turn_buffer.BROKEN_RETRY_MAX_SECONDS),
+        )
 
     def test_a_running_turn_resync_keeps_live_frames(self):
         turn = self._create_turn("running")
@@ -1444,6 +1820,7 @@ class ResumeTestCase(StreamV2TestCase):
 
         pending, oldest_broken = self._run(scenario())
         self.assertLessEqual(pending, 3)
+        self.assertEqual(pending, 3)
         self.assertTrue(oldest_broken)
 
     def test_session_ready_is_resumable_on_v2_only(self):
@@ -1480,6 +1857,8 @@ class ResumeTestCase(StreamV2TestCase):
             ):
                 worker_a = turn_buffer.TurnBuffer(lite=False)
                 worker_b = turn_buffer.TurnBuffer(lite=False)
+                self.addCleanup(worker_a.reset)
+                self.addCleanup(worker_b.reset)
                 await worker_a.append(
                     [_frame(turn_id, 0)], turn_id=turn_id, room=self.room,
                 )
@@ -1530,7 +1909,7 @@ class ResumeTestCase(StreamV2TestCase):
 
     def test_broken_set_is_bounded_and_pruned_turn_is_not_replayed(self):
         turn_buffer = self._buffer_module()
-        bound = getattr(turn_buffer, "MAX_BROKEN_TURNS", 256)
+        bound = turn_buffer.MAX_BROKEN_TURNS
         for lite in (True, False):
             with self.subTest(profile="lite" if lite else "full"):
                 fake = _FakeRedis()
@@ -1558,4 +1937,5 @@ class ResumeTestCase(StreamV2TestCase):
 
                 size, oldest = self._run(scenario())
                 self.assertLessEqual(size, bound)
+                self.assertEqual(size, bound)
                 self.assertIsNone(oldest)

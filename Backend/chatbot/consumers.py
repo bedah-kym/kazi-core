@@ -145,10 +145,12 @@ def _resync_state(turn_id):
     if row is None:
         return None
     state = row["state"]
+    if state in TERMINAL_STATES:
+        if state in ("cancelled", "superseded", "expired"):
+            return "ended", None
+        return "ended", _saved_reply_message_id(turn_id)
     if state == "paused":
         return "paused", None
-    if state in TERMINAL_STATES:
-        return "ended", _saved_reply_message_id(turn_id)
     return "running", None
 
 

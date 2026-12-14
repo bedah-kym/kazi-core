@@ -29,6 +29,7 @@ MAX_LIVE_BUFFERS = 200
 MAX_BROKEN_TURNS = 256
 BUFFER_APPEND_TIMEOUT_SECONDS = 0.5
 BROKEN_RETRY_SECONDS = 0.05
+BROKEN_RETRY_MAX_SECONDS = 2.0
 KEY_PREFIX = "turnbuf:"
 _BROKEN_ENTRY = {"broken": True}
 
@@ -100,7 +101,7 @@ class TurnBuffer:
         self._lock = threading.Lock()
         self._broken: "OrderedDict[str, float]" = OrderedDict()
         self._pending_marks: "OrderedDict[str, float]" = OrderedDict()
-        self._overflow_until = 0.0
+        self._overflow_marks: "OrderedDict[str, float]" = OrderedDict()
         self._retry_event = threading.Event()
         self._retry_thread: Optional[threading.Thread] = None
 
@@ -151,8 +152,6 @@ class TurnBuffer:
 
         tid = str(turn_id or "")
         if tid and self._is_broken(tid):
-            if not self._lite:
-                self._retry_event.set()
             return False
         wanted = [
             frame for frame in (frames or [])
@@ -270,7 +269,7 @@ class TurnBuffer:
             self._memory.clear()
             self._broken.clear()
             self._pending_marks.clear()
-            self._overflow_until = 0.0
+            self._overflow_marks.clear()
             thread = self._retry_thread
             self._retry_thread = None
         self._retry_event.set()
@@ -278,7 +277,9 @@ class TurnBuffer:
             thread.join(timeout=0.2)
 
     def _prune_tracking_locked(self, now: float) -> None:
-        for mapping in (self._broken, self._pending_marks):
+        for mapping in (
+            self._broken, self._pending_marks, self._overflow_marks,
+        ):
             while mapping and next(iter(mapping.values())) <= now:
                 mapping.popitem(last=False)
 
@@ -295,8 +296,10 @@ class TurnBuffer:
         now = time.monotonic()
         with self._lock:
             self._prune_tracking_locked(now)
-            return now < self._overflow_until or (
-                turn_id in self._broken or turn_id in self._pending_marks
+            return (
+                turn_id in self._broken
+                or turn_id in self._pending_marks
+                or turn_id in self._overflow_marks
             )
 
     def _live_state_locked(
@@ -334,25 +337,28 @@ class TurnBuffer:
             self._pending_marks.move_to_end(turn_id)
             while len(self._pending_marks) > self._max_broken:
                 _tid, expires = self._pending_marks.popitem(last=False)
-                self._overflow_until = max(self._overflow_until, expires)
+                self._overflow_marks[_tid] = expires
             thread = self._retry_thread
             if thread is None or not thread.is_alive():
                 self._retry_thread = threading.Thread(
                     target=self._retry_marks, name="turnbuf-retry", daemon=True,
                 )
                 self._retry_thread.start()
-        self._retry_event.set()
 
     def _retry_marks(self) -> None:
         delay = BROKEN_RETRY_SECONDS
         while True:
             with self._lock:
                 self._prune_tracking_locked(time.monotonic())
-                pending = list(self._pending_marks)
+                pending = (
+                    list(self._pending_marks)
+                    + list(self._overflow_marks)
+                )
             if not pending:
                 with self._lock:
-                    if not self._pending_marks:
-                        self._retry_thread = None
+                    if not self._pending_marks and not self._overflow_marks:
+                        if self._retry_thread is threading.current_thread():
+                            self._retry_thread = None
                         return
                 continue
             landed = False
@@ -365,7 +371,11 @@ class TurnBuffer:
                     landed = True
                     with self._lock:
                         self._pending_marks.pop(tid, None)
-            delay = BROKEN_RETRY_SECONDS if landed else min(delay * 2, 2.0)
+                        self._overflow_marks.pop(tid, None)
+            delay = (
+                BROKEN_RETRY_SECONDS if landed
+                else min(delay * 2, BROKEN_RETRY_MAX_SECONDS)
+            )
             self._retry_event.wait(timeout=delay)
             self._retry_event.clear()
 

@@ -11,24 +11,20 @@ from django.core.files.base import ContentFile
 from django.contrib.auth import get_user_model
 import os
 import uuid
-from django_redis import get_redis_connection
-from django.core.cache import cache
 from base64 import b64encode, b64decode
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidKey
 from users.encryption import TokenEncryption
 import logging
 import asyncio
-from .models import Message, Member, Chatroom, UserModerationStatus, ModerationBatch, RoomReadState
-from .turn_runner import enqueue_turn, persist_turn_notice
+from .models import Message, Member, Chatroom, RoomReadState
+from .turn_runner import persist_turn_notice
 from .stream_protocol import (
     finish_won_ending,
     message_created_frame,
     send_group,
     won_terminal_timeout,
 )
-from .tasks import moderate_message_batch
-from .dispatch import dispatch_task
 from . import presence
 from .presence import agent_status
 from .transcript import BOT_USERNAME
@@ -51,18 +47,6 @@ RESUME_RATE_WINDOW_SECONDS = 60.0
 def _reset_last_seen_throttle() -> None:
     """Clear the per-process throttle (tests only)."""
     _LAST_SEEN_WRITES.clear()
-
-
-_moderation_store_warned = False
-
-
-def _moderation_store_is_redis() -> bool:
-    """Whether the default cache is Redis, the only store moderation uses."""
-    try:
-        backend = str((settings.CACHES.get('default') or {}).get('BACKEND', ''))
-    except Exception:
-        return False
-    return 'RedisCache' in backend
 
 
 # Per-(room, user) turns are serialised by the database queue in
@@ -198,16 +182,9 @@ def _markdown_image(url, alt) -> str:
 
 
 class ChatConsumer(AsyncWebsocketConsumer):
-    # Define constants for key rotation
-    KEY_ROTATION_INTERVAL = 36000 * 10  # Rotate key every 100 hours
-    MESSAGES_BEFORE_ROTATION = 1000  # Rotate key after 1000 messages
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.aes_gcm = None
-        # Initialize key rotation attributes
-        self.messages_since_rotation = 0
-        self.last_key_rotation = timezone.now()
         # turn.resume state: the room row read at connect (no key read at
         # resume), the turns this socket already replayed, and their times.
         self._room_row = None
@@ -594,41 +571,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             self._presence_task = None
             if task is not None:
                 task.cancel()
-
-    async def schedule_context_summary(self, room_id, message_id):
-        from .context_summary import schedule_context_summary as _schedule
-
-        await sync_to_async(_schedule)(room_id, message_id)
-
-    async def schedule_idle_nudge_if_needed(self, room_id, user_id, user=None):
-        """
-        Schedule idle nudge only if:
-        1. No nudge is already pending
-        2. Workspace has idle_nudges_enabled
-        """
-        last_activity_key = f"proactive:last_activity:{room_id}:{user_id}"
-        cache.set(last_activity_key, timezone.now().isoformat(), timeout=60 * 60 * 24)
-
-        # Check for pending nudge already scheduled
-        pending_key = f"proactive:pending:{room_id}:{user_id}"
-        if cache.get(pending_key):
-            return
-
-        # Check if idle nudges are enabled for this user's workspace
-        try:
-            if user is None:
-                user = await sync_to_async(User.objects.get)(id=user_id)
-            workspace = await sync_to_async(lambda: user.workspace)()
-            if not workspace.should_use_idle_nudges():
-                logger.debug(f"Idle nudges disabled for user {user_id} ({workspace.plan})")
-                return
-        except Exception as e:
-            logger.warning(f"Error checking workspace for idle nudge: {e}")
-            return
-
-        # Queue the idle nudge task
-        from .tasks import schedule_idle_nudge
-        dispatch_task(schedule_idle_nudge, room_id, user_id)
 
     async def presence_update(self, event):
         logger.debug(f"presence_update received by {self.scope['user'].username}: {event}")
@@ -1292,92 +1234,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         cache.set(cache_key, current + 1, 60)  # Expire after 60 seconds
         return True
 
-    async def check_user_muted(self, user, room_id):
-        """Check if user is muted in this room"""
-        def _check():
-            try:
-                status = UserModerationStatus.objects.get(
-                    user=user,
-                    room_id=room_id
-                )
-                return status.is_muted
-            except UserModerationStatus.DoesNotExist:
-                return False
-
-        return await sync_to_async(_check)()
-
-    async def buffer_message_for_moderation(self, room_id, message_id, room=None):
-        """Buffer a message ID and create a moderation batch at the size limit.
-
-        Return True when a pending batch is created, even if dispatch is
-        deferred to the periodic sweep. Return False below the limit, when
-        moderation is disabled globally or for the room, or without a Redis
-        cache. Redis and database errors propagate to the caller.
-        """
-        # The setting is the source of truth, not DEBUG: the lite profile runs
-        # with DEBUG off and without Redis.
-        if not getattr(settings, 'MODERATION_ENABLED', False):
-            return False
-
-        if room is None:
-            room = await self.get_current_chatroom(room_id)
-
-        # Skip if moderation disabled for this room
-        if hasattr(room, 'moderation_enabled') and not room.moderation_enabled:
-            return False
-
-        if not _moderation_store_is_redis():
-            # Moderation is best-effort. Without Redis (the lite profile) skip
-            # the buffer instead of failing the whole chat turn.
-            global _moderation_store_warned
-            if not _moderation_store_warned:
-                logger.warning(
-                    "Moderation is enabled but the default cache is not Redis; "
-                    "message buffering is skipped. Use the full profile or set "
-                    "MODERATION_ENABLED=0."
-                )
-                _moderation_store_warned = True
-            return False
-
-        redis = get_redis_connection("default")
-        buffer_key = f"message_buffer:{room_id}"
-
-        # Add message to buffer
-        await sync_to_async(redis.lpush)(buffer_key, message_id)
-
-        # Get buffer size
-        buffer_size = await sync_to_async(redis.llen)(buffer_key)
-
-        # Check if batch size reached
-        batch_size = getattr(settings, 'MODERATION_BATCH_SIZE', 10)
-
-        if buffer_size >= batch_size:
-            # Get all messages from buffer
-            message_ids = await sync_to_async(redis.lrange)(buffer_key, 0, -1)
-            message_ids = [mid.decode() if isinstance(mid, bytes) else mid for mid in message_ids]
-
-            # Create moderation batch
-            def _create_batch():
-                return ModerationBatch.objects.create(
-                    room=room,
-                    message_ids=json.dumps(message_ids),
-                    status='pending'
-                )
-
-            batch = await sync_to_async(_create_batch)()
-
-            # Clear buffer
-            await sync_to_async(redis.delete)(buffer_key)
-
-            # Trigger async moderation task
-            if dispatch_task(moderate_message_batch, batch.id):
-                logger.info(f"Triggered moderation batch {batch.id} for room {room_id}")
-            else:
-                logger.info(f"Moderation batch {batch.id} for room {room_id} left for the periodic sweep")
-            return True
-
-        return False
-
     def _terminal_write_timeout(self) -> float:
         return float(getattr(settings, "TURN_SHUTDOWN_GRACE_SECONDS", 20))
 
@@ -1471,7 +1327,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 channel_layer=self.channel_layer,
                 channel_name=getattr(self, "channel_name", None),
                 socket_echo=self._echo_to_socket,
-                enqueue_turn=enqueue_turn,
             ):
                 result = await submit_user_message(
                     self.room_name,
@@ -1484,8 +1339,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
             if result.code != "success":
                 await self._send_inbound_refusal(result.code)
         except Exception as e:
-            logger.error(f"Error in new_message: {str(e)}")
-            logger.error(f"Full traceback: {traceback.format_exc()}")
+            logger.error("Error in new_message: %s", type(e).__name__)
+            logger.error(
+                "Full traceback: %s",
+                "".join(traceback.format_tb(e.__traceback__)),
+            )
             await self.send_chat_message({
                 'member': 'security system',
                 'content': "Error processing message",
@@ -2038,18 +1896,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             logger.error(f"Error in get_chatroom_participants: {e}")
             logger.error(f"Traceback: {traceback.format_exc()}")
             return []
-
-    async def check_key_rotation(self):
-        """Check if key rotation is needed"""
-        current_time = timezone.now()
-        self.messages_since_rotation += 1
-
-        if ((current_time - self.last_key_rotation).total_seconds() >= self.KEY_ROTATION_INTERVAL
-                or self.messages_since_rotation >= self.MESSAGES_BEFORE_ROTATION):
-            # Pass the current room_name to re-initialize the secure session
-            await self.initialize_secure_session(self.room_name)
-            self.last_key_rotation = current_time
-            self.messages_since_rotation = 0
 
     async def _decrypt_stored(self, message):
         """Return (content, payload) for a stored message; payload is {} when there is none.

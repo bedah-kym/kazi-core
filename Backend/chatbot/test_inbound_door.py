@@ -6,7 +6,9 @@ from contextlib import nullcontext
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync, sync_to_async
+from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import transaction
 from django.test import override_settings
 
 from chatbot.history import decrypt_stored, get_history_rows, message_to_dict
@@ -43,13 +45,6 @@ class InboundDoorTests(_PauseHarness):
         self.addCleanup(turn_leases._LAST_RENEWAL.clear)
         agent_loop._circuit_state.clear()
         self.addCleanup(agent_loop._circuit_state.clear)
-        try:
-            from chatbot.inbound import _ROTATION_STATE
-        except ImportError:
-            pass
-        else:
-            _ROTATION_STATE.clear()
-            self.addCleanup(_ROTATION_STATE.clear)
 
         import chatbot.turn_runner as runner_mod
 
@@ -212,6 +207,47 @@ class InboundDoorTests(_PauseHarness):
         self.assertEqual(result.code, "server_error")
         self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
 
+    def test_rate_limit_cache_get_none_refuses_and_writes_no_row(self):
+        inbound = _door()
+        with patch("chatbot.inbound.cache.get", return_value=None):
+            result = async_to_sync(inbound.submit_user_message)(
+                self.room, self.user, "hi", via="telegram",
+            )
+        self.assertEqual(result.code, "server_error")
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+
+    def test_submit_inside_a_callers_open_transaction_is_refused(self):
+        inbound = _door()
+        with patch.object(
+            Message.objects, "create", wraps=Message.objects.create,
+        ) as create, patch("chatbot.inbound.enqueue_turn") as enqueue:
+            with self.assertRaises(RuntimeError) as raised:
+                with transaction.atomic():
+                    async_to_sync(inbound.submit_user_message)(
+                        self.room, self.user, "hi", via="telegram",
+                    )
+        self.assertIn("open transaction", str(raised.exception))
+        create.assert_not_called()
+        enqueue.assert_not_called()
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+        self.assertEqual(Turn.objects.count(), 0)
+
+    def test_an_inactive_user_is_refused_without_a_row_or_turn(self):
+        inbound = _door()
+        User = get_user_model()
+        inactive = User.objects.create_user(
+            username="inactive-door", password="pw", is_active=False,  # nosec B106 — fake test credential
+        )
+        inactive_member = Member.objects.select_related("User").get(User=inactive)
+        self.room.participants.add(inactive_member)
+        result = async_to_sync(inbound.submit_user_message)(
+            self.room, inactive, "@kazi hi", via="telegram",
+        )
+        self.assertEqual(result.code, "not_authorized")
+        self.assertIsNone(result.message)
+        self.assertEqual(Message.objects.filter(member=inactive_member).count(), 0)
+        self.assertEqual(Turn.objects.count(), 0)
+
     def test_a_message_saved_with_via_replays_like_one_saved_without_it(self):
         inbound = _door()
         result = async_to_sync(inbound.submit_user_message)(
@@ -284,3 +320,29 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         codes = self._run(self._refusal_codes(setup=drop_member))
         self.assertEqual(codes, ["not_member"])
         self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+
+    def test_an_error_escaping_the_door_is_server_error_without_its_text(self):
+        secret = "SECRET-r2-door-escape"  # nosec B105 — a marker the test looks for, not a credential
+
+        async def scenario():
+            comm, _chosen = await self._connect(hello=True)
+            with patch.object(
+                Message.objects, "create", side_effect=RuntimeError(secret),
+            ):
+                with self.assertLogs("chatbot.consumers", level="ERROR") as logs:
+                    await self._send(comm, "hi")
+                    frames = await self._drain(
+                        comm,
+                        done=lambda seen: any(
+                            f.get("type") == "error" for f in seen
+                        ),
+                        timeout=2.0,
+                    )
+            return frames, logs.output
+
+        frames, log_output = self._run(scenario())
+        errors = [f for f in frames if f.get("type") == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0].get("code"), "server_error")
+        self.assertNotIn(secret, json.dumps(frames))
+        self.assertNotIn(secret, "\n".join(log_output))

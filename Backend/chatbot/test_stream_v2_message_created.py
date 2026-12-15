@@ -326,7 +326,7 @@ class OutOfTurnTests(MessageCreatedTestCase):
 
         async def record_failed(comm):
             with patch(
-                "chatbot.consumers.enqueue_turn", side_effect=RuntimeError("x"),
+                "chatbot.inbound.enqueue_turn", side_effect=RuntimeError("x"),
             ):
                 await comm.send_json_to({
                     "command": "new_message", "from": user, "chatid": room,
@@ -337,7 +337,7 @@ class OutOfTurnTests(MessageCreatedTestCase):
                 )))
 
         async def queue_full(comm):
-            with patch("chatbot.consumers.enqueue_turn", return_value=None):
+            with patch("chatbot.inbound.enqueue_turn", return_value=None):
                 await comm.send_json_to({
                     "command": "new_message", "from": user, "chatid": room,
                     "message": "@kazi hello",

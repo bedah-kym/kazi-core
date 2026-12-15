@@ -171,15 +171,6 @@ class ChatConsumerRoutingTests(TransactionTestCase):
         consumer.channel_layer.group_send = AsyncMock()
         consumer.send_chat_message = AsyncMock()
         consumer.send_message = AsyncMock()
-        consumer.check_user_muted = AsyncMock(return_value=False)
-        consumer.check_rate_limit = AsyncMock(return_value=True)
-        consumer.check_key_rotation = AsyncMock()
-        consumer.buffer_message_for_moderation = AsyncMock()
-        consumer.get_current_chatroom = AsyncMock(return_value=chatroom)
-        consumer.get_chatroom_participants = AsyncMock(return_value=[member])
-        consumer.message_to_json = AsyncMock(return_value={})
-        consumer.schedule_context_summary = AsyncMock()
-        consumer.schedule_idle_nudge_if_needed = AsyncMock()
         return consumer
 
     def _add_encrypted(self, chatroom, member, text, *, when):
@@ -358,12 +349,26 @@ class ChatConsumerRoutingTests(TransactionTestCase):
             return real_persist_kazi_message(room, content=content, **kwargs)
 
         async def scenario():
+            coordinator.gate = asyncio.Event()
+            coordinator.entered = asyncio.Event()
             with patch(
                 "chatbot.turn_runner.persist_kazi_message",
                 side_effect=blocking_persist,
             ), patch(
                 "orchestration.coordinator.OrchestrationCoordinator",
                 return_value=coordinator,
+            ), patch(
+                "chatbot.inbound._user_is_muted", return_value=False,
+            ), patch(
+                "chatbot.inbound._room_members", return_value=[member],
+            ), patch(
+                "chatbot.inbound._buffer_message_for_moderation",
+                new=AsyncMock(return_value=False),
+            ), patch(
+                "chatbot.inbound.context_summary.schedule_context_summary",
+                return_value=False,
+            ), patch(
+                "chatbot.inbound._schedule_idle_nudge", new=AsyncMock(),
             ):
                 await first_consumer.new_message({
                     "from": alice.username,
@@ -376,7 +381,13 @@ class ChatConsumerRoutingTests(TransactionTestCase):
                     "chatid": str(chatroom.id),
                 })
                 try:
+                    await asyncio.wait_for(coordinator.entered.wait(), timeout=5)
+                    coordinator.gate.set()
+                    loop = asyncio.get_running_loop()
+                    deadline = loop.time() + 5
                     while not save_started.is_set():
+                        if loop.time() >= deadline:
+                            self.fail("the first reply save did not start in time")
                         await asyncio.sleep(0.01)
                     # The first turn is committing while the second is queued.
                     self.assertEqual(coordinator.claims, 1)

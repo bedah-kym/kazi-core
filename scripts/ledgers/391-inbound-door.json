@@ -12,7 +12,8 @@
   "chatbot.test_admin_escalation",
   "chatbot.test_turn_queries",
   "chatbot.test_turn_db_hops",
-  "orchestration.test_directive_cost"
+  "orchestration.test_directive_cost",
+  "tests.test_process_weight"
  ],
  "entries": [
   {
@@ -123,6 +124,72 @@
     "file": "chatbot/inbound.py",
     "old": "    if cache.set(cache_key, current + 1, 60) is False:\n        raise RuntimeError(\"rate limit store unavailable\")",
     "new": "    if False:\n        raise RuntimeError(\"rate limit store unavailable\")"
+   }
+  },
+  {
+   "id": "L11",
+   "since": "r2",
+   "rule": "An error that escapes the inbound door reaches a v2 socket as one server_error frame, and the exception's text appears in no frame.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_an_error_escaping_the_door_is_server_error_without_its_text",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "        except Exception as e:\n            logger.error(\"Error in new_message: %s\", type(e).__name__)\n            logger.error(\n                \"Full traceback: %s\",\n                \"\".join(traceback.format_tb(e.__traceback__)),\n            )\n            await self.send_chat_message({\n                'member': 'security system',\n                'content': \"Error processing message\",\n                'timestamp': str(timezone.now())\n            }, code=\"server_error\")",
+    "new": "        except Exception as e:\n            logger.error(\"Error in new_message: %s\", type(e).__name__)\n            logger.error(\n                \"Full traceback: %s\",\n                \"\".join(traceback.format_tb(e.__traceback__)),\n            )\n            await self.send_chat_message({\n                'member': 'security system',\n                'content': \"Error processing message\",\n                'timestamp': str(timezone.now())\n            }, code=\"unknown_command\")"
+   }
+  },
+  {
+   "id": "L12",
+   "since": "r2",
+   "rule": "Moderation buffering on a non-Redis cache is skipped and logged once on the inbound logger instead of touching Redis.",
+   "test": "tests.test_process_weight.LiteChatTests.test_moderation_enabled_without_redis_is_skipped_and_logged",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if not _moderation_store_is_redis():",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "L13",
+   "since": "r2",
+   "rule": "A submit called inside a caller's open transaction is refused by the door before writing any row or turn.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_submit_inside_a_callers_open_transaction_is_refused",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if await sync_to_async(_in_open_transaction)():",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "L14",
+   "since": "r2",
+   "rule": "An inactive user is refused by the door and writes no Message row and no Turn.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_an_inactive_user_is_refused_without_a_row_or_turn",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if not getattr(user, \"is_active\", False):\n        return None, InboundResult(\"not_authorized\")",
+    "new": "    if False:\n        return None, InboundResult(\"not_authorized\")"
+   }
+  },
+  {
+   "id": "L15",
+   "since": "r2",
+   "rule": "A rate-limit cache read that returns None fails closed with server_error and writes no Message row.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_rate_limit_cache_get_none_refuses_and_writes_no_row",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    current = cache.get(cache_key, 0)\n    if current is None:\n        raise RuntimeError(\"rate limit store unavailable\")",
+    "new": "    current = cache.get(cache_key, 0) or 0"
+   }
+  },
+  {
+   "id": "L16",
+   "since": "r2",
+   "rule": "An error escaping the door logs only its exception type and stack frames, never its exception text.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_an_error_escaping_the_door_is_server_error_without_its_text",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            logger.error(\"Error in new_message: %s\", type(e).__name__)",
+    "new": "            logger.error(\"Error in new_message: %s\", str(e))"
    }
   }
  ]

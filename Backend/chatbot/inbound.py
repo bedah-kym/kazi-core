@@ -14,14 +14,14 @@ import logging
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Optional
 
 from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 from django_redis import get_redis_connection
 
@@ -58,10 +58,6 @@ ADMIN_PERSONA_REQUEST_RE = re.compile(
     re.IGNORECASE,
 )
 
-KEY_ROTATION_INTERVAL_SECONDS = 36000 * 10
-MESSAGES_BEFORE_ROTATION = 1000
-_ROTATION_STATE: Dict[Any, tuple] = {}
-
 _moderation_store_warned = False
 
 
@@ -80,7 +76,6 @@ class _Transport:
     channel_layer: Any = None
     channel_name: Optional[str] = None
     socket_echo: Optional[Callable] = None
-    enqueue_turn: Optional[Callable] = None
 
 
 _TRANSPORT: contextvars.ContextVar[Optional[_Transport]] = contextvars.ContextVar(
@@ -89,12 +84,10 @@ _TRANSPORT: contextvars.ContextVar[Optional[_Transport]] = contextvars.ContextVa
 
 
 @contextmanager
-def bind_transport(
-    *, channel_layer=None, channel_name=None, socket_echo=None, enqueue_turn=None,
-):
+def bind_transport(*, channel_layer=None, channel_name=None, socket_echo=None):
     token = _TRANSPORT.set(_Transport(
         channel_layer=channel_layer, channel_name=channel_name,
-        socket_echo=socket_echo, enqueue_turn=enqueue_turn,
+        socket_echo=socket_echo,
     ))
     try:
         yield
@@ -106,16 +99,6 @@ def _channel_layer(transport: Optional[_Transport]):
     if transport is not None and transport.channel_layer is not None:
         return transport.channel_layer
     return get_channel_layer()
-
-
-def _enqueue(**kwargs):
-    transport = _TRANSPORT.get()
-    func = (
-        transport.enqueue_turn
-        if transport is not None and transport.enqueue_turn is not None
-        else enqueue_turn
-    )
-    return func(**kwargs)
 
 
 def _moderation_store_is_redis() -> bool:
@@ -152,24 +135,10 @@ def _room_members(room) -> list:
     return list(room.participants.select_related("User"))
 
 
-def _check_key_rotation(room) -> None:
-    now = timezone.now()
-    count, last = _ROTATION_STATE.get(room.pk, (0, now))
-    count += 1
-    if (
-        (now - last).total_seconds() >= KEY_ROTATION_INTERVAL_SECONDS
-        or count >= MESSAGES_BEFORE_ROTATION
-    ):
-        room.refresh_from_db(fields=["encryption_key"])
-        count, last = 0, now
-    _ROTATION_STATE[room.pk] = (count, last)
-
-
 def _prepare_encrypted_payload(room, content, via) -> Optional[dict]:
     key = getattr(room, "encryption_key", "") or ""
     if key and not key.startswith("enc:"):
         room.save(update_fields=["encryption_key"])
-    _check_key_rotation(room)
     return encrypt_for_room(room, {
         "content": content,
         "timestamp": str(timezone.now()),
@@ -360,13 +329,23 @@ async def _resolve_user(user):
             return None, InboundResult("server_error")
         if not user:
             return None, InboundResult("user_not_found")
+    if not getattr(user, "is_active", False):
+        return None, InboundResult("not_authorized")
     return user, None
+
+
+def _in_open_transaction() -> bool:
+    return connection.in_atomic_block
 
 
 async def submit_user_message(
     room, user, text, *, via, reply_to=None, within_txn=None,
 ) -> InboundResult:
     """One inbound door: validate, save atomically, fan out, then queue/submit."""
+    if await sync_to_async(_in_open_transaction)():
+        raise RuntimeError(
+            "submit_user_message cannot run inside an open transaction"
+        )
     user, result = await _resolve_user(user)
     if result is not None:
         return result
@@ -538,7 +517,7 @@ async def submit_user_message(
 
             cap = queue_cap()
             try:
-                queued = await sync_to_async(_enqueue)(
+                queued = await sync_to_async(enqueue_turn)(
                     room_id=room_obj.id,
                     user_id=user.id,
                     request_message_id=message.id,

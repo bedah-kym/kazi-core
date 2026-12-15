@@ -1,3 +1,7 @@
+"""Chat WebSocket consumer.
+
+The v2 frame contract this consumer speaks is ``docs/contracts/turn-stream.md``.
+"""
 import json
 import random
 import re

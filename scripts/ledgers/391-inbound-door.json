@@ -122,8 +122,8 @@
    "test": "chatbot.test_inbound_door.InboundDoorTests.test_rate_limit_cache_failure_refuses_and_writes_no_row",
    "mutation": {
     "file": "chatbot/inbound.py",
-    "old": "    if current is _RATE_LIMIT_MISSING:\n        if not cache.add(cache_key, 1, timeout=60):\n            raise RuntimeError(\"rate limit store unavailable\")\n        return True",
-    "new": "    if current is _RATE_LIMIT_MISSING:\n        if False:\n            raise RuntimeError(\"rate limit store unavailable\")\n        return True"
+    "old": "        added = cache.add(cache_key, 1, timeout=60)\n        if added is None:\n            raise RuntimeError(\"rate limit store unavailable\")",
+    "new": "        added = cache.add(cache_key, 1, timeout=60)\n        if added is None:\n            return True"
    }
   },
   {
@@ -300,6 +300,28 @@
     "file": "../docs/design/telegram-bridge.md",
     "old": "queue admission (`enqueue_turn`) and `runner.submit` happen after commit",
     "new": "queue admission (`enqueue_turn`) and `runner.submit` run inside the Message transaction"
+   }
+  },
+  {
+   "id": "L27",
+   "since": "r4",
+   "rule": "Two concurrent first messages in one minute both read the sentinel and race cache.add; both are accepted because a False from add falls through to incr, while a suppressed None still refuses.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_two_concurrent_first_messages_are_both_accepted",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "        added = cache.add(cache_key, 1, timeout=60)\n        if added is None:\n            raise RuntimeError(\"rate limit store unavailable\")",
+    "new": "        added = cache.add(cache_key, 1, timeout=60)\n        if not added:\n            raise RuntimeError(\"rate limit store unavailable\")"
+   }
+  },
+  {
+   "id": "L28",
+   "since": "r4",
+   "rule": "The inactive-user check uses the fresh member.User loaded by the member query, not the caller's stale user object loaded before deactivation.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_a_user_deactivated_after_loading_the_object_is_refused",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if not member.User.is_active:\n        return InboundResult(\"not_authorized\")",
+    "new": "    if not user.is_active:\n        return InboundResult(\"not_authorized\")"
    }
   }
  ]

@@ -131,10 +131,12 @@ async def _rate_limit_allows(user_id) -> bool:
     if current is None:
         raise RuntimeError("rate limit store unavailable")
     if current is _RATE_LIMIT_MISSING:
-        if not cache.add(cache_key, 1, timeout=60):
+        added = cache.add(cache_key, 1, timeout=60)
+        if added is None:
             raise RuntimeError("rate limit store unavailable")
-        return True
-    if current >= rate_limit:
+        if added:
+            return True
+    elif current >= rate_limit:
         return False
     new_count = cache.incr(cache_key)
     if new_count is None:

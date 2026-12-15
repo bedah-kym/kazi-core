@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from contextlib import nullcontext
 from unittest.mock import AsyncMock, patch
 
@@ -321,6 +322,57 @@ class InboundDoorTests(_PauseHarness):
             Message.objects.filter(pk=accepted.message.pk).exists()
         )
 
+    def test_two_concurrent_first_messages_are_both_accepted(self):
+        from datetime import datetime, timezone
+
+        from django.core.cache.backends.locmem import LocMemCache
+
+        inbound = _door()
+        barrier = threading.Barrier(2, timeout=5)
+        real_get = LocMemCache.get
+        fixed_now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+        def gated_get(cache_self, key, default=None, version=None):
+            value = real_get(cache_self, key, default, version)
+            barrier.wait()
+            return value
+
+        results = {}
+
+        def worker(index):
+            try:
+                results[index] = async_to_sync(inbound._rate_limit_allows)(
+                    self.user.id,
+                )
+            except Exception as exc:
+                results[index] = exc
+
+        with patch.object(LocMemCache, "get", gated_get), patch(
+            "chatbot.inbound.timezone.now", return_value=fixed_now,
+        ):
+            threads = [
+                threading.Thread(target=worker, args=(index,))
+                for index in range(2)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(results, {0: True, 1: True})
+
+        class _SuppressedAdd:
+            def get(self, key, default=None, version=None):
+                return default
+
+            def add(self, key, value, timeout=None, version=None):
+                return None
+
+        with patch("chatbot.inbound.cache", _SuppressedAdd()):
+            with self.assertRaises(RuntimeError):
+                async_to_sync(inbound._rate_limit_allows)(self.user.id)
+
     def test_submit_inside_a_callers_manual_transaction_is_refused(self):
         inbound = _door()
         with patch.object(
@@ -456,10 +508,24 @@ class InboundDoorTests(_PauseHarness):
     def test_design_contract_places_queue_admission_after_commit(self):
         from pathlib import Path
 
-        doc = (
+        full_doc = (
             Path(__file__).resolve().parents[2]
             / "docs/design/telegram-bridge.md"
-        ).read_text()
+        ).read_text(encoding="utf-8")
+        legacy = (
+            "the whole transaction rolls back, the card stays open, "
+            "and the user is\n"
+        )
+        self.assertIn(legacy, full_doc)
+        self.assertEqual(
+            full_doc.count("the whole transaction rolls back"), 1,
+        )
+        self.assertIn(
+            "Queue admission is after commit. Before TB-11, reconcile P1, "
+            "§4.2 steps 2 and 7",
+            full_doc,
+        )
+        doc = full_doc.replace(legacy, "")
         self.assertIn(
             "queue admission (`enqueue_turn`) and `runner.submit` happen "
             "after commit",
@@ -579,22 +645,23 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
                     app, path, subprotocols=["kazi.v2"],
                 )
 
-            room = await sync_to_async(Chatroom.objects.create)(id=7)
+            room = await sync_to_async(Chatroom.objects.create)()
             await sync_to_async(room.participants.add)(
                 self.member, self.other_member,
             )
-            comm7 = _open(self.user, "/ws/chat/7/")
-            comm007 = _open(self.other, "/ws/chat/007/")
-            for comm in (comm7, comm007):
+            padded = f"0{room.id}"
+            comm_canonical = _open(self.user, f"/ws/chat/{room.id}/")
+            comm_padded = _open(self.other, f"/ws/chat/{padded}/")
+            for comm in (comm_canonical, comm_padded):
                 connected, _ = await comm.connect()
                 self.assertTrue(connected)
                 self.communicators.append(comm)
                 await self._wait_for_ready(comm, want_ready=True)
-            await comm7.send_json_to({
+            await comm_canonical.send_json_to({
                 "command": "new_message",
                 "from": self.user.username,
                 "message": "hi from seven",
-                "chatid": "7",
+                "chatid": str(room.id),
             })
 
             def done(seen):
@@ -602,12 +669,16 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
                     f.get("type") == "message.created" for f in seen
                 )
 
-            frames7 = await self._drain(comm7, done=done, timeout=3.0)
-            frames007 = await self._drain(comm007, done=done, timeout=3.0)
-            return frames7, frames007
+            frames_canonical = await self._drain(
+                comm_canonical, done=done, timeout=3.0,
+            )
+            frames_padded = await self._drain(
+                comm_padded, done=done, timeout=3.0,
+            )
+            return frames_canonical, frames_padded
 
-        frames7, frames007 = self._run(scenario())
-        for frames in (frames7, frames007):
+        frames_canonical, frames_padded = self._run(scenario())
+        for frames in (frames_canonical, frames_padded):
             created = [
                 f["message"]["content"]
                 for f in frames if f.get("type") == "message.created"

@@ -1076,8 +1076,9 @@ Phone        Telegram          Bridge (poller task in web process)              
   |         |                   |                                  mute, length, encrypt+save,
   |         |                   |                                  moderation, directives,
   |         |                   |                                  [one transaction: Message +
-  |         |                   |                                   queued Turn + within_txn]
-  |         |                   |                                  then runner.submit after commit
+  |         |                   |                                   room link + within_txn]
+  |         |                   |                                  queue admission after commit,
+  |         |                   |                                  then runner.submit
   |         |                   |   (a step 3-6 rejection records TelegramInbound(rejected:…) on its own)
   |         |                   | 8 save offset = update_id + 1                          |
 ```
@@ -1086,10 +1087,10 @@ Phone        Telegram          Bridge (poller task in web process)              
 (L2, L3). So a crash replays the update, and step 1 decides what the replay does:
 - **Crash before the commit:** there is no row and no message. The replay processes the
   update normally.
-- **Crash after it:** the message and its queued Turn exist, so the replay is skipped.
-  The queued Turn is drained or, if this process died, reaped with #303's saved
-  "waiting messages weren't answered" notice. That notice is a room message, so the
-  mirror delivers it.
+- **Crash after it:** the message, its room link and any `within_txn` acceptance hook
+  exist, so the replay is skipped. A Turn admitted after commit is drained or, if this
+  process died, reaped with #303's saved "waiting messages weren't answered" notice.
+  That notice is a room message, so the mirror delivers it.
 
 This is at-least-once delivery made harmless by an idempotent row (P1).
 
@@ -1239,10 +1240,11 @@ frame is needed.
            (coordinator.py:170), and a card can arrive within a second
          7 in ONE transaction (submit_user_message's within_txn):
              conditional UPDATE card open → decided (one winner on a double tap)
-             + the decision Message + its queued Turn; runner.submit after commit.
+             + the decision Message + its room link + the hook; queue admission and
+             runner.submit happen after commit.
              If the queue is full and no Turn is created (chatbot/turn_runner.py:955),
-             the whole transaction rolls back, the card stays open, and the user is
-             told "Kazi is busy; tap again in a moment"
+             the Message and card update are already committed, InboundResult reports
+             queue_full=True, and the user is told "Kazi is busy; tap again in a moment"
            submit_user_message(room, user, "yes" | "no", via=telegram,
              decision_for=(pk, turn_id, short_id),  # TB-16; saved in the message payload;
                                                     # the coordinator refuses a mismatch
@@ -1556,7 +1558,7 @@ There is no TB-17.
 
 | Ticket | What | Tests (each shown failing first) | Size |
 |---|---|---|---|
-| **TB-1** (core, #216) | `chatbot/inbound.py::submit_user_message(room, user, text, *, via, within_txn=None)`, extracted from `ChatConsumer.new_message`; the consumer becomes transport only, as #216 asks. `within_txn` runs inside the same transaction as the `Message` and queued-`Turn` writes, and `runner.submit` happens after commit. `via` is saved in the message's encrypted payload | (0) a message saved with `via` still decrypts and replays in history unchanged; (1) existing `test_turn_runner` WebSocket tests unchanged; (2) a message submitted through the seam, with no socket, runs a turn whose reply is saved; (3) a "yes" through the seam resumes a real paused turn (`_PauseHarness`, `CONSENT_SKEW_SECONDS=0`) and writes a `basis="human"` receipt; (4) a non-member is refused and **no** `Message` row is created (fixes the orphan row at `consumers.py:935` vs `:958`) | M |
+| **TB-1** (core, #216) | `chatbot/inbound.py::submit_user_message(room, user, text, *, via, within_txn=None)`, extracted from `ChatConsumer.new_message`; the consumer becomes transport only, as #216 asks. `within_txn` runs inside the same transaction as the `Message` and its room link, so the hook commits with the `Message`; queue admission (`enqueue_turn`) and `runner.submit` happen after commit, and `InboundResult` reports whether a turn was queued and whether the queue was full so a socket-free caller can answer the user. `via` is saved in the message's encrypted payload | (0) a message saved with `via` still decrypts and replays in history unchanged; (1) existing `test_turn_runner` WebSocket tests unchanged; (2) a message submitted through the seam, with no socket, runs a turn whose reply is saved; (3) a "yes" through the seam resumes a real paused turn (`_PauseHarness`, `CONSENT_SKEW_SECONDS=0`) and writes a `basis="human"` receipt; (4) a non-member is refused and **no** `Message` row is created (fixes the orphan row at `consumers.py:935` vs `:958`) | M |
 | **TB-2** (core, #216) | Broadcast human messages to the room group, so an open web tab shows a Telegram-typed message without a reload (G2). Today's frame shape now; renamed with T-A2 | Two clients; B receives A's message with `via`; the sender does not get it twice | S |
 | **TB-16** (core, plan) | A decision submitted for a specific approval (`submit_user_message(..., decision_for=(pk, turn_id, short_id))`) is saved in the decision message's encrypted payload, read back by the coordinator from that message, and refused if the pending row's id, turn or short id differs. Minor bump to `approval.md` | The §4.2 race, forced with an event at the seam: a stale decision is refused and the new pause stays pending; a typed "yes" with no `decision_for` behaves as today; the binding survives the runner rebuilding the turn from the database | M |
 | **TB-4c** | Read helper `orchestration/approval_view.pending_agent_approval` (G3) | The reused-row case returns the *new* turn_id and short_id; another user's row is invisible; a database error raises (callers deny) | S |

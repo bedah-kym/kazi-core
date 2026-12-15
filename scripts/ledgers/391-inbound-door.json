@@ -34,8 +34,8 @@
    "test": "chatbot.test_inbound_door.InboundDoorTests.test_socket_free_submit_runs_a_turn_and_saves_the_reply",
    "mutation": {
     "file": "chatbot/inbound.py",
-    "old": "            await get_turn_runner().submit(room_obj.id, user.id)",
-    "new": "            pass"
+    "old": "                await get_turn_runner().submit(room_obj.id, user.id)",
+    "new": "                pass"
    }
   },
   {
@@ -122,8 +122,8 @@
    "test": "chatbot.test_inbound_door.InboundDoorTests.test_rate_limit_cache_failure_refuses_and_writes_no_row",
    "mutation": {
     "file": "chatbot/inbound.py",
-    "old": "    if cache.set(cache_key, current + 1, 60) is False:\n        raise RuntimeError(\"rate limit store unavailable\")",
-    "new": "    if False:\n        raise RuntimeError(\"rate limit store unavailable\")"
+    "old": "    if current is _RATE_LIMIT_MISSING:\n        if not cache.add(cache_key, 1, timeout=60):\n            raise RuntimeError(\"rate limit store unavailable\")\n        return True",
+    "new": "    if current is _RATE_LIMIT_MISSING:\n        if False:\n            raise RuntimeError(\"rate limit store unavailable\")\n        return True"
    }
   },
   {
@@ -166,8 +166,8 @@
    "test": "chatbot.test_inbound_door.InboundDoorTests.test_an_inactive_user_is_refused_without_a_row_or_turn",
    "mutation": {
     "file": "chatbot/inbound.py",
-    "old": "    if not getattr(user, \"is_active\", False):\n        return None, InboundResult(\"not_authorized\")",
-    "new": "    if False:\n        return None, InboundResult(\"not_authorized\")"
+    "old": "    if not member.User.is_active:\n        return InboundResult(\"not_authorized\")",
+    "new": "    if False:\n        return InboundResult(\"not_authorized\")"
    }
   },
   {
@@ -177,8 +177,8 @@
    "test": "chatbot.test_inbound_door.InboundDoorTests.test_rate_limit_cache_get_none_refuses_and_writes_no_row",
    "mutation": {
     "file": "chatbot/inbound.py",
-    "old": "    current = cache.get(cache_key, 0)\n    if current is None:\n        raise RuntimeError(\"rate limit store unavailable\")",
-    "new": "    current = cache.get(cache_key, 0) or 0"
+    "old": "    current = cache.get(cache_key, _RATE_LIMIT_MISSING)\n    if current is None:\n        raise RuntimeError(\"rate limit store unavailable\")",
+    "new": "    current = cache.get(cache_key, _RATE_LIMIT_MISSING)\n    if current is None:\n        return True"
    }
   },
   {
@@ -190,6 +190,116 @@
     "file": "chatbot/consumers.py",
     "old": "            logger.error(\"Error in new_message: %s\", type(e).__name__)",
     "new": "            logger.error(\"Error in new_message: %s\", str(e))"
+   }
+  },
+  {
+   "id": "L17",
+   "since": "r3",
+   "rule": "A rate-limit backend whose read or write is suppressed (returns the default or None) fails closed with server_error and writes no Message row, while a real miss on LocMem accepts.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_rate_limit_suppressed_backend_fails_closed_and_locmem_accepts",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    new_count = cache.incr(cache_key)\n    if new_count is None:\n        raise RuntimeError(\"rate limit store unavailable\")\n    return new_count <= rate_limit",
+    "new": "    new_count = cache.incr(cache_key)\n    if new_count is None:\n        return True\n    return new_count <= rate_limit"
+   }
+  },
+  {
+   "id": "L18",
+   "since": "r3",
+   "rule": "A submit inside a caller-managed manual transaction (autocommit off outside atomic) is refused by the door before writing any row or turn.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_submit_inside_a_callers_manual_transaction_is_refused",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    return connection.in_atomic_block or not connection.get_autocommit()",
+    "new": "    return connection.in_atomic_block"
+   }
+  },
+  {
+   "id": "L19",
+   "since": "r3",
+   "rule": "A within_txn hook that marks the transaction rollback-only without raising rolls back the Message and emits no message.created.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_within_txn_marking_rollback_does_not_report_success_or_emit",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "            if transaction.get_rollback():\n                raise RuntimeError(\n                    \"within_txn marked the transaction for rollback\"\n                )",
+    "new": "            if False:\n                raise RuntimeError(\n                    \"within_txn marked the transaction for rollback\"\n                )"
+   }
+  },
+  {
+   "id": "L20",
+   "since": "r3",
+   "rule": "A socket connected on a zero-padded room path and one on the canonical path both receive the room's message.created events.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_sockets_on_7_and_007_receive_room_7_events",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "        self._room_row = current_chat\n        self._canonical_room_id = current_chat.id\n        self.room_group_name = f\"chat_{self._canonical_room_id}\"",
+    "new": "        self._room_row = current_chat\n        self._canonical_room_id = self.room_name\n        self.room_group_name = f\"chat_{self.room_name}\""
+   }
+  },
+  {
+   "id": "L21",
+   "since": "r3",
+   "rule": "A post-commit follow-up failure (moderation, echo or routing) still reports the saved Message with committed=True, while pre-write refusals stay retryable.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_a_follow_up_failure_reports_the_saved_message",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    return InboundResult(\"server_error\", message=message, committed=True)",
+    "new": "    return InboundResult(\"server_error\", message=message)"
+   }
+  },
+  {
+   "id": "L22",
+   "since": "r3",
+   "rule": "A socket-free submit when the turn queue is full saves the message and reports queue_full without queueing a turn.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_queue_full_on_socket_free_submit_reports_it_and_saves_message",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "            if queued is None:\n                await _persist_notice(room_obj, QUEUE_FULL_NOTICE.format(cap=cap))",
+    "new": "            if False:\n                await _persist_notice(room_obj, QUEUE_FULL_NOTICE.format(cap=cap))"
+   }
+  },
+  {
+   "id": "L23",
+   "since": "r3",
+   "rule": "A v2 sender of a file or voice message gets its own echo exactly once as message.created via the _echo_new_message guard, with no separate new_message (the file/voice sites of M06's rule).",
+   "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_gets_its_echo_exactly_once",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            # Direct, never through the layer: a full channel drops a group\n            # message silently, so a group send that returns is no receipt.\n            await self._send_v2_frames([frame])\n        await send_group(",
+    "new": "        if False:\n            # Direct, never through the layer: a full channel drops a group\n            # message silently, so a group send that returns is no receipt.\n            await self._send_v2_frames([frame])\n        await send_group("
+   }
+  },
+  {
+   "id": "L24",
+   "since": "r3",
+   "rule": "If runner.submit raises after enqueue_turn committed a Turn, the result still reports the saved Message with committed=True and turn_queued=True and carries the Turn.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_runner_submit_failure_keeps_turn_queued_on_result",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "                return InboundResult(\n                    \"server_error\", message=message, message_json=message_json,\n                    position=position, active=active, turn=turn,\n                    committed=True, turn_queued=True,\n                )",
+    "new": "                return InboundResult(\n                    \"server_error\", message=message, message_json=message_json,\n                    position=position, active=active, turn=turn,\n                    committed=True, turn_queued=False,\n                )"
+   }
+  },
+  {
+   "id": "L25",
+   "since": "r3",
+   "rule": "Moderation buffering keys by the canonical room id even when the caller passes a zero-padded room path id.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_moderation_buffer_uses_canonical_room_id_for_padded_room",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "        await _buffer_message_for_moderation(room_obj, room_obj.id, message.id)",
+    "new": "        await _buffer_message_for_moderation(room_obj, room_id, message.id)"
+   }
+  },
+  {
+   "id": "L26",
+   "since": "r3",
+   "rule": "The design doc states queue admission and runner.submit happen after commit with the Message and its room link, and queue-full reports queue_full without rolling back the committed Message.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_design_contract_places_queue_admission_after_commit",
+   "mutation": {
+    "file": "../docs/design/telegram-bridge.md",
+    "old": "queue admission (`enqueue_turn`) and `runner.submit` happen after commit",
+    "new": "queue admission (`enqueue_turn`) and `runner.submit` run inside the Message transaction"
    }
   }
  ]

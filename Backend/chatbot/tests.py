@@ -214,7 +214,6 @@ class ChatConsumerRoutingTests(TransactionTestCase):
         handle = AsyncMock(return_value=OrchestrationResult(full_response="", persist=False))
         mock_coord.return_value.handle_message = handle
         consumer = self._make_consumer(alice, member, chatroom)
-        consumer.get_chatroom_participants = AsyncMock(return_value=[member, jon_member])
 
         _run_consumer(consumer, {
             "from": "alice",

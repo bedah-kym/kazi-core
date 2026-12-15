@@ -209,6 +209,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         # The row the handshake already loaded; turn.resume decrypts with its
         # key, so a replay pays no extra room read.
         self._room_row = current_chat
+        self._canonical_room_id = current_chat.id
+        self.room_group_name = f"chat_{self._canonical_room_id}"
 
         # 4. Secure session init
         initialized = await self.initialize_secure_session(self.room_name)
@@ -465,7 +467,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     async def _membership_allows(self, room_id=None, user_id=None) -> bool:
         """Whether this socket's user still belongs to the room; an error denies."""
-        room_id = getattr(self, "room_name", None) if room_id is None else room_id
+        if room_id is None:
+            room_id = getattr(
+                self, "_canonical_room_id", getattr(self, "room_name", None),
+            )
         user_id = self.scope["user"].id if user_id is None else user_id
         from orchestration.security_policy import user_has_room_access
 
@@ -825,7 +830,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
             # never echoed back.
             await self._send_v2_error("cancel_denied")
             return
-        room_id = getattr(self, "room_name", None)
+        room_id = getattr(
+            self, "_canonical_room_id", getattr(self, "room_name", None),
+        )
         user_id = self.scope["user"].id
 
         def _lookup():
@@ -1755,7 +1762,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 "skip_channel": getattr(self, "channel_name", None),
             },
             kind="message.created",
-            room_id=self.room_name,
+            room_id=getattr(self, "_canonical_room_id", self.room_name),
             user_id=self.scope["user"].id,
         )
 

@@ -6,15 +6,18 @@ from contextlib import nullcontext
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync, sync_to_async
+from channels.routing import URLRouter
+from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import transaction
 from django.test import override_settings
 
+import chatbot.routing
 from chatbot.history import decrypt_stored, get_history_rows, message_to_dict
 from chatbot.kazi_messages import encrypt_for_room
 from chatbot.models import Chatroom, Member, Message
-from chatbot.stream_v2_testkit import StreamV2TestCase
+from chatbot.stream_v2_testkit import StreamV2TestCase, _ForceUser
 from chatbot.test_turn_runner import _FakeLLM, _response, _text, _tool
 from chatbot.turn_runner import TurnRunner
 from orchestration import agent_loop, turn_leases
@@ -102,6 +105,7 @@ class InboundDoorTests(_PauseHarness):
         result = async_to_sync(scenario)()
 
         self.assertEqual(result.code, "success")
+        self.assertTrue(result.turn_queued)
         self.assertIsNotNone(result.message)
         self.assertEqual(result.position, 1)
         self.assertIs(result.active, False)
@@ -200,7 +204,7 @@ class InboundDoorTests(_PauseHarness):
 
     def test_rate_limit_cache_failure_refuses_and_writes_no_row(self):
         inbound = _door()
-        with patch("chatbot.inbound.cache.set", return_value=False):
+        with patch("chatbot.inbound.cache.add", return_value=None):
             result = async_to_sync(inbound.submit_user_message)(
                 self.room, self.user, "hi", via="telegram",
             )
@@ -247,6 +251,224 @@ class InboundDoorTests(_PauseHarness):
         self.assertIsNone(result.message)
         self.assertEqual(Message.objects.filter(member=inactive_member).count(), 0)
         self.assertEqual(Turn.objects.count(), 0)
+
+    def test_a_user_deactivated_after_loading_the_object_is_refused(self):
+        inbound = _door()
+        User = get_user_model()
+        stale = self.user
+        self.assertTrue(stale.is_active)
+        User.objects.filter(pk=stale.pk).update(is_active=False)
+        self.addCleanup(
+            User.objects.filter(pk=stale.pk).update, is_active=True,
+        )
+        result = async_to_sync(inbound.submit_user_message)(
+            self.room, stale, "@kazi hi", via="telegram",
+        )
+        self.assertEqual(result.code, "not_authorized")
+        self.assertIsNone(result.message)
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+        self.assertEqual(Turn.objects.count(), 0)
+
+    def test_rate_limit_suppressed_backend_fails_closed_and_locmem_accepts(self):
+        inbound = _door()
+
+        class _SuppressedCache:
+            def __init__(self, *, current=None, has_current=False,
+                         add_result=None, incr_result=None):
+                self.current = current
+                self.has_current = has_current
+                self.add_result = add_result
+                self.incr_result = incr_result
+
+            def get(self, key, default=None, version=None):
+                return self.current if self.has_current else default
+
+            def add(self, key, value, timeout=None, version=None):
+                return self.add_result
+
+            def set(self, key, value, timeout=None, version=None):
+                return None
+
+            def incr(self, key, delta=1, version=None):
+                return self.incr_result
+
+        cases = (
+            ("read suppressed with key present", _SuppressedCache(add_result=False)),
+            ("add suppressed", _SuppressedCache(add_result=None)),
+            ("increment suppressed", _SuppressedCache(
+                current=1, has_current=True, incr_result=None,
+            )),
+        )
+        for name, fake in cases:
+            with self.subTest(case=name):
+                with patch("chatbot.inbound.cache", fake):
+                    result = async_to_sync(inbound.submit_user_message)(
+                        self.room, self.user, f"hi {name}", via="telegram",
+                    )
+                self.assertEqual(result.code, "server_error")
+                self.assertIsNone(result.message)
+                self.assertFalse(result.committed)
+                self.assertEqual(
+                    Message.objects.filter(member=self.member).count(), 0,
+                )
+
+        accepted = async_to_sync(inbound.submit_user_message)(
+            self.room, self.user, "hi locmem", via="telegram",
+        )
+        self.assertEqual(accepted.code, "success")
+        self.assertTrue(accepted.committed)
+        self.assertTrue(
+            Message.objects.filter(pk=accepted.message.pk).exists()
+        )
+
+    def test_submit_inside_a_callers_manual_transaction_is_refused(self):
+        inbound = _door()
+        with patch.object(
+            Message.objects, "create", wraps=Message.objects.create,
+        ) as create, patch("chatbot.inbound.enqueue_turn") as enqueue:
+            transaction.set_autocommit(False)
+            try:
+                with self.assertRaises(RuntimeError) as raised:
+                    async_to_sync(inbound.submit_user_message)(
+                        self.room, self.user, "hi", via="telegram",
+                    )
+            finally:
+                transaction.set_autocommit(True)
+        self.assertIn("open transaction", str(raised.exception))
+        create.assert_not_called()
+        enqueue.assert_not_called()
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+        self.assertEqual(Turn.objects.count(), 0)
+
+    def test_within_txn_marking_rollback_does_not_report_success_or_emit(self):
+        inbound = _door()
+
+        def mark_rollback():
+            transaction.set_rollback(True)
+
+        with patch("chatbot.inbound.send_group", new=AsyncMock()) as send_group:
+            with self.assertRaises(RuntimeError) as raised:
+                async_to_sync(inbound.submit_user_message)(
+                    self.room, self.user, "@kazi hello", via="telegram",
+                    within_txn=mark_rollback,
+                )
+        self.assertIn("rollback", str(raised.exception))
+        send_group.assert_not_called()
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+        self.assertEqual(self.room.chats.count(), 0)
+        self.assertEqual(Turn.objects.count(), 0)
+
+    def test_a_follow_up_failure_reports_the_saved_message(self):
+        inbound = _door()
+        cases = (
+            (
+                "moderation",
+                "hi moderation",
+                patch(
+                    "chatbot.inbound._buffer_message_for_moderation",
+                    new=AsyncMock(side_effect=RuntimeError("mod down")),
+                ),
+            ),
+            (
+                "echo",
+                "hi echo",
+                patch(
+                    "chatbot.inbound.send_group",
+                    new=AsyncMock(side_effect=RuntimeError("echo down")),
+                ),
+            ),
+            (
+                "routing",
+                "@kazi route",
+                patch(
+                    "chatbot.inbound.run_immediate_directives",
+                    new=AsyncMock(side_effect=RuntimeError("route down")),
+                ),
+            ),
+        )
+        for name, text, patcher in cases:
+            with self.subTest(stage=name):
+                with patcher:
+                    result = async_to_sync(inbound.submit_user_message)(
+                        self.room, self.user, text, via="telegram",
+                    )
+                self.assertEqual(result.code, "server_error")
+                self.assertTrue(result.committed)
+                self.assertIsNotNone(result.message)
+                self.assertTrue(
+                    Message.objects.filter(pk=result.message.pk).exists()
+                )
+
+    def test_queue_full_on_socket_free_submit_reports_it_and_saves_message(self):
+        inbound = _door()
+        with patch("chatbot.inbound.queue_cap", return_value=0), patch(
+            "chatbot.inbound.get_turn_runner",
+        ) as runner:
+            result = async_to_sync(inbound.submit_user_message)(
+                self.room, self.user, "@kazi hi", via="telegram",
+            )
+        self.assertEqual(result.code, "success")
+        self.assertTrue(result.committed)
+        self.assertTrue(result.queue_full)
+        self.assertFalse(result.turn_queued)
+        self.assertIsNotNone(result.message)
+        self.assertTrue(Message.objects.filter(pk=result.message.pk).exists())
+        self.assertEqual(Turn.objects.count(), 0)
+        runner.assert_not_called()
+
+    def test_runner_submit_failure_keeps_turn_queued_on_result(self):
+        inbound = _door()
+        failing_runner = AsyncMock()
+        failing_runner.submit.side_effect = RuntimeError("submit down")
+        with patch(
+            "chatbot.inbound.get_turn_runner", return_value=failing_runner,
+        ):
+            result = async_to_sync(inbound.submit_user_message)(
+                self.room, self.user, "@kazi hello", via="telegram",
+            )
+        self.assertEqual(result.code, "server_error")
+        self.assertTrue(result.committed)
+        self.assertTrue(result.turn_queued)
+        self.assertIsNotNone(result.turn)
+        self.assertTrue(
+            Turn.objects.filter(pk=result.turn.pk, state="queued").exists()
+        )
+        self.assertTrue(
+            Message.objects.filter(pk=result.message.pk).exists()
+        )
+
+    def test_moderation_buffer_uses_canonical_room_id_for_padded_room(self):
+        inbound = _door()
+        padded_room = f"0{self.room.id}"
+        with patch(
+            "chatbot.inbound._buffer_message_for_moderation",
+            new=AsyncMock(return_value=False),
+        ) as buffer:
+            result = async_to_sync(inbound.submit_user_message)(
+                padded_room, self.user, "hi", via="telegram",
+            )
+        self.assertEqual(result.code, "success")
+        self.assertEqual(buffer.await_count, 1)
+        self.assertEqual(buffer.await_args.args[0].id, self.room.id)
+        self.assertEqual(buffer.await_args.args[1], self.room.id)
+        self.assertIsInstance(buffer.await_args.args[1], int)
+
+    def test_design_contract_places_queue_admission_after_commit(self):
+        from pathlib import Path
+
+        doc = (
+            Path(__file__).resolve().parents[2]
+            / "docs/design/telegram-bridge.md"
+        ).read_text()
+        self.assertIn(
+            "queue admission (`enqueue_turn`) and `runner.submit` happen "
+            "after commit",
+            doc,
+        )
+        self.assertIn("queue admission after commit,", doc)
+        self.assertIn("queue_full=True", doc)
+        self.assertNotIn("queued Turn + within_txn", doc)
+        self.assertNotIn("the whole transaction rolls back", doc)
 
     def test_a_message_saved_with_via_replays_like_one_saved_without_it(self):
         inbound = _door()
@@ -346,3 +568,48 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         self.assertEqual(errors[0].get("code"), "server_error")
         self.assertNotIn(secret, json.dumps(frames))
         self.assertNotIn(secret, "\n".join(log_output))
+
+    def test_sockets_on_7_and_007_receive_room_7_events(self):
+        async def scenario():
+            def _open(user, path):
+                app = _ForceUser(
+                    URLRouter(chatbot.routing.websocket_urlpatterns), user,
+                )
+                return WebsocketCommunicator(
+                    app, path, subprotocols=["kazi.v2"],
+                )
+
+            room = await sync_to_async(Chatroom.objects.create)(id=7)
+            await sync_to_async(room.participants.add)(
+                self.member, self.other_member,
+            )
+            comm7 = _open(self.user, "/ws/chat/7/")
+            comm007 = _open(self.other, "/ws/chat/007/")
+            for comm in (comm7, comm007):
+                connected, _ = await comm.connect()
+                self.assertTrue(connected)
+                self.communicators.append(comm)
+                await self._wait_for_ready(comm, want_ready=True)
+            await comm7.send_json_to({
+                "command": "new_message",
+                "from": self.user.username,
+                "message": "hi from seven",
+                "chatid": "7",
+            })
+
+            def done(seen):
+                return any(
+                    f.get("type") == "message.created" for f in seen
+                )
+
+            frames7 = await self._drain(comm7, done=done, timeout=3.0)
+            frames007 = await self._drain(comm007, done=done, timeout=3.0)
+            return frames7, frames007
+
+        frames7, frames007 = self._run(scenario())
+        for frames in (frames7, frames007):
+            created = [
+                f["message"]["content"]
+                for f in frames if f.get("type") == "message.created"
+            ]
+            self.assertEqual(created, ["hi from seven"])

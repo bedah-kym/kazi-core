@@ -69,6 +69,9 @@ class InboundResult:
     position: Optional[int] = None
     active: Optional[bool] = None
     turn: Any = None
+    committed: bool = False
+    turn_queued: bool = False
+    queue_full: bool = False
 
 
 @dataclass
@@ -117,18 +120,26 @@ def _user_is_muted(user, room_id) -> bool:
         return False
 
 
+_RATE_LIMIT_MISSING = object()
+
+
 async def _rate_limit_allows(user_id) -> bool:
     rate_limit = 30
     current_minute = timezone.now().strftime("%Y-%m-%d-%H-%M")
     cache_key = f"rate_limit:{user_id}:{current_minute}"
-    current = cache.get(cache_key, 0)
+    current = cache.get(cache_key, _RATE_LIMIT_MISSING)
     if current is None:
         raise RuntimeError("rate limit store unavailable")
+    if current is _RATE_LIMIT_MISSING:
+        if not cache.add(cache_key, 1, timeout=60):
+            raise RuntimeError("rate limit store unavailable")
+        return True
     if current >= rate_limit:
         return False
-    if cache.set(cache_key, current + 1, 60) is False:
+    new_count = cache.incr(cache_key)
+    if new_count is None:
         raise RuntimeError("rate limit store unavailable")
-    return True
+    return new_count <= rate_limit
 
 
 def _room_members(room) -> list:
@@ -329,13 +340,15 @@ async def _resolve_user(user):
             return None, InboundResult("server_error")
         if not user:
             return None, InboundResult("user_not_found")
-    if not getattr(user, "is_active", False):
-        return None, InboundResult("not_authorized")
     return user, None
 
 
 def _in_open_transaction() -> bool:
-    return connection.in_atomic_block
+    return connection.in_atomic_block or not connection.get_autocommit()
+
+
+def _follow_up_failure(message):
+    return InboundResult("server_error", message=message, committed=True)
 
 
 async def submit_user_message(
@@ -377,6 +390,8 @@ async def submit_user_message(
         return InboundResult("server_error")
     if member is None:
         return InboundResult("not_member")
+    if not member.User.is_active:
+        return InboundResult("not_authorized")
 
     message_content = (text or "").strip()
     if not message_content or len(message_content) > 5000:
@@ -430,15 +445,19 @@ async def submit_user_message(
             room_obj.chats.add(message)
             if within_txn is not None:
                 within_txn()
+            if transaction.get_rollback():
+                raise RuntimeError(
+                    "within_txn marked the transaction for rollback"
+                )
             return message
 
     message = await sync_to_async(_write)()
 
     try:
-        await _buffer_message_for_moderation(room_obj, room_id, message.id)
+        await _buffer_message_for_moderation(room_obj, room_obj.id, message.id)
     except Exception as exc:
         logger.error("Moderation buffering failed: %s", type(exc).__name__)
-        return InboundResult("server_error", message=message)
+        return _follow_up_failure(message)
 
     transport = _TRANSPORT.get()
     layer = _channel_layer(transport)
@@ -460,7 +479,7 @@ async def submit_user_message(
         )
     except Exception as exc:
         logger.error("Message echo failed: %s", type(exc).__name__)
-        return InboundResult("server_error", message=message)
+        return _follow_up_failure(message)
 
     try:
         from notifications.services import NotificationService
@@ -490,8 +509,11 @@ async def submit_user_message(
             )
         except Exception as exc:
             logger.error("Admin escalation failed: %s", type(exc).__name__)
-            return InboundResult("server_error", message=message)
-        return InboundResult("success", message=message, message_json=message_json)
+            return _follow_up_failure(message)
+        return InboundResult(
+            "success", message=message, message_json=message_json,
+            committed=True,
+        )
 
     try:
         should_route_ai = False
@@ -513,7 +535,10 @@ async def submit_user_message(
             )
             if immediate is not None:
                 await _persist_notice(room_obj, immediate)
-                return InboundResult("success", message=message, message_json=message_json)
+                return InboundResult(
+                    "success", message=message, message_json=message_json,
+                    committed=True,
+                )
 
             cap = queue_cap()
             try:
@@ -526,23 +551,41 @@ async def submit_user_message(
             except Exception as exc:
                 logger.warning("Turn could not be recorded: %s", type(exc).__name__)
                 await _persist_notice(room_obj, RECORD_FAILED_NOTICE)
-                return InboundResult("success", message=message, message_json=message_json)
+                return InboundResult(
+                    "success", message=message, message_json=message_json,
+                    committed=True,
+                )
             if queued is None:
                 await _persist_notice(room_obj, QUEUE_FULL_NOTICE.format(cap=cap))
-                return InboundResult("success", message=message, message_json=message_json)
+                return InboundResult(
+                    "success", message=message, message_json=message_json,
+                    committed=True, queue_full=True,
+                )
             turn, position, active = queued
             if active or position > 1:
                 await _send_queued_frame(
                     layer, f"chat_{room_obj.id}", turn, message.id,
                     position, active, user.username,
                 )
-            await get_turn_runner().submit(room_obj.id, user.id)
+            try:
+                await get_turn_runner().submit(room_obj.id, user.id)
+            except Exception as exc:
+                logger.error("Turn submit failed: %s", type(exc).__name__)
+                return InboundResult(
+                    "server_error", message=message, message_json=message_json,
+                    position=position, active=active, turn=turn,
+                    committed=True, turn_queued=True,
+                )
             return InboundResult(
                 "success", message=message, message_json=message_json,
                 position=position, active=active, turn=turn,
+                committed=True, turn_queued=True,
             )
     except Exception as exc:
         logger.error("Inbound routing failed: %s", type(exc).__name__)
-        return InboundResult("server_error", message=message)
+        return _follow_up_failure(message)
 
-    return InboundResult("success", message=message, message_json=message_json)
+    return InboundResult(
+        "success", message=message, message_json=message_json,
+        committed=True,
+    )

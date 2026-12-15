@@ -139,9 +139,12 @@ async def _rate_limit_allows(user_id) -> bool:
     current_minute = timezone.now().strftime("%Y-%m-%d-%H-%M")
     cache_key = f"rate_limit:{user_id}:{current_minute}"
     current = cache.get(cache_key, 0)
+    if current is None:
+        raise RuntimeError("rate limit store unavailable")
     if current >= rate_limit:
         return False
-    cache.set(cache_key, current + 1, 60)
+    if cache.set(cache_key, current + 1, 60) is False:
+        raise RuntimeError("rate limit store unavailable")
     return True
 
 
@@ -410,14 +413,10 @@ async def submit_user_message(
     if room_obj is None:
         return InboundResult("room_not_found")
 
-    membership_failed = False
     try:
         room_members = await sync_to_async(_room_members)(room_obj)
     except Exception as exc:
         logger.warning("Room membership lookup failed: %s", type(exc).__name__)
-        membership_failed = True
-        room_members = [member]
-    if membership_failed:
         return InboundResult("not_authorized")
     if member not in room_members:
         return InboundResult("not_authorized")

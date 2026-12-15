@@ -43,6 +43,13 @@ class InboundDoorTests(_PauseHarness):
         self.addCleanup(turn_leases._LAST_RENEWAL.clear)
         agent_loop._circuit_state.clear()
         self.addCleanup(agent_loop._circuit_state.clear)
+        try:
+            from chatbot.inbound import _ROTATION_STATE
+        except ImportError:
+            pass
+        else:
+            _ROTATION_STATE.clear()
+            self.addCleanup(_ROTATION_STATE.clear)
 
         import chatbot.turn_runner as runner_mod
 
@@ -159,6 +166,7 @@ class InboundDoorTests(_PauseHarness):
         boom = RuntimeError("duplicate update")
 
         def fail():
+            Turn.objects.create(room=self.room, user=self.user, state="queued")
             raise boom
 
         with self.assertRaises(RuntimeError) as raised:
@@ -171,9 +179,38 @@ class InboundDoorTests(_PauseHarness):
             )
 
         self.assertIs(raised.exception, boom)
+        self.assertEqual(Turn.objects.count(), 0)
         self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
         self.assertEqual(self.room.chats.count(), 0)
-        self.assertEqual(Turn.objects.count(), 0)
+
+    def test_missing_room_refusal_leaves_no_message_row(self):
+        inbound = _door()
+        result = async_to_sync(inbound.submit_user_message)(
+            self.room.id + 999999, self.user, "hi", via="telegram",
+        )
+        self.assertEqual(result.code, "room_not_found")
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+
+    def test_mute_lookup_error_refuses_and_writes_no_row(self):
+        inbound = _door()
+        with patch(
+            "chatbot.inbound._user_is_muted",
+            side_effect=RuntimeError("mute store down"),
+        ):
+            result = async_to_sync(inbound.submit_user_message)(
+                self.room, self.user, "hi", via="telegram",
+            )
+        self.assertEqual(result.code, "server_error")
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+
+    def test_rate_limit_cache_failure_refuses_and_writes_no_row(self):
+        inbound = _door()
+        with patch("chatbot.inbound.cache.set", return_value=False):
+            result = async_to_sync(inbound.submit_user_message)(
+                self.room, self.user, "hi", via="telegram",
+            )
+        self.assertEqual(result.code, "server_error")
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
 
     def test_a_message_saved_with_via_replays_like_one_saved_without_it(self):
         inbound = _door()

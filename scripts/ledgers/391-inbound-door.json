@@ -10,7 +10,9 @@
   "chatbot.test_stream_endings",
   "chatbot.tests",
   "chatbot.test_admin_escalation",
-  "chatbot.test_turn_queries"
+  "chatbot.test_turn_queries",
+  "chatbot.test_turn_db_hops",
+  "orchestration.test_directive_cost"
  ],
  "entries": [
   {
@@ -75,8 +77,8 @@
    "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_membership_lookup_error_refuses_and_writes_no_row",
    "mutation": {
     "file": "chatbot/inbound.py",
-    "old": "        membership_failed = True",
-    "new": "        membership_failed = False"
+    "old": "    except Exception as exc:\n        logger.warning(\"Room membership lookup failed: %s\", type(exc).__name__)\n        return InboundResult(\"not_authorized\")",
+    "new": "    except Exception as exc:\n        logger.warning(\"Room membership lookup failed: %s\", type(exc).__name__)\n        room_members = [member]"
    }
   },
   {
@@ -88,6 +90,39 @@
     "file": "chatbot/inbound.py",
     "old": "    if member is None:",
     "new": "    if False:"
+   }
+  },
+  {
+   "id": "L08",
+   "since": "r1",
+   "rule": "A missing room is refused as room_not_found and writes no Message row.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_missing_room_refusal_leaves_no_message_row",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if room_obj is None:\n        return InboundResult(\"room_not_found\")",
+    "new": "    if False:\n        return InboundResult(\"room_not_found\")"
+   }
+  },
+  {
+   "id": "L09",
+   "since": "r1",
+   "rule": "A mute-lookup error fails closed: it refuses and writes no Message row.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_mute_lookup_error_refuses_and_writes_no_row",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    except Exception as exc:\n        logger.error(\"Mute check failed: %s\", type(exc).__name__)\n        return InboundResult(\"server_error\")",
+    "new": "    except Exception as exc:\n        logger.error(\"Mute check failed: %s\", type(exc).__name__)\n        is_muted = False"
+   }
+  },
+  {
+   "id": "L10",
+   "since": "r1",
+   "rule": "A rate-limit cache write failure fails closed: it refuses and writes no Message row.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_rate_limit_cache_failure_refuses_and_writes_no_row",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if cache.set(cache_key, current + 1, 60) is False:\n        raise RuntimeError(\"rate limit store unavailable\")",
+    "new": "    if False:\n        raise RuntimeError(\"rate limit store unavailable\")"
    }
   }
  ]

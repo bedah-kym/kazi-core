@@ -136,6 +136,37 @@ def _v2_error_frame(code, turn_id=None) -> dict:
     return frame
 
 
+def _resync_state(turn_id):
+    """The turn row snapshot for ``turn.resync`` and replay completeness."""
+    from orchestration.models import Turn
+    from orchestration.turns import TERMINAL_STATES, _saved_reply_message_id
+
+    row = Turn.objects.filter(pk=turn_id).values(
+        "state", "stream_seq",
+    ).first()
+    if row is None:
+        return None
+    state = row["state"]
+    stream_seq = int(row["stream_seq"] or 0)
+    if state in TERMINAL_STATES:
+        if state in ("cancelled", "superseded", "expired"):
+            return "ended", None, stream_seq
+        return "ended", _saved_reply_message_id(turn_id), stream_seq
+    if state == "paused":
+        return "paused", None, stream_seq
+    return "running", None, stream_seq
+
+
+def _replay_reaches_tail(frames, last_seq, state, stream_seq):
+    from orchestration.stream_seq import TERMINAL_TYPES
+
+    ended_without_terminal = state == "ended" and not any(
+        frame.get("type") in TERMINAL_TYPES for frame in frames
+    )
+    reached = int(frames[-1].get("seq", -1)) if frames else int(last_seq)
+    return not ended_without_terminal and reached >= int(stream_seq)
+
+
 # Interim: a turn's own save still reaches v2 as ``ai_message_saved`` (its
 # terminal names it), and keeps ``command`` beside ``type`` because existing v2
 # tests read ``command``. Out-of-turn saves are ``message.created`` (217a-2b-2).
@@ -796,7 +827,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "v": 2,
             "type": "session.ready",
             "protocol": self.stream_protocol,
-            "resumable": False,
+            "resumable": self.stream_protocol == 2,
         }))
 
     async def _send_v2_error(self, code: str, turn_id=None) -> None:
@@ -1139,8 +1170,27 @@ class ChatConsumer(AsyncWebsocketConsumer):
         frames = await get_turn_buffer().read(
             turn_id, last_seq, room=self._room_row,
         )
-        if frames is None:
+        # The row is read after the buffer, so it is never older than the replay; reading it earlier reopens the short-replay race.
+        try:
+            resync = await sync_to_async(_resync_state)(turn_id)
+        except Exception:
+            resync = None
+        if resync is None:
+            # Both the completeness and resync reads fail closed.
             await self._send_v2_error("resume_unavailable", turn_id)
+            return
+        state, final_message_id, stream_seq = resync
+        if frames is None or not _replay_reaches_tail(
+            frames, last_seq, state, stream_seq,
+        ):
+            resync_frame = {
+                "v": 2,
+                "type": "turn.resync",
+                "turn_id": str(turn_id),
+                "state": state,
+                "final_message_id": final_message_id,
+            }
+            await self._send_v2_frames([resync_frame])
             return
         # This socket only; live sends are never paused for a replay.
         await self._send_v2_frames(frames)

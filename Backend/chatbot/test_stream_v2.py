@@ -47,7 +47,7 @@ class StreamV2Tests(StreamV2TestCase):
         ready = [f for f in frames if f.get("type") == "session.ready"]
         self.assertEqual(len(ready), 1)
         self.assertEqual(ready[0]["protocol"], 2)
-        self.assertFalse(ready[0]["resumable"])
+        self.assertTrue(ready[0]["resumable"])
 
     def test_a_subprotocol_offer_is_answered_with_kazi_v2(self):
         async def scenario():
@@ -76,6 +76,7 @@ class StreamV2Tests(StreamV2TestCase):
         self.assertEqual(chosen, "kazi.v1")
         ready = [f for f in frames if f.get("type") == "session.ready"]
         self.assertEqual([f["protocol"] for f in ready], [1])
+        self.assertFalse(ready[0]["resumable"])
         self.assertFalse(any(f.get("v") == 2 and f.get("turn_id") for f in frames))
 
     # --- seq -------------------------------------------------------------

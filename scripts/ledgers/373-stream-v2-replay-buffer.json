@@ -178,6 +178,10 @@
         "file": "chatbot/consumers.py",
         "old": "            \"resumable\": False,",
         "new": "            \"resumable\": True,"
+      },
+      "retired": {
+        "pr": 388,
+        "ok": "Bedan, 2026-12-14: \"Yes\" (retire L15 after 3-2 round 2)"
       }
     },
     {

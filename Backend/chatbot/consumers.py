@@ -20,33 +20,18 @@ from users.encryption import TokenEncryption
 import logging
 import asyncio
 from .models import Message, Member, Chatroom, UserModerationStatus, ModerationBatch, RoomReadState
-from .kazi_messages import (
-    ORIGIN_ADMIN_ACK,
-    KaziMessageError,
-    persist_kazi_message,
-)
-from .turn_runner import (
-    QUEUE_FULL_NOTICE,
-    QUEUED_NOTICE,
-    RECORD_FAILED_NOTICE,
-    enqueue_turn,
-    get_turn_runner,
-    persist_turn_notice,
-    queue_cap,
-    run_immediate_directives,
-)
+from .turn_runner import enqueue_turn, persist_turn_notice
 from .stream_protocol import (
     finish_won_ending,
     message_created_frame,
     send_group,
-    turn_queued_frame,
     won_terminal_timeout,
 )
 from .tasks import moderate_message_batch
 from .dispatch import dispatch_task
 from . import presence
 from .presence import agent_status
-from .transcript import BOT_USERNAME, strip_wake_word
+from .transcript import BOT_USERNAME
 from django.conf import settings
 from django.utils.text import get_valid_filename
 logger = logging.getLogger(__name__)
@@ -79,16 +64,6 @@ def _moderation_store_is_redis() -> bool:
         return False
     return 'RedisCache' in backend
 
-
-# v0.7 @admin escalation: a message that *starts* with @admin goes to
-# superusers instead of the bot. "@admin request persona "Name" - "description""
-# opens a PersonaRequest for the admin to approve in the admin UI. The anchor
-# keeps an address like x@admin.example.com from escalating.
-ADMIN_MENTION_RE = re.compile(r'^@admin(?=$|[\s,:;.!?])', re.IGNORECASE)
-ADMIN_PERSONA_REQUEST_RE = re.compile(
-    r'^@admin\s+request\s+persona\s+"([^"]+)"(?:\s*[-–—]\s*"?([^"]*)"?)?',
-    re.IGNORECASE,
-)
 
 # Per-(room, user) turns are serialised by the database queue in
 # ``turn_runner``: a second message is saved as a queued Turn and the running
@@ -1403,73 +1378,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         return False
 
-    async def _send_plain_ai_message(self, room_id, text: str) -> None:
-        """Persist and broadcast a short bot message (used for @admin acknowledgements)."""
-        def _persist():
-            room = Chatroom.objects.filter(id=room_id).first()
-            if room is None:
-                return None
-            return persist_kazi_message(
-                room,
-                content=text,
-                origin=ORIGIN_ADMIN_ACK,
-                channel_layer=self.channel_layer,
-            )
-
-        try:
-            await sync_to_async(_persist)()
-        except KaziMessageError:
-            logger.warning("Admin acknowledgement not saved: room key unavailable")
-
-    async def _handle_admin_escalation(self, room_id, message_content: str, member_user) -> None:
-        """Route @admin mentions to superusers; never to the bot."""
-        cooldown_key = f"admin_escalation:{member_user.id}"
-        if not cache.add(cooldown_key, 1, timeout=300):
-            await self._send_plain_ai_message(
-                room_id,
-                "You recently contacted the admin. Please wait a few minutes before sending another request.",
-            )
-            return
-
-        def _notify():
-            from django.contrib.auth import get_user_model as _get_user_model
-
-            from notifications.services import NotificationService
-            from workflows.models import PersonaRequest
-
-            room = Chatroom.objects.filter(id=room_id).first()
-            persona_match = ADMIN_PERSONA_REQUEST_RE.search(message_content)
-            if persona_match:
-                name = persona_match.group(1).strip()[:100]
-                already_pending = PersonaRequest.objects.filter(
-                    user=member_user, name=name, status='pending',
-                ).exists()
-                if not already_pending:
-                    request_row = PersonaRequest.objects.create(
-                        user=member_user,
-                        room=room,
-                        name=name,
-                        description=(persona_match.group(2) or "").strip()[:1000],
-                    )
-                    logger.info("@admin persona request %s created in room %s", request_row.id, room_id)
-
-            for admin_user in _get_user_model().objects.filter(is_superuser=True, is_active=True):
-                NotificationService.notify(
-                    user=admin_user,
-                    event_type="message.mention",
-                    title=f"@admin from {member_user.username}",
-                    body=message_content[:500],
-                    related_room=room,
-                    metadata={"room_id": room_id, "from_user_id": member_user.id},
-                )
-
-        await sync_to_async(_notify)()
-        if ADMIN_PERSONA_REQUEST_RE.search(message_content):
-            ack = "Persona request sent to the admin. You'll see it on your Personas page once reviewed."
-        else:
-            ack = "Message sent to the admin. They'll see it in their inbox."
-        await self._send_plain_ai_message(room_id, ack)
-
     def _terminal_write_timeout(self) -> float:
         return float(getattr(settings, "TURN_SHUTDOWN_GRACE_SECONDS", 20))
 
@@ -1531,33 +1439,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         except Exception as exc:
             logger.warning("Turn notice not saved: %s", type(exc).__name__)
 
-    async def _send_queued_frame(
-        self, turn, request_message_id: int, position: int, active: bool,
-        user: str,
-    ) -> None:
-        """The message is waiting, not lost: v1's harness chunk and v2's
-        ``turn.queued`` ride one group message."""
-        depth = position - 1 + (1 if active else 0)
-        try:
-            await send_group(
-                self.channel_layer,
-                self.room_group_name,
-                {
-                    "type": "ai_stream_chunk",
-                    "chunk": QUEUED_NOTICE.format(position=position) + "\n\n",
-                    "is_final": False,
-                    "correlation_id": "",
-                    "v2": [turn_queued_frame(
-                        turn.pk, position=position, depth=depth,
-                        request_message_id=request_message_id, user=user,
-                    )],
-                },
-                kind="ai_stream_chunk",
-                turn_id=str(turn.pk),
-            )
-        except Exception as exc:
-            logger.debug("Queued frame skipped: %s", exc)
-
     async def new_message(self, data):
         try:
             logger.info(
@@ -1575,20 +1456,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 return
 
             member_user = self.scope.get("user")
-            if not getattr(member_user, "id", None):
-                get_user = sync_to_async(User.objects.filter(username=member_username).first)
-                member_user = await get_user()
-            logger.info(f"Step 1: Got user: {member_user}")
-
-            if not member_user:
-                await self.send_chat_message({
-                    'member': 'security system',
-                    'content': "User not found.",
-                    'timestamp': str(timezone.now())
-                }, code="user_not_found")
-                return
-
-            # === NEW: Check if user is muted ===
             room_id = data.get('chatid')
             if str(room_id) != str(self.room_name):
                 await self.send_chat_message({
@@ -1597,214 +1464,25 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'timestamp': str(timezone.now())
                 }, code="invalid_room")
                 return
-            logger.info(f"Step 2: room_id={room_id}, checking mute status...")
 
-            try:
-                is_muted = await self.check_user_muted(member_user, room_id)
-                logger.info(f"Step 3: Mute check passed. is_muted={is_muted}")
-            except Exception as e:
-                logger.error(f"ERROR in check_user_muted: {e}")
-                logger.error(traceback.format_exc())
-                raise
+            from .inbound import bind_transport, submit_user_message
 
-            if is_muted:
-                await self.send_message({
-                    'member': 'security system',
-                    'content': "You are muted in this room due to multiple flags.",
-                    'timestamp': str(timezone.now())
-                }, code="muted")
-                return
+            with bind_transport(
+                channel_layer=self.channel_layer,
+                channel_name=getattr(self, "channel_name", None),
+                socket_echo=self._echo_to_socket,
+                enqueue_turn=enqueue_turn,
+            ):
+                result = await submit_user_message(
+                    self.room_name,
+                    member_user,
+                    data.get('message', ''),
+                    via="web",
+                    reply_to=data.get('reply_to'),
+                )
 
-            logger.info("Step 4: Rate limit check...")
-            # Rate limiting check
-            if not await self.check_rate_limit(member_user.id):
-                await self.send_chat_message({
-                    'member': 'security system',
-                    'content': "Rate limit exceeded. Please wait a moment.",
-                    'timestamp': str(timezone.now())
-                }, code="rate_limited")
-                return
-
-            logger.info("Step 5: Get member...")
-            get_member = sync_to_async(Member.objects.select_related("User").filter(User=member_user).first)
-            member = await get_member()
-
-            if not member:
-                await self.send_chat_message({
-                    'member': 'security system',
-                    'content': "Not a member of any group.",
-                    'timestamp': str(timezone.now())
-                }, code="not_member")
-                return
-
-            # Sanitize and validate message content
-            message_content = data.get('message', '').strip()
-            logger.info("Step 6: Message length: %s", len(message_content))
-
-            if not message_content or len(message_content) > 5000:
-                await self.send_chat_message({
-                    'member': 'security system',
-                    'content': "Invalid message content.",
-                    'timestamp': str(timezone.now())
-                }, code="invalid_content")
-                return
-
-            logger.info("Step 8: Regular message, checking key rotation...")
-            # Check for key rotation
-            await self.check_key_rotation()
-
-            logger.info("Step 9: Encrypting message...")
-            # Encrypt the message content
-            encrypted_message = await self.encrypt_message({
-                'content': message_content,
-                'timestamp': str(timezone.now())
-            })
-
-            if not encrypted_message:
-                await self.send_chat_message({
-                    'member': 'security system',
-                    'content': "Message encryption failed.",
-                    'timestamp': str(timezone.now())
-                }, code="encryption_failed")
-                return
-
-            logger.info("Step 10: Creating message in DB...")
-            create_message = sync_to_async(Message.objects.create)
-            payload = json.dumps({
-                'data': encrypted_message['data'],
-                'nonce': encrypted_message['nonce'],
-            })
-            message = await create_message(
-                member=member,
-                content=payload,
-                timestamp=timezone.now(),
-                parent_id=data.get('reply_to')
-            )
-
-            logger.info("Step 11: Getting chatroom...")
-            current_chat = await self.get_current_chatroom(room_id)
-            if not current_chat:
-                await self.send_chat_message({
-                    'member': 'security system',
-                    'content': "Chatroom not found.",
-                    'timestamp': str(timezone.now())
-                }, code="room_not_found")
-                return
-
-            logger.info("Step 12: Getting room members...")
-            room_members = await self.get_chatroom_participants(current_chat)
-            kazi_member = next((m for m in room_members if m.User.username == 'kazi'), None)
-            human_members = [m for m in room_members if m.User.username != 'kazi']
-            is_ai_room = bool(kazi_member) and len(human_members) == 1
-
-            if member in room_members:
-                logger.info("Step 13: Adding message to chatroom...")
-                await sync_to_async(current_chat.chats.add)(message)
-                await self.upgrade_legacy_room_key(current_chat)
-
-                logger.info("Step 14: Buffering for moderation...")
-                # === NEW: Buffer message for moderation ===
-                try:
-                    await self.buffer_message_for_moderation(room_id, message.id, room=current_chat)
-                    logger.info("Buffering successful!")
-                except Exception as e:
-                    logger.error(f"ERROR in buffer_message_for_moderation: {e}")
-                    logger.error(traceback.format_exc())
-                    raise
-
-                logger.info("Step 15: Sending to clients...")
-                message_json = await self.message_to_json(message)
-                await self._echo_new_message(message, message_json)
-                logger.info("=== NEW MESSAGE SUCCESS ===")
-
-                # Notify offline room participants
-                try:
-                    from notifications.services import NotificationService
-                    await sync_to_async(NotificationService.notify_room_message)(
-                        member_user, current_chat, message, participants=room_members,
-                    )
-                except Exception as e:
-                    logger.debug(f"Room notification dispatch skipped: {e}")
-
-                # Queue room context refresh for summary/notes
-                try:
-                    await self.schedule_context_summary(room_id, message.id)
-                except Exception as e:
-                    logger.warning(f"Context summary refresh skipped: {e}")
-                try:
-                    await self.schedule_idle_nudge_if_needed(room_id, member_user.id, user=member_user)
-                except Exception as e:
-                    logger.warning(f"Idle nudge schedule skipped: {e}")
-
-                # === ADMIN ESCALATION (@admin) ===
-                # @admin messages go to superusers and are never routed to the
-                # bot (persona requests open a PersonaRequest for approval).
-                if ADMIN_MENTION_RE.search(message_content):
-                    await self._handle_admin_escalation(room_id, message_content, member_user)
-                    return
-
-                # === ORCHESTRATION: queue the turn, do not run it here ===
-                should_route_ai = False
-                ai_query = None
-                addressed = strip_wake_word(message_content)
-                if addressed is not None:
-                    ai_query = addressed
-                    should_route_ai = True
-                elif is_ai_room:
-                    ai_query = message_content.strip()
-                    should_route_ai = True
-
-                if should_route_ai and ai_query:
-                    # A kill switch reduces permission and must never wait
-                    # behind a running turn (#216b-2, item 1).
-                    immediate = await run_immediate_directives(
-                        query=ai_query,
-                        user_id=member_user.id,
-                        room_id=room_id,
-                        username=member_user.username,
-                    )
-                    if immediate is not None:
-                        await self._persist_turn_notice(room_id, immediate)
-                        return
-
-                    cap = queue_cap()
-                    try:
-                        queued = await sync_to_async(enqueue_turn)(
-                            room_id=room_id,
-                            user_id=member_user.id,
-                            request_message_id=message.id,
-                            cap=cap,
-                        )
-                    except Exception as exc:
-                        # The request link failed and the Turn rolled back.
-                        logger.warning(
-                            "Turn could not be recorded: %s",
-                            type(exc).__name__,
-                        )
-                        await self._persist_turn_notice(
-                            room_id, RECORD_FAILED_NOTICE,
-                        )
-                        return
-                    if queued is None:
-                        await self._persist_turn_notice(
-                            room_id, QUEUE_FULL_NOTICE.format(cap=cap),
-                        )
-                        return
-                    turn, position, active = queued
-                    if active or position > 1:
-                        await self._send_queued_frame(
-                            turn, message.id, position, active,
-                            member_user.username,
-                        )
-                    await get_turn_runner().submit(room_id, member_user.id)
-                    return
-
-            else:
-                await self.send_chat_message({
-                    'member': 'security system',
-                    'content': "Not authorized for this chat.",
-                    'timestamp': str(timezone.now())
-                }, code="not_authorized")
+            if result.code != "success":
+                await self._send_inbound_refusal(result.code)
         except Exception as e:
             logger.error(f"Error in new_message: {str(e)}")
             logger.error(f"Full traceback: {traceback.format_exc()}")
@@ -1813,6 +1491,32 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 'content': "Error processing message",
                 'timestamp': str(timezone.now())
             }, code="server_error")
+
+    async def _send_inbound_refusal(self, code):
+        texts = {
+            "invalid_sender": "Invalid sender.",
+            "user_not_found": "User not found.",
+            "invalid_room": "Invalid room.",
+            "muted": "You are muted in this room due to multiple flags.",
+            "rate_limited": "Rate limit exceeded. Please wait a moment.",
+            "not_member": "Not a member of any group.",
+            "invalid_content": "Invalid message content.",
+            "encryption_failed": "Message encryption failed.",
+            "room_not_found": "Chatroom not found.",
+            "not_authorized": "Not authorized for this chat.",
+            "server_error": "Error processing message",
+        }
+        if code not in texts:
+            code = "server_error"
+        message = {
+            'member': 'security system',
+            'content': texts[code],
+            'timestamp': str(timezone.now()),
+        }
+        if code == "muted":
+            await self.send_message(message, code=code)
+        else:
+            await self.send_chat_message(message, code=code)
 
     async def file_message(self, data):
         try:
@@ -2158,6 +1862,19 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def send_chat_message(self, message, code=None):
         """Helper to send message to group"""
         await self.send_message(message, code=code)
+
+    async def _echo_to_socket(self, message, message_json) -> None:
+        """Send one saved human message to this socket only (the door sends the room group)."""
+        if getattr(self, "stream_protocol", 1) != 2:
+            await self.send_chat_message({
+                "command": "new_message",
+                "message": message_json,
+            })
+            return
+        frame = message_created_frame(message_json, message.turn_id)
+        # Direct, never through the layer: a full channel drops a group
+        # message silently, so a group send that returns is no receipt.
+        await self._send_v2_frames([frame])
 
     async def _echo_new_message(self, message, message_json) -> None:
         """Echo a saved human message: v1 to the sender, ``message.created`` to every v2 socket."""

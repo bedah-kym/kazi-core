@@ -1,0 +1,94 @@
+{
+ "pr": 391,
+ "branch": "feat/inbound-door",
+ "suites": [
+  "chatbot.test_inbound_door",
+  "chatbot.test_turn_runner",
+  "chatbot.test_stream_v2_typed_frames",
+  "chatbot.test_stream_v2_message_created",
+  "chatbot.test_stream_v2_turn_queued",
+  "chatbot.test_stream_endings",
+  "chatbot.tests",
+  "chatbot.test_admin_escalation",
+  "chatbot.test_turn_queries"
+ ],
+ "entries": [
+  {
+   "id": "L01",
+   "since": "r1",
+   "rule": "A non-member refused through the inbound door leaves no Message row (no orphan row).",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_non_member_refusal_leaves_no_message_row",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if member not in room_members:",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "L02",
+   "since": "r1",
+   "rule": "A socket-free submit through the door runs a real turn and saves its reply.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_socket_free_submit_runs_a_turn_and_saves_the_reply",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "            await get_turn_runner().submit(room_obj.id, user.id)",
+    "new": "            pass"
+   }
+  },
+  {
+   "id": "L03",
+   "since": "r1",
+   "rule": "A yes submitted through the door resumes a real paused turn and writes a human-basis receipt.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_yes_through_the_door_resumes_a_paused_turn_with_a_human_receipt",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "                    pending[\"name\"], pending[\"input\"], result, context, basis=\"human\",",
+    "new": "                    pending[\"name\"], pending[\"input\"], result, context, basis=\"\","
+   }
+  },
+  {
+   "id": "L04",
+   "since": "r1",
+   "rule": "within_txn runs in the Message transaction: when it raises, the Message, room link and Turn roll back and the error reaches the caller.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_within_txn_raising_rolls_back_message_link_and_turn",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "        with transaction.atomic():",
+    "new": "        if True:"
+   }
+  },
+  {
+   "id": "L05",
+   "since": "r1",
+   "rule": "A message saved with via stores it in the encrypted payload and decrypts and replays in history exactly like one saved without it.",
+   "test": "chatbot.test_inbound_door.InboundDoorTests.test_a_message_saved_with_via_replays_like_one_saved_without_it",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "        \"via\": via,\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L06",
+   "since": "r1",
+   "rule": "A membership-lookup error in the door fails closed: it refuses and writes no Message row.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_membership_lookup_error_refuses_and_writes_no_row",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "        membership_failed = True",
+    "new": "        membership_failed = False"
+   }
+  },
+  {
+   "id": "L07",
+   "since": "r1",
+   "rule": "The web path still sends not_member without writing a Message row.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_the_web_path_still_sends_not_member_without_a_row",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if member is None:",
+    "new": "    if False:"
+   }
+  }
+ ]
+}

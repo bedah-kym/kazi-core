@@ -27,12 +27,12 @@ A socket starts on v1. It moves to v2 in one of two ways:
 The server answers once per socket:
 
 ```json
-{"v": 2, "type": "session.ready", "protocol": 2, "resumable": false}
+{"v": 2, "type": "session.ready", "protocol": 2, "resumable": true}
 ```
 
 - `protocol` is the one chosen: `2`, or `1` when v2 is switched off.
-- `resumable` is `false` in 2.0. It becomes `true` when both `turn.resume`
-  and `turn.resync` exist (217a-3). Until then a client does not send
+- `resumable` is `true` on v2: the server answers `turn.resume` (a replay,
+  or `turn.resync`). A v1 socket gets `false` and does not send
   `turn.resume`.
 - Frames sent before `hello` is handled are v1. A second `hello` is ignored.
 - **Kill switch:** `KAZI_STREAM_V2=false` makes the server choose v1 for every
@@ -425,10 +425,30 @@ report. It has no `seq`. `turn_id` is present when the error is about a turn.
 | `invalid_audio` | The audio extension is not allowed or it is not valid base64. | The audio could not be read. |
 | `audio_too_large` | The audio is over 10 MB. | That audio is too large. The limit is 10 MB. |
 | `resume_denied` | `turn.resume` was refused (unknown turn, another room's turn, malformed). | That turn cannot be resumed. |
-| `resume_unavailable` | The turn's frames can't be replayed in full. `turn_id` present. | That turn can't be replayed. Reload the messages. |
+| `resume_unavailable` | The turn can't be replayed in full and its state can't be read now, so no `turn.resync` either. `turn_id` present. | That turn can't be replayed. Reload the messages. |
 | `resume_limited` | Too many resumes on this socket in a minute, or a second resume of the same turn within a minute. | Too many resume requests. |
 
 A v1 socket gets the v1 system frame it always got, with its v1 text.
+
+### `turn.resync`
+
+```json
+{"v": 2, "type": "turn.resync", "turn_id": "…", "state": "running", "final_message_id": null}
+```
+
+The answer to a `turn.resume` that can't be replayed in full, sent to that
+socket only. It has no `seq`.
+
+- `state` is the turn's state now: `running`, `paused` or `ended`. A turn
+  that is queued or saving its reply counts as `running`.
+- `final_message_id` is the last message Kazi saved for the turn: its reply,
+  or for a failed turn the notice that says it failed. It is `null` while
+  `running` or `paused`, when a turn ended as `turn.cancelled`,
+  `turn.superseded` or `turn.expired`, and when it saved none.
+- **The client drops what it shows for that turn and reloads the
+  messages.** If the turn is still running, its live frames keep coming and
+  the client shows them from the next one it gets; if it has ended, nothing
+  more comes for it.
 
 ### Pass-through frames
 
@@ -513,8 +533,11 @@ when `session.ready` says `resumable: true`.
     gaps, sent to this socket only. If the turn has ended, its terminal frame
     is the last one. If the client already has every frame and the turn has
     not ended, the replay is empty: nothing is sent;
-  - `error {code: "resume_unavailable", turn_id}`: the server can't replay
-    the whole range (it was too long ago, or too much to keep). The client
+  - `turn.resync`: the server can't replay the whole range (it was too long
+    ago, too much to keep, or a frame was lost). It says where the turn
+    stands now instead; see `turn.resync`;
+  - `error {code: "resume_unavailable", turn_id}`: only when the replay is
+    not possible and the turn's state can't be read either. The client
     reloads the messages.
   - Never part of a range.
 - **Live frames keep coming during a replay**, so a client can get a frame
@@ -542,6 +565,10 @@ the only form.
 
 When that card is settled, v2 sends `approval.resolved` with the decision
 and who made it. v1 has no such frame: the reply that follows is the only sign.
+
+A v2 client that lost frames asks for them with `turn.resume` and gets a
+replay, or `turn.resync` with the turn's state now. v1 has neither: it
+reloads the messages.
 
 Both protocols close a socket with 4003 when its user loses access to the
 room mid-session (removed, or deactivated). Before this, a removed member's

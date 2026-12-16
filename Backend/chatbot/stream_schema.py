@@ -3,7 +3,7 @@
 The contract is ``docs/contracts/turn-stream.md``. Schemas stay open to
 unknown fields because clients must ignore fields they do not know. The
 validator covers ``type``, ``required``, ``properties``, ``items``, ``enum``,
-``const`` and ``additionalProperties`` with no third-party dependency.
+``const``, ``if``/``then``/``else`` and ``not`` with no third-party dependency.
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ SCHEMAS = {
     "turn.started": _frame("turn.started", [
         "request_message_id", "model", "user", "persona",
     ], {
-        "request_message_id": _NINT, "model": _STR, "user": _NSTR,
+        "request_message_id": _INT, "model": _STR, "user": _STR,
         "persona": {"type": ["object", "null"]},
     }),
     "turn.queued": _frame("turn.queued", [
@@ -81,13 +81,13 @@ SCHEMAS = {
     }),
     "tool.result": _frame("tool.result", ["call_id", "status", "duration_ms"], {
         "call_id": _STR, "status": _STR, "duration_ms": _NINT,
-        "receipt_id": _NINT, "not_run_reason": _STR,
+        "receipt_id": _INT, "not_run_reason": _STR,
     }),
     "approval.requested": _frame("approval.requested", [
         "approval_id", "owner", "prompt_text", "calls", "effects", "tier",
         "expires_at",
     ], {
-        "approval_id": _STR, "owner": _NSTR, "prompt_text": _STR,
+        "approval_id": _STR, "owner": _STR, "prompt_text": _STR,
         "calls": _items(["call_id", "name", "input", "effects"], {
             "call_id": _STR, "name": _STR, "input": {"type": "object"},
             "effects": _EFFECTS,
@@ -98,15 +98,23 @@ SCHEMAS = {
     "approval.resolved": _frame("approval.resolved", [
         "approval_id", "decision", "by",
     ], {"approval_id": _STR, "decision": _STR, "by": _NSTR}),
-    "turn.paused": _frame("turn.paused", ["pause_kind", "expires_at"], {
-        "pause_kind": {"type": "string", "enum": ["approval", "budget", "quota"]},
-        "expires_at": _NSTR, "approval_id": _STR,
-    }),
+    "turn.paused": {
+        **_frame("turn.paused", ["pause_kind", "expires_at"], {
+            "pause_kind": {"type": "string", "enum": ["approval", "budget", "quota"]},
+            "expires_at": _NSTR, "approval_id": _STR,
+        }),
+        "if": {
+            "required": ["pause_kind"],
+            "properties": {"pause_kind": {"const": "approval"}},
+        },
+        "then": {"required": ["approval_id"]},
+        "else": {"not": {"required": ["approval_id"]}},
+    },
     "turn.completed": _frame("turn.completed", [
         "final_message_id", "end_reason",
     ], {"final_message_id": _NINT, "final_text": _STR, "end_reason": _STR}),
     "turn.failed": _frame("turn.failed", ["reason_code", "partial"], {
-        "reason_code": _STR, "partial": _BOOL, "final_message_id": _NINT,
+        "reason_code": _STR, "partial": _BOOL, "final_message_id": _INT,
     }),
     "turn.cancelled": _frame("turn.cancelled", ["reason", "partial"], {
         "reason": _STR, "partial": _BOOL,
@@ -157,7 +165,6 @@ def _type_ok(value, name):
         "array": lambda v: isinstance(v, list),
         "string": lambda v: isinstance(v, str),
         "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
-        "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
         "boolean": lambda v: isinstance(v, bool),
         "null": lambda v: v is None,
     }
@@ -184,13 +191,21 @@ def _validate(value, schema, path, errors):
         for key, item in value.items():
             if key in properties:
                 _validate(item, properties[key], f"{path}.{key}", errors)
-            elif schema.get("additionalProperties") is False:
-                errors.append(f"{path}: unexpected field {key!r}")
-            elif isinstance(schema.get("additionalProperties"), dict):
-                _validate(item, schema["additionalProperties"], f"{path}.{key}", errors)
     elif isinstance(value, list) and "items" in schema:
         for index, item in enumerate(value):
             _validate(item, schema["items"], f"{path}[{index}]", errors)
+    if "if" in schema:
+        branch = []
+        _validate(value, schema["if"], path, branch)
+        if not branch and "then" in schema:
+            _validate(value, schema["then"], path, errors)
+        elif branch and "else" in schema:
+            _validate(value, schema["else"], path, errors)
+    if "not" in schema:
+        branch = []
+        _validate(value, schema["not"], path, branch)
+        if not branch:
+            errors.append(f"{path}: must not match {schema['not']!r}")
 
 
 def validate_frame(frame, schema_name=None):

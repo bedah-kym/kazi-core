@@ -46,8 +46,8 @@
       "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_unknown_frame_types_and_fields_are_ignored",
       "mutation": {
         "file": "chatbot/stream_reducer.py",
-        "old": "    if kind not in TURN_FRAME_TYPES:\n        return new_state",
-        "new": "    if False:\n        return new_state"
+        "old": "    if (\n        not isinstance(turn_id, str) or not turn_id or isinstance(seq, bool)\n        or not isinstance(seq, int) or seq < 0\n    ):\n        return new_state",
+        "new": "    if (\n        not isinstance(turn_id, str) or not turn_id or isinstance(seq, bool)\n        or not isinstance(seq, int) or seq < 0\n    ):\n        turn_id, seq = \"t1\", 50"
       }
     },
     {
@@ -101,8 +101,8 @@
       "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_terminal_is_applied_whatever_its_seq",
       "mutation": {
         "file": "chatbot/stream_reducer.py",
-        "old": "    if kind in TERMINAL_TYPES:\n        if seq > turn[\"last_seq\"] + 1:",
-        "new": "    if kind in TERMINAL_TYPES:\n        if seq <= turn[\"last_seq\"]:\n            return new_state\n        if seq > turn[\"last_seq\"] + 1:"
+        "old": "    if kind in TERMINAL_TYPES:\n        gap = seq > turn[\"last_seq\"] + 1",
+        "new": "    if kind in TERMINAL_TYPES:\n        if seq <= turn[\"last_seq\"]:\n            return new_state\n        gap = seq > turn[\"last_seq\"] + 1"
       }
     },
     {
@@ -112,8 +112,8 @@
       "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_resync_drops_the_preview_and_shows_persisted_text",
       "mutation": {
         "file": "chatbot/stream_reducer.py",
-        "old": "            turn.update(final_text=persisted_text, final_text_source=source)",
-        "new": "            turn.update(final_text=None, final_text_source=source)"
+        "old": "                final_text=persisted_text, final_text_source=source,",
+        "new": "                final_text=None, final_text_source=source,"
       }
     },
     {
@@ -123,8 +123,8 @@
       "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_a_running_resync_accepts_the_next_live_frame",
       "mutation": {
         "file": "chatbot/stream_reducer.py",
-        "old": "        resync_state=resync_state, resync_running=resync_state == \"running\",\n        needs_resume=False, gap=False, gap_seq=-1, incomplete=False,",
-        "new": "        resync_state=resync_state, resync_running=False,\n        needs_resume=False, gap=False, gap_seq=-1, incomplete=False,"
+        "old": "        resync_running=resync_state in (\"running\", \"paused\"),",
+        "new": "        resync_running=False,"
       }
     },
     {
@@ -157,7 +157,7 @@
       "mutation": {
         "file": "chatbot/consumers.py",
         "old": "        # This socket only; live sends are never paused for a replay.\n        await self._send_v2_frames(frames)",
-        "new": "        # This socket only; live sends are never paused for a replay.\n        pass"
+        "new": "        # This socket only; live sends are never paused for a replay.\n        await self._send_v2_frames([\n            frame for frame in frames\n            if frame.get(\"type\") in {\n                \"turn.completed\", \"turn.failed\", \"turn.cancelled\",\n                \"turn.superseded\", \"turn.expired\",\n            }\n        ])"
       }
     },
     {
@@ -167,8 +167,8 @@
       "test": "chatbot.test_stream_contract.StreamContractTests.test_disconnect_around_tool_commit_and_final_persistence",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "    async def _send_v2_frames(self, frames) -> None:\n        for frame in frames or []:\n            await self.send(text_data=json.dumps(frame))",
-        "new": "    async def _send_v2_frames(self, frames) -> None:\n        for frame in frames or []:\n            if frame.get(\"type\") == \"turn.completed\":\n                continue\n            await self.send(text_data=json.dumps(frame))"
+        "old": "        # This socket only; live sends are never paused for a replay.\n        await self._send_v2_frames(frames)",
+        "new": "        # This socket only; live sends are never paused for a replay.\n        await self._send_v2_frames([\n            frame for frame in frames\n            if frame.get(\"type\") == \"turn.completed\"\n        ])"
       }
     },
     {
@@ -279,6 +279,226 @@
         "file": "chatbot/test_stream_adversarial.py",
         "old": "            if candidate and reproduces(candidate):\n                minimal = candidate\n                changed = True\n                break",
         "new": "            if False and reproduces(candidate):\n                minimal = candidate\n                changed = True\n                break"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r2",
+      "rule": "An unknown numbered frame advances seq bookkeeping without an effect, so later deltas still apply.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_an_unknown_numbered_frame_advances_seq_bookkeeping",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    turn_id, seq = frame.get(\"turn_id\"), frame.get(\"seq\")\n    if (",
+        "new": "    if frame.get(\"type\") not in TURN_FRAME_TYPES:\n        return new_state\n    turn_id, seq = frame.get(\"turn_id\"), frame.get(\"seq\")\n    if ("
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r2",
+      "rule": "A resync after the turn has already ended is ignored and does not wipe the final answer.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_a_resync_after_the_terminal_is_ignored",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    if turn[\"ended\"]:\n        return new_state\n    turn.update(",
+        "new": "    if False:\n        return new_state\n    turn.update("
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r2",
+      "rule": "A paused resync anchors on the next live frame, like a running resync.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_a_paused_resync_anchors_on_the_next_live_frame",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "        resync_running=resync_state in (\"running\", \"paused\"),",
+        "new": "        resync_running=resync_state == \"running\","
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r2",
+      "rule": "The fuzzer checks invariant 4 for completed turns even when the reducer ignores terminal final_text.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_ignored_terminal_final_text",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "        if truth[\"persisted_text\"] is not None and tid in ctx[\"ended\"]:",
+        "new": "        if (truth[\"persisted_text\"] is not None\n                and tid in ctx[\"ended\"]\n                and truth[\"terminal_kind\"] != \"completed\"):"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r2",
+      "rule": "The fuzzer invokes the injected apply_persisted_text so a no-op reload is caught.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_noop_persisted_text",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "                state = persisted_fn(state, tid, persisted)",
+        "new": "                state = reducer.apply_persisted_text(state, tid, persisted)"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r2",
+      "rule": "The fuzzer invokes the injected apply_resync so a resync that drops persisted_text is caught.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_dropped_resync_persisted_text",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "        new_state = resync_fn(state, resync, persisted_text=persisted)",
+        "new": "        new_state = reducer.apply_resync(state, resync, persisted_text=persisted)"
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r2",
+      "rule": "The fuzzer catches a running or paused resync that does not anchor on the next live frame.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_unanchored_resync",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "                    new_state[\"turns\"][tid][\"resync_running\"] = False",
+        "new": "                    pass"
+      }
+    },
+    {
+      "id": "L33",
+      "since": "r2",
+      "rule": "The fuzzer catches a running resync that drops the continuation delta for an in-flight part.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_dropped_resync_part_continuation",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "                    del state[\"turns\"][tid][\"part_channels\"][pid]",
+        "new": "                    pass"
+      }
+    },
+    {
+      "id": "L34",
+      "since": "r2",
+      "rule": "The fuzzer catches a reducer that drops the one-terminal guard and overwrites the terminal.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_dropped_terminal_guard",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "                    state[\"turns\"][tid][\"terminal\"] = None",
+        "new": "                    pass"
+      }
+    },
+    {
+      "id": "L35",
+      "since": "r2",
+      "rule": "The fuzzer catches a reducer that sends a delta to the last part instead of its part_id.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_delta_to_last_part",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "                    frame = {\n                        **frame, \"part_id\": turn[\"part_order\"][-1],\n                    }",
+        "new": "                    pass"
+      }
+    },
+    {
+      "id": "L36",
+      "since": "r2",
+      "rule": "The fuzzer catches a duplicate text effect even when the reducer's seq bookkeeping looks correct.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_double_text_effect",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "                    new_state[\"turns\"][tid][\"parts\"][pid][\"text\"] += frame[\"text\"]",
+        "new": "                    pass"
+      }
+    },
+    {
+      "id": "L37",
+      "since": "r2",
+      "rule": "A text delta is keyed by its part_id, not by the last part that started.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_a_delta_is_keyed_by_its_part_id_not_the_last_part",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "        part = turn[\"parts\"].get(part_id)",
+        "new": "        part = turn[\"parts\"].get(turn[\"part_order\"][-1]) if turn[\"part_order\"] else None"
+      }
+    },
+    {
+      "id": "L38",
+      "since": "r2",
+      "rule": "A terminal carrying final_text also stores its final_message_id.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_terminal_with_final_text_also_stores_final_message_id",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    if final_id is not None:\n        turn[\"final_message_id\"] = final_id",
+        "new": "    if False:\n        turn[\"final_message_id\"] = final_id"
+      }
+    },
+    {
+      "id": "L39",
+      "since": "r2",
+      "rule": "A terminal closes any open tool call and any open approval card.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_terminal_closes_open_calls_and_approval_cards",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    _close_parts(turn)\n    _close_calls_and_approvals(turn)",
+        "new": "    _close_parts(turn)"
+      }
+    },
+    {
+      "id": "L40",
+      "since": "r2",
+      "rule": "After a gap, a terminal with only final_message_id awaits a reload and marks the answer incomplete.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_terminal_after_gap_with_only_final_id_awaits_reload",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "        turn[\"incomplete\"] = bool(gap)",
+        "new": "        turn[\"incomplete\"] = False"
+      }
+    },
+    {
+      "id": "L41",
+      "since": "r2",
+      "rule": "A resume_unavailable error sets the reload action and a resume_limited error sets wait-and-retry.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_error_frames_set_resume_actions",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    \"resume_unavailable\": \"reload\",",
+        "new": "    \"resume_unavailable\": \"ignore\","
+      }
+    },
+    {
+      "id": "L42",
+      "since": "r2",
+      "rule": "A turn.resume sent on a socket whose access was revoked closes it with 4003.",
+      "test": "chatbot.test_stream_contract.StreamContractTests.test_room_access_revoked_between_drop_and_resume_is_denied",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if not await self._membership_allows(room_id, self.scope[\"user\"].id):\n            await self._close_removed()\n            return",
+        "new": "        if False:\n            await self._close_removed()\n            return"
+      }
+    },
+    {
+      "id": "L43",
+      "since": "r2",
+      "rule": "Resuming a turn while it is still running over a replay or running resync converges with the live frames.",
+      "test": "chatbot.test_stream_contract.StreamContractTests.test_resume_while_running_overlaps_replay_or_resync_and_converges",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                \"state\": state,",
+        "new": "                \"state\": \"ended\","
+      }
+    },
+    {
+      "id": "L44",
+      "since": "r2",
+      "rule": "The consumer test harness rejects a non-v2 frame received on a v2 socket.",
+      "test": "chatbot.test_stream_contract.StreamContractTests.test_validate_frames_rejects_a_non_v2_frame",
+      "mutation": {
+        "file": "chatbot/test_stream_contract.py",
+        "old": "        for frame in frames:\n            if not isinstance(frame, dict) or frame.get(\"v\") != 2:\n                raise AssertionError(\n                    f\"v2 socket received a non-v2 frame: {frame!r}\",\n                )\n            assert_valid_frame(frame)",
+        "new": "        for frame in frames:\n            if (isinstance(frame, dict) and frame.get(\"v\") == 2\n                    and isinstance(frame.get(\"type\"), str)):\n                assert_valid_frame(frame)"
+      }
+    },
+    {
+      "id": "L45",
+      "since": "r2",
+      "rule": "The turn.paused schema requires approval_id for an approval pause and forbids it otherwise.",
+      "test": "chatbot.test_stream_adversarial.SchemaTests.test_validator_tightens_non_null_and_conditional_fields",
+      "mutation": {
+        "file": "chatbot/stream_schema.py",
+        "old": "        \"then\": {\"required\": [\"approval_id\"]},",
+        "new": "        \"then\": {},"
       }
     }
   ]

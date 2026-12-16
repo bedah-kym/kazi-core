@@ -18,7 +18,7 @@
       "rule": "A turn that waits is announced once to every v2 socket in the room as turn.queued {turn_id, position, depth, request_message_id, user}, riding the v1 queued chunk's group message.",
       "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_queued_turn_is_announced_once_to_every_v2_socket_with_its_owner",
       "mutation": {
-        "file": "chatbot/consumers.py",
+        "file": "chatbot/inbound.py",
         "old": "\"v2\": [turn_queued_frame(",
         "new": "\"v2_off\": [turn_queued_frame("
       }
@@ -40,7 +40,7 @@
       "rule": "depth counts the owner's turns ahead, the running one included (position - 1 + active), so it differs from position when none runs.",
       "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_depth_counts_the_owners_turns_ahead_with_none_running",
       "mutation": {
-        "file": "chatbot/consumers.py",
+        "file": "chatbot/inbound.py",
         "old": "depth = position - 1 + (1 if active else 0)",
         "new": "depth = position"
       }
@@ -51,9 +51,9 @@
       "rule": "A v1 socket still gets the queued harness chunk byte for byte and never a turn.queued.",
       "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_v1_socket_still_gets_the_queued_chunk_byte_for_byte",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "\"chunk\": QUEUED_NOTICE.format(position=position) + \"\\n\\n\",\n                    \"is_final\": False,\n                    \"correlation_id\": \"\",\n                    \"v2\"",
-        "new": "\"chunk\": QUEUED_NOTICE.format(position=position) + \"\\n\",\n                    \"is_final\": False,\n                    \"correlation_id\": \"\",\n                    \"v2\""
+        "file": "chatbot/inbound.py",
+        "old": "\"chunk\": QUEUED_NOTICE.format(position=position) + \"\\n\\n\",\n                \"is_final\": False,\n                \"correlation_id\": \"\",\n                \"v2\"",
+        "new": "\"chunk\": QUEUED_NOTICE.format(position=position) + \"\\n\",\n                \"is_final\": False,\n                \"correlation_id\": \"\",\n                \"v2\""
       }
     },
     {
@@ -73,9 +73,9 @@
       "rule": "When a running drainer starts the turn before its turn.queued lands, the late turn.queued carries the same turn_id, once.",
       "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_turn_that_starts_before_its_queued_frame_lands_keeps_one_turn_id",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "                    if active or position > 1:\n                        await self._send_queued_frame(",
-        "new": "                    if False:\n                        await self._send_queued_frame("
+        "file": "chatbot/inbound.py",
+        "old": "            if active or position > 1:\n                await _send_queued_frame(",
+        "new": "            if False:\n                await _send_queued_frame("
       }
     },
     {
@@ -84,9 +84,9 @@
       "rule": "A shutdown cancel while sending the queued frame propagates, sends no turn.queued, and leaves the Turn queued for the drainer.",
       "test": "chatbot.test_stream_v2_turn_queued.TurnQueuedTests.test_a_shutdown_cancel_while_sending_the_queued_frame_leaves_the_row_queued",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "        except Exception as exc:\n            logger.debug(\"Queued frame skipped: %s\", exc)",
-        "new": "        except BaseException as exc:\n            logger.debug(\"Queued frame skipped: %s\", exc)"
+        "file": "chatbot/inbound.py",
+        "old": "    except Exception as exc:\n        logger.debug(\"Queued frame skipped: %s\", exc)",
+        "new": "    except BaseException as exc:\n        logger.debug(\"Queued frame skipped: %s\", exc)"
       }
     },
     {
@@ -150,9 +150,9 @@
       "rule": "A turn that starts at once (position 1, nothing running) gets no turn.queued on v2.",
       "test": "chatbot.test_stream_v2_turn_queued.TurnStartedOwnerTests.test_a_turn_that_starts_at_once_gets_no_turn_queued",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "                    if active or position > 1:\n                        await self._send_queued_frame(",
-        "new": "                    if True:\n                        await self._send_queued_frame("
+        "file": "chatbot/inbound.py",
+        "old": "            if active or position > 1:\n                await _send_queued_frame(",
+        "new": "            if True:\n                await _send_queued_frame("
       }
     }
   ]

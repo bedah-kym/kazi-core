@@ -175,9 +175,9 @@
       "rule": "new_message refuses a sender whose user row is gone with error {code: \"user_not_found\"} on v2.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_user_not_found",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "}, code=\"user_not_found\")\n                return\n\n            # === NEW: Check if user is muted ===",
-        "new": "})\n                return\n\n            # === NEW: Check if user is muted ==="
+        "file": "chatbot/inbound.py",
+        "old": "    if not getattr(user, \"id\", None):",
+        "new": "    if False:"
       }
     },
     {
@@ -187,8 +187,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_invalid_room",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "}, code=\"invalid_room\")\n                return\n            logger.info(f\"Step 2: room_id={room_id}, checking mute status...\")",
-        "new": "})\n                return\n            logger.info(f\"Step 2: room_id={room_id}, checking mute status...\")"
+        "old": "            room_id = data.get('chatid')\n            if str(room_id) != str(self.room_name):\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid room.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_room\")\n                return\n\n            from .inbound import bind_transport, submit_user_message",
+        "new": "            room_id = data.get('chatid')\n            if False:\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid room.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_room\")\n                return\n\n            from .inbound import bind_transport, submit_user_message"
       }
     },
     {
@@ -197,9 +197,9 @@
       "rule": "new_message refuses a muted user with error {code: \"muted\"} on v2.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_muted",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "}, code=\"muted\")",
-        "new": "})"
+        "file": "chatbot/inbound.py",
+        "old": "    if is_muted:\n        return InboundResult(\"muted\")",
+        "new": "    if False:\n        return InboundResult(\"muted\")"
       }
     },
     {
@@ -208,9 +208,9 @@
       "rule": "new_message refuses a user over the rate limit with error {code: \"rate_limited\"} on v2.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_rate_limited",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "}, code=\"rate_limited\")\n                return\n\n            logger.info(\"Step 5: Get member...\")",
-        "new": "})\n                return\n\n            logger.info(\"Step 5: Get member...\")"
+        "file": "chatbot/inbound.py",
+        "old": "    if not allowed:\n        return InboundResult(\"rate_limited\")",
+        "new": "    if False:\n        return InboundResult(\"rate_limited\")"
       }
     },
     {
@@ -219,9 +219,9 @@
       "rule": "new_message refuses a user with no member row with error {code: \"not_member\"} on v2.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_not_member",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "}, code=\"not_member\")\n                return\n\n            # Sanitize and validate message content",
-        "new": "})\n                return\n\n            # Sanitize and validate message content"
+        "file": "chatbot/inbound.py",
+        "old": "    if member is None:",
+        "new": "    if False:"
       }
     },
     {
@@ -230,9 +230,9 @@
       "rule": "new_message refuses an empty or oversized message with error {code: \"invalid_content\"} on v2.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_invalid_content",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "}, code=\"invalid_content\")",
-        "new": "})"
+        "file": "chatbot/inbound.py",
+        "old": "    if not message_content or len(message_content) > 5000:",
+        "new": "    if False:"
       }
     },
     {
@@ -241,9 +241,9 @@
       "rule": "new_message reports a failed encryption with error {code: \"encryption_failed\"} on v2.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_encryption_failed",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "}, code=\"encryption_failed\")\n                return\n\n            logger.info(\"Step 10: Creating message in DB...\")",
-        "new": "})\n                return\n\n            logger.info(\"Step 10: Creating message in DB...\")"
+        "file": "chatbot/inbound.py",
+        "old": "    except Exception as exc:\n        logger.error(\"Encryption error: %s\", type(exc).__name__)\n        return InboundResult(\"encryption_failed\")",
+        "new": "    except Exception as exc:\n        logger.error(\"Encryption error: %s\", type(exc).__name__)\n        raise"
       }
     },
     {
@@ -252,9 +252,9 @@
       "rule": "new_message reports a missing room with error {code: \"room_not_found\"} on v2.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_room_not_found",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "}, code=\"room_not_found\")",
-        "new": "})"
+        "file": "chatbot/inbound.py",
+        "old": "    if room_obj is None:\n        return InboundResult(\"room_not_found\")",
+        "new": "    if False:\n        return InboundResult(\"room_not_found\")"
       }
     },
     {
@@ -263,9 +263,9 @@
       "rule": "new_message refuses a user who is not in the room's participants with error {code: \"not_authorized\"} on v2.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_not_authorized",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "}, code=\"not_authorized\")\n        except Exception as e:\n            logger.error(f\"Error in new_message: {str(e)}\")",
-        "new": "})\n        except Exception as e:\n            logger.error(f\"Error in new_message: {str(e)}\")"
+        "file": "chatbot/inbound.py",
+        "old": "    if member not in room_members:\n        return InboundResult(\"not_authorized\")",
+        "new": "    if False:\n        return InboundResult(\"not_authorized\")"
       }
     },
     {
@@ -274,9 +274,9 @@
       "rule": "An unexpected error in new_message sends error {code: \"server_error\"} on v2, and the exception's text never reaches the socket.",
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_server_error",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "                'content': \"Error processing message\",\n                'timestamp': str(timezone.now())\n            }, code=\"server_error\")",
-        "new": "                'content': \"Error processing message\",\n                'timestamp': str(timezone.now())\n            }, code=\"unknown_command\")"
+        "file": "chatbot/inbound.py",
+        "old": "    except Exception as exc:\n        logger.error(\"Mute check failed: %s\", type(exc).__name__)\n        return InboundResult(\"server_error\")",
+        "new": "    except Exception as exc:\n        logger.error(\"Mute check failed: %s\", type(exc).__name__)\n        return InboundResult(\"muted\")"
       }
     },
     {

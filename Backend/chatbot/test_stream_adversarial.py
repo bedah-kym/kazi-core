@@ -15,7 +15,7 @@ from chatbot.stream_schema import SCHEMAS, assert_valid_frame, validate_frame
 
 SEEDS = (0, 1, 2, 3, 7, 11, 23, 42)
 TERMINAL_KINDS = ("completed", "failed", "cancelled", "superseded", "expired")
-MAX_TURNS = 5
+MAX_TURNS = 8
 MAX_STEPS = 220
 
 
@@ -27,6 +27,11 @@ def _split(rng, text):
     if len(text) < 12 or rng.random() < 0.35:
         return [text]
     cut = rng.randrange(4, len(text) - 4)
+    return [text[:cut], text[cut:]]
+
+
+def _two_chunks(text):
+    cut = max(2, len(text) // 2)
     return [text[:cut], text[cut:]]
 
 
@@ -81,22 +86,20 @@ def _part_offsets_through(frames, seq_limit):
     return offsets
 
 
-def _make_turn(rng, index, terminal_kind, other_ids, seed):
+def _make_turn(rng, index, terminal_kind, other_ids):
     b = _TurnBuilder(rng, index)
     rng_persona = rng.choice([None, {"name": "Ops"}])
     b.add(
         "turn.started", request_message_id=rng.randrange(1, 500),
         model="test-model", user="alice", persona=rng_persona,
     )
-    force_drop = set()
-    inject_after = {}
     final_message_id = None
     persisted_text = None
     if terminal_kind == "completed":
         b.part("narration", 0)
         b.add("notice", kind="info", text=f"notice-{b.token}")
         approval_id = f"{rng.randrange(16 ** 8):08x}"
-        card = b.add(
+        b.add(
             "approval.requested", approval_id=approval_id, owner="alice",
             prompt_text="Approve the command?",
             calls=[{
@@ -105,7 +108,7 @@ def _make_turn(rng, index, terminal_kind, other_ids, seed):
             }],
             effects=None, tier="bounded", expires_at="2026-12-16T00:00:00Z",
         )
-        paused = b.add(
+        b.add(
             "turn.paused", pause_kind="approval",
             expires_at="2026-12-16T00:00:00Z", approval_id=approval_id,
         )
@@ -140,19 +143,16 @@ def _make_turn(rng, index, terminal_kind, other_ids, seed):
             "part_id": "p2", "channel": "answer", "text": text2,
         })
         b.add("part.started", part_id="p2", channel="answer")
-        delta_a_seq = b.add(
-            "text.delta", part_id="p2", text=chunk_a,
-        )["seq"]
+        b.add("text.delta", part_id="p2", text=chunk_a)
         text3 = f"answer-{b.token}-3-{rng.randrange(10 ** 5):05d}"
         b.parts.append({
             "part_id": "p3", "channel": "answer", "text": text3,
         })
         b.add("part.started", part_id="p3", channel="answer")
-        delta_b_seq = b.add(
-            "text.delta", part_id="p2", text=chunk_b,
-        )["seq"]
+        b.add("text.delta", part_id="p2", text=chunk_b)
         b.add("part.ended", part_id="p2")
-        b.part_chunks("answer", 3, [text3])
+        b.add("text.delta", part_id="p3", text=text3)
+        b.add("part.ended", part_id="p3")
         answer_true = "".join(
             part["text"] for part in b.parts if part["channel"] == "answer"
         )
@@ -162,21 +162,10 @@ def _make_turn(rng, index, terminal_kind, other_ids, seed):
             "turn.completed", final_message_id=final_message_id,
             final_text=persisted_text, end_reason="finished",
         )
-        force_drop.update({card["seq"], delta_a_seq})
-        inject_after[paused["seq"]] = {
-            "state": "paused", "final_message_id": None,
-            "part_offsets": _part_offsets_through(b.frames, paused["seq"]),
-        }
-        inject_after[delta_a_seq] = {
-            "state": "running", "final_message_id": None,
-            "part_offsets": _part_offsets_through(b.frames, delta_a_seq),
-        }
-        truth = {
-            "terminal": terminal, "delta_b_seq": delta_b_seq,
-            "paused_seq": paused["seq"],
-        }
+        truth = {"terminal": terminal}
     elif terminal_kind == "failed":
-        b.part("narration", 0)
+        text0 = f"narration-{b.token}-0-{rng.randrange(10 ** 5):05d}"
+        b.part_chunks("narration", 0, _two_chunks(text0))
         b.add(
             "tool.started", call_id=f"call-{index}-a", name="get_weather",
             kind="tool", summary="city: Paris",
@@ -195,15 +184,10 @@ def _make_turn(rng, index, terminal_kind, other_ids, seed):
             partial=bool(rng.randrange(2)),
             final_message_id=final_message_id,
         )
-        if seed not in (0, 1, 2, 3):
-            force_drop.add(terminal["seq"])
-            inject_after[terminal["seq"]] = {
-                "state": "ended", "final_message_id": final_message_id,
-                "part_offsets": {},
-            }
         truth = {"terminal": terminal}
     elif terminal_kind == "cancelled":
-        b.part("narration", 0)
+        text0 = f"narration-{b.token}-0-{rng.randrange(10 ** 5):05d}"
+        b.part_chunks("narration", 0, _two_chunks(text0))
         b.add(
             "tool.started", call_id=f"call-{index}-a", name="get_weather",
             kind="tool", summary="city: Paris",
@@ -220,7 +204,8 @@ def _make_turn(rng, index, terminal_kind, other_ids, seed):
         )
         truth = {"terminal": terminal}
     elif terminal_kind == "superseded":
-        b.part("narration", 0)
+        text0 = f"narration-{b.token}-0-{rng.randrange(10 ** 5):05d}"
+        b.part_chunks("narration", 0, _two_chunks(text0))
         approval_id = f"{rng.randrange(16 ** 8):08x}"
         b.add(
             "approval.requested", approval_id=approval_id, owner="alice",
@@ -245,7 +230,8 @@ def _make_turn(rng, index, terminal_kind, other_ids, seed):
         )
         truth = {"terminal": terminal}
     else:
-        b.part("narration", 0)
+        text0 = f"narration-{b.token}-0-{rng.randrange(10 ** 5):05d}"
+        b.part_chunks("narration", 0, _two_chunks(text0))
         approval_id = f"{rng.randrange(16 ** 8):08x}"
         b.add(
             "approval.requested", approval_id=approval_id, owner="alice",
@@ -274,18 +260,19 @@ def _make_turn(rng, index, terminal_kind, other_ids, seed):
         "terminal_kind": terminal_kind, "final_message_id": final_message_id,
         "final_text": terminal.get("final_text"),
         "persisted_text": persisted_text,
-        "force_drop_seqs": force_drop, "inject_after_seq": inject_after,
     }
 
 
 def _make_truths(seed):
     rng = random.Random(seed)  # nosec B311 - deterministic seeded test fuzzer
     ids = [_turn_id(i) for i in range(MAX_TURNS)]
-    rest = list(TERMINAL_KINDS[2:])
-    rng.shuffle(rest)
-    kinds = ["completed", "failed"] + rest
+    kinds = (
+        ["completed"] * 3 + ["failed"] * 2
+        + ["cancelled", "superseded", "expired"]
+    )
+    rng.shuffle(kinds)
     return [
-        _make_turn(rng, index, kinds[index], ids, seed)
+        _make_turn(rng, index, kinds[index], ids)
         for index in range(MAX_TURNS)
     ]
 
@@ -294,58 +281,103 @@ def _build_plan(rng, truths):
     per_turn = {}
     for truth in truths:
         tid = truth["turn_id"]
-        kind = truth["terminal_kind"]
         frames = truth["frames"]
-        forced = truth["force_drop_seqs"]
-        hooks = dict(truth["inject_after_seq"])
         ops = []
         deferred = []
+        deltas_by_part = {}
+        for frame in frames:
+            if frame.get("type") == "text.delta":
+                deltas_by_part.setdefault(frame["part_id"], []).append(frame)
+        multi_parts = [
+            deltas for deltas in deltas_by_part.values() if len(deltas) >= 2
+        ]
+        protect = set()
+        force_drop = set()
+        hooks = {}
+        if multi_parts and rng.random() < 0.6:
+            deltas = rng.choice(multi_parts)
+            pid = deltas[0]["part_id"]
+            for frame in frames:
+                if (
+                    frame.get("type") == "part.started"
+                    and frame.get("part_id") == pid
+                ):
+                    protect.add(frame["seq"])
+                    break
+            first_delta, next_delta = deltas[0], deltas[1]
+            protect.add(next_delta["seq"])
+            force_drop.add(first_delta["seq"])
+            hooks[first_delta["seq"]] = {
+                "state": "running", "final_message_id": None,
+                "part_offsets": _part_offsets_through(
+                    frames, first_delta["seq"],
+                ),
+            }
+        for frame in frames:
+            if frame.get("type") == "turn.paused" and rng.random() < 0.75:
+                hooks[frame["seq"]] = {
+                    "state": "paused", "final_message_id": None,
+                    "part_offsets": _part_offsets_through(
+                        frames, frame["seq"],
+                    ),
+                }
+        final_resync = rng.random() < 0.38
+        if final_resync:
+            force_drop.add(truth["terminal"]["seq"])
         for frame in frames:
             seq = frame.get("seq")
             hook = hooks.pop(seq, None)
             is_terminal = frame.get("type") in reducer.TERMINAL_TYPES
             delivered = False
-            if kind == "cancelled" and is_terminal:
+            if seq in force_drop:
                 pass
-            elif seq in forced:
-                pass
-            elif kind in ("completed", "failed"):
+            elif seq in protect:
                 ops.append(("deliver", frame))
                 delivered = True
-                if rng.random() < 0.15 and frame.get("type") == "text.delta":
-                    ops.append(("deliver", frame))
             else:
                 roll = rng.random()
-                if seq and seq > 0 and roll < 0.10 and not is_terminal:
+                if not is_terminal and roll < 0.15:
                     pass
-                elif roll < 0.22 and not is_terminal and frame is not frames[-1]:
+                elif not is_terminal and roll < 0.32 and frame is not frames[-1]:
                     deferred.append(frame)
                 else:
                     ops.append(("deliver", frame))
                     delivered = True
-                    if rng.random() < 0.15:
+                    if rng.random() < 0.18:
                         ops.append(("deliver", frame))
                 if deferred and rng.random() < 0.35:
                     ops.append(("deliver", deferred.pop(0)))
-            if kind == "completed" and is_terminal and delivered:
-                conflict = {
-                    key: value for key, value in frame.items()
-                    if key not in ("final_message_id", "final_text", "end_reason")
-                }
-                conflict.update(
-                    type="turn.failed", seq=frame["seq"] + 5,
-                    reason_code="conflict", partial=False,
+            if is_terminal and delivered:
+                other = (
+                    "turn.cancelled"
+                    if truth["terminal"]["type"] != "turn.cancelled"
+                    else "turn.failed"
                 )
+                conflict = {
+                    "v": 2, "type": other, "turn_id": tid, "seq": seq + 5,
+                }
+                if other == "turn.cancelled":
+                    conflict.update(reason="conflict", partial=False)
+                else:
+                    conflict.update(reason_code="conflict", partial=False)
                 ops.append(("deliver", conflict))
             if hook is not None:
+                for pending_frame in deferred:
+                    ops.append(("deliver", pending_frame))
+                deferred.clear()
                 ops.append(("disconnect",))
                 ops.append(("expire", tid, hook))
                 ops.append(("resume", tid))
         for frame in deferred:
             ops.append(("deliver", frame))
-        if kind in ("cancelled", "superseded", "expired"):
-            ops.append(("disconnect",))
-            ops.append(("resume", tid))
+        ops.append(("disconnect",))
+        if final_resync:
+            ops.append(("expire", tid, {
+                "state": "ended",
+                "final_message_id": truth["final_message_id"],
+                "part_offsets": {},
+            }))
+        ops.append(("resume", tid))
         per_turn[tid] = ops
     ops = []
     while any(per_turn.values()):
@@ -405,23 +437,34 @@ def _check_invariants(state, ctx):
                 raise AssertionError(
                     f"invariant 2: narration {true_part['text']!r} in answer",
                 )
+        model = ctx["model"][tid]
         terminal = turn["terminal"]
-        if terminal is not None:
-            if terminal.get("type") != truth["terminal"]["type"]:
+        if model["expected_terminal"] is not None:
+            if terminal is None:
+                raise AssertionError(
+                    "invariant 5: expected terminal record "
+                    f"{model['expected_terminal']!r} is missing",
+                )
+            if terminal.get("type") != model["expected_terminal"]:
                 raise AssertionError(
                     "invariant 5: terminal "
-                    f"{terminal.get('type')!r} != {truth['terminal']['type']!r}",
+                    f"{terminal.get('type')!r} != {model['expected_terminal']!r}",
                 )
-            if tid in ctx["terminal_seen"]:
-                if ctx["terminal_seen"][tid] != terminal.get("type"):
-                    raise AssertionError(
-                        "invariant 5: terminal state changed: "
-                        f"{ctx['terminal_seen'][tid]!r} -> {terminal.get('type')!r}",
-                    )
-            else:
-                ctx["terminal_seen"][tid] = terminal.get("type")
-        elif tid in ctx["terminal_seen"]:
-            raise AssertionError("invariant 5: terminal state disappeared")
+            if ctx["terminal_seen"].get(tid, terminal.get("type")) != terminal.get("type"):
+                raise AssertionError(
+                    "invariant 5: terminal state changed: "
+                    f"{ctx['terminal_seen'][tid]!r} -> {terminal.get('type')!r}",
+                )
+            ctx["terminal_seen"][tid] = terminal.get("type")
+        elif model["expected_resync_ended"]:
+            if terminal is not None:
+                raise AssertionError(
+                    "invariant 5: terminal record after ended resync",
+                )
+            if not turn.get("resync_ended"):
+                raise AssertionError("invariant 5: ended resync record missing")
+        elif terminal is not None:
+            raise AssertionError("invariant 5: unexpected terminal record")
         if terminal is not None and turn.get("resync_ended"):
             raise AssertionError("invariant 5: two terminal states for one turn")
         if truth["persisted_text"] is not None and tid in ctx["ended"]:
@@ -452,8 +495,11 @@ def _deliver(state, frame, ctx, reduce_fn, persisted_fn):
             if model["ended"]:
                 applied = False
             elif is_terminal:
-                model.update(ended=True, anchor=False,
-                             last_seq=max(model["last_seq"], seq))
+                model.update(
+                    ended=True, anchor=False,
+                    last_seq=max(model["last_seq"], seq),
+                    expected_terminal=kind,
+                )
                 applied = True
             elif seq in model["applied"]:
                 applied = False
@@ -470,9 +516,14 @@ def _deliver(state, frame, ctx, reduce_fn, persisted_fn):
                 model["applied"].add(seq)
                 model["last_seq"] = seq
                 applied = True
+            if applied and kind == "part.started":
+                model["channels"][frame.get("part_id")] = frame.get("channel")
             if applied and kind == "text.delta":
                 text = frame.get("text")
-                expected_len = len(text) if isinstance(text, str) else 0
+                if model["channels"].get(frame.get("part_id")) in reducer.CHANNELS:
+                    expected_len = len(text) if isinstance(text, str) else 0
+                else:
+                    expected_len = 0
     before = _text_len(state, tid) if tid is not None else 0
     state = reduce_fn(state, frame)
     if tid is not None and is_terminal and tid not in ctx["ended"]:
@@ -525,6 +576,7 @@ def _apply_step(state, op, ctx, reduce_fn, resync_fn, persisted_fn):
                 ctx["ended"].add(tid)
                 model["ended"] = True
                 model["anchor"] = False
+                model["expected_resync_ended"] = True
         return new_state
     turn = state.get("turns", {}).get(tid)
     last_seq = turn["last_seq"] if isinstance(turn, dict) else 0
@@ -549,7 +601,8 @@ def _new_ctx(truths):
         "terminal_seen": {},
         "model": {
             tid: {"last_seq": -1, "applied": set(), "ended": False,
-                  "anchor": False}
+                  "anchor": False, "expected_terminal": None,
+                  "expected_resync_ended": False, "channels": {}}
             for tid in truths
         },
     }
@@ -580,17 +633,43 @@ def _shrink_steps(steps, reproduces):
     return minimal
 
 
-def _fails(ops, truths, reduce_fn, resync_fn, persisted_fn):
+def _invariant_tag(message):
+    marker = "invariant "
+    start = message.find(marker)
+    if start < 0:
+        return ""
+    end = start + len(marker)
+    while end < len(message) and message[end].isdigit():
+        end += 1
+    return message[start:end]
+
+
+def _execute_diagnostic(ops, truths, reduce_fn, resync_fn, persisted_fn):
     try:
         _execute_ops(ops, truths, reduce_fn, resync_fn, persisted_fn)
-    except AssertionError:
+    except AssertionError as exc:
+        return str(exc)
+    return ""
+
+
+def _fails(ops, truths, reduce_fn, resync_fn, persisted_fn,
+           expected_invariant=""):
+    try:
+        _execute_ops(ops, truths, reduce_fn, resync_fn, persisted_fn)
+    except AssertionError as exc:
+        if (
+            expected_invariant
+            and _invariant_tag(str(exc)) != expected_invariant
+        ):
+            return False
         return True
     return False
 
 
 def _run_seed(seed, reduce_fn=reducer.reduce,
               resync_fn=reducer.apply_resync,
-              persisted_fn=reducer.apply_persisted_text):
+              persisted_fn=reducer.apply_persisted_text,
+              shrink=True):
     truths_list = _make_truths(seed)
     truths = {truth["turn_id"]: truth for truth in truths_list}
     plan = _build_plan(
@@ -605,21 +684,31 @@ def _run_seed(seed, reduce_fn=reducer.reduce,
     steps = []
     for step, op in enumerate(plan):
         steps.append(op)
-        state = _apply_step(
-            state, op, ctx, reduce_fn, resync_fn, persisted_fn,
-        )
         try:
+            state = _apply_step(
+                state, op, ctx, reduce_fn, resync_fn, persisted_fn,
+            )
             _check_invariants(state, ctx)
         except AssertionError as exc:
+            if not shrink:
+                raise AssertionError(
+                    f"seed={seed} step={step}\n{exc}",
+                ) from None
+            expected = _invariant_tag(str(exc))
             minimal = _shrink_steps(
                 steps, lambda candidate: _fails(
                     candidate, truths, reduce_fn, resync_fn, persisted_fn,
+                    expected,
                 ),
+            )
+            diagnostic = _execute_diagnostic(
+                minimal, truths, reduce_fn, resync_fn, persisted_fn,
             )
             raise AssertionError(
                 f"seed={seed} step={step}\n"
-                f"shortest failing step list ({len(minimal)} steps): {minimal!r}\n"
-                f"{exc}",
+                f"reduced trace ({len(minimal)} steps; greedy deletion, "
+                f"not a globally shortest failing step list): {minimal!r}\n"
+                f"{diagnostic or exc}",
             ) from None
     return state
 
@@ -1010,6 +1099,111 @@ class ReducerRuleTests(unittest.TestCase):
         self.assertEqual(state["turns"]["t1"]["terminal"]["type"], "turn.cancelled")
         self.assertTrue(state["turns"]["t1"]["ended"])
 
+    def test_persona_payload_is_copied_on_start(self):
+        persona = {"name": "Ops"}
+        state = reducer.reduce(reducer.empty_state(), {
+            "v": 2, "type": "turn.started", "turn_id": "t1", "seq": 0,
+            "request_message_id": 1, "model": "m", "user": "alice",
+            "persona": persona,
+        })
+        persona["name"] = "Changed"
+        self.assertEqual(state["turns"]["t1"]["persona"], {"name": "Ops"})
+        state = reducer.reduce(reducer.empty_state(), {
+            "v": 2, "type": "turn.started", "turn_id": "t2", "seq": 0,
+            "request_message_id": 1, "model": "m", "user": "alice",
+            "persona": None,
+        })
+        self.assertIsNone(state["turns"]["t2"]["persona"])
+
+    def test_terminal_clears_needs_resume_and_resume_error(self):
+        state = reducer.empty_state()
+        state = reducer.reduce(state, self._started())
+        state = reducer.reduce(state, self._part("t1", 1, "p0", "answer"))
+        state = reducer.reduce(state, self._delta("t1", 2, "p0", "abc"))
+        state = reducer.reduce(state, self._delta("t1", 4, "p0", "gap"))
+        self.assertTrue(state["turns"]["t1"]["needs_resume"])
+        state = reducer.reduce(state, {
+            "v": 2, "type": "error", "code": "resume_unavailable",
+            "message": "That turn can't be replayed. Reload the messages.",
+            "turn_id": "t1",
+        })
+        self.assertEqual(
+            state["turns"]["t1"]["resume_action"], "reload",
+        )
+        state = reducer.reduce(state, {
+            "v": 2, "type": "turn.completed", "turn_id": "t1", "seq": 5,
+            "final_message_id": 1, "final_text": "done",
+            "end_reason": "finished",
+        })
+        turn = state["turns"]["t1"]
+        self.assertFalse(turn["needs_resume"])
+        self.assertIsNone(turn["resume_action"])
+        self.assertIsNone(turn["resume_error"])
+        self.assertFalse(turn["awaiting_reload"])
+        self.assertEqual(reducer.answer_text(state, "t1"), "done")
+
+    def test_contiguous_empty_completion_is_not_incomplete(self):
+        state = reducer.empty_state()
+        state = reducer.reduce(state, self._started())
+        state = reducer.reduce(state, {
+            "v": 2, "type": "turn.completed", "turn_id": "t1", "seq": 1,
+            "final_message_id": None, "end_reason": "reset",
+        })
+        turn = state["turns"]["t1"]
+        self.assertTrue(turn["ended"])
+        self.assertFalse(turn["incomplete"])
+        self.assertFalse(turn["awaiting_reload"])
+        self.assertEqual(reducer.answer_text(state, "t1"), "")
+
+    def test_resume_limited_without_turn_id_sets_socket_action(self):
+        state = reducer.reduce(reducer.empty_state(), {
+            "v": 2, "type": "error", "code": "resume_limited",
+            "message": "Too many resume requests.",
+        })
+        self.assertEqual(state["resume_action"], "wait_and_retry")
+        self.assertEqual(state["resume_error"], "resume_limited")
+        state2 = reducer.reduce(reducer.empty_state(), {
+            "v": 2, "type": "error", "code": "resume_unavailable",
+            "message": "That turn can't be replayed. Reload the messages.",
+        })
+        self.assertIsNone(state2["resume_action"])
+        self.assertEqual(state2["turns"], {})
+        state3 = reducer.reduce(reducer.empty_state(), {
+            "v": 2, "type": "error", "code": "resume_unavailable",
+            "message": "That turn can't be replayed. Reload the messages.",
+            "turn_id": "t1",
+        })
+        self.assertEqual(
+            state3["turns"]["t1"]["resume_action"], "reload",
+        )
+        state4 = reducer.reduce(state, self._started())
+        self.assertIsNone(state4["resume_action"])
+
+    def test_stale_frame_does_not_consume_resync_anchor(self):
+        state = reducer.empty_state()
+        state = reducer.reduce(state, self._started())
+        state = reducer.reduce(state, self._part("t1", 1, "p0", "answer"))
+        state = reducer.reduce(state, self._delta("t1", 2, "p0", "old"))
+        state = reducer.apply_resync(state, {
+            "v": 2, "type": "turn.resync", "turn_id": "t1",
+            "state": "running", "final_message_id": None,
+        })
+        state = reducer.reduce(state, self._part("t1", 8, "p1", "answer"))
+        state = reducer.apply_resync(state, {
+            "v": 2, "type": "turn.resync", "turn_id": "t1",
+            "state": "running", "final_message_id": None,
+        })
+        state = reducer.reduce(
+            state, self._delta("t1", 5, "p0", "STALE"),
+        )
+        self.assertEqual(reducer.answer_text(state, "t1"), "")
+        self.assertEqual(state["turns"]["t1"]["last_seq"], 8)
+        self.assertTrue(state["turns"]["t1"]["resync_running"])
+        state = reducer.reduce(
+            state, self._delta("t1", 12, "p1", "new"),
+        )
+        self.assertEqual(reducer.answer_text(state, "t1"), "new")
+
 
 class SchemaTests(unittest.TestCase):
     def test_every_v2_turn_frame_type_has_a_schema(self):
@@ -1094,18 +1288,43 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(validate_frame(card), [])
         self.assertTrue(validate_frame({**card, "owner": None}))
 
+    def test_validator_rejects_non_string_type_and_negative_seq(self):
+        errors = validate_frame({"v": 2, "type": []})
+        self.assertTrue(errors)
+        with self.assertRaises(AssertionError):
+            assert_valid_frame({"v": 2, "type": []})
+        delta = {
+            "v": 2, "type": "text.delta", "turn_id": "t1", "seq": 0,
+            "part_id": "p0", "text": "ok",
+        }
+        self.assertEqual(validate_frame(delta), [])
+        self.assertTrue(validate_frame({**delta, "seq": -1}))
+        queued = {
+            "v": 2, "type": "turn.queued", "turn_id": "t1", "position": 1,
+            "depth": 0, "request_message_id": 9, "user": "alice",
+        }
+        self.assertEqual(validate_frame(queued), [])
+        self.assertTrue(validate_frame({**queued, "request_message_id": None}))
+        self.assertTrue(validate_frame({**queued, "seq": 0}))
+
 
 def _seeds_failing(reduce_fn=reducer.reduce,
                    resync_fn=reducer.apply_resync,
-                   persisted_fn=reducer.apply_persisted_text):
+                   persisted_fn=reducer.apply_persisted_text,
+                   expected_invariant=""):
     failed = 0
     for seed in SEEDS:
         try:
             _run_seed(
                 seed, reduce_fn=reduce_fn, resync_fn=resync_fn,
-                persisted_fn=persisted_fn,
+                persisted_fn=persisted_fn, shrink=False,
             )
-        except AssertionError:
+        except AssertionError as exc:
+            if (
+                expected_invariant
+                and expected_invariant not in str(exc)
+            ):
+                continue
             failed += 1
     return failed
 
@@ -1166,6 +1385,10 @@ class FuzzerTests(unittest.TestCase):
             return reducer.reduce(state, frame)
 
         self.assertGreater(_seeds_failing(reduce_fn=broken), 0)
+        self.assertGreaterEqual(
+            _seeds_failing(reduce_fn=broken, expected_invariant="invariant 4"),
+            6,
+        )
 
     def test_fuzzer_bites_noop_persisted_text(self):
         def noop(state, turn_id, text):
@@ -1173,6 +1396,12 @@ class FuzzerTests(unittest.TestCase):
 
         self.assertGreater(
             _seeds_failing(persisted_fn=noop), 0,
+        )
+        self.assertGreaterEqual(
+            _seeds_failing(
+                persisted_fn=noop, expected_invariant="invariant 4",
+            ),
+            6,
         )
 
     def test_fuzzer_bites_dropped_resync_persisted_text(self):
@@ -1182,6 +1411,38 @@ class FuzzerTests(unittest.TestCase):
         self.assertGreater(
             _seeds_failing(resync_fn=drop_persisted), 0,
         )
+        self.assertGreaterEqual(
+            _seeds_failing(
+                resync_fn=drop_persisted, expected_invariant="invariant 4",
+            ),
+            6,
+        )
+
+    def test_fuzzer_bites_glue_across_a_gap(self):
+        def broken(state, frame):
+            if (
+                isinstance(frame, dict)
+                and frame.get("type") == "text.delta"
+                and isinstance(frame.get("seq"), int)
+                and not isinstance(frame.get("seq"), bool)
+                and isinstance(frame.get("turn_id"), str)
+            ):
+                tid = frame["turn_id"]
+                turn = state.get("turns", {}).get(tid) if isinstance(state, dict) else None
+                if (
+                    isinstance(turn, dict)
+                    and frame["seq"] not in turn.get("applied_seqs", [])
+                    and frame["seq"] > turn.get("last_seq", -1) + 1
+                    and not turn.get("resync_running")
+                ):
+                    state = copy.deepcopy(state)
+                    state["turns"][tid]["last_seq"] = frame["seq"] - 1
+            return reducer.reduce(state, frame)
+
+        failed = _seeds_failing(
+            reduce_fn=broken, expected_invariant="invariant 3",
+        )
+        self.assertGreaterEqual(failed, 6)
 
     def test_fuzzer_bites_dropped_terminal_guard(self):
         def broken(state, frame):
@@ -1194,6 +1455,12 @@ class FuzzerTests(unittest.TestCase):
             return reducer.reduce(state, frame)
 
         self.assertGreater(_seeds_failing(reduce_fn=broken), 0)
+        self.assertGreater(
+            _seeds_failing(
+                reduce_fn=broken, expected_invariant="invariant 5",
+            ),
+            0,
+        )
 
     def test_fuzzer_bites_delta_to_last_part(self):
         def broken(state, frame):
@@ -1207,6 +1474,12 @@ class FuzzerTests(unittest.TestCase):
             return reducer.reduce(state, frame)
 
         self.assertGreater(_seeds_failing(reduce_fn=broken), 0)
+        self.assertGreater(
+            _seeds_failing(
+                reduce_fn=broken, expected_invariant="invariant 1",
+            ),
+            0,
+        )
 
     def test_fuzzer_bites_double_text_effect(self):
         def broken(state, frame):
@@ -1220,6 +1493,12 @@ class FuzzerTests(unittest.TestCase):
             return new_state
 
         self.assertGreater(_seeds_failing(reduce_fn=broken), 0)
+        self.assertGreater(
+            _seeds_failing(
+                reduce_fn=broken, expected_invariant="invariant 3",
+            ),
+            0,
+        )
 
     def test_fuzzer_bites_unanchored_resync(self):
         def unanchored(state, frame, persisted_text=None):
@@ -1235,6 +1514,12 @@ class FuzzerTests(unittest.TestCase):
             return new_state
 
         self.assertGreater(_seeds_failing(resync_fn=unanchored), 0)
+        self.assertGreater(
+            _seeds_failing(
+                resync_fn=unanchored, expected_invariant="invariant 3",
+            ),
+            0,
+        )
 
     def test_fuzzer_bites_dropped_resync_part_continuation(self):
         def broken(state, frame):
@@ -1251,6 +1536,30 @@ class FuzzerTests(unittest.TestCase):
             return reducer.reduce(state, frame)
 
         self.assertGreater(_seeds_failing(reduce_fn=broken), 0)
+        self.assertGreater(
+            _seeds_failing(
+                reduce_fn=broken, expected_invariant="invariant 3",
+            ),
+            0,
+        )
+
+    def test_fuzzer_bites_missing_terminal_record(self):
+        def broken(state, frame):
+            new_state = reducer.reduce(state, frame)
+            if isinstance(frame, dict) and frame.get("type") in reducer.TERMINAL_TYPES:
+                tid = frame.get("turn_id")
+                turn = new_state.get("turns", {}).get(tid)
+                if isinstance(turn, dict) and turn.get("terminal") is not None:
+                    new_state = copy.deepcopy(new_state)
+                    new_state["turns"][tid]["terminal"] = None
+            return new_state
+
+        self.assertGreater(
+            _seeds_failing(
+                reduce_fn=broken, expected_invariant="invariant 5",
+            ),
+            0,
+        )
 
 
 if __name__ == "__main__":

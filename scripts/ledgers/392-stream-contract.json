@@ -24,8 +24,8 @@
       "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_stale_frames_drop_without_marking_a_gap",
       "mutation": {
         "file": "chatbot/stream_reducer.py",
-        "old": "    elif seq <= turn[\"last_seq\"]:\n        return new_state",
-        "new": "    elif False:\n        return new_state"
+        "old": "    if seq <= turn[\"last_seq\"]:\n        return new_state",
+        "new": "    if False:\n        return new_state"
       }
     },
     {
@@ -499,6 +499,116 @@
         "file": "chatbot/stream_schema.py",
         "old": "        \"then\": {\"required\": [\"approval_id\"]},",
         "new": "        \"then\": {},"
+      }
+    },
+    {
+      "id": "L46",
+      "since": "r3",
+      "rule": "A terminal clears needs_resume and the turn's resume error/action while keeping awaiting_reload separate.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_terminal_clears_needs_resume_and_resume_error",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "        needs_resume=False, resume_action=None, resume_error=None,",
+        "new": "        needs_resume=turn[\"needs_resume\"],\n        resume_action=turn[\"resume_action\"],\n        resume_error=turn[\"resume_error\"],"
+      }
+    },
+    {
+      "id": "L47",
+      "since": "r3",
+      "rule": "A contiguous intentional empty completion is not marked incomplete.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_contiguous_empty_completion_is_not_incomplete",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "        intentional_empty = (\n            frame.get(\"type\") == \"turn.completed\" and not gap\n        )\n        turn[\"incomplete\"] = not intentional_empty",
+        "new": "        intentional_empty = False\n        turn[\"incomplete\"] = not intentional_empty"
+      }
+    },
+    {
+      "id": "L48",
+      "since": "r3",
+      "rule": "resume_limited without a turn_id sets the socket-level wait_and_retry action.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_resume_limited_without_turn_id_sets_socket_action",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    if code == \"resume_limited\":\n        state[\"resume_error\"] = code\n        state[\"resume_action\"] = action\n        if not has_turn:\n            return",
+        "new": "    if False:\n        state[\"resume_error\"] = code\n        state[\"resume_action\"] = action\n        if not has_turn:\n            return"
+      }
+    },
+    {
+      "id": "L49",
+      "since": "r3",
+      "rule": "A stale frame below last_seq is dropped before it can consume a fresh resync anchor.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_stale_frame_does_not_consume_resync_anchor",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    if seq <= turn[\"last_seq\"]:\n        return new_state\n    if turn[\"resync_running\"]:\n        turn[\"resync_running\"] = False\n    elif seq != turn[\"last_seq\"] + 1:",
+        "new": "    if turn[\"resync_running\"]:\n        turn[\"resync_running\"] = False\n    elif seq <= turn[\"last_seq\"]:\n        return new_state\n    elif seq != turn[\"last_seq\"] + 1:"
+      }
+    },
+    {
+      "id": "L50",
+      "since": "r3",
+      "rule": "The frame schema rejects negative seq values while seq 0 remains valid.",
+      "test": "chatbot.test_stream_adversarial.SchemaTests.test_validator_rejects_non_string_type_and_negative_seq",
+      "mutation": {
+        "file": "chatbot/stream_schema.py",
+        "old": "_SEQ = {\"type\": \"integer\", \"minimum\": 0}",
+        "new": "_SEQ = {\"type\": \"integer\"}"
+      }
+    },
+    {
+      "id": "L51",
+      "since": "r3",
+      "rule": "A non-string frame type returns validation errors instead of raising TypeError.",
+      "test": "chatbot.test_stream_adversarial.SchemaTests.test_validator_rejects_non_string_type_and_negative_seq",
+      "mutation": {
+        "file": "chatbot/stream_schema.py",
+        "old": "    if not isinstance(name, str):\n        return [f\"$: unknown frame type {name!r}\"]",
+        "new": "    if not isinstance(name, str):\n        return []"
+      }
+    },
+    {
+      "id": "L52",
+      "since": "r3",
+      "rule": "Once the model expects a terminal frame, the reducer must contain the matching terminal record.",
+      "test": "chatbot.test_stream_adversarial.FuzzerTests.test_fuzzer_bites_missing_terminal_record",
+      "mutation": {
+        "file": "chatbot/test_stream_adversarial.py",
+        "old": "        if model[\"expected_terminal\"] is not None:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L53",
+      "since": "r3",
+      "rule": "The turn.started persona payload is copied so later mutation of the frame does not alter state.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_persona_payload_is_copied_on_start",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "        turn[\"persona\"] = copy.deepcopy(frame.get(\"persona\"))",
+        "new": "        turn[\"persona\"] = frame.get(\"persona\")"
+      }
+    },
+    {
+      "id": "L54",
+      "since": "r3",
+      "rule": "turn.queued.request_message_id is a required non-null integer.",
+      "test": "chatbot.test_stream_adversarial.SchemaTests.test_validator_rejects_non_string_type_and_negative_seq",
+      "mutation": {
+        "file": "chatbot/stream_schema.py",
+        "old": "            \"position\": _INT, \"depth\": _INT,\n            \"request_message_id\": _INT, \"user\": _STR,",
+        "new": "            \"position\": _INT, \"depth\": _INT,\n            \"request_message_id\": _NINT, \"user\": _STR,"
+      }
+    },
+    {
+      "id": "L55",
+      "since": "r3",
+      "rule": "A turn.queued frame with a seq field is rejected.",
+      "test": "chatbot.test_stream_adversarial.SchemaTests.test_validator_rejects_non_string_type_and_negative_seq",
+      "mutation": {
+        "file": "chatbot/stream_schema.py",
+        "old": "        \"not\": {\"required\": [\"seq\"]},",
+        "new": "        \"not\": {\"required\": [\"turn_id\"]},"
       }
     }
   ]

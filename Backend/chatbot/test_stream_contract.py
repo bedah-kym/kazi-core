@@ -15,15 +15,18 @@ import threading
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import sync_to_async
+from channels.layers import channel_layers
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.core.cache import cache
+from django.test import override_settings
 
 import chatbot.routing
 from chatbot import stream_reducer as reducer
 from chatbot.models import Chatroom
 from chatbot.stream_schema import assert_valid_frame
 from chatbot.stream_v2_testkit import (
+    GatedLayer,
     PinnedClock,
     StreamV2TestCase,
     TERMINAL_TYPES,
@@ -55,8 +58,17 @@ class StreamContractTests(StreamV2TestCase):
             assert_valid_frame(frame)
 
     async def _open_v2(self):
-        comm, _chosen = await self._connect(hello=True)
-        self._validate_frames(getattr(comm, "_v2_initial", []))
+        comm, chosen = await self._connect(subprotocols=["kazi.v2"])
+        self.assertEqual(chosen, "kazi.v2")
+        initial = getattr(comm, "_v2_initial", [])
+        ready = [
+            frame for frame in initial
+            if frame.get("type") == "session.ready"
+        ]
+        self.assertEqual(len(ready), 1)
+        self.assertEqual(ready[0].get("protocol"), 2)
+        self.assertIs(ready[0].get("resumable"), True)
+        self._validate_frames(initial)
         return comm
 
     async def _receive_available(self, comm):
@@ -96,7 +108,8 @@ class StreamContractTests(StreamV2TestCase):
                 if output.get("type") == "websocket.send" and output.get("text"):
                     frame = json.loads(output["text"])
                     self._validate_frames([frame])
-                    frames.append(frame)
+                    if frame.get("type") not in ("presence", "presence_snapshot"):
+                        frames.append(frame)
         raise AssertionError(f"socket did not close: frames={frames!r}")
 
     @staticmethod
@@ -183,6 +196,7 @@ class StreamContractTests(StreamV2TestCase):
     async def _persisted_text(self, turn_id):
         texts = await sync_to_async(self._turn_reply_texts)(turn_id)
         self.assertTrue(texts)
+        self.assertEqual(len(texts), 1, texts)
         return texts[-1]
 
     def _assert_converged(self, state, turn, persisted, recorded_parts=None):
@@ -396,6 +410,7 @@ class StreamContractTests(StreamV2TestCase):
                 self._run(self._disconnect_case(point))
 
     async def _running_resume_case(self, mode):
+        from chatbot.consumers import ChatConsumer
         from orchestration import turn_buffer
 
         before_ids = await sync_to_async(
@@ -423,6 +438,18 @@ class StreamContractTests(StreamV2TestCase):
         self.llm.before_call = before_call
         clock = PinnedClock()
         patcher = None
+        inner_layer = channel_layers["default"]
+        gated = GatedLayer(inner_layer).gate(
+            contains_type="part.started", mode="block",
+        )
+        previous_layer = channel_layers.set("default", gated)
+
+        def restore_layer():
+            if previous_layer is None:
+                channel_layers.backends.pop("default", None)
+            else:
+                channel_layers.set("default", previous_layer)
+
         try:
             if mode == "running_resync":
                 patcher = clock.patcher(turn_buffer)
@@ -446,52 +473,91 @@ class StreamContractTests(StreamV2TestCase):
                 ).first(),
             )()
             prefix_state = state["turns"][str(turn_obj.pk)]
+            prefix_last = prefix_state["last_seq"]
             await comm.disconnect()
+            resume_comm = await self._open_v2()
             if mode == "running_resync":
                 clock.advance(turn_buffer.BUFFER_TTL_SECONDS + 1)
-                resume_comm = await self._open_v2()
-                response = await self._resume_collect(
-                    resume_comm, turn_obj.pk, prefix_state["last_seq"],
-                )
-                resyncs = [
-                    frame for frame in response
-                    if frame.get("type") == "turn.resync"
-                    and frame.get("turn_id") == str(turn_obj.pk)
-                ]
-                state = self._apply_response(state, response)
-                release.set()
-                live = await self._collect_until(
-                    resume_comm,
-                    lambda seen: bool(self._turn_frames(
-                        seen, turn_id=turn_obj.pk, types=TERMINAL_TYPES,
-                    )),
-                    timeout=10,
-                )
-                state = self._apply_response(state, live)
-                all_frames = frames + response + live
-            else:
-                resume_comm = await self._open_v2()
-                prefix_last = prefix_state["last_seq"]
-                response = await self._resume_collect(
-                    resume_comm, turn_obj.pk, 0,
-                    done=lambda seen: any(
+            resume_open = asyncio.Event()
+            resume_allow = asyncio.Event()
+            resume_finished = asyncio.Event()
+            order = []
+            replay_seqs = []
+            intercept = {"active": True}
+            real_send_v2 = ChatConsumer._send_v2_frames
+
+            async def gated_send_v2(consumer_self, sent_frames):
+                sent_frames = list(sent_frames or [])
+                is_resume_answer = (
+                    intercept["active"]
+                    and any(
                         frame.get("turn_id") == str(turn_obj.pk)
-                        and frame.get("seq") == prefix_last
-                        for frame in seen
-                    ),
+                        for frame in sent_frames
+                    )
+                    and (
+                        any(
+                            frame.get("type") == "turn.resync"
+                            for frame in sent_frames
+                        )
+                        or any(
+                            isinstance(frame.get("seq"), int)
+                            for frame in sent_frames
+                        )
+                    )
                 )
+                if not is_resume_answer:
+                    await real_send_v2(consumer_self, sent_frames)
+                    return
+                intercept["active"] = False
+                if mode == "replay":
+                    replay_seqs.extend(
+                        frame.get("seq")
+                        for frame in sent_frames
+                        if frame.get("turn_id") == str(turn_obj.pk)
+                        and isinstance(frame.get("seq"), int)
+                    )
+                    await real_send_v2(consumer_self, sent_frames[:1])
+                order.append("resume_open")
+                resume_open.set()
+                await resume_allow.wait()
+                if mode == "replay":
+                    if len(sent_frames) > 1:
+                        await real_send_v2(consumer_self, sent_frames[1:])
+                else:
+                    await real_send_v2(consumer_self, sent_frames)
+                order.append("resume_finished")
+                resume_finished.set()
+
+            collect_last_seq = (
+                prefix_last if mode == "running_resync" else 0
+            )
+
+            def done(seen):
+                return any(
+                    frame.get("type") in TERMINAL_TYPES
+                    and frame.get("turn_id") == str(turn_obj.pk)
+                    for frame in seen
+                )
+            with patch.object(ChatConsumer, "_send_v2_frames", new=gated_send_v2):
+                collect_task = asyncio.create_task(self._resume_collect(
+                    resume_comm, turn_obj.pk, collect_last_seq,
+                    timeout=10.0, done=done,
+                ))
+                await asyncio.wait_for(resume_open.wait(), timeout=8)
                 release.set()
-                state = self._apply_response(state, response)
-                live = await self._collect_until(
-                    resume_comm,
-                    lambda seen: bool(self._turn_frames(
-                        seen, turn_id=turn_obj.pk, types=TERMINAL_TYPES,
-                    )),
-                    timeout=10,
-                )
-                state = self._apply_response(state, live)
-                resyncs = []
-                all_frames = frames + response + live
+                await asyncio.wait_for(gated.started.wait(), timeout=8)
+                order.append("live_produced")
+                resume_allow.set()
+                await asyncio.wait_for(resume_finished.wait(), timeout=8)
+                gated.release.set()
+                response = await asyncio.wait_for(collect_task, timeout=15)
+            resyncs = [
+                frame for frame in response
+                if frame.get("type") == "turn.resync"
+                and frame.get("turn_id") == str(turn_obj.pk)
+            ]
+            state = self._apply_response(state, response)
+            all_frames = frames + response
             self.assertTrue(await self._wait_for(
                 lambda: Turn.objects.exclude(pk__in=before_ids).filter(
                     state="completed",
@@ -508,26 +574,39 @@ class StreamContractTests(StreamV2TestCase):
             full = await self._buffer_frames(turn.pk)
             if full:
                 recorded_parts = self._recorded_parts(full, turn.pk)
-            return state, turn, persisted, recorded_parts, resyncs
+            expected_replay = list(range(1, prefix_last + 1))
+            return (
+                state, turn, persisted, recorded_parts, resyncs,
+                replay_seqs, expected_replay, order,
+            )
         finally:
             release.set()
             self.llm.before_call = None
+            restore_layer()
             if patcher is not None:
                 patcher.stop()
 
     def test_resume_while_running_overlaps_replay_or_resync_and_converges(self):
         for mode in ("replay", "running_resync"):
             with self.subTest(mode=mode):
-                state, turn, persisted, recorded_parts, resyncs = self._run(
-                    self._running_resume_case(mode),
-                )
+                (
+                    state, turn, persisted, recorded_parts, resyncs,
+                    replay_seqs, expected_replay, order,
+                ) = self._run(self._running_resume_case(mode))
                 self._assert_converged(
                     state, turn, persisted, recorded_parts,
+                )
+                self.assertEqual(
+                    order,
+                    ["resume_open", "live_produced", "resume_finished"],
                 )
                 if mode == "running_resync":
                     self.assertEqual(len(resyncs), 1)
                     self.assertEqual(resyncs[0]["state"], "running")
+                else:
+                    self.assertEqual(replay_seqs, expected_replay)
 
+    @override_settings(PRESENCE_BEAT_SECONDS=3600)
     def test_room_access_revoked_between_drop_and_resume_is_denied(self):
         self.llm.queue(_response([_text("hello")]))
 
@@ -553,12 +632,12 @@ class StreamContractTests(StreamV2TestCase):
             ):
                 await sync_to_async(self.room.participants.remove)(self.member)
                 cache.clear()
-            await resume_comm.send_json_to({
-                "type": "turn.resume",
-                "turn_id": str(turn.pk),
-                "last_seq": 0,
-            })
-            close_code, frames = await self._wait_for_close(resume_comm)
+                await resume_comm.send_json_to({
+                    "type": "turn.resume",
+                    "turn_id": str(turn.pk),
+                    "last_seq": 0,
+                })
+                close_code, frames = await self._wait_for_close(resume_comm)
             app = _ForceUser(
                 URLRouter(chatbot.routing.websocket_urlpatterns), self.user,
             )

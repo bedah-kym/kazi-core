@@ -40,7 +40,10 @@ RESUME_ACTIONS = {
 
 def empty_state():
     """A fresh client state."""
-    return {"connected": True, "turns": {}}
+    return {
+        "connected": True, "turns": {},
+        "resume_action": None, "resume_error": None,
+    }
 
 
 def _new_turn(turn_id):
@@ -76,8 +79,9 @@ def _apply_turn_frame(turn, frame):
     kind = frame["type"]
     if kind == "turn.started":
         turn["started"] = True
-        for key in ("request_message_id", "model", "user", "persona"):
+        for key in ("request_message_id", "model", "user"):
             turn[key] = frame.get(key)
+        turn["persona"] = copy.deepcopy(frame.get("persona"))
     elif kind == "turn.resumed":
         turn.update(
             started=True, paused=False,
@@ -143,7 +147,10 @@ def _apply_turn_frame(turn, frame):
 def _apply_terminal(turn, frame, gap=False):
     _close_parts(turn)
     _close_calls_and_approvals(turn)
-    turn.update(ended=True, paused=False, terminal=copy.deepcopy(frame))
+    turn.update(
+        ended=True, paused=False, terminal=copy.deepcopy(frame),
+        needs_resume=False, resume_action=None, resume_error=None,
+    )
     final_text, final_id = frame.get("final_text"), frame.get("final_message_id")
     if final_id is not None:
         turn["final_message_id"] = final_id
@@ -156,20 +163,32 @@ def _apply_terminal(turn, frame, gap=False):
         turn["awaiting_reload"] = True
         turn["incomplete"] = bool(gap)
     else:
-        turn["incomplete"] = True
+        intentional_empty = (
+            frame.get("type") == "turn.completed" and not gap
+        )
+        turn["incomplete"] = not intentional_empty
         turn["awaiting_reload"] = False
 
 
 def _apply_error(state, frame):
+    code = frame.get("code")
+    action = RESUME_ACTIONS.get(code)
+    if action is None:
+        return
     turn_id = frame.get("turn_id")
-    action = RESUME_ACTIONS.get(frame.get("code"))
-    if not isinstance(turn_id, str) or not turn_id or action is None:
+    has_turn = isinstance(turn_id, str) and bool(turn_id)
+    if code == "resume_limited":
+        state["resume_error"] = code
+        state["resume_action"] = action
+        if not has_turn:
+            return
+    elif not has_turn:
         return
     turn = state["turns"].get(turn_id)
     if turn is None:
         turn = _new_turn(turn_id)
         state["turns"][turn_id] = turn
-    turn["resume_error"] = frame.get("code")
+    turn["resume_error"] = code
     turn["resume_action"] = action
 
 
@@ -218,13 +237,14 @@ def reduce(state, frame):
             turn["gap_seq"] = max(turn["gap_seq"], seq)
         turn["last_seq"] = max(turn["last_seq"], seq)
         _apply_terminal(turn, frame, gap=gap)
+        new_state.update(resume_action=None, resume_error=None)
         return new_state
     if seq in turn["applied_seqs"]:
         return new_state
+    if seq <= turn["last_seq"]:
+        return new_state
     if turn["resync_running"]:
         turn["resync_running"] = False
-    elif seq <= turn["last_seq"]:
-        return new_state
     elif seq != turn["last_seq"] + 1:
         turn["gap"] = True
         turn["needs_resume"] = True
@@ -236,6 +256,7 @@ def reduce(state, frame):
         turn.update(needs_resume=False, gap=False)
     if turn.get("resume_action") is not None:
         turn.update(resume_action=None, resume_error=None)
+    new_state.update(resume_action=None, resume_error=None)
     if kind in TURN_FRAME_TYPES:
         _apply_turn_frame(turn, frame)
     return new_state
@@ -278,6 +299,7 @@ def apply_resync(state, frame, persisted_text=None):
         awaiting_reload=False, resume_action=None, resume_error=None,
         final_message_id=frame.get("final_message_id"),
     )
+    new_state.update(resume_action=None, resume_error=None)
     if resync_state == "ended":
         turn.update(ended=True, resync_ended=True, resync_running=False)
         if frame.get("final_message_id") is not None:

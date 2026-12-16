@@ -12,6 +12,7 @@ _STR = {"type": "string"}
 _NSTR = {"type": ["string", "null"]}
 _BOOL = {"type": "boolean"}
 _INT = {"type": "integer"}
+_SEQ = {"type": "integer", "minimum": 0}
 _NINT = {"type": ["integer", "null"]}
 _EFFECTS = {"type": ["array", "null"], "items": _STR}
 _MSG_PROPS = {
@@ -25,7 +26,9 @@ def _frame(name, required=(), props=None, header=("turn_id", "seq")):
     properties = {"v": V2, "type": {"const": name}}
     base = ["v", "type"]
     for key in header:
-        properties[key] = _STR if key == "turn_id" else _INT
+        properties[key] = (
+            _STR if key == "turn_id" else (_SEQ if key == "seq" else _INT)
+        )
         base.append(key)
     properties.update(props or {})
     base.extend(required)
@@ -62,10 +65,15 @@ SCHEMAS = {
         "request_message_id": _INT, "model": _STR, "user": _STR,
         "persona": {"type": ["object", "null"]},
     }),
-    "turn.queued": _frame("turn.queued", [
-        "position", "depth", "request_message_id", "user",
-    ], {"position": _INT, "depth": _INT, "request_message_id": _NINT, "user": _STR},
-        header=("turn_id",)),
+    "turn.queued": {
+        **_frame("turn.queued", [
+            "position", "depth", "request_message_id", "user",
+        ], {
+            "position": _INT, "depth": _INT,
+            "request_message_id": _INT, "user": _STR,
+        }, header=("turn_id",)),
+        "not": {"required": ["seq"]},
+    },
     "turn.resumed": _frame("turn.resumed", [], {"request_message_id": _NINT}),
     "part.started": _frame("part.started", ["part_id", "channel"], {
         "part_id": _STR,
@@ -183,6 +191,10 @@ def _validate(value, schema, path, errors):
         if not any(_type_ok(value, name) for name in names):
             errors.append(f"{path}: expected {'/'.join(names)}, got {type(value).__name__}")
             return
+    if "minimum" in schema and value < schema["minimum"]:
+        errors.append(
+            f"{path}: {value!r} is less than minimum {schema['minimum']!r}",
+        )
     if isinstance(value, dict):
         for key in schema.get("required", []):
             if key not in value:
@@ -211,6 +223,8 @@ def _validate(value, schema, path, errors):
 def validate_frame(frame, schema_name=None):
     """Return a list of validation errors for one frame (empty when valid)."""
     name = schema_name or (frame.get("type") if isinstance(frame, dict) else None)
+    if not isinstance(name, str):
+        return [f"$: unknown frame type {name!r}"]
     schema = SCHEMAS.get(name)
     if schema is None:
         return [f"$: unknown frame type {name!r}"]

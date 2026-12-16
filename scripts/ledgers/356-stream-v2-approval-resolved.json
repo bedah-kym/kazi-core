@@ -270,9 +270,9 @@
       "rule": "The consumer's stop passes the scope user through, so the resolved by is that user even when the owner fallback would return another name.",
       "test": "chatbot.test_stream_v2_approval_resolved_r2.WaitingPauseStopTests.test_the_consumer_stop_names_the_scope_user",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "                        user_id=member_user.id,\n                        room_id=room_id,\n                        username=member_user.username,",
-        "new": "                        user_id=member_user.id,\n                        room_id=room_id,"
+        "file": "chatbot/inbound.py",
+        "old": "                user_id=user.id,\n                room_id=room_obj.id,\n                username=user.username,",
+        "new": "                user_id=user.id,\n                room_id=room_obj.id,"
       }
     },
     {

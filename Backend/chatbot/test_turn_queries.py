@@ -61,8 +61,6 @@ class TurnQueryCountTests(TransactionTestCase):
         consumer.channel_layer.group_send = AsyncMock()
         consumer.send_chat_message = AsyncMock()
         consumer.send_message = AsyncMock()
-        consumer.encrypt_message = ChatConsumer.encrypt_message.__get__(consumer)
-        consumer.check_key_rotation = AsyncMock()
 
         async def scenario():
             with patch("orchestration.coordinator.OrchestrationCoordinator") as coordinator:
@@ -93,8 +91,6 @@ class TurnQueryCountTests(TransactionTestCase):
         consumer.channel_layer.group_send = AsyncMock()
         consumer.send_chat_message = AsyncMock()
         consumer.send_message = AsyncMock()
-        consumer.encrypt_message = AsyncMock(return_value={"data": "enc", "nonce": "nonce"})
-        consumer.check_key_rotation = AsyncMock()
 
         async def stop_before_the_loop(**_kwargs):
             raise RuntimeError("stop before the loop")

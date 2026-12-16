@@ -994,15 +994,6 @@ class LiteChatTests(TransactionTestCase):
         consumer.channel_layer.group_send = AsyncMock()
         consumer.send_chat_message = AsyncMock()
         consumer.send_message = AsyncMock()
-        consumer.encrypt_message = AsyncMock(return_value={"data": "enc", "nonce": "nonce"})
-        consumer.check_user_muted = AsyncMock(return_value=False)
-        consumer.check_rate_limit = AsyncMock(return_value=True)
-        consumer.check_key_rotation = AsyncMock()
-        consumer.get_current_chatroom = AsyncMock(return_value=self.chatroom)
-        consumer.get_chatroom_participants = AsyncMock(return_value=[self.member])
-        consumer.message_to_json = AsyncMock(return_value={"id": 1})
-        consumer.schedule_context_summary = AsyncMock()
-        consumer.schedule_idle_nudge_if_needed = AsyncMock()
         consumer.get_history_rows = AsyncMock(return_value=[])
         return consumer
 
@@ -1090,14 +1081,35 @@ class LiteChatTests(TransactionTestCase):
         )
 
     def test_moderation_enabled_without_redis_is_skipped_and_logged(self):
-        consumer = self._consumer()
+        import logging
+
+        from chatbot import inbound
+
+        fake_redis = MagicMock()
+        fake_redis.lpush.return_value = 1
+        fake_redis.llen.return_value = 0
+        inbound_logger = logging.getLogger("chatbot.inbound")
+        consumers_logger = logging.getLogger("chatbot.consumers")
 
         with self.settings(MODERATION_ENABLED=True):
-            with patch("chatbot.consumers._moderation_store_warned", False):
-                with self.assertLogs("chatbot.consumers", level="WARNING") as logs:
-                    triggered = async_to_sync(consumer.buffer_message_for_moderation)(
-                        self.chatroom.id, 1
-                    )
+            with patch("chatbot.inbound._moderation_store_warned", False):
+                with patch(
+                    "chatbot.inbound.get_redis_connection",
+                    return_value=fake_redis,
+                ), patch.object(inbound_logger, "parent", consumers_logger):
+                    with self.assertLogs("chatbot.consumers", level="WARNING") as logs:
+                        triggered = async_to_sync(
+                            inbound._buffer_message_for_moderation,
+                        )(self.chatroom, self.chatroom.id, 1)
+                        triggered_again = async_to_sync(
+                            inbound._buffer_message_for_moderation,
+                        )(self.chatroom, self.chatroom.id, 2)
 
         self.assertFalse(triggered)
+        self.assertFalse(triggered_again)
         self.assertIn("not Redis", "\n".join(logs.output))
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].name, "chatbot.inbound")
+        fake_redis.lpush.assert_not_called()
+        fake_redis.llen.assert_not_called()
+        fake_redis.lrange.assert_not_called()

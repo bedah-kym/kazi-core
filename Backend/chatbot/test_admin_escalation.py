@@ -29,17 +29,6 @@ class AdminEscalationTests(TransactionTestCase):
         consumer.channel_layer.group_send = AsyncMock()
         consumer.send_chat_message = AsyncMock()
         consumer.send_message = AsyncMock()
-        consumer.encrypt_message = AsyncMock(return_value={"data": "enc", "nonce": "nonce"})
-        consumer.check_user_muted = AsyncMock(return_value=False)
-        consumer.check_rate_limit = AsyncMock(return_value=True)
-        consumer.check_key_rotation = AsyncMock()
-        consumer.buffer_message_for_moderation = AsyncMock()
-        consumer.get_current_chatroom = AsyncMock(return_value=chatroom)
-        consumer.get_chatroom_participants = AsyncMock(return_value=[member])
-        consumer.message_to_json = AsyncMock(return_value={})
-        consumer.schedule_context_summary = AsyncMock()
-        consumer.schedule_idle_nudge_if_needed = AsyncMock()
-        consumer.get_history_rows = AsyncMock(return_value=[])
         return consumer
 
     @patch("orchestration.coordinator.OrchestrationCoordinator")

@@ -22,6 +22,7 @@ from django.test import TransactionTestCase, override_settings
 
 import chatbot.routing
 from chatbot.models import Chatroom, Member, Message
+from chatbot.stream_schema import validate_frame
 from chatbot.turn_runner import TurnRunner
 from orchestration import agent_loop, turn_leases
 from orchestration.models import Turn
@@ -155,6 +156,20 @@ class _ForceUser:
     KAZI_STREAM_V2=True,
 )
 class StreamV2TestCase(TransactionTestCase):
+    validate_v2_frames = False
+
+    def _check_v2_frames(self, frames):
+        if not self.validate_v2_frames:
+            return
+        for frame in frames:
+            if frame.get("v") == 2:
+                errors = validate_frame(frame)
+                if errors:
+                    raise AssertionError(
+                        "testkit captured a v2 frame that failed its schema: "
+                        f"{'; '.join(errors)}: {frame!r}",
+                    )
+
     def setUp(self):
         super().setUp()
         cache.clear()
@@ -272,6 +287,7 @@ class StreamV2TestCase(TransactionTestCase):
             await comm.receive_nothing(timeout=0.05)
             while not comm.output_queue.empty():
                 frame = await comm.receive_json_from(timeout=1)
+                self._check_v2_frames([frame])
                 if _is_presence(frame):
                     if not want_ready:
                         return frames
@@ -315,6 +331,7 @@ class StreamV2TestCase(TransactionTestCase):
             await comm.receive_nothing(timeout=quiet)
             while not comm.output_queue.empty():
                 frame = await comm.receive_json_from(timeout=1)
+                self._check_v2_frames([frame])
                 if _is_presence(frame):
                     continue
                 frames.append(frame)
@@ -325,6 +342,7 @@ class StreamV2TestCase(TransactionTestCase):
                     await comm.receive_nothing(timeout=quiet)
                     while not comm.output_queue.empty():
                         frame = await comm.receive_json_from(timeout=1)
+                        self._check_v2_frames([frame])
                         if _is_presence(frame):
                             continue
                         frames.append(frame)

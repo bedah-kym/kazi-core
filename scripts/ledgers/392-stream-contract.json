@@ -11,11 +11,18 @@
       "since": "r1",
       "rule": "Each numbered non-terminal seq is applied at most once; a duplicate frame is dropped.",
       "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_each_seq_is_applied_at_most_once",
-      "mutation": {
-        "file": "chatbot/stream_reducer.py",
-        "old": "    if seq in turn[\"applied_seqs\"]:\n        return new_state",
-        "new": "    if False:\n        return new_state"
-      }
+      "mutation": [
+        {
+          "file": "chatbot/stream_reducer.py",
+          "old": "    if seq in turn[\"applied_seqs\"]:\n        return new_state",
+          "new": "    if False:\n        return new_state"
+        },
+        {
+          "file": "chatbot/stream_reducer.py",
+          "old": "    if seq <= turn[\"last_seq\"]:\n        return new_state",
+          "new": "    if False:\n        return new_state"
+        }
+      ]
     },
     {
       "id": "L02",

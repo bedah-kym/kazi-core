@@ -287,17 +287,15 @@ class StreamV2TestCase(TransactionTestCase):
             await comm.receive_nothing(timeout=0.05)
             while not comm.output_queue.empty():
                 frame = await comm.receive_json_from(timeout=1)
+                self._check_v2_frames([frame])
                 if _is_presence(frame):
                     if not want_ready:
-                        self._check_v2_frames(frames)
                         return frames
                     continue
                 frames.append(frame)
                 if frame.get("type") == "session.ready":
-                    self._check_v2_frames(frames)
                     return frames
             await asyncio.sleep(0.01)
-        self._check_v2_frames(frames)
         return frames
 
     async def _send(self, comm, text, user=None):
@@ -333,6 +331,7 @@ class StreamV2TestCase(TransactionTestCase):
             await comm.receive_nothing(timeout=quiet)
             while not comm.output_queue.empty():
                 frame = await comm.receive_json_from(timeout=1)
+                self._check_v2_frames([frame])
                 if _is_presence(frame):
                     continue
                 frames.append(frame)
@@ -343,17 +342,15 @@ class StreamV2TestCase(TransactionTestCase):
                     await comm.receive_nothing(timeout=quiet)
                     while not comm.output_queue.empty():
                         frame = await comm.receive_json_from(timeout=1)
+                        self._check_v2_frames([frame])
                         if _is_presence(frame):
                             continue
                         frames.append(frame)
-                    self._check_v2_frames(frames)
                     return frames
             elif comm.output_queue.empty():
                 await asyncio.sleep(quiet)
                 if comm.output_queue.empty():
-                    self._check_v2_frames(frames)
                     return frames
-        self._check_v2_frames(frames)
         return frames
 
     async def _wait_for_socket(self, comm, predicate, timeout=3.0):

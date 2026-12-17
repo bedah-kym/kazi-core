@@ -172,8 +172,21 @@ when present, is the message that resumed it.
 {"v": 2, "type": "part.ended",   "turn_id": "…", "seq": 3, "part_id": "p0"}
 ```
 
+A part whose channel is not known yet when its text starts:
+
+```json
+{"v": 2, "type": "part.started", "turn_id": "…", "seq": 4, "part_id": "p1", "channel": "pending"}
+{"v": 2, "type": "text.delta",   "turn_id": "…", "seq": 5, "part_id": "p1", "text": "It is 24°C"}
+{"v": 2, "type": "part.ended",   "turn_id": "…", "seq": 6, "part_id": "p1", "channel": "answer"}
+```
+
 - Model text arrives in parts. `channel` is `narration` (text before a tool
-  call) or `answer` (text the turn ends with).
+  call) or `answer` (text the turn ends with), or `pending` when the server
+  streams the text before it knows which. The client shows a `pending`
+  part's text as it arrives. Its `part.ended` then always carries `channel`,
+  `narration` or `answer`, and the client moves the part's text to that
+  channel. Narration is never left in the answer region. A part that started
+  with a known channel may repeat it in `part.ended`, or leave it out.
 - A new part starts whenever the channel changes or a tool call comes between
   two pieces of text. `part_id` is unique within the turn, including across a
   resume.
@@ -181,7 +194,9 @@ when present, is the message that resumed it.
   together chooses its own spacing.
 - A part normally ends with `part.ended` before `turn.paused` or the terminal
   frame. **A terminal frame closes any part still open**, because a writer
-  outside the run cannot send the missing `part.ended`.
+  outside the run cannot send the missing `part.ended`. A `pending` part
+  closed this way counts as narration; the saved reply, if any, carries the
+  answer.
 - Only the answer is saved and replayed to the model. Narration is not shown
   again after a reload.
 
@@ -450,7 +465,8 @@ socket only. It has no `seq`.
   `running` or `paused`, when a turn ended as `turn.cancelled`,
   `turn.superseded` or `turn.expired`, and when it saved none.
 - `active_part` is the part that was open when the server answered:
-  `{"part_id", "channel"}`, as in its `part.started`. It is `null` when no
+  `{"part_id", "channel"}`, as in its `part.started`; `channel` may be
+  `pending`, and that part's `part.ended` then gives the channel. It is `null` when no
   part is open, and always `null` for `paused` and `ended`. The client may
   have missed that part's `part.started`; it shows the part's later
   `text.delta` frames in this `channel`. The text the part had before the

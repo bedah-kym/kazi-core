@@ -1004,6 +1004,52 @@ class AnthropicParityTests(SimpleTestCase):
                 self.assertEqual(events[-1]["content"], fixture["body"]["content"])
 
 
+class UncitedTextTests(SimpleTestCase):
+    def test_uncited_text_block_keeps_null_citations(self):
+        body = {
+            "id": "msg_uncited",
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "text", "text": "Hello.", "citations": None}],
+            "model": "claude-sonnet-4-6",
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 5, "output_tokens": 2},
+        }
+        events = [
+            {"type": "message_start", "message": dict(body, content=[], stop_reason=None,
+                                                      usage={"input_tokens": 5, "output_tokens": 1})},
+            {"type": "content_block_start", "index": 0,
+             "content_block": {"type": "text", "text": "", "citations": None}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hello."}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+             "usage": {"output_tokens": 2}},
+            {"type": "message_stop"},
+        ]
+        client = _client(anthropic="fake-anthropic-key")  # nosec B106 - test fixture
+
+        async def created():
+            return await client.create_message(messages=MESSAGES, system="sys", provider="anthropic")
+
+        async def streamed():
+            return [
+                event
+                async for event in client.stream_message(
+                    messages=MESSAGES, system="sys", provider="anthropic",
+                )
+            ]
+
+        create_result = _run(_with_transport(
+            httpx.MockTransport(lambda request: httpx.Response(200, json=body)), created,
+        ))
+        stream_events = _run(_with_transport(
+            httpx.MockTransport(lambda request: _sse_response(events, named=True)), streamed,
+        ))
+        self.assertEqual(stream_events[-1]["content"], create_result["content"])
+        self.assertIsNone(stream_events[-1]["content"][0]["citations"])
+
+
 class AnthropicErrorTests(SimpleTestCase):
     def test_in_stream_error_raises_the_create_message_exception(self):
         error_body = {
@@ -1812,13 +1858,48 @@ class OpenAIParityTests(SimpleTestCase):
         self.assertNotIn("message_done", [event["type"] for event in emitted])
 
 
+_MID_STREAM_FIRST_CHUNK = {
+    "anthropic": _sse([
+        {"type": "message_start", "message": {
+            "id": "msg_cut", "type": "message", "role": "assistant", "content": [],
+            "model": "claude-sonnet-4-6", "stop_reason": None, "stop_sequence": None,
+            "usage": {"input_tokens": 5, "output_tokens": 1},
+        }},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Partial"}},
+    ], named=True),
+    "openai": _sse([
+        {"type": "response.output_text.delta", "output_index": 0, "delta": "Partial"},
+    ]),
+}
+
+
+class _FailingBodyStream(httpx.AsyncByteStream):
+    """A response body that sends one chunk, then fails as the connection would mid-read."""
+
+    def __init__(self, first_chunk, failure_type):
+        self._first_chunk = first_chunk
+        self._failure_type = failure_type
+
+    async def __aiter__(self):
+        yield self._first_chunk
+        raise self._failure_type("read failed")
+
+    async def aclose(self):
+        pass
+
+
 class TransportErrorTests(SimpleTestCase):
     def test_read_errors_and_timeouts_raise_the_create_message_class(self):
         for provider in ("anthropic", "openai"):
             for failure_type in (httpx.ReadError, httpx.ReadTimeout):
                 with self.subTest(provider=provider, failure=failure_type.__name__):
-                    def handler(request, failure_type=failure_type):
-                        raise failure_type("read failed", request=request)
+                    def handler(request, failure_type=failure_type, provider=provider):
+                        return httpx.Response(
+                            200,
+                            headers={"content-type": "text/event-stream"},
+                            stream=_FailingBodyStream(_MID_STREAM_FIRST_CHUNK[provider], failure_type),
+                        )
 
                     client = _client(**{provider: "fake-key"})  # nosec B106 - test fixture
 
@@ -1858,3 +1939,4 @@ class TransportErrorTests(SimpleTestCase):
                     self.assertNotIn(
                         "message_done", [event["type"] for event in emitted],
                     )
+                    self.assertIn("text", [event["type"] for event in emitted])

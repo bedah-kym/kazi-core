@@ -1734,8 +1734,6 @@ class LLMClient:
                     idx = event.get("index", 0)
                     raw_block = event.get("content_block", {})
                     block = copy.deepcopy(raw_block) if isinstance(raw_block, dict) else {}
-                    if block.get("citations") is None and "citations" in block:
-                        block["citations"] = []
                     blocks[idx] = block
                     block_type = block.get("type")
                     if block_type in ("tool_use", "server_tool_use"):
@@ -1772,7 +1770,9 @@ class LLMClient:
                     elif delta_type == "citations_delta":
                         citation = delta.get("citation")
                         if citation is not None and block is not None:
-                            block.setdefault("citations", []).append(citation)
+                            if not isinstance(block.get("citations"), list):
+                                block["citations"] = []
+                            block["citations"].append(citation)
 
                     elif delta_type == "thinking_delta":
                         if block is not None:

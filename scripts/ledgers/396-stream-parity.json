@@ -26,8 +26,8 @@
    "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                    elif delta_type == \"citations_delta\":\n                        citation = delta.get(\"citation\")\n                        if citation is not None and block is not None:\n                            block.setdefault(\"citations\", []).append(citation)",
-    "new": "                    elif delta_type == \"__citations_delta__\":\n                        citation = delta.get(\"citation\")\n                        if citation is not None and block is not None:\n                            block.setdefault(\"citations\", []).append(citation)"
+    "old": "                    elif delta_type == \"citations_delta\":\n                        citation = delta.get(\"citation\")",
+    "new": "                    elif delta_type == \"__citations_delta__\":\n                        citation = delta.get(\"citation\")"
    }
   },
   {
@@ -301,8 +301,8 @@
    "test": "orchestration.test_stream_parity.AnthropicParityTests.test_null_and_existing_citations_are_preserved",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                    if block.get(\"citations\") is None and \"citations\" in block:\n                        block[\"citations\"] = []",
-    "new": "                    if False:\n                        block[\"citations\"] = []"
+    "old": "                            if not isinstance(block.get(\"citations\"), list):\n                                block[\"citations\"] = []",
+    "new": "                            if False:\n                                block[\"citations\"] = []"
    }
   },
   {
@@ -314,6 +314,28 @@
     "file": "orchestration/llm_openai.py",
     "old": "            error_type = top_type if top_type and top_type != \"error\" else nested.get(\"type\")\n            error_code = event.get(\"code\") or nested.get(\"code\")",
     "new": "            error_type = top_type if top_type and top_type != \"error\" else None\n            error_code = event.get(\"code\")"
+   }
+  },
+  {
+   "id": "L29",
+   "since": "r3",
+   "rule": "An uncited Anthropic text block keeps citations null in the stream, as create_message returns it; the list is made only when a citations_delta arrives.",
+   "test": "orchestration.test_stream_parity.UncitedTextTests.test_uncited_text_block_keeps_null_citations",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    block = copy.deepcopy(raw_block) if isinstance(raw_block, dict) else {}\n",
+    "new": "                    block = copy.deepcopy(raw_block) if isinstance(raw_block, dict) else {}\n                    if block.get(\"citations\") is None and \"citations\" in block:\n                        block[\"citations\"] = []\n"
+   }
+  },
+  {
+   "id": "L30",
+   "since": "r3",
+   "rule": "A read error or timeout after the body has started (text already yielded) surfaces the same exception class as create_message, with no message_done.",
+   "test": "orchestration.test_stream_parity.TransportErrorTests.test_read_errors_and_timeouts_raise_the_create_message_class",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    async for event in events:\n                        yield event\n        except httpx.TimeoutException:\n            raise OpenAITimeoutError() from None",
+    "new": "                    async for event in events:\n                        yield event\n        except httpx.TimeoutException:\n            raise"
    }
   }
  ]

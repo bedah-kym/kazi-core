@@ -4,10 +4,12 @@ Handles communication with LLM providers (Anthropic, DeepSeek, Hugging Face)
 with fallback logic. Includes rate limiting and token budget enforcement.
 """
 import os
+import copy
 import json
 import time
 import asyncio
 import threading
+import contextlib
 import logging
 import weakref
 import httpx
@@ -220,6 +222,15 @@ def _static_first(system: Optional[str]) -> str:
         stamp, _, static = system.partition("\n")
         return f"{static}\n{stamp}"
     return system or ""
+
+
+def _merge_usage(target: Dict[str, Any], incoming: Any) -> None:
+    """Merge a streamed usage dict, skipping null fields so real values survive."""
+    if not isinstance(incoming, dict):
+        return
+    for key, value in incoming.items():
+        if value is not None:
+            target[key] = value
 
 
 def _anthropic_system(system: str, use_prompt_cache: bool):
@@ -793,8 +804,11 @@ class LLMClient:
                 if response.status_code != 200:
                     error_body = await response.aread()
                     raise error_from_body(response.status_code, error_body)
-                async for event in iter_responses_stream(response.aiter_lines(), body["model"]):
-                    yield event
+                async with contextlib.aclosing(
+                    iter_responses_stream(response.aiter_lines(), body["model"])
+                ) as events:
+                    async for event in events:
+                        yield event
         except httpx.TimeoutException:
             raise OpenAITimeoutError() from None
 
@@ -1455,7 +1469,6 @@ class LLMClient:
         tools: Optional[List[Dict[str, Any]]],
         temperature: float,
         max_tokens: int,
-        user_id: Optional[int],
         provider: str,
         model: Optional[str] = None,
     ):
@@ -1482,7 +1495,6 @@ class LLMClient:
                 yield {"type": "text", "text": chunk}
         input_tokens = self._estimate_tokens(fallback_system) + self._estimate_tokens(fallback_prompt)
         output_tokens = self._estimate_tokens("".join(collected_chunks))
-        self._record_token_usage(input_tokens + output_tokens, user_id)
         yield {
             "type": "message_done",
             "stop_reason": "end_turn",
@@ -1491,6 +1503,63 @@ class LLMClient:
                 "output_tokens": output_tokens,
             },
         }
+
+    async def _stream_provider(
+        self,
+        provider: str,
+        *,
+        messages: List[Dict[str, Any]],
+        system: str,
+        tools: Optional[List[Dict[str, Any]]],
+        temperature: float,
+        max_tokens: int,
+        model: Optional[str],
+        use_prompt_cache: bool,
+    ):
+        """Stream one named provider, closing its inner stream when stopped."""
+        if provider == "anthropic":
+            if not self.anthropic_key:
+                raise Exception("Anthropic API key is not configured.")
+            async with contextlib.aclosing(self._stream_anthropic_events(
+                messages=messages,
+                system=system,
+                tools=tools,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                model=model,
+                use_prompt_cache=use_prompt_cache,
+            )) as events:
+                async for event in events:
+                    yield event
+            return
+        if provider == "openai":
+            if not self.openai_key:
+                raise Exception("OpenAI API key is not configured.")
+            async with contextlib.aclosing(self._stream_openai_responses(
+                messages=messages,
+                system=system,
+                tools=tools,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                model=model,
+            )) as events:
+                async for event in events:
+                    yield event
+            return
+        if provider in ("deepseek", "huggingface"):
+            async with contextlib.aclosing(self._stream_openai_fallback(
+                messages=messages,
+                system=system,
+                tools=tools,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                provider=provider,
+                model=model,
+            )) as events:
+                async for event in events:
+                    yield event
+            return
+        raise Exception(f"Unknown LLM provider: {provider}")
 
     async def stream_message(
         self,
@@ -1513,135 +1582,58 @@ class LLMClient:
             {"type": "tool_use_start", "id": "...", "name": "..."}
             {"type": "tool_use_input", "partial_json": "..."}
             {"type": "tool_use_end", "id": "...", "name": "...", "input": {...}}
-            {"type": "message_done", "stop_reason": "...", "usage": {...}}
+            {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}}
         """
         if not self.anthropic_key and not self.hf_key and not self.deepseek_key and not self.openai_key:
             raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
 
-        if provider == "openai":
-            async for event in self._stream_openai_responses(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                model=self._model_for_provider("openai", model),
-            ):
-                yield event
-            return
-        if provider == "deepseek":
-            async for event in self._stream_openai_fallback(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                user_id=user_id,
-                provider="deepseek",
-                model=self._model_for_provider("deepseek", model),
-            ):
-                yield event
-            return
-        if provider == "huggingface":
-            async for event in self._stream_openai_fallback(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                user_id=user_id,
-                provider="huggingface",
-                model=self._model_for_provider("huggingface", model),
-            ):
-                yield event
-            return
-        if provider == "anthropic":
-            if not self.anthropic_key:
-                raise Exception("Anthropic API key is not configured.")
-            async for event in self._stream_anthropic_events(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                model=model,
-                use_prompt_cache=use_prompt_cache,
-            ):
-                yield event
-            return
+        system = _inject_current_datetime(system)
+        await self._check_token_quota(0, user_id)
 
-        # Auto routing: the operator's default provider answers.
-        default = self.default_provider()
-        if default == "anthropic":
+        if provider:
+            if provider == "anthropic" and not self.anthropic_key:
+                raise Exception("Anthropic API key is not configured.")
+            if provider == "openai" and not self.openai_key:
+                raise Exception("OpenAI API key is not configured.")
+            order = [provider]
+        else:
+            order = self._auto_provider_order()
+            if not order:
+                raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
+
+        last_error: Optional[Exception] = None
+        for candidate in order:
             emitted = False
+            saw_done = False
             try:
-                async for event in self._stream_anthropic_events(
+                async with contextlib.aclosing(self._stream_provider(
+                    candidate,
                     messages=messages,
                     system=system,
                     tools=tools,
                     temperature=temperature,
                     max_tokens=max_tokens,
-                    model=self._model_for_provider("anthropic", model),
+                    model=self._model_for_provider(candidate, model),
                     use_prompt_cache=use_prompt_cache,
-                ):
-                    emitted = True
-                    yield event
+                )) as events:
+                    async for event in events:
+                        if event.get("type") == "message_done":
+                            saw_done = True
+                        emitted = True
+                        yield event
+                if candidate == "anthropic" and not saw_done:
+                    raise Exception("Anthropic stream ended before message_stop.")
                 return
             except Exception as exc:
-                if not self.hf_key and not self.deepseek_key:
+                if provider or emitted:
                     raise
-                # After the first event reached the consumer, restarting on the
-                # fallback would duplicate the partial answer (and replay tool
-                # calls as text). Surface the error instead.
-                if emitted:
-                    raise
+                last_error = exc
                 logger.warning(
-                    "Anthropic stream_message failed; using OpenAI-compatible fallback: %s",
-                    exc,
+                    "%s stream_message failed; trying fallback: %s", candidate, exc,
                 )
-
-            # Fallback stream: text-only (no tool_use blocks)
-            fallback_provider = "deepseek" if self.deepseek_key else "huggingface"
-            async for event in self._stream_openai_fallback(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                user_id=user_id,
-                provider=fallback_provider,
-                model=None,
-            ):
-                yield event
-            return
-
-        if default == "openai":
-            async for event in self._stream_openai_responses(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                model=self._model_for_provider("openai", model),
-            ):
-                yield event
-            return
-
-        if default in ("deepseek", "huggingface"):
-            async for event in self._stream_openai_fallback(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                user_id=user_id,
-                provider=default,
-                model=self._model_for_provider(default, model),
-            ):
-                yield event
-            return
-
-        raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
+        if last_error:
+            raise last_error
+        raise Exception("No LLM provider available.")
 
     async def _stream_anthropic_events(
         self,
@@ -1660,12 +1652,12 @@ class LLMClient:
             {"type": "tool_use_start", "id": "...", "name": "..."}
             {"type": "tool_use_input", "partial_json": "..."}
             {"type": "tool_use_end", "id": "...", "name": "...", "input": {...}}
-            {"type": "message_done", "stop_reason": "...", "usage": {...}}
+            {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}}
         Raises on any transport/API error — fallback policy lives in stream_message.
         """
         messages = strip_provider_state_blocks(messages)
         body: Dict[str, Any] = {
-            "model": model or self.claude_model,
+            "model": model or self._model_for("anthropic", "default"),
             "max_tokens": max_tokens,
             "temperature": temperature,
             "messages": messages,
@@ -1701,9 +1693,12 @@ class LLMClient:
                     f"Anthropic Stream Error {response.status_code}: {error_body}"
                 )
 
-            # Track active content blocks by index
-            active_blocks: Dict[int, Dict[str, Any]] = {}
+            blocks: Dict[int, Dict[str, Any]] = {}
             accumulated_json: Dict[int, str] = {}
+            usage: Dict[str, Any] = {}
+            message_id = None
+            stop_reason = None
+            stop_sequence = None
 
             async for line in response.aiter_lines():
                 if not line or not line.startswith("data: "):
@@ -1716,15 +1711,34 @@ class LLMClient:
                     event = json.loads(payload)
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(event, dict):
+                    continue
 
                 event_type = event.get("type", "")
 
-                if event_type == "content_block_start":
+                if event_type == "message_start":
+                    message = event.get("message") or {}
+                    message_id = message.get("id", message_id)
+                    if message.get("stop_reason") is not None:
+                        stop_reason = message.get("stop_reason")
+                    if "stop_sequence" in message:
+                        stop_sequence = message.get("stop_sequence")
+                    start_usage = message.get("usage")
+                    if isinstance(start_usage, dict):
+                        usage.update(start_usage)
+                        for key, value in start_usage.items():
+                            if value is None:
+                                usage.pop(key, None)
+
+                elif event_type == "content_block_start":
                     idx = event.get("index", 0)
-                    block = event.get("content_block", {})
-                    active_blocks[idx] = block
-                    if block.get("type") == "tool_use":
+                    raw_block = event.get("content_block", {})
+                    block = copy.deepcopy(raw_block) if isinstance(raw_block, dict) else {}
+                    blocks[idx] = block
+                    block_type = block.get("type")
+                    if block_type in ("tool_use", "server_tool_use"):
                         accumulated_json[idx] = ""
+                    if block_type == "tool_use":
                         yield {
                             "type": "tool_use_start",
                             "id": block.get("id", ""),
@@ -1733,11 +1747,14 @@ class LLMClient:
 
                 elif event_type == "content_block_delta":
                     idx = event.get("index", 0)
-                    delta = event.get("delta", {})
+                    delta = event.get("delta", {}) or {}
                     delta_type = delta.get("type", "")
+                    block = blocks.get(idx)
 
                     if delta_type == "text_delta":
                         text = delta.get("text", "")
+                        if block is not None and block.get("type") == "text":
+                            block["text"] = block.get("text", "") + text
                         if text:
                             yield {"type": "text", "text": text}
 
@@ -1750,33 +1767,72 @@ class LLMClient:
                             "partial_json": partial,
                         }
 
+                    elif delta_type == "citations_delta":
+                        citation = delta.get("citation")
+                        if citation is not None and block is not None:
+                            if not isinstance(block.get("citations"), list):
+                                block["citations"] = []
+                            block["citations"].append(citation)
+
+                    elif delta_type == "thinking_delta":
+                        if block is not None:
+                            block["thinking"] = block.get("thinking", "") + delta.get("thinking", "")
+
+                    elif delta_type == "signature_delta":
+                        if block is not None:
+                            block["signature"] = block.get("signature", "") + delta.get("signature", "")
+
                 elif event_type == "content_block_stop":
                     idx = event.get("index", 0)
-                    block = active_blocks.get(idx, {})
-                    if block.get("type") == "tool_use":
-                        raw_json = accumulated_json.pop(idx, "{}")
-                        try:
-                            parsed_input = json.loads(raw_json)
-                        except Exception:
+                    block = blocks.get(idx)
+                    if block is not None and block.get("type") in ("tool_use", "server_tool_use"):
+                        raw_json = accumulated_json.pop(idx, "")
+                        if raw_json.strip():
+                            try:
+                                parsed_input = json.loads(raw_json)
+                            except Exception:
+                                parsed_input = {}
+                        else:
                             parsed_input = {}
-                        yield {
-                            "type": "tool_use_end",
-                            "id": block.get("id", ""),
-                            "name": block.get("name", ""),
-                            "input": parsed_input,
-                        }
+                        if not isinstance(parsed_input, dict):
+                            parsed_input = {}
+                        block["input"] = parsed_input
+                        if block.get("type") == "tool_use":
+                            yield {
+                                "type": "tool_use_end",
+                                "id": block.get("id", ""),
+                                "name": block.get("name", ""),
+                                "input": parsed_input,
+                            }
 
                 elif event_type == "message_delta":
-                    delta = event.get("delta", {})
-                    usage = event.get("usage", {})
-                    yield {
-                        "type": "message_done",
-                        "stop_reason": delta.get("stop_reason", ""),
-                        "usage": usage,
-                    }
+                    delta = event.get("delta") or {}
+                    if delta.get("stop_reason") is not None:
+                        stop_reason = delta.get("stop_reason")
+                    if "stop_sequence" in delta:
+                        stop_sequence = delta.get("stop_sequence")
+                    _merge_usage(usage, event.get("usage"))
 
                 elif event_type == "message_stop":
-                    pass  # Already handled via message_delta
+                    content = [blocks[i] for i in sorted(blocks)]
+                    done: Dict[str, Any] = {
+                        "type": "message_done",
+                        "id": message_id,
+                        "content": content,
+                        "stop_reason": stop_reason,
+                        "usage": usage,
+                    }
+                    if stop_sequence is not None:
+                        done["stop_sequence"] = stop_sequence
+                    yield done
+
+                elif event_type == "error":
+                    error = event.get("error") or {}
+                    if not isinstance(error, dict):
+                        error = {}
+                    error_type = error.get("type") or "error"
+                    error_message = error.get("message") or ""
+                    raise Exception(f"Anthropic Error {error_type}: {error_message}")
 
     # ------------------------------------------------------------------ #
     #  Original methods (kept for backward compatibility)                 #

@@ -1,0 +1,342 @@
+{
+ "pr": 396,
+ "branch": "feat/stream-parity",
+ "suites": [
+  "orchestration.test_stream_parity",
+  "orchestration.test_openai_provider",
+  "orchestration.test_llm_provider_choice",
+  "tests.test_agentic"
+ ],
+ "entries": [
+  {
+   "id": "L01",
+   "since": "r1",
+   "rule": "Anthropic stream_message merges message_start usage into the final cumulative usage so message_done matches create_message.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    start_usage = message.get(\"usage\")\n                    if isinstance(start_usage, dict):\n                        usage.update(start_usage)",
+    "new": "                    start_usage = message.get(\"usage\")\n                    if False:\n                        usage.update(start_usage)"
+   }
+  },
+  {
+   "id": "L02",
+   "since": "r1",
+   "rule": "Anthropic stream_message appends citations_delta into the text block's citations list so web-search content matches create_message.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    elif delta_type == \"citations_delta\":\n                        citation = delta.get(\"citation\")",
+    "new": "                    elif delta_type == \"__citations_delta__\":\n                        citation = delta.get(\"citation\")"
+   }
+  },
+  {
+   "id": "L03",
+   "since": "r1",
+   "rule": "Anthropic stream_message appends thinking_delta into the rebuilt thinking block so its content matches create_message.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    elif delta_type == \"thinking_delta\":\n                        if block is not None:\n                            block[\"thinking\"] = block.get(\"thinking\", \"\") + delta.get(\"thinking\", \"\")",
+    "new": "                    elif delta_type == \"thinking_delta\":\n                        if False:\n                            block[\"thinking\"] = block.get(\"thinking\", \"\") + delta.get(\"thinking\", \"\")"
+   }
+  },
+  {
+   "id": "L04",
+   "since": "r1",
+   "rule": "Anthropic stream_message appends signature_delta into the rebuilt thinking block so its content matches create_message.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    elif delta_type == \"signature_delta\":\n                        if block is not None:\n                            block[\"signature\"] = block.get(\"signature\", \"\") + delta.get(\"signature\", \"\")",
+    "new": "                    elif delta_type == \"signature_delta\":\n                        if False:\n                            block[\"signature\"] = block.get(\"signature\", \"\") + delta.get(\"signature\", \"\")"
+   }
+  },
+  {
+   "id": "L05",
+   "since": "r1",
+   "rule": "Anthropic stream_message parses accumulated input_json_delta into server_tool_use input so web-search content matches create_message.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    if block is not None and block.get(\"type\") in (\"tool_use\", \"server_tool_use\"):\n                        raw_json = accumulated_json.pop(idx, \"\")",
+    "new": "                    if block is not None and block.get(\"type\") == \"tool_use\":\n                        raw_json = accumulated_json.pop(idx, \"\")"
+   }
+  },
+  {
+   "id": "L06",
+   "since": "r1",
+   "rule": "Anthropic stream_message keeps yielding tool_use_start for a tool_use block as before.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_tool_event_types_are_kept",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    if block_type == \"tool_use\":\n                        yield {\n                            \"type\": \"tool_use_start\",",
+    "new": "                    if block_type == \"__tool_use__\":\n                        yield {\n                            \"type\": \"tool_use_start\","
+   }
+  },
+  {
+   "id": "L07",
+   "since": "r1",
+   "rule": "OpenAI stream_message's message_done carries the rebuilt content blocks so streaming matches create_message.",
+   "test": "orchestration.test_stream_parity.OpenAIParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "    yield {\n        \"type\": \"message_done\",\n        \"id\": parsed.get(\"id\"),\n        \"content\": parsed[\"content\"],\n        \"stop_reason\": parsed[\"stop_reason\"],\n        \"usage\": parsed[\"usage\"],\n        \"provider_state\": provider_state,\n    }",
+    "new": "    yield {\n        \"type\": \"message_done\",\n        \"id\": parsed.get(\"id\"),\n        \"stop_reason\": parsed[\"stop_reason\"],\n        \"usage\": parsed[\"usage\"],\n        \"provider_state\": provider_state,\n    }"
+   }
+  },
+  {
+   "id": "L08",
+   "since": "r1",
+   "rule": "An Anthropic in-stream error raises the same exception class create_message raises for that error type, with no message_done.",
+   "test": "orchestration.test_stream_parity.AnthropicErrorTests.test_in_stream_error_raises_the_create_message_exception",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                elif event_type == \"error\":",
+    "new": "                elif event_type == \"__error_ignored__\":"
+   }
+  },
+  {
+   "id": "L09",
+   "since": "r1",
+   "rule": "An Anthropic stream that ends before message_stop raises rather than returning a short reply.",
+   "test": "orchestration.test_stream_parity.AnthropicErrorTests.test_stream_cut_before_message_stop_raises",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                if candidate == \"anthropic\" and not saw_done:\n                    raise Exception(\"Anthropic stream ended before message_stop.\")",
+    "new": "                if False:\n                    raise Exception(\"Anthropic stream ended before message_stop.\")"
+   }
+  },
+  {
+   "id": "L10",
+   "since": "r1",
+   "rule": "An OpenAI in-stream error raises the same exception class create_message raises for that error type, with no message_done.",
+   "test": "orchestration.test_stream_parity.OpenAIParityTests.test_in_stream_error_raises_the_create_message_class",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "            raise OpenAIAPIError(\n                status, code, message=f\"OpenAI stream error: {code}.\",\n            )",
+    "new": "            raise OpenAIResponsesError(\n                f\"OpenAI stream error: {code}.\",\n            )"
+   }
+  },
+  {
+   "id": "L11",
+   "since": "r1",
+   "rule": "An OpenAI stream that ends with no terminal response event raises rather than yielding message_done.",
+   "test": "orchestration.test_stream_parity.OpenAIParityTests.test_stream_cut_before_terminal_raises",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "    if terminal is None:\n        raise OpenAIResponsesError(\n            \"OpenAI stream ended without a terminal response event.\"\n        )",
+    "new": "    if terminal is None:\n        return"
+   }
+  },
+  {
+   "id": "L12",
+   "since": "r1",
+   "rule": "stream_message refuses a user over the hourly token quota with TokenQuotaExceeded before any request.",
+   "test": "orchestration.test_stream_parity.GuardTests.test_stream_message_refuses_a_user_over_quota",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        system = _inject_current_datetime(system)\n        await self._check_token_quota(0, user_id)\n\n        if provider:",
+    "new": "        system = _inject_current_datetime(system)\n\n        if provider:"
+   }
+  },
+  {
+   "id": "L13",
+   "since": "r1",
+   "rule": "stream_message injects the current date into the system prompt like create_message.",
+   "test": "orchestration.test_stream_parity.GuardTests.test_stream_message_injects_the_date_like_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        system = _inject_current_datetime(system)\n        await self._check_token_quota(0, user_id)\n\n        if provider:",
+    "new": "        await self._check_token_quota(0, user_id)\n\n        if provider:"
+   }
+  },
+  {
+   "id": "L14",
+   "since": "r1",
+   "rule": "stream_message resolves the provider's default model like create_message and drops an unknown model name.",
+   "test": "orchestration.test_stream_parity.GuardTests.test_stream_message_resolves_the_default_model_like_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    model=self._model_for_provider(candidate, model),\n                    use_prompt_cache=use_prompt_cache,",
+    "new": "                    model=model,\n                    use_prompt_cache=use_prompt_cache,"
+   }
+  },
+  {
+   "id": "L15",
+   "since": "r1",
+   "rule": "stream_message falls back to another provider only before the first text event.",
+   "test": "orchestration.test_stream_parity.FallbackUsageTests.test_fallback_only_before_first_text",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                if provider or emitted:\n                    raise",
+    "new": "                if provider:\n                    raise"
+   }
+  },
+  {
+   "id": "L16",
+   "since": "r1",
+   "rule": "A streamed fallback reply's token usage is charged once by the caller, not again by the client.",
+   "test": "orchestration.test_stream_parity.FallbackUsageTests.test_fallback_usage_is_charged_once_by_the_caller",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        output_tokens = self._estimate_tokens(\"\".join(collected_chunks))\n        yield {",
+    "new": "        output_tokens = self._estimate_tokens(\"\".join(collected_chunks))\n        self._record_token_usage(input_tokens + output_tokens, user_id)\n        yield {"
+   }
+  },
+  {
+   "id": "L17",
+   "since": "r1",
+   "rule": "Closing stream_message early releases the provider HTTP response.",
+   "test": "orchestration.test_stream_parity.EarlyCloseTests.test_early_close_releases_the_http_connection",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                async with contextlib.aclosing(self._stream_provider(",
+    "new": "                async with contextlib.nullcontext(self._stream_provider("
+   }
+  },
+  {
+   "id": "L18",
+   "since": "r1",
+   "rule": "stream_message falls back to the next configured provider when the primary fails before the first text event.",
+   "test": "orchestration.test_stream_parity.FallbackUsageTests.test_fallback_before_first_text_returns_the_next_provider_reply",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                if provider or emitted:\n                    raise",
+    "new": "                if True:\n                    raise"
+   }
+  },
+  {
+   "id": "L19",
+   "since": "r1",
+   "rule": "Anthropic stream_message carries message_delta's stop_reason into message_done so it matches create_message.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                elif event_type == \"message_delta\":\n                    delta = event.get(\"delta\") or {}\n                    if delta.get(\"stop_reason\") is not None:\n                        stop_reason = delta.get(\"stop_reason\")",
+    "new": "                elif event_type == \"message_delta\":\n                    delta = event.get(\"delta\") or {}\n                    if False:\n                        stop_reason = delta.get(\"stop_reason\")"
+   }
+  },
+  {
+   "id": "L20",
+   "since": "r1",
+   "rule": "Anthropic stream_message appends text_delta into the rebuilt text block so content matches create_message.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    if delta_type == \"text_delta\":\n                        text = delta.get(\"text\", \"\")\n                        if block is not None and block.get(\"type\") == \"text\":\n                            block[\"text\"] = block.get(\"text\", \"\") + text",
+    "new": "                    if delta_type == \"text_delta\":\n                        text = delta.get(\"text\", \"\")\n                        if False:\n                            block[\"text\"] = block.get(\"text\", \"\") + text"
+   }
+  },
+  {
+   "id": "L21",
+   "since": "r2",
+   "rule": "Anthropic stream_message merges message_delta usage into message_done usage so it matches create_message.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_every_fixture_stream_matches_create_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    _merge_usage(usage, event.get(\"usage\"))",
+    "new": "                    pass"
+   }
+  },
+  {
+   "id": "L22",
+   "since": "r2",
+   "rule": "Null fields in streamed usage do not overwrite real usage values.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_null_usage_fields_do_not_overwrite_real_values",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "    for key, value in incoming.items():\n        if value is not None:\n            target[key] = value",
+    "new": "    for key, value in incoming.items():\n        if True:\n            target[key] = value"
+   }
+  },
+  {
+   "id": "L23",
+   "since": "r2",
+   "rule": "stream_message never falls back after any event, including tool_use_start, has been yielded.",
+   "test": "orchestration.test_stream_parity.FallbackUsageTests.test_no_fallback_after_tool_use_start_event",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                        if event.get(\"type\") == \"message_done\":\n                            saw_done = True\n                        emitted = True\n                        yield event",
+    "new": "                        if event.get(\"type\") == \"message_done\":\n                            saw_done = True\n                        if event.get(\"type\") == \"text\":\n                            emitted = True\n                        yield event"
+   }
+  },
+  {
+   "id": "L24",
+   "since": "r2",
+   "rule": "OpenAI stream error events read the documented top-level code field.",
+   "test": "orchestration.test_stream_parity.OpenAIParityTests.test_in_stream_error_raises_the_create_message_class",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "            error_code = event.get(\"code\") or nested.get(\"code\")",
+    "new": "            error_code = nested.get(\"code\")"
+   }
+  },
+  {
+   "id": "L25",
+   "since": "r2",
+   "rule": "Anthropic tool_use blocks with empty or missing input_json_delta rebuild input as an empty object.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_tool_use_empty_and_missing_json_deltas_give_empty_input",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                        if raw_json.strip():\n                            try:\n                                parsed_input = json.loads(raw_json)\n                            except Exception:\n                                parsed_input = {}\n                        else:\n                            parsed_input = {}",
+    "new": "                        if raw_json.strip():\n                            try:\n                                parsed_input = json.loads(raw_json)\n                            except Exception:\n                                parsed_input = {}\n                        else:\n                            parsed_input = {\"\": \"\"}"
+   }
+  },
+  {
+   "id": "L26",
+   "since": "r2",
+   "rule": "A mid-stream transport timeout surfaces the same exception class as create_message for that provider.",
+   "test": "orchestration.test_stream_parity.TransportErrorTests.test_read_errors_and_timeouts_raise_the_create_message_class",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    async for event in events:\n                        yield event\n        except httpx.TimeoutException:\n            raise OpenAITimeoutError() from None",
+    "new": "                    async for event in events:\n                        yield event\n        except httpx.TimeoutException:\n            raise"
+   }
+  },
+  {
+   "id": "L27",
+   "since": "r2",
+   "rule": "Anthropic text blocks starting with null citations become a list before citations_delta appends, and existing citations are kept.",
+   "test": "orchestration.test_stream_parity.AnthropicParityTests.test_null_and_existing_citations_are_preserved",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                            if not isinstance(block.get(\"citations\"), list):\n                                block[\"citations\"] = []",
+    "new": "                            if False:\n                                block[\"citations\"] = []"
+   }
+  },
+  {
+   "id": "L28",
+   "since": "r2",
+   "rule": "OpenAI stream error events still read nested error type and code when top-level code is absent.",
+   "test": "orchestration.test_stream_parity.OpenAIParityTests.test_nested_error_shape_is_still_supported",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "            error_type = top_type if top_type and top_type != \"error\" else nested.get(\"type\")\n            error_code = event.get(\"code\") or nested.get(\"code\")",
+    "new": "            error_type = top_type if top_type and top_type != \"error\" else None\n            error_code = event.get(\"code\")"
+   }
+  },
+  {
+   "id": "L29",
+   "since": "r3",
+   "rule": "An uncited Anthropic text block keeps citations null in the stream, as create_message returns it; the list is made only when a citations_delta arrives.",
+   "test": "orchestration.test_stream_parity.UncitedTextTests.test_uncited_text_block_keeps_null_citations",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    block = copy.deepcopy(raw_block) if isinstance(raw_block, dict) else {}\n",
+    "new": "                    block = copy.deepcopy(raw_block) if isinstance(raw_block, dict) else {}\n                    if block.get(\"citations\") is None and \"citations\" in block:\n                        block[\"citations\"] = []\n"
+   }
+  },
+  {
+   "id": "L30",
+   "since": "r3",
+   "rule": "A read error or timeout after the body has started (text already yielded) surfaces the same exception class as create_message, with no message_done.",
+   "test": "orchestration.test_stream_parity.TransportErrorTests.test_read_errors_and_timeouts_raise_the_create_message_class",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    async for event in events:\n                        yield event\n        except httpx.TimeoutException:\n            raise OpenAITimeoutError() from None",
+    "new": "                    async for event in events:\n                        yield event\n        except httpx.TimeoutException:\n            raise"
+   }
+  }
+ ]
+}

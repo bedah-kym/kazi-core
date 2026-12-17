@@ -82,11 +82,14 @@ saved messages. It drops the live text of any turn it was still streaming
 with no terminal, so no turn is left running. A reply that was saved is
 among the reloaded messages. Each message in a v2 `messages` reply carries `turn_id`: the id of the turn that saved it (a user's request, the turn's reply, or a notice the turn saved), or `null` for a message that belongs to no turn (a reminder, a welcome message). A client can match a reloaded reply to the turn it was streaming. 217a-3 adds `turn.resume`.
 
-The same goes for a turn last seen as `turn.paused`: while the socket was
-down it may have expired or been answered. On reconnect the client drops
-any cached pause state and its approval controls. The reloaded messages
-still show the prompt, but answering a pause that has already ended never
-runs the paused action: any action then needs a fresh approval.
+A turn last seen as `turn.paused` may have expired or been answered while
+the socket was down. The client **keeps** its pause state and approval card
+across the disconnect, and after reconnecting sends `turn.resume` for that
+turn. The answer settles them: an `approval.resolved`, `turn.resumed` or
+terminal frame in a replay, or a `turn.resync` whose `state` is `paused`
+(still waiting) or `ended` (the card closes). Answering a pause that has
+already ended never runs the paused action: any action then needs a fresh
+approval.
 
 ## Who receives turn frames
 
@@ -426,14 +429,15 @@ report. It has no `seq`. `turn_id` is present when the error is about a turn.
 | `audio_too_large` | The audio is over 10 MB. | That audio is too large. The limit is 10 MB. |
 | `resume_denied` | `turn.resume` was refused (unknown turn, another room's turn, malformed). | That turn cannot be resumed. |
 | `resume_unavailable` | The turn can't be replayed in full and its state can't be read now, so no `turn.resync` either. `turn_id` present. | That turn can't be replayed. Reload the messages. |
-| `resume_limited` | Too many resumes on this socket in a minute, or a second resume of the same turn within a minute. | Too many resume requests. |
+| `resume_limited` | Too many resumes on this socket in a minute, or a second resume of the same turn within a minute. `turn_id` present: the turn the refused `turn.resume` named. | Too many resume requests. |
 
 A v1 socket gets the v1 system frame it always got, with its v1 text.
 
 ### `turn.resync`
 
 ```json
-{"v": 2, "type": "turn.resync", "turn_id": "…", "state": "running", "final_message_id": null}
+{"v": 2, "type": "turn.resync", "turn_id": "…", "state": "running", "final_message_id": null,
+ "active_part": {"part_id": "p2", "channel": "answer"}}
 ```
 
 The answer to a `turn.resume` that can't be replayed in full, sent to that
@@ -445,10 +449,18 @@ socket only. It has no `seq`.
   or for a failed turn the notice that says it failed. It is `null` while
   `running` or `paused`, when a turn ended as `turn.cancelled`,
   `turn.superseded` or `turn.expired`, and when it saved none.
+- `active_part` is the part that was open when the server answered:
+  `{"part_id", "channel"}`, as in its `part.started`. It is `null` when no
+  part is open, and always `null` for `paused` and `ended`. The client may
+  have missed that part's `part.started`; it shows the part's later
+  `text.delta` frames in this `channel`. The text the part had before the
+  resync is not sent again; the saved reply carries it.
 - **The client drops what it shows for that turn and reloads the
-  messages.** If the turn is still running, its live frames keep coming and
-  the client shows them from the next one it gets; if it has ended, nothing
-  more comes for it.
+  messages.** If the turn is `running` or `paused`, its live frames keep
+  coming and the client shows them from the next one it gets, whatever its
+  `seq`; from then on the usual `seq` rules apply. For a paused turn the next
+  frame is its `approval.resolved`, `turn.resumed` or terminal frame. If the
+  turn has ended, nothing more comes for it.
 
 ### Pass-through frames
 
@@ -520,14 +532,16 @@ when `session.ready` says `resumable: true`.
   1. The command must be well formed: `turn_id` a turn id, `last_seq` a
      whole number, 0 or more. If not: `error {code: "resume_denied"}`.
   2. The socket must be under its per-minute limit (see *Limits*), whatever
-     the turn. If not: `error {code: "resume_limited"}`.
+     the turn. If not: `error {code: "resume_limited", turn_id}`. The
+     `turn_id` is the one the command named, so this reveals nothing about
+     the turn.
   3. The turn must be in this socket's room. If not, or the turn does not
      exist: `error {code: "resume_denied"}`. A refusal never reveals whether
      a turn exists.
   4. The user must still be a member of the room. If not, or if the check
      errors, the socket is closed with 4003.
   5. The socket must not have resumed this turn in the last minute. If it
-     has: `error {code: "resume_limited"}`.
+     has: `error {code: "resume_limited", turn_id}`.
 - **The answer is exactly one of:**
   - **a replay:** the turn's frames from `last_seq + 1` on, in order, with no
     gaps, sent to this socket only. If the turn has ended, its terminal frame
@@ -543,8 +557,8 @@ when `session.ready` says `resumable: true`.
 - **Live frames keep coming during a replay**, so a client can get a frame
   twice. It drops any frame whose `seq` it already has for that turn.
 - **Limits:** per socket, one resume per turn a minute, and a few resumes a
-  minute in all. Past either, `error {code: "resume_limited"}`; the socket
-  stays open.
+  minute in all. Past either, `error {code: "resume_limited", turn_id}`; the
+  socket stays open. The client waits before resuming that turn again.
 
 ## Changes since v1
 

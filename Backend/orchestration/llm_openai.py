@@ -33,10 +33,10 @@ class OpenAIAPIError(OpenAIResponsesError):
     travels in the exception text.
     """
 
-    def __init__(self, status: Any, code: str):
+    def __init__(self, status: Any, code: str, message: Optional[str] = None):
         self.status = status
         self.code = code
-        super().__init__(f"OpenAI Error {status}: {code}")
+        super().__init__(message if message is not None else f"OpenAI Error {status}: {code}")
 
 
 class OpenAITimeoutError(OpenAIResponsesError):
@@ -470,8 +470,10 @@ async def iter_responses_stream(
             parts = []
             if isinstance(error, dict):
                 parts = [str(part) for part in (error.get("type"), error.get("code")) if part]
-            raise OpenAIResponsesError(
-                f"OpenAI stream error: {'/'.join(parts) or 'unknown error'}."
+            code = "/".join(parts) or "unknown error"
+            status = error.get("status") if isinstance(error, dict) else None
+            raise OpenAIAPIError(
+                status, code, message=f"OpenAI stream error: {code}.",
             )
 
     if terminal is None:
@@ -514,6 +516,8 @@ async def iter_responses_stream(
     )
     yield {
         "type": "message_done",
+        "id": parsed.get("id"),
+        "content": parsed["content"],
         "stop_reason": parsed["stop_reason"],
         "usage": parsed["usage"],
         "provider_state": provider_state,

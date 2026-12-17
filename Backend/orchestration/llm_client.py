@@ -224,6 +224,15 @@ def _static_first(system: Optional[str]) -> str:
     return system or ""
 
 
+def _merge_usage(target: Dict[str, Any], incoming: Any) -> None:
+    """Merge a streamed usage dict, skipping null fields so real values survive."""
+    if not isinstance(incoming, dict):
+        return
+    for key, value in incoming.items():
+        if value is not None:
+            target[key] = value
+
+
 def _anthropic_system(system: str, use_prompt_cache: bool):
     """The Anthropic ``system`` field with the static text ahead of the date stamp.
 
@@ -1460,7 +1469,6 @@ class LLMClient:
         tools: Optional[List[Dict[str, Any]]],
         temperature: float,
         max_tokens: int,
-        user_id: Optional[int],
         provider: str,
         model: Optional[str] = None,
     ):
@@ -1505,7 +1513,6 @@ class LLMClient:
         tools: Optional[List[Dict[str, Any]]],
         temperature: float,
         max_tokens: int,
-        user_id: Optional[int],
         model: Optional[str],
         use_prompt_cache: bool,
     ):
@@ -1546,7 +1553,6 @@ class LLMClient:
                 tools=tools,
                 temperature=temperature,
                 max_tokens=max_tokens,
-                user_id=user_id,
                 provider=provider,
                 model=model,
             )) as events:
@@ -1607,7 +1613,6 @@ class LLMClient:
                     tools=tools,
                     temperature=temperature,
                     max_tokens=max_tokens,
-                    user_id=user_id,
                     model=self._model_for_provider(candidate, model),
                     use_prompt_cache=use_prompt_cache,
                 )) as events:
@@ -1721,11 +1726,16 @@ class LLMClient:
                     start_usage = message.get("usage")
                     if isinstance(start_usage, dict):
                         usage.update(start_usage)
+                        for key, value in start_usage.items():
+                            if value is None:
+                                usage.pop(key, None)
 
                 elif event_type == "content_block_start":
                     idx = event.get("index", 0)
                     raw_block = event.get("content_block", {})
                     block = copy.deepcopy(raw_block) if isinstance(raw_block, dict) else {}
+                    if block.get("citations") is None and "citations" in block:
+                        block["citations"] = []
                     blocks[idx] = block
                     block_type = block.get("type")
                     if block_type in ("tool_use", "server_tool_use"):
@@ -1801,9 +1811,7 @@ class LLMClient:
                         stop_reason = delta.get("stop_reason")
                     if "stop_sequence" in delta:
                         stop_sequence = delta.get("stop_sequence")
-                    delta_usage = event.get("usage")
-                    if isinstance(delta_usage, dict):
-                        usage.update(delta_usage)
+                    _merge_usage(usage, event.get("usage"))
 
                 elif event_type == "message_stop":
                     content = [blocks[i] for i in sorted(blocks)]

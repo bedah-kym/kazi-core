@@ -466,12 +466,15 @@ async def iter_responses_stream(
             terminal = response if isinstance(response, dict) else {"status": event_type.rsplit(".", 1)[-1]}
 
         elif event_type == "error":
-            error = event.get("error") or {}
-            parts = []
-            if isinstance(error, dict):
-                parts = [str(part) for part in (error.get("type"), error.get("code")) if part]
+            nested = event.get("error")
+            if not isinstance(nested, dict):
+                nested = {}
+            top_type = event.get("type")
+            error_type = top_type if top_type and top_type != "error" else nested.get("type")
+            error_code = event.get("code") or nested.get("code")
+            parts = [str(part) for part in (error_type, error_code) if part]
             code = "/".join(parts) or "unknown error"
-            status = error.get("status") if isinstance(error, dict) else None
+            status = event.get("status") or nested.get("status")
             raise OpenAIAPIError(
                 status, code, message=f"OpenAI stream error: {code}.",
             )

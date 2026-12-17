@@ -276,7 +276,7 @@ def _anthropic_fixtures():
                 {
                     "type": "content_block_start",
                     "index": 2,
-                    "content_block": {"type": "text", "text": ""},
+                    "content_block": {"type": "text", "text": "", "citations": None},
                 },
                 {
                     "type": "content_block_delta",
@@ -533,6 +533,284 @@ def _anthropic_fixtures():
                 },
             },
         },
+        {
+            "name": "null_usage_fields",
+            "events": [
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_null",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-sonnet-4-6",
+                        "stop_reason": None,
+                        "stop_sequence": None,
+                        "usage": {
+                            "input_tokens": 12,
+                            "cache_creation_input_tokens": 3,
+                            "cache_read_input_tokens": 5,
+                            "output_tokens": 1,
+                        },
+                    },
+                },
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "text", "text": ""},
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "text_delta", "text": "Hello"},
+                },
+                {"type": "content_block_stop", "index": 0},
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                    "usage": {
+                        "input_tokens": None,
+                        "server_tool_use": None,
+                        "output_tokens": 9,
+                    },
+                },
+                {"type": "message_stop"},
+            ],
+            "body": {
+                "id": "msg_null",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "content": [{"type": "text", "text": "Hello"}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": 12,
+                    "cache_creation_input_tokens": 3,
+                    "cache_read_input_tokens": 5,
+                    "output_tokens": 9,
+                },
+            },
+        },
+        {
+            "name": "tool_use_empty_json_delta",
+            "events": [
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_tool_empty",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-sonnet-4-6",
+                        "stop_reason": None,
+                        "stop_sequence": None,
+                        "usage": {
+                            "input_tokens": 9,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 0,
+                            "output_tokens": 1,
+                        },
+                    },
+                },
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_empty",
+                        "name": "get_weather",
+                        "input": {},
+                    },
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "input_json_delta", "partial_json": ""},
+                },
+                {"type": "content_block_stop", "index": 0},
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+                    "usage": {"output_tokens": 3},
+                },
+                {"type": "message_stop"},
+            ],
+            "body": {
+                "id": "msg_tool_empty",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "toolu_empty",
+                    "name": "get_weather",
+                    "input": {},
+                }],
+                "stop_reason": "tool_use",
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": 9,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 3,
+                },
+            },
+        },
+        {
+            "name": "tool_use_no_json_delta",
+            "events": [
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_tool_nodelta",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-sonnet-4-6",
+                        "stop_reason": None,
+                        "stop_sequence": None,
+                        "usage": {
+                            "input_tokens": 9,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 0,
+                            "output_tokens": 1,
+                        },
+                    },
+                },
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_nodelta",
+                        "name": "get_weather",
+                        "input": {},
+                    },
+                },
+                {"type": "content_block_stop", "index": 0},
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+                    "usage": {"output_tokens": 2},
+                },
+                {"type": "message_stop"},
+            ],
+            "body": {
+                "id": "msg_tool_nodelta",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "toolu_nodelta",
+                    "name": "get_weather",
+                    "input": {},
+                }],
+                "stop_reason": "tool_use",
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": 9,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 2,
+                },
+            },
+        },
+        {
+            "name": "text_existing_citations",
+            "events": [
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_existing_citations",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "model": "claude-sonnet-4-6",
+                        "stop_reason": None,
+                        "stop_sequence": None,
+                        "usage": {
+                            "input_tokens": 10,
+                            "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 0,
+                            "output_tokens": 1,
+                        },
+                    },
+                },
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "text",
+                        "text": "",
+                        "citations": [{
+                            "type": "web_search_result_location",
+                            "url": "https://example.com/a",
+                            "title": "First",
+                            "cited_text": "Nairobi",
+                        }],
+                    },
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "text_delta", "text": "Nairobi is sunny."},
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {
+                        "type": "citations_delta",
+                        "citation": {
+                            "type": "web_search_result_location",
+                            "url": "https://example.com/b",
+                            "title": "Second",
+                            "cited_text": "sunny",
+                        },
+                    },
+                },
+                {"type": "content_block_stop", "index": 0},
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                    "usage": {"output_tokens": 5},
+                },
+                {"type": "message_stop"},
+            ],
+            "body": {
+                "id": "msg_existing_citations",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "content": [{
+                    "type": "text",
+                    "text": "Nairobi is sunny.",
+                    "citations": [
+                        {
+                            "type": "web_search_result_location",
+                            "url": "https://example.com/a",
+                            "title": "First",
+                            "cited_text": "Nairobi",
+                        },
+                        {
+                            "type": "web_search_result_location",
+                            "url": "https://example.com/b",
+                            "title": "Second",
+                            "cited_text": "sunny",
+                        },
+                    ],
+                }],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": 10,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 5,
+                },
+            },
+        },
     ]
 
 
@@ -627,6 +905,103 @@ class AnthropicParityTests(SimpleTestCase):
             ],
         )
         self.assertEqual(events[4]["input"], {"city": "Nairobi"})
+
+    def test_null_usage_fields_do_not_overwrite_real_values(self):
+        fixture = _anthropic_fixture("null_usage_fields")
+
+        def handler(request):
+            body = json.loads(request.content)
+            if body.get("stream"):
+                return _sse_response(fixture["events"], named=True)
+            return httpx.Response(200, json=fixture["body"])
+
+        client = _client(anthropic="fake-anthropic-key")  # nosec B106 - test fixture
+
+        async def scenario():
+            created = await client.create_message(
+                messages=MESSAGES, system="sys", provider="anthropic",
+            )
+            events = [
+                event
+                async for event in client.stream_message(
+                    messages=MESSAGES, system="sys", provider="anthropic",
+                )
+            ]
+            return created, events
+
+        created, events = _run(_with_transport(httpx.MockTransport(handler), scenario))
+        done = events[-1]
+        self.assertEqual(done["usage"], created["usage"])
+        self.assertEqual(done["usage"]["input_tokens"], 12)
+        self.assertNotIn("server_tool_use", done["usage"])
+        for previous in (0, 5):
+            self.assertEqual(
+                _work_tokens(done, previous),
+                _work_tokens(created, previous),
+            )
+
+    def test_tool_use_empty_and_missing_json_deltas_give_empty_input(self):
+        for name in ("tool_use_empty_json_delta", "tool_use_no_json_delta"):
+            with self.subTest(case=name):
+                fixture = _anthropic_fixture(name)
+
+                def handler(request, fixture=fixture):
+                    body = json.loads(request.content)
+                    if body.get("stream"):
+                        return _sse_response(fixture["events"], named=True)
+                    return httpx.Response(200, json=fixture["body"])
+
+                client = _client(anthropic="fake-anthropic-key")  # nosec B106 - test fixture
+
+                async def scenario():
+                    created = await client.create_message(
+                        messages=MESSAGES,
+                        system="sys",
+                        tools=[TOOL],
+                        provider="anthropic",
+                    )
+                    events = [
+                        event
+                        async for event in client.stream_message(
+                            messages=MESSAGES,
+                            system="sys",
+                            tools=[TOOL],
+                            provider="anthropic",
+                        )
+                    ]
+                    return created, events
+
+                created, events = _run(_with_transport(httpx.MockTransport(handler), scenario))
+                ended = next(event for event in events if event["type"] == "tool_use_end")
+                self.assertEqual(ended["input"], {})
+                self.assertEqual(events[-1]["content"], created["content"])
+                self.assertEqual(events[-1]["content"][0]["input"], {})
+
+    def test_null_and_existing_citations_are_preserved(self):
+        for name in ("web_search_citations", "text_existing_citations"):
+            with self.subTest(case=name):
+                fixture = _anthropic_fixture(name)
+
+                def handler(request, fixture=fixture):
+                    return _sse_response(fixture["events"], named=True)
+
+                client = _client(anthropic="fake-anthropic-key")  # nosec B106 - test fixture
+
+                async def scenario():
+                    return [
+                        event
+                        async for event in client.stream_message(
+                            messages=MESSAGES,
+                            system="sys",
+                            provider="anthropic",
+                        )
+                    ]
+
+                try:
+                    events = _run(_with_transport(httpx.MockTransport(handler), scenario))
+                except Exception as exc:
+                    self.fail(f"{name} stream raised: {exc}")
+                self.assertEqual(events[-1]["content"], fixture["body"]["content"])
 
 
 class AnthropicErrorTests(SimpleTestCase):
@@ -752,6 +1127,9 @@ class GuardTests(SimpleTestCase):
 
             with self.assertRaises(TokenQuotaExceeded):
                 _run(_with_transport(httpx.MockTransport(handler), collect))
+            with self.assertRaises(TokenQuotaExceeded) as raised:
+                _run(_with_transport(httpx.MockTransport(handler), collect))
+            self.assertEqual(raised.exception.reason, "limit")
         self.assertEqual(called, [])
 
     def test_stream_message_injects_the_date_like_create_message(self):
@@ -868,6 +1246,10 @@ class GuardTests(SimpleTestCase):
 
 
 class FallbackUsageTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
     @override_settings(LLM_DEFAULT_PROVIDER="")
     def test_fallback_usage_is_charged_once_by_the_caller(self):
         client = _client(
@@ -1018,6 +1400,71 @@ class FallbackUsageTests(SimpleTestCase):
         self.assertIn("overloaded_error", str(raised.exception))
         self.assertEqual(hf_calls, [])
         self.assertEqual(emitted, [{"type": "text", "text": "partial"}])
+
+    @override_settings(LLM_DEFAULT_PROVIDER="")
+    def test_no_fallback_after_tool_use_start_event(self):
+        client = _client(
+            anthropic="fake-anthropic-key",  # nosec B106 - test fixture
+            hf="fake-hf-key",  # nosec B106 - test fixture
+        )
+        hf_calls = []
+
+        def handler(request):
+            if "anthropic" in request.url.host:
+                return _sse_response([
+                    {
+                        "type": "message_start",
+                        "message": {
+                            "id": "msg_tool_start",
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [],
+                            "model": "claude-sonnet-4-6",
+                            "stop_reason": None,
+                            "stop_sequence": None,
+                            "usage": {"input_tokens": 5, "output_tokens": 1},
+                        },
+                    },
+                    {
+                        "type": "content_block_start",
+                        "index": 0,
+                        "content_block": {
+                            "type": "tool_use",
+                            "id": "toolu_1",
+                            "name": "get_weather",
+                            "input": {},
+                        },
+                    },
+                    {
+                        "type": "error",
+                        "error": {"type": "overloaded_error", "message": "busy"},
+                    },
+                ], named=True)
+            hf_calls.append(request)
+            return httpx.Response(
+                200,
+                content=(
+                    b'data: {"choices":[{"delta":{"content":"duplicate"}}]}\n\n'
+                    b"data: [DONE]\n\n"
+                ),
+                headers={"content-type": "text/event-stream"},
+            )
+
+        emitted = []
+
+        async def collect():
+            async for event in client.stream_message(
+                messages=MESSAGES,
+                system="sys",
+            ):
+                emitted.append(event)
+
+        with self.assertRaises(Exception) as raised:
+            _run(_with_transport(httpx.MockTransport(handler), collect))
+        self.assertIn("overloaded_error", str(raised.exception))
+        self.assertEqual(hf_calls, [])
+        self.assertEqual(emitted[0]["type"], "tool_use_start")
+        self.assertEqual(emitted[-1]["type"], "tool_use_start")
 
 
 class _TrackedStream(httpx.AsyncByteStream):
@@ -1260,14 +1707,18 @@ class OpenAIParityTests(SimpleTestCase):
                     )
 
     def test_in_stream_error_raises_the_create_message_class(self):
-        error_body = {"error": {"type": "rate_limit_error", "code": "rate_limit", "message": "secret"}}
-        events = [{
-            "type": "error",
+        error_body = {
             "error": {
                 "type": "rate_limit_error",
-                "code": "rate_limit",
-                "message": "org-secret",
+                "code": "rate_limit_exceeded",
+                "message": "secret",
             },
+        }
+        events = [{
+            "type": "error",
+            "code": "rate_limit_exceeded",
+            "message": "org-secret",
+            "param": None,
         }]
 
         def handler(request):
@@ -1301,8 +1752,41 @@ class OpenAIParityTests(SimpleTestCase):
             _run(_with_transport(httpx.MockTransport(handler), collect))
         self.assertIs(type(raised.exception), type(create_exc))
         self.assertIsInstance(raised.exception, OpenAIAPIError)
+        self.assertEqual(
+            str(raised.exception), "OpenAI stream error: rate_limit_exceeded.",
+        )
         self.assertNotIn("org-secret", str(raised.exception))
         self.assertNotIn("message_done", [event["type"] for event in emitted])
+
+    def test_nested_error_shape_is_still_supported(self):
+        events = [{
+            "type": "error",
+            "error": {
+                "type": "server_error",
+                "code": "boom",
+                "message": "org-secret",
+            },
+        }]
+
+        def handler(request):
+            return _sse_response(events)
+
+        client = _client(openai="fake-openai-key")  # nosec B106 - test fixture
+
+        async def collect():
+            return [
+                event
+                async for event in client.stream_message(
+                    messages=MESSAGES, system="sys", provider="openai",
+                )
+            ]
+
+        with self.assertRaises(OpenAIResponsesError) as raised:
+            _run(_with_transport(httpx.MockTransport(handler), collect))
+        self.assertEqual(
+            str(raised.exception), "OpenAI stream error: server_error/boom.",
+        )
+        self.assertNotIn("org-secret", str(raised.exception))
 
     def test_stream_cut_before_terminal_raises(self):
         fixture = _openai_fixtures()[0]
@@ -1326,3 +1810,51 @@ class OpenAIParityTests(SimpleTestCase):
         with self.assertRaises(OpenAIResponsesError):
             _run(_with_transport(httpx.MockTransport(handler), collect))
         self.assertNotIn("message_done", [event["type"] for event in emitted])
+
+
+class TransportErrorTests(SimpleTestCase):
+    def test_read_errors_and_timeouts_raise_the_create_message_class(self):
+        for provider in ("anthropic", "openai"):
+            for failure_type in (httpx.ReadError, httpx.ReadTimeout):
+                with self.subTest(provider=provider, failure=failure_type.__name__):
+                    def handler(request, failure_type=failure_type):
+                        raise failure_type("read failed", request=request)
+
+                    client = _client(**{provider: "fake-key"})  # nosec B106 - test fixture
+
+                    async def create_failure():
+                        try:
+                            await client.create_message(
+                                messages=MESSAGES,
+                                system="sys",
+                                provider=provider,
+                            )
+                        except Exception as exc:
+                            return exc
+                        return None
+
+                    async def stream_failure():
+                        emitted = []
+                        try:
+                            async for event in client.stream_message(
+                                messages=MESSAGES,
+                                system="sys",
+                                provider=provider,
+                            ):
+                                emitted.append(event)
+                        except Exception as exc:
+                            return exc, emitted
+                        return None, emitted
+
+                    create_exc = _run(_with_transport(
+                        httpx.MockTransport(handler), create_failure,
+                    ))
+                    stream_exc, emitted = _run(_with_transport(
+                        httpx.MockTransport(handler), stream_failure,
+                    ))
+                    self.assertIsNotNone(create_exc)
+                    self.assertIsNotNone(stream_exc)
+                    self.assertIs(type(stream_exc), type(create_exc))
+                    self.assertNotIn(
+                        "message_done", [event["type"] for event in emitted],
+                    )

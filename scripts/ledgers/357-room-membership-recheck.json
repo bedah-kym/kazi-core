@@ -203,6 +203,10 @@
         "file": "chatbot/templates/chatbot/chatbot.html",
         "old": "                if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {\n                    socket: socket,\n                    container: document.getElementById('chat-messages'),\n                    document: document,\n                })) {\n                    return;\n                }",
         "new": "                // access check removed"
+      },
+      "retired": {
+        "pr": 405,
+        "ok": "Bedan, 2026-12-18: \"Both\" (to: post the #398 comment and make the three FE-1 changes: retire L17, delete the dead-page test, drop the chatbot.html checks from the harness self-test)"
       }
     },
     {

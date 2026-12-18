@@ -188,7 +188,6 @@ async function main() {
         });
         for (const [template, mode] of [
             ['Backend/chatbot/templates/chatbot/chatbase.html', 'main'],
-            ['Backend/chatbot/templates/chatbot/chatbot.html', 'inline'],
         ]) {
             await check(`${path.basename(template)}: 4003 shows one line and opens no socket`, async () => {
                 const result = await runClientPage(browser, template, mode, 4003);
@@ -325,17 +324,12 @@ async function main() {
         assert.strictEqual(dom.container.children.length, 0);
     });
 
-    await check('both clients route their close through the shared handler', () => {
+    await check('the live client routes its close through the shared handler', () => {
         const root = path.resolve(__dirname, '..', '..');
-        const template = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbot.html'), 'utf8');
         const chatbase = fs.readFileSync(path.join(root, 'Backend/chatbot/templates/chatbot/chatbase.html'), 'utf8');
         const main = fs.readFileSync(path.join(root, 'Backend/chatbot/static/js/main.js'), 'utf8');
-        for (const source of [template, main]) {
-            assert.match(source, /window\.KaziAccessClose\.handleClose\(e\.code/);
-        }
-        assert.match(template, /if \(window\.KaziAccessClose && window\.KaziAccessClose\.handleClose/);
+        assert.match(main, /window\.KaziAccessClose\.handleClose\(e\.code/);
         assert.match(main, /if \(window\.KaziAccessClose && window\.KaziAccessClose\.handleClose/);
-        assert.match(template, /setTimeout\(connectWebSocket, 3000\)/);
         assert.match(chatbase, /js\/access-close\.js/);
         assert.match(chatbase, /js\/reconnecting-websocket\.js/);
         assert.doesNotMatch(chatbase, /reconnecting-websocket\.min\.js/);

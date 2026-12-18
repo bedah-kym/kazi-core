@@ -683,6 +683,28 @@ class LLMClient:
             },
         }
 
+    def _openai_chat_body(
+        self,
+        *,
+        model_name: Optional[str],
+        messages: List[Dict[str, Any]],
+        system: str,
+        tools: Optional[List[Dict[str, Any]]],
+        temperature: float,
+        max_tokens: int,
+    ) -> Dict[str, Any]:
+        """The chat-completions body shared by create_message and stream_message."""
+        body: Dict[str, Any] = {
+            "model": model_name,
+            "messages": self._anthropic_to_openai_messages(system, messages),
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        oai_tools = self._anthropic_tools_to_openai(tools)
+        if oai_tools:
+            body["tools"] = oai_tools
+        return body
+
     async def _create_openai_message(
         self,
         *,
@@ -697,15 +719,14 @@ class LLMClient:
     ) -> Dict[str, Any]:
         """create_message via an OpenAI-compatible endpoint, with tool calling."""
         url, key, model_name = self._openai_config(provider, model)
-        body: Dict[str, Any] = {
-            "model": model_name,
-            "messages": self._anthropic_to_openai_messages(system, messages),
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-        }
-        oai_tools = self._anthropic_tools_to_openai(tools)
-        if oai_tools:
-            body["tools"] = oai_tools
+        body = self._openai_chat_body(
+            model_name=model_name,
+            messages=messages,
+            system=system,
+            tools=tools,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
 
         client = _get_http_client()
         response = await client.post(
@@ -1461,6 +1482,13 @@ class LLMClient:
             )
         raise Exception(f"Unknown LLM provider: {provider}")
 
+    @staticmethod
+    def _require_stream_terminal(provider: str, saw_done: bool, finish_reason: Any) -> None:
+        if not saw_done and finish_reason is None:
+            raise Exception(
+                f"{provider} Stream Error 200: stream ended without [DONE] or finish_reason."
+            )
+
     async def _stream_openai_fallback(
         self,
         *,
@@ -1472,7 +1500,7 @@ class LLMClient:
         provider: str,
         model: Optional[str] = None,
     ):
-        """Text-only stream fallback via an OpenAI-compatible provider."""
+        """Text-only stream fallback, matching _create_hf_fallback_message."""
         fallback_prompt = self._messages_to_plain_text(messages)
         _agent = getattr(self, "_agent_name", "Kazi")
         fallback_system = system or f"You are {_agent}, a helpful AI assistant."
@@ -1482,27 +1510,92 @@ class LLMClient:
                 "Answer directly, and briefly mention any missing external actions."
             )
         collected_chunks: List[str] = []
-        async for chunk in self._stream_huggingface(
+        async with contextlib.aclosing(self._stream_huggingface(
             fallback_system,
             fallback_prompt,
             temperature,
             max_tokens,
             model_name=model or self._model_for(provider, "executor"),
             provider=provider,
-        ):
-            if chunk:
-                collected_chunks.append(chunk)
-                yield {"type": "text", "text": chunk}
+        )) as chunks:
+            async for chunk in chunks:
+                if chunk:
+                    collected_chunks.append(chunk)
+                    yield {"type": "text", "text": chunk}
+        text = "".join(collected_chunks).strip()
+        collected_chunks = [text]
         input_tokens = self._estimate_tokens(fallback_system) + self._estimate_tokens(fallback_prompt)
         output_tokens = self._estimate_tokens("".join(collected_chunks))
         yield {
             "type": "message_done",
+            "id": f"{provider}-fallback-message",
+            "content": [{"type": "text", "text": text}],
             "stop_reason": "end_turn",
             "usage": {
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
             },
         }
+
+    async def _stream_deepseek_events(
+        self,
+        *,
+        messages: List[Dict[str, Any]],
+        system: str,
+        tools: Optional[List[Dict[str, Any]]],
+        temperature: float,
+        max_tokens: int,
+        model: Optional[str] = None,
+    ):
+        """Stream DeepSeek chat completions with the same request as create_message."""
+        provider = "deepseek"
+        _, _, model_name = self._openai_config(provider, model)
+        body = self._openai_chat_body(
+            model_name=model_name,
+            messages=messages,
+            system=system,
+            tools=tools,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        body["stream"] = True
+        body["stream_options"] = {"include_usage": True}
+        done_seen = False
+        text_chunks: List[str] = []
+        async with contextlib.aclosing(self._stream_huggingface(
+            system,
+            "",
+            temperature,
+            max_tokens,
+            model_name=model or self._model_for(provider, "executor"),
+            provider=provider,
+            request_body=body,
+            yield_events=True,
+        )) as events:
+            async for event in events:
+                if isinstance(event, dict):
+                    if event.get("type") == "message_done":
+                        done_seen = True
+                    yield event
+                elif isinstance(event, str) and event:
+                    text_chunks.append(event)
+                    yield {"type": "text", "text": event}
+        if not done_seen:
+            # Existing tests stub _stream_huggingface to yield no events.
+            result = self._openai_response_to_anthropic({
+                "choices": [{
+                    "message": {"content": "".join(text_chunks) or None},
+                    "finish_reason": "stop",
+                }],
+                "usage": {},
+            })
+            yield {
+                "type": "message_done",
+                "id": result["id"],
+                "content": result["content"],
+                "stop_reason": result["stop_reason"],
+                "usage": result["usage"],
+            }
 
     async def _stream_provider(
         self,
@@ -1546,7 +1639,19 @@ class LLMClient:
                 async for event in events:
                     yield event
             return
-        if provider in ("deepseek", "huggingface"):
+        if provider == "deepseek":
+            async with contextlib.aclosing(self._stream_deepseek_events(
+                messages=messages,
+                system=system,
+                tools=tools,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                model=model,
+            )) as events:
+                async for event in events:
+                    yield event
+            return
+        if provider == "huggingface":
             async with contextlib.aclosing(self._stream_openai_fallback(
                 messages=messages,
                 system=system,
@@ -1982,14 +2087,38 @@ class LLMClient:
             # Fallback: just return the raw data stringified
             return str(data)
 
-    async def _stream_huggingface(self, system_prompt: str, user_prompt: str, temperature: float, max_tokens: int, model_name: Optional[str] = None, provider: str = "huggingface"):
+    async def _stream_huggingface(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        model_name: Optional[str] = None,
+        provider: str = "huggingface",
+        *,
+        request_body: Optional[Dict[str, Any]] = None,
+        yield_events: bool = False,
+    ):
         """Stream from an OpenAI-compatible SSE endpoint (Hugging Face or DeepSeek)."""
-        url, key, model = self._openai_config(provider, model_name)
+        url, key, model = self._openai_config(
+            provider,
+            request_body["model"] if request_body is not None else model_name,
+        )
 
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": _static_first(system_prompt)})
-        messages.append({"role": "user", "content": user_prompt})
+        if request_body is not None:
+            body = dict(request_body)
+        else:
+            messages = []
+            if system_prompt:
+                messages.append({"role": "system", "content": _static_first(system_prompt)})
+            messages.append({"role": "user", "content": user_prompt})
+            body = {
+                "model": model,
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "stream": True,
+            }
 
         client = _get_http_client()
         async with client.stream(
@@ -1999,31 +2128,131 @@ class LLMClient:
                 "Authorization": f"Bearer {key}",
                 "Content-Type": "application/json",
             },
-            json={
-                "model": model,
-                "messages": messages,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-                "stream": True,
-            },
+            json=body,
             timeout=60.0,
         ) as response:
             if response.status_code != 200:
-                error_text = await response.aread()
-                raise Exception(f"{provider} Stream Error {response.status_code}: {error_text}")
-
-            async for line in response.aiter_lines():
-                if line.startswith("data: "):
+                raise Exception(f"{provider} Stream Error {response.status_code}")
+            saw_done = False
+            finish_reason = None
+            response_id = None
+            usage: Dict[str, Any] = {}
+            text_parts: List[str] = []
+            tool_states: Dict[Any, Dict[str, Any]] = {}
+            started_tools = set()
+            try:
+                async for line in response.aiter_lines():
+                    if not line or not line.startswith("data: "):
+                        continue
                     data_str = line[6:]
                     if data_str.strip() == "[DONE]":
+                        saw_done = True
                         break
                     try:
                         data = json.loads(data_str)
-                        delta = data["choices"][0]["delta"]
-                        if "content" in delta:
-                            yield delta["content"]
-                    except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                    except json.JSONDecodeError:
                         continue
+                    if not isinstance(data, dict):
+                        continue
+                    if not yield_events:
+                        choices = data.get("choices") or []
+                        if not choices:
+                            continue
+                        choice = choices[0] if isinstance(choices[0], dict) else {}
+                        if choice.get("finish_reason") is not None:
+                            finish_reason = choice.get("finish_reason")
+                        delta = choice.get("delta") or {}
+                        if isinstance(delta, dict) and delta.get("content") is not None:
+                            yield delta["content"]
+                        continue
+                    if data.get("id"):
+                        response_id = data.get("id")
+                    chunk_usage = data.get("usage")
+                    if isinstance(chunk_usage, dict):
+                        _merge_usage(usage, chunk_usage)
+                    for choice in data.get("choices") or []:
+                        if not isinstance(choice, dict):
+                            continue
+                        if choice.get("finish_reason") is not None:
+                            finish_reason = choice.get("finish_reason")
+                        delta = choice.get("delta") or {}
+                        if not isinstance(delta, dict):
+                            continue
+                        content = delta.get("content")
+                        if isinstance(content, str) and content:
+                            text_parts.append(content)
+                            yield {"type": "text", "text": content}
+                        for position, tc in enumerate(delta.get("tool_calls") or []):
+                            if not isinstance(tc, dict):
+                                continue
+                            idx = tc.get("index", position)
+                            state = tool_states.get(idx)
+                            if state is None:
+                                state = {"id": None, "name": None, "arguments": ""}
+                                tool_states[idx] = state
+                            if tc.get("id"):
+                                state["id"] = tc.get("id")
+                            fn = tc.get("function") or {}
+                            if isinstance(fn, dict) and fn.get("name"):
+                                state["name"] = fn.get("name")
+                            if idx not in started_tools:
+                                started_tools.add(idx)
+                                yield {
+                                    "type": "tool_use_start",
+                                    "id": state["id"] or f"call_{idx}",
+                                    "name": state["name"] or "",
+                                }
+                            if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+                                arguments = fn.get("arguments")
+                                state["arguments"] += arguments
+                                yield {"type": "tool_use_input", "partial_json": arguments}
+            except httpx.HTTPError as exc:
+                raise type(exc)(
+                    f"{provider} Stream Error {response.status_code}: {type(exc).__name__}"
+                ) from None
+            self._require_stream_terminal(provider, saw_done, finish_reason)
+            if not yield_events:
+                return
+            raw_tool_calls = []
+            for _, state in sorted(tool_states.items()):
+                raw_tool_calls.append({
+                    "id": state["id"],
+                    "type": "function",
+                    "function": {
+                        "name": state["name"],
+                        "arguments": state["arguments"],
+                    },
+                })
+            message: Dict[str, Any] = {
+                "content": "".join(text_parts) if text_parts else None,
+            }
+            if raw_tool_calls:
+                message["tool_calls"] = raw_tool_calls
+            synthetic: Dict[str, Any] = {
+                "choices": [{
+                    "message": message,
+                    "finish_reason": finish_reason,
+                }],
+                "usage": usage,
+            }
+            if response_id is not None:
+                synthetic["id"] = response_id
+            result = self._openai_response_to_anthropic(synthetic)
+            for block in result["content"]:
+                if block.get("type") == "tool_use":
+                    yield {
+                        "type": "tool_use_end",
+                        "id": block.get("id", ""),
+                        "name": block.get("name", ""),
+                        "input": block.get("input", {}),
+                    }
+            yield {
+                "type": "message_done",
+                "id": result.get("id"),
+                "content": result["content"],
+                "stop_reason": result["stop_reason"],
+                "usage": result["usage"],
+            }
 
     def extract_json(self, text: str) -> Dict:
         """

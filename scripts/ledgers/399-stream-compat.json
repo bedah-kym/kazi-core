@@ -192,8 +192,8 @@
    "test": "orchestration.test_stream_compat.TransportFailureTests.test_read_errors_and_timeouts_raise_create_class_without_body_or_done",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                if getattr(exc, \"request\", None) is not None:\n                    raise type(exc)(message, request=exc.request) from None",
-    "new": "                if getattr(exc, \"request\", None) is not None:\n                    raise Exception(message) from None"
+    "old": "                if request is not None:\n                    raise type(exc)(message, request=request) from None",
+    "new": "                if request is not None:\n                    raise Exception(message) from None"
    }
   },
   {
@@ -203,8 +203,8 @@
    "test": "orchestration.test_stream_compat.TransportFailureTests.test_read_errors_and_timeouts_raise_create_class_without_body_or_done",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                if getattr(exc, \"request\", None) is not None:\n                    raise type(exc)(message, request=exc.request) from None",
-    "new": "                if getattr(exc, \"request\", None) is not None:\n                    raise exc"
+    "old": "                if request is not None:\n                    raise type(exc)(message, request=request) from None",
+    "new": "                if request is not None:\n                    raise exc"
    }
   },
   {
@@ -401,7 +401,7 @@
    "test": "orchestration.test_stream_compat.TransportFailureTests.test_mid_body_transport_error_keeps_request",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                    raise type(exc)(message, request=exc.request) from None",
+    "old": "                    raise type(exc)(message, request=request) from None",
     "new": "                    raise type(exc)(message) from None"
    }
   },
@@ -434,8 +434,8 @@
    "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_missing_usage_estimates_tokens_and_marks_usage",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "            if not usage:",
-    "new": "            if False:"
+    "old": "            prompt_tokens = usage.get(\"prompt_tokens\")\n            completion_tokens = usage.get(\"completion_tokens\")\n            if prompt_tokens is None or completion_tokens is None:",
+    "new": "            prompt_tokens = usage.get(\"prompt_tokens\")\n            completion_tokens = usage.get(\"completion_tokens\")\n            if False:"
    }
   },
   {
@@ -478,8 +478,8 @@
    "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_out_of_order_late_tool_ids_and_empty_names_stay_consistent",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                        \"name\": state[\"started_name\"],",
-    "new": "                        \"name\": state[\"name\"],"
+    "old": "                state[\"started_name\"] = state[\"name\"]",
+    "new": "                state[\"started_name\"] = None"
    }
   },
   {
@@ -489,8 +489,8 @@
    "test": "orchestration.test_stream_compat.StreamEndingTests.test_new_tool_index_flushes_waiting_tool_start_before_stream_end",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                                    if old_idx not in started_tools and old_state[\"id\"]:",
-    "new": "                                    if False:"
+    "old": "                                    if (\n                                        old_idx not in started_tools\n                                        and old_state[\"id\"]\n                                        and old_state[\"name\"]\n                                    ):",
+    "new": "                                    if (\n                                        old_idx not in started_tools\n                                        and old_state[\"id\"]\n                                    ):"
    }
   },
   {
@@ -522,8 +522,52 @@
    "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_out_of_order_late_tool_ids_and_empty_names_stay_consistent",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                                    if old_idx not in started_tools and old_state[\"id\"]:",
-    "new": "                                    if old_idx not in started_tools and old_state[\"name\"]:"
+    "old": "                                    if (\n                                        old_idx not in started_tools\n                                        and old_state[\"id\"]\n                                        and old_state[\"name\"]\n                                    ):",
+    "new": "                                    if (\n                                        old_idx not in started_tools\n                                        and old_state[\"name\"]\n                                    ):"
+   }
+  },
+  {
+   "id": "L48",
+   "since": "r3",
+   "rule": "A waiting DeepSeek call with an id but no name is not started with name None by a new index; its real name is used in start, end and message_done.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_tool_names_are_never_frozen_none_or_empty",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                                    if (\n                                        old_idx not in started_tools\n                                        and old_state[\"id\"]\n                                        and old_state[\"name\"]\n                                    ):",
+    "new": "                                    if (\n                                        old_idx not in started_tools\n                                        and old_state[\"id\"]\n                                        and True\n                                    ):"
+   }
+  },
+  {
+   "id": "L49",
+   "since": "r3",
+   "rule": "An empty DeepSeek tool name fragment never overwrites a real name before the call starts.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_tool_names_are_never_frozen_none_or_empty",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                            if isinstance(fn, dict) and fn.get(\"name\"):",
+    "new": "                            if isinstance(fn, dict) and fn.get(\"name\") is not None:"
+   }
+  },
+  {
+   "id": "L50",
+   "since": "r3",
+   "rule": "A transport error with no httpx request still re-raises the same class with the redacted provider/status message.",
+   "test": "orchestration.test_stream_compat.TransportFailureTests.test_transport_error_without_request_reraises_same_class_with_redacted_message",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                raise type(exc)(message) from None",
+    "new": "                raise exc"
+   }
+  },
+  {
+   "id": "L51",
+   "since": "r3",
+   "rule": "Partial or total_tokens-only DeepSeek usage estimates only missing fields, keeps real provider counts, and sets estimated=true.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_partial_usage_estimates_only_missing_fields",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "            prompt_tokens = usage.get(\"prompt_tokens\")\n            completion_tokens = usage.get(\"completion_tokens\")\n            if prompt_tokens is None or completion_tokens is None:",
+    "new": "            prompt_tokens = usage.get(\"prompt_tokens\")\n            completion_tokens = usage.get(\"completion_tokens\")\n            if not usage:"
    }
   }
  ]

@@ -2218,7 +2218,11 @@ class LLMClient:
                                     if old_idx == idx:
                                         continue
                                     old_state = tool_states[old_idx]
-                                    if old_idx not in started_tools and old_state["id"]:
+                                    if (
+                                        old_idx not in started_tools
+                                        and old_state["id"]
+                                        and old_state["name"]
+                                    ):
                                         started_tools.add(old_idx)
                                         yield _start_tool_event(old_idx, old_state)
                                         for input_event in _drain_tool_inputs(old_state):
@@ -2226,7 +2230,7 @@ class LLMClient:
                             if tc.get("id"):
                                 state["id"] = tc.get("id")
                             fn = tc.get("function") or {}
-                            if isinstance(fn, dict) and fn.get("name") is not None:
+                            if isinstance(fn, dict) and fn.get("name"):
                                 state["name"] = fn.get("name")
                             if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
                                 arguments = fn.get("arguments")
@@ -2241,10 +2245,14 @@ class LLMClient:
                                     yield input_event
             except httpx.HTTPError as exc:
                 message = f"{provider} Stream Error {response.status_code}: {type(exc).__name__}"
-                if getattr(exc, "request", None) is not None:
-                    raise type(exc)(message, request=exc.request) from None
-                exc.args = (message,)
-                raise
+                request = None
+                try:
+                    request = exc.request
+                except RuntimeError:
+                    pass
+                if request is not None:
+                    raise type(exc)(message, request=request) from None
+                raise type(exc)(message) from None
             self._require_stream_terminal(provider, saw_done, finish_reason)
             if not yield_events:
                 return
@@ -2270,16 +2278,20 @@ class LLMClient:
             }
             if raw_tool_calls:
                 message["tool_calls"] = raw_tool_calls
-            if not usage:
+            prompt_tokens = usage.get("prompt_tokens")
+            completion_tokens = usage.get("completion_tokens")
+            if prompt_tokens is None or completion_tokens is None:
                 request_text = json.dumps(body.get("messages") or [], default=str)
                 reply_text = "".join(text_parts)
                 for state in tool_states.values():
                     reply_text += state["arguments"]
-                usage = {
-                    "prompt_tokens": self._estimate_tokens(request_text),
-                    "completion_tokens": self._estimate_tokens(reply_text),
-                    "estimated": True,
-                }
+                usage = dict(usage)
+                if prompt_tokens is None:
+                    usage["prompt_tokens"] = self._estimate_tokens(request_text)
+                    usage["estimated"] = True
+                if completion_tokens is None:
+                    usage["completion_tokens"] = self._estimate_tokens(reply_text)
+                    usage["estimated"] = True
             synthetic: Dict[str, Any] = {
                 "choices": [{
                     "message": message,

@@ -1325,6 +1325,174 @@ def _deepseek_fixtures():
                 "usage": {"prompt_tokens": 20, "completion_tokens": 11},
             },
         },
+        {
+            "name": "missing_name_new_index",
+            "chunks": [
+                {
+                    "id": "chatcmpl_missing_name",
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 0,
+                                "id": "call_a",
+                                "type": "function",
+                                "function": {"arguments": '{"city":"Nairobi"}'},
+                            }],
+                        },
+                        "finish_reason": None,
+                    }],
+                },
+                {
+                    "id": "chatcmpl_missing_name",
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 1,
+                                "id": "call_b",
+                                "type": "function",
+                                "function": {
+                                    "name": "get_weather",
+                                    "arguments": '{"city":"Mombasa"}',
+                                },
+                            }],
+                        },
+                        "finish_reason": None,
+                    }],
+                },
+                {
+                    "id": "chatcmpl_missing_name",
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 0,
+                                "function": {"name": "get_weather"},
+                            }],
+                        },
+                        "finish_reason": None,
+                    }],
+                },
+                {
+                    "id": "chatcmpl_missing_name",
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+                },
+                {
+                    "id": "chatcmpl_missing_name",
+                    "choices": [],
+                    "usage": {"prompt_tokens": 24, "completion_tokens": 13},
+                },
+            ],
+            "body": {
+                "id": "chatcmpl_missing_name",
+                "choices": [{
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call_a",
+                                "type": "function",
+                                "function": {
+                                    "name": "get_weather",
+                                    "arguments": '{"city":"Nairobi"}',
+                                },
+                            },
+                            {
+                                "id": "call_b",
+                                "type": "function",
+                                "function": {
+                                    "name": "get_weather",
+                                    "arguments": '{"city":"Mombasa"}',
+                                },
+                            },
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                }],
+                "usage": {"prompt_tokens": 24, "completion_tokens": 13},
+            },
+        },
+        {
+            "name": "empty_name_before_delayed_id",
+            "chunks": [
+                {
+                    "id": "chatcmpl_empty_delayed",
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 0,
+                                "function": {
+                                    "name": "get_weather",
+                                    "arguments": '{"city":"Nairobi"}',
+                                },
+                            }],
+                        },
+                        "finish_reason": None,
+                    }],
+                },
+                {
+                    "id": "chatcmpl_empty_delayed",
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 0,
+                                "function": {"name": "", "arguments": ""},
+                            }],
+                        },
+                        "finish_reason": None,
+                    }],
+                },
+                {
+                    "id": "chatcmpl_empty_delayed",
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 0,
+                                "id": "call_delayed",
+                                "type": "function",
+                                "function": {"arguments": ""},
+                            }],
+                        },
+                        "finish_reason": None,
+                    }],
+                },
+                {
+                    "id": "chatcmpl_empty_delayed",
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+                },
+                {
+                    "id": "chatcmpl_empty_delayed",
+                    "choices": [],
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 11},
+                },
+            ],
+            "body": {
+                "id": "chatcmpl_empty_delayed",
+                "choices": [{
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [{
+                            "id": "call_delayed",
+                            "type": "function",
+                            "function": {
+                                "name": "get_weather",
+                                "arguments": '{"city":"Nairobi"}',
+                            },
+                        }],
+                    },
+                    "finish_reason": "tool_calls",
+                }],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 11},
+            },
+        },
     ]
 
 
@@ -1555,6 +1723,52 @@ class DeepSeekParityTests(SimpleTestCase):
                 if name == "empty_name_fragment":
                     self.assertEqual(starts, {"call_name": "get_weather"})
 
+    def test_tool_names_are_never_frozen_none_or_empty(self):
+        expected_names = {
+            "missing_name_new_index": {
+                "call_a": "get_weather",
+                "call_b": "get_weather",
+            },
+            "empty_name_before_delayed_id": {
+                "call_delayed": "get_weather",
+            },
+        }
+        for name, expected in expected_names.items():
+            with self.subTest(case=name):
+                fixture = _deepseek_fixture(name)
+
+                def handler(request, fixture=fixture):
+                    return _sse_response(fixture["chunks"])
+
+                client = _client(deepseek="fake-deepseek-key")  # nosec B106 - test fixture
+
+                async def scenario():
+                    return [
+                        event
+                        async for event in client.stream_message(
+                            messages=MESSAGES,
+                            system="sys",
+                            tools=[TOOL],
+                            provider="deepseek",
+                        )
+                    ]
+
+                events = _run(_with_transport(httpx.MockTransport(handler), scenario))
+                starts = {
+                    e["id"]: e["name"] for e in events if e["type"] == "tool_use_start"
+                }
+                ends = {
+                    e["id"]: e["name"] for e in events if e["type"] == "tool_use_end"
+                }
+                blocks = {
+                    block["id"]: block["name"]
+                    for block in events[-1]["content"]
+                    if block.get("type") == "tool_use"
+                }
+                self.assertEqual(starts, expected)
+                self.assertEqual(ends, expected)
+                self.assertEqual(blocks, expected)
+
     def test_each_tool_input_carries_its_call_id_and_parallel_pieces_join_per_id(self):
         fixture = _deepseek_fixture("interleaved_tool_arguments")
 
@@ -1629,6 +1843,67 @@ class DeepSeekParityTests(SimpleTestCase):
             client._estimate_tokens(json.dumps(captured[0]["messages"], default=str)),
         )
         self.assertEqual(usage["output_tokens"], client._estimate_tokens("Hello world"))
+
+    def test_partial_usage_estimates_only_missing_fields(self):
+        probes = [
+            ("prompt_only", {"prompt_tokens": 12, "completion_tokens": None}, 12),
+            ("total_only", {"total_tokens": 30}, None),
+        ]
+        for name, usage_chunk, real_prompt in probes:
+            with self.subTest(case=name):
+                chunks = [
+                    {
+                        "id": "chatcmpl_partial_usage",
+                        "choices": [{
+                            "index": 0,
+                            "delta": {"content": "Hello world"},
+                            "finish_reason": None,
+                        }],
+                    },
+                    {
+                        "id": "chatcmpl_partial_usage",
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    },
+                    {
+                        "id": "chatcmpl_partial_usage",
+                        "choices": [],
+                        "usage": usage_chunk,
+                    },
+                ]
+                captured = []
+
+                def handler(request, chunks=chunks):
+                    captured.append(json.loads(request.content))
+                    return _sse_response(chunks)
+
+                client = _client(deepseek="fake-deepseek-key")  # nosec B106 - test fixture
+
+                async def scenario():
+                    return [
+                        event
+                        async for event in client.stream_message(
+                            messages=MESSAGES,
+                            system="sys",
+                            provider="deepseek",
+                        )
+                    ]
+
+                events = _run(_with_transport(httpx.MockTransport(handler), scenario))
+                usage = events[-1]["usage"]
+                self.assertIs(usage.get("estimated"), True)
+                if real_prompt is not None:
+                    self.assertEqual(usage["input_tokens"], real_prompt)
+                else:
+                    self.assertEqual(
+                        usage["input_tokens"],
+                        client._estimate_tokens(
+                            json.dumps(captured[0]["messages"], default=str)
+                        ),
+                    )
+                self.assertEqual(
+                    usage["output_tokens"],
+                    client._estimate_tokens("Hello world"),
+                )
 
     @patch("orchestration.llm_client._inject_current_datetime", side_effect=lambda system: system)
     def test_stream_request_drops_thinking_blocks_and_matches_create_request(self, _mock_datetime):
@@ -2036,12 +2311,20 @@ class StreamEndingTests(SimpleTestCase):
                         "delta": {
                             "tool_calls": [{
                                 "index": 1,
-                                "id": "call_1",
-                                "type": "function",
-                                "function": {
-                                    "name": "get_weather",
-                                    "arguments": '{"city":"Mombasa"}',
-                                },
+                                "function": {},
+                            }],
+                        },
+                        "finish_reason": None,
+                    }],
+                },
+                {
+                    "id": "chatcmpl_flush",
+                    "choices": [{
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [{
+                                "index": 0,
+                                "function": {"name": "get_weather"},
                             }],
                         },
                         "finish_reason": None,
@@ -2074,6 +2357,7 @@ class StreamEndingTests(SimpleTestCase):
             _run(_with_transport(httpx.MockTransport(handler), collect))
         self.assertEqual(emitted[0]["type"], "tool_use_start")
         self.assertEqual(emitted[0]["id"], "call_0")
+        self.assertEqual(emitted[0]["name"], "get_weather")
         self.assertEqual(emitted[1]["type"], "tool_use_input")
         self.assertEqual(emitted[1]["id"], "call_0")
 
@@ -2305,6 +2589,65 @@ class TransportFailureTests(SimpleTestCase):
                 self.assertEqual(request.method, "POST")
                 self.assertIn(provider, request.url.host)
                 self.assertIn(provider, str(stream_exc))
+
+    def test_transport_error_without_request_reraises_same_class_with_redacted_message(self):
+        body_marker = "SECRET_NO_REQUEST_BODY"
+
+        class _NoRequestResponse:
+            status_code = 200
+
+            async def aiter_lines(self):
+                if False:
+                    yield ""
+                raise httpx.ReadError(body_marker)
+
+        class _StreamContext:
+            async def __aenter__(self):
+                return _NoRequestResponse()
+
+            async def __aexit__(self, *exc):
+                return False
+
+        class _FakeClient:
+            def stream(self, method, url, headers=None, json=None, timeout=None):
+                return _StreamContext()
+
+        for provider in ("deepseek", "huggingface"):
+            with self.subTest(provider=provider):
+                client = _client(**{provider: "fake-key"})  # nosec B106 - test fixture
+                stream_exc = []
+
+                async def stream_failure():
+                    try:
+                        async for event in client.stream_message(
+                            messages=MESSAGES,
+                            system="sys",
+                            provider=provider,
+                        ):
+                            pass
+                    except Exception as exc:
+                        stream_exc.append(exc)
+
+                async def run():
+                    with patch(
+                        "orchestration.llm_client._get_http_client",
+                        return_value=_FakeClient(),
+                    ):
+                        await stream_failure()
+
+                _run(run())
+                self.assertEqual(len(stream_exc), 1)
+                raised = stream_exc[0]
+                self.assertEqual(type(raised), httpx.ReadError)
+                message = str(raised)
+                self.assertIn(provider, message)
+                self.assertIn("200", message)
+                self.assertNotIn(body_marker, message)
+                try:
+                    request = raised.request
+                except RuntimeError:
+                    request = None
+                self.assertIsNone(request)
 
 
 class _TrackedStream(httpx.AsyncByteStream):

@@ -6,17 +6,16 @@ JSON state with ``chatbot.stream_reducer`` for every frame sequence in
 """
 from __future__ import annotations
 
-import asyncio
 import copy
 import json
 import os
 import shutil
-import sys
 import unittest
 from pathlib import Path
 
 from chatbot import stream_reducer as reducer
 from chatbot import test_stream_adversarial as adversarial
+from tests.turn_store_node import run_node
 
 NODE_MODULE = Path(__file__).resolve().parent / "static" / "js" / "turn-store.js"
 NODE_RUNNER = r"""
@@ -38,6 +37,7 @@ try {
     };
     function applyOp(state, op) {
         if (op.op === 'empty') return api.emptyState();
+        if (op.op === 'load') return op.state;
         if (op.op === 'reduce') return api.reduce(state, op.frame);
         if (op.op === 'resync') {
             return api.applyResync(
@@ -90,40 +90,17 @@ process.stdout.write(JSON.stringify(out));
 """
 
 
-def _run_async(coroutine):
-    if sys.platform == "win32":
-        loop = asyncio.ProactorEventLoop()
-        try:
-            return loop.run_until_complete(coroutine)
-        finally:
-            loop.close()
-    return asyncio.run(coroutine)
-
-
 def _run_process(args, stdin_text, timeout):
-    async def run():
-        process = await asyncio.create_subprocess_exec(  # nosec B603,B607 - fixed argv, no shell
-            *args,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                process.communicate(stdin_text.encode("utf-8")),
-                timeout=timeout,
-            )
-        except asyncio.TimeoutError:
-            process.kill()
-            await process.wait()
-            raise AssertionError("process timed out after %ss" % timeout) from None
-        return (
-            process.returncode,
-            stdout.decode("utf-8", errors="replace"),
-            stderr.decode("utf-8", errors="replace"),
-        )
+    proc = run_node(args, stdin_text, timeout)
+    return proc.returncode, proc.stdout, proc.stderr
 
-    return _run_async(run())
+
+def _ci_is_set(environ):
+    value = environ.get("CI")
+    if value is None:
+        return False
+    value = str(value).strip().lower()
+    return bool(value) and value not in ("false", "0")
 
 
 def _require_node(which=None, environ=None):
@@ -132,7 +109,7 @@ def _require_node(which=None, environ=None):
     node = which("node")
     if node:
         return node
-    if "CI" in env:
+    if _ci_is_set(env):
         raise AssertionError(
             "node is required to run the turn store JS tests when CI is set; "
             "GitHub's ubuntu-latest runner provides Node 20+."
@@ -193,10 +170,21 @@ def _expected_views(state):
     }
 
 
+_MISSING = object()
+
+
 def _call_arg(args, kwargs, index, name):
     if len(args) > index:
         return args[index]
     return kwargs.get(name)
+
+
+def _state_arg(args, kwargs):
+    if args:
+        return args[0]
+    if "state" in kwargs:
+        return kwargs["state"]
+    return _MISSING
 
 
 def _op_reduce(args, kwargs):
@@ -269,6 +257,29 @@ class _RuleRecorder:
     def _record(self, name, args, kwargs):
         if self.depth:
             return self.originals[name](*args, **kwargs)
+        state = _state_arg(args, kwargs)
+        if state is _MISSING or self.current is None:
+            raise AssertionError(
+                "cannot match op input state for %s" % name,
+            )
+        if state != self.current["states"][-1]:
+            try:
+                loaded = copy.deepcopy(state)
+                roundtrip = json.loads(json.dumps(loaded))
+            except (TypeError, ValueError) as exc:
+                raise AssertionError(
+                    "op input state cannot be matched: %s" % exc,
+                ) from None
+            if roundtrip != state:
+                raise AssertionError(
+                    "op input state does not survive JSON matching",
+                )
+            self.current["ops"].append({"op": "load", "state": loaded})
+            self.current["states"].append(loaded)
+        if state != self.current["states"][-1]:
+            raise AssertionError(
+                "op input state cannot be matched to the recorded chain",
+            )
         op = _OP_BUILDERS[name](args, kwargs)
         self.depth += 1
         try:
@@ -373,15 +384,264 @@ def _record_seed_ops(seed):
     return ops, states, plan
 
 
+def _python_run_ops(ops):
+    state = None
+    states = []
+    for op in ops:
+        kind = op["op"]
+        if kind == "empty":
+            state = reducer.empty_state()
+        elif kind == "load":
+            state = copy.deepcopy(op["state"])
+        elif kind == "reduce":
+            state = reducer.reduce(state, copy.deepcopy(op["frame"]))
+        elif kind == "resync":
+            state = reducer.apply_resync(
+                state, copy.deepcopy(op["frame"]),
+                persisted_text=op.get("persisted_text"),
+            )
+        elif kind == "replay":
+            state = reducer.apply_replay(state, copy.deepcopy(op["frames"]))
+        elif kind == "persisted_text":
+            state = reducer.apply_persisted_text(
+                state, op["turn_id"], op["text"],
+            )
+        elif kind == "disconnect":
+            state = reducer.on_disconnect(state)
+        else:
+            raise AssertionError("unknown op %r" % kind)
+        states.append(state)
+    return states
+
+
+def _edge_frame_corpus():
+    started = {
+        "v": 2, "type": "turn.started", "turn_id": "t1", "seq": 0,
+        "request_message_id": 1, "model": "m", "user": "alice",
+        "persona": None,
+    }
+    return [
+        {
+            "name": "v_not_2_is_ignored",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": started},
+                {"op": "reduce", "frame": {
+                    "v": 3, "type": "notice", "turn_id": "t1", "seq": 1,
+                    "kind": "info", "text": "ignored",
+                }},
+            ],
+        },
+        {
+            "name": "non_integer_seq_is_ignored",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.started", "turn_id": "t-frac",
+                    "seq": 1.5, "request_message_id": 1, "model": "m",
+                    "user": "alice", "persona": None,
+                }},
+            ],
+        },
+        {
+            "name": "negative_seq_is_ignored",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.started", "turn_id": "t-neg",
+                    "seq": -1, "request_message_id": 1, "model": "m",
+                    "user": "alice", "persona": None,
+                }},
+            ],
+        },
+        {
+            "name": "queued_for_started_or_ended_turn_is_ignored",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": started},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.queued", "turn_id": "t1",
+                    "position": 1, "depth": 1, "request_message_id": 2,
+                    "user": "alice",
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.cancelled", "turn_id": "t1",
+                    "seq": 1, "reason": "user_cancel", "partial": False,
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.queued", "turn_id": "t1",
+                    "position": 2, "depth": 2, "request_message_id": 3,
+                    "user": "alice",
+                }},
+            ],
+        },
+        {
+            "name": "empty_ids_are_ignored",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.started", "turn_id": "", "seq": 0,
+                    "request_message_id": 1, "model": "m",
+                    "user": "alice", "persona": None,
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.queued", "turn_id": "",
+                    "position": 1, "depth": 1, "request_message_id": 2,
+                    "user": "alice",
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.resync", "turn_id": "",
+                    "state": "ended", "final_message_id": None,
+                }},
+            ],
+        },
+        {
+            "name": "error_with_empty_turn_id_is_ignored",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "error", "code": "resume_limited",
+                    "message": "Too many resume requests.", "turn_id": "",
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "error", "code": "resume_unavailable",
+                    "message": "That turn can't be replayed.",
+                    "turn_id": "",
+                }},
+            ],
+        },
+        {
+            "name": "resync_wrong_envelope_is_ignored",
+            "ops": [
+                {"op": "empty"},
+                {"op": "resync", "frame": {
+                    "v": 3, "type": "turn.resync", "turn_id": "t-r",
+                    "state": "ended", "final_message_id": None,
+                }, "persisted_text": None},
+                {"op": "resync", "frame": {
+                    "v": 2, "type": "turn.not_resync", "turn_id": "t-r",
+                    "state": "ended", "final_message_id": None,
+                }, "persisted_text": None},
+            ],
+        },
+        {
+            "name": "second_approval_resolved_does_not_overwrite_decision",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": started},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "approval.requested", "turn_id": "t1",
+                    "seq": 1, "approval_id": "a1", "owner": "alice",
+                    "prompt_text": "Approve?", "calls": [],
+                    "effects": None, "tier": None, "expires_at": None,
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "approval.resolved", "turn_id": "t1",
+                    "seq": 2, "approval_id": "a1", "decision": "approved",
+                    "by": "alice",
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "approval.resolved", "turn_id": "t1",
+                    "seq": 3, "approval_id": "a1", "decision": "declined",
+                    "by": "bob",
+                }},
+            ],
+        },
+        {
+            "name": "duplicate_part_started_is_ignored",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": started},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "part.started", "turn_id": "t1",
+                    "seq": 1, "part_id": "p0", "channel": "answer",
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "text.delta", "turn_id": "t1",
+                    "seq": 2, "part_id": "p0", "text": "keep",
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "part.started", "turn_id": "t1",
+                    "seq": 3, "part_id": "p0", "channel": "answer",
+                }},
+            ],
+        },
+        {
+            "name": "tool_result_without_started_gets_defaults",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": started},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "tool.result", "turn_id": "t1",
+                    "seq": 1, "call_id": "c1", "status": "ok",
+                    "duration_ms": 5,
+                }},
+            ],
+        },
+        {
+            "name": "ended_resync_without_persisted_text_awaits_reload",
+            "ops": [
+                {"op": "empty"},
+                {"op": "resync", "frame": {
+                    "v": 2, "type": "turn.resync", "turn_id": "t-r",
+                    "state": "ended", "final_message_id": 7,
+                }, "persisted_text": None},
+            ],
+        },
+        {
+            "name": "terminally_gapped_completion_is_incomplete",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": started},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.completed", "turn_id": "t1",
+                    "seq": 3, "final_message_id": None,
+                    "end_reason": "reset",
+                }},
+            ],
+        },
+        {
+            "name": "terminal_clears_socket_resume_state",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "error", "code": "resume_limited",
+                    "message": "Too many resume requests.",
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "turn.completed", "turn_id": "t1",
+                    "seq": 0, "final_message_id": None,
+                    "end_reason": "reset",
+                }},
+            ],
+        },
+        {
+            "name": "live_frame_clears_socket_resume_state",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "error", "code": "resume_limited",
+                    "message": "Too many resume requests.",
+                }},
+                {"op": "reduce", "frame": started},
+            ],
+        },
+    ]
+
+
 class NodeAvailabilityTests(unittest.TestCase):
     def test_missing_node_skips_locally_and_fails_clearly_in_ci(self):
-        with self.assertRaises(unittest.SkipTest):
-            _require_node(which=lambda _name: None, environ={})
-        with self.assertRaises(AssertionError) as caught:
-            _require_node(
-                which=lambda _name: None, environ={"CI": "true"},
-            )
-        self.assertIn("node", str(caught.exception).lower())
+        for env in (
+            {}, {"CI": ""}, {"CI": "false"}, {"CI": "FALSE"}, {"CI": "0"},
+        ):
+            with self.subTest(ci=env.get("CI")):
+                with self.assertRaises(unittest.SkipTest):
+                    _require_node(which=lambda _name: None, environ=env)
+        for env in ({"CI": "true"}, {"CI": "1"}):
+            with self.subTest(ci=env["CI"]):
+                with self.assertRaises(AssertionError) as caught:
+                    _require_node(which=lambda _name: None, environ=env)
+                self.assertIn("node", str(caught.exception).lower())
 
 
 class TurnStoreJsTests(unittest.TestCase):
@@ -410,7 +670,13 @@ class TurnStoreJsTests(unittest.TestCase):
             ) from None
         if "error" in result:
             raise AssertionError("node runner error: %s" % result["error"])
-        return result["jobs"]
+        results = result["jobs"]
+        self.assertEqual(len(results), len(jobs), "node result count")
+        for job, job_result in zip(jobs, results):
+            self.assertEqual(
+                job_result.get("name"), job["name"], "node result name",
+            )
+        return results
 
     def _run_ops(self, ops):
         job = self._run_jobs([
@@ -522,6 +788,169 @@ console.log(JSON.stringify({
         self.assertEqual(turn["parts"]["__proto__"]["text"], "x")
         self.assertEqual(turn["part_order"], ["__proto__"])
 
+    def test_edge_frame_corpus_matches_python(self):
+        sequences = _edge_frame_corpus()
+        jobs = []
+        recorded = []
+        for seq in sequences:
+            expected_states = _python_run_ops(seq["ops"])
+            labels = ["op%d" % i for i in range(len(seq["ops"]))]
+            jobs.append({
+                "name": seq["name"],
+                "ops": seq["ops"],
+                "with_views": True,
+            })
+            recorded.append((seq, expected_states, labels))
+        results = self._run_jobs(jobs)
+        for (seq, expected_states, labels), job in zip(recorded, results):
+            self._assert_job_matches(
+                job, expected_states, labels, "edge=%s" % seq["name"],
+            )
+
+    def test_reduce_does_not_alias_frames_or_mutate_input_state(self):
+        probe = r"""
+const assert = require('assert');
+const mod = require(process.argv[1]);
+const failures = [];
+let checks = 0;
+function check(name, fn) {
+    checks += 1;
+    try {
+        fn();
+    } catch (err) {
+        failures.push(name + ': ' + (err && err.message ? err.message : String(err)));
+    }
+}
+function started(tid) {
+    return {
+        v: 2, type: 'turn.started', turn_id: tid, seq: 0,
+        request_message_id: 1, model: 'm', user: 'alice',
+        persona: {name: 'Ops', nested: {n: 1}},
+    };
+}
+check('persona', function () {
+    const frame = started('t-persona');
+    const state = mod.reduce(mod.empty_state(), frame);
+    frame.persona.name = 'Changed';
+    frame.persona.nested.n = 2;
+    assert.deepStrictEqual(
+        state.turns['t-persona'].persona, {name: 'Ops', nested: {n: 1}}
+    );
+});
+check('notice', function () {
+    let state = mod.reduce(mod.empty_state(), started('t-notice'));
+    const frame = {
+        v: 2, type: 'notice', turn_id: 't-notice', seq: 1,
+        kind: 'info', text: 'one', meta: {n: 1},
+    };
+    state = mod.reduce(state, frame);
+    frame.text = 'changed';
+    frame.meta.n = 2;
+    assert.strictEqual(state.turns['t-notice'].notices[0].text, 'one');
+    assert.deepStrictEqual(state.turns['t-notice'].notices[0].meta, {n: 1});
+});
+check('card', function () {
+    let state = mod.reduce(mod.empty_state(), started('t-card'));
+    const frame = {
+        v: 2, type: 'approval.requested', turn_id: 't-card', seq: 1,
+        approval_id: 'a1', owner: 'alice', prompt_text: 'Approve?',
+        calls: [{
+            call_id: 'c1', name: 'run_command',
+            input: {command: 'ls'}, effects: null,
+        }],
+        effects: null, tier: 'bounded', expires_at: null,
+    };
+    state = mod.reduce(state, frame);
+    const card = state.turns['t-card'].approvals.a1.card;
+    frame.prompt_text = 'changed';
+    frame.calls[0].input.command = 'rm -rf';
+    assert.strictEqual(card.prompt_text, 'Approve?');
+    assert.strictEqual(card.calls[0].input.command, 'ls');
+});
+check('terminal', function () {
+    let state = mod.reduce(mod.empty_state(), started('t-term'));
+    const frame = {
+        v: 2, type: 'turn.completed', turn_id: 't-term', seq: 1,
+        final_message_id: 5, final_text: 'saved', end_reason: 'finished',
+    };
+    state = mod.reduce(state, frame);
+    frame.final_text = 'changed';
+    frame.end_reason = 'mutated';
+    const turn = state.turns['t-term'];
+    assert.strictEqual(turn.terminal.final_text, 'saved');
+    assert.strictEqual(turn.terminal.end_reason, 'finished');
+});
+check('queued', function () {
+    const frame = {
+        v: 2, type: 'turn.queued', turn_id: 't-q', position: 1, depth: 1,
+        request_message_id: 1, user: 'alice', meta: {n: 1},
+    };
+    const state = mod.reduce(mod.empty_state(), frame);
+    frame.position = 2;
+    frame.user = 'bob';
+    frame.meta.n = 2;
+    const queued = state.turns['t-q'].queued;
+    assert.strictEqual(queued.position, 1);
+    assert.strictEqual(queued.user, 'alice');
+    assert.deepStrictEqual(queued.meta, {n: 1});
+});
+check('input-state', function () {
+    let state = mod.reduce(mod.empty_state(), started('t-in'));
+    state = mod.reduce(state, {
+        v: 2, type: 'part.started', turn_id: 't-in', seq: 1,
+        part_id: 'p0', channel: 'answer',
+    });
+    const snapshot = JSON.parse(JSON.stringify(state));
+    mod.reduce(state, {
+        v: 2, type: 'text.delta', turn_id: 't-in', seq: 2,
+        part_id: 'p0', text: 'x',
+    });
+    assert.deepStrictEqual(state, snapshot);
+    mod.reduce(state, {
+        v: 2, type: 'turn.completed', turn_id: 't-in', seq: 3,
+        final_message_id: null, final_text: 'done', end_reason: 'finished',
+    });
+    assert.deepStrictEqual(state, snapshot);
+});
+console.log(JSON.stringify({checks: checks, failures: failures}));
+"""
+        returncode, stdout, stderr = _run_process(
+            [self.node, "-e", probe, str(NODE_MODULE)], "", 30,
+        )
+        self.assertEqual(returncode, 0, stderr)
+        payload = json.loads(stdout)
+        self.assertEqual(payload["checks"], 6)
+        self.assertEqual(payload["failures"], [])
+
+    def test_field_reads_only_own_properties(self):
+        probe = r"""
+const mod = require(process.argv[1]);
+Object.prototype.final_text = 'polluted';
+let state;
+try {
+    state = mod.reduce(mod.empty_state(), {
+        v: 2, type: 'turn.completed', turn_id: 't1', seq: 0,
+        final_message_id: null, end_reason: 'reset',
+    });
+} finally {
+    delete Object.prototype.final_text;
+}
+const turn = state.turns.t1;
+console.log(JSON.stringify({
+    final_text: turn.final_text,
+    final_text_source: turn.final_text_source,
+    answer: mod.answer_text(state, 't1'),
+}));
+"""
+        returncode, stdout, stderr = _run_process(
+            [self.node, "-e", probe, str(NODE_MODULE)], "", 30,
+        )
+        self.assertEqual(returncode, 0, stderr)
+        payload = json.loads(stdout)
+        self.assertIsNone(payload["final_text"])
+        self.assertIsNone(payload["final_text_source"])
+        self.assertEqual(payload["answer"], "")
+
     def test_reducer_rule_sequences_match_python(self):
         sequences, names = _record_rule_sequences()
         self.assertTrue(sequences)
@@ -530,6 +959,10 @@ console.log(JSON.stringify({
             if name not in {seq["name"] for seq in sequences}
         ]
         self.assertEqual(no_ops, ["test_docstring_names_the_final_text_source_key"])
+        load_ops = [
+            op for seq in sequences for op in seq["ops"] if op["op"] == "load"
+        ]
+        self.assertGreaterEqual(len(load_ops), 1)
         jobs = [
             {
                 "name": seq["name"],

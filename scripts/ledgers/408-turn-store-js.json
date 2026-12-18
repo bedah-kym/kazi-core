@@ -144,6 +144,216 @@
         "old": "        if (key === '__proto__') {",
         "new": "        if (false) {"
       }
+    },
+    {
+      "id": "L13",
+      "since": "r2",
+      "rule": "Each recorded ReducerRuleTests op runs in Node on the same input state Python used, so a non-terminal frame clearing socket-level resume state is observed.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_reducer_rule_sequences_match_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        newState.resume_action = null;\n        newState.resume_error = null;\n        if (TURN_FRAME_TYPES.has(kind)) applyTurnFrame(turn, frame);",
+        "new": "        if (TURN_FRAME_TYPES.has(kind)) applyTurnFrame(turn, frame);"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r2",
+      "rule": "A frame whose v is not 2 is ignored.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        if (!isObject(frame) || field(frame, 'v') !== 2) return newState;",
+        "new": "        if (!isObject(frame)) return newState;"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "A numbered turn frame with a non-integer seq is ignored.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "!Number.isInteger(seq)",
+        "new": "false"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r2",
+      "rule": "A numbered turn frame with a negative seq is ignored.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": " || seq < 0",
+        "new": " || false"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "turn.queued is ignored for a turn that has already started or ended.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            if (queuedTurn !== null && (queuedTurn.started || queuedTurn.ended)) {",
+        "new": "            if (false) {"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "Empty turn ids are ignored on queued, numbered turn and resync frames (3 sites).",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": [
+        {
+          "file": "chatbot/static/js/turn-store.js",
+          "old": "            if (typeof queuedId !== 'string' || !queuedId) return newState;",
+          "new": "            if (typeof queuedId !== 'string') return newState;"
+        },
+        {
+          "file": "chatbot/static/js/turn-store.js",
+          "old": "            typeof turnId !== 'string' || !turnId ||\n            typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0",
+          "new": "            typeof turnId !== 'string' ||\n            typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0"
+        },
+        {
+          "file": "chatbot/static/js/turn-store.js",
+          "old": "            typeof turnId !== 'string' || !turnId ||\n            ['running', 'paused', 'ended'].indexOf(resyncState) < 0",
+          "new": "            typeof turnId !== 'string' ||\n            ['running', 'paused', 'ended'].indexOf(resyncState) < 0"
+        }
+      ]
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "A second approval.resolved for an already closed card does not overwrite its decision or actor.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            if (card !== null && card.open) {",
+        "new": "            if (card !== null) {"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "A duplicate part.started for an existing part_id is ignored.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            if (typeof partId === 'string' && CHANNELS.has(channel) &&\n                !owns(turn.parts, partId)) {",
+        "new": "            if (typeof partId === 'string' && CHANNELS.has(channel)) {"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "A tool.result with no prior tool.started creates the default tool record.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "                if (!owns(turn.tools, callId)) {",
+        "new": "                if (false) {"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "An ended resync without persisted_text leaves awaiting_reload true.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "                turn.awaiting_reload = persistedText === null;",
+        "new": "                turn.awaiting_reload = false;"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r2",
+      "rule": "A completion after a seq gap is incomplete, not an intentional empty completion.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            var intentionalEmpty = field(frame, 'type') === 'turn.completed' && !gap;",
+        "new": "            var intentionalEmpty = field(frame, 'type') === 'turn.completed';"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r2",
+      "rule": "A terminal frame clears socket-level resume state.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            applyTerminal(turn, frame, gap);\n            newState.resume_action = null;\n            newState.resume_error = null;",
+        "new": "            applyTerminal(turn, frame, gap);"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r2",
+      "rule": "A turn.started persona is deep-copied, not aliased to the input frame.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_reduce_does_not_alias_frames_or_mutate_input_state",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            turn.persona = clone(field(frame, 'persona'));",
+        "new": "            turn.persona = field(frame, 'persona');"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r2",
+      "rule": "A notice frame is deep-copied, not aliased to the input frame.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_reduce_does_not_alias_frames_or_mutate_input_state",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            turn.notices.push(clone(frame));",
+        "new": "            turn.notices.push(frame);"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r2",
+      "rule": "field() reads own properties only, so a polluted Object.prototype cannot feed frame fields.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_field_reads_only_own_properties",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "    function field(obj, key) {\n        if (!owns(obj, key)) return null;",
+        "new": "    function field(obj, key) {\n        if (obj === null || obj === undefined) return null;"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r2",
+      "rule": "Error frames with an empty turn_id do not create or update a turn.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        var hasTurn = typeof turnId === 'string' && Boolean(turnId);",
+        "new": "        var hasTurn = typeof turnId === 'string';"
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r2",
+      "rule": "applyResync ignores a resync frame whose v is not 2.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        if (!isObject(frame) || field(frame, 'v') !== 2 ||\n            field(frame, 'type') !== 'turn.resync') {",
+        "new": "        if (!isObject(frame) ||\n            field(frame, 'type') !== 'turn.resync') {"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r2",
+      "rule": "applyResync ignores a frame whose type is not turn.resync.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_edge_frame_corpus_matches_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        if (!isObject(frame) || field(frame, 'v') !== 2 ||\n            field(frame, 'type') !== 'turn.resync') {",
+        "new": "        if (!isObject(frame) || field(frame, 'v') !== 2) {"
+      }
     }
   ]
 }

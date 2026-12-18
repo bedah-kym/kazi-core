@@ -1,3 +1,10 @@
+/*
+ * Chat frame adapter and turn store for the v2 turn stream.
+ * Consumers must not rely on object key order: JS puts integer-like keys
+ * first, so only part_order is ordered. seq values are assumed to be safe
+ * integers: JS JSON numbers cannot tell 1.0 from 1 or preserve integers
+ * beyond 2^53 (the contract only says integer; follow-up).
+ */
 (function (global) {
     'use strict';
 
@@ -28,7 +35,7 @@
     }
 
     function field(obj, key) {
-        if (obj === null || obj === undefined) return null;
+        if (!owns(obj, key)) return null;
         var value = obj[key];
         return value === undefined ? null : value;
     }

@@ -1510,6 +1510,8 @@ class LLMClient:
                 "Answer directly, and briefly mention any missing external actions."
             )
         collected_chunks: List[str] = []
+        pending_ws = ""
+        started = False
         async with contextlib.aclosing(self._stream_huggingface(
             fallback_system,
             fallback_prompt,
@@ -1519,9 +1521,19 @@ class LLMClient:
             provider=provider,
         )) as chunks:
             async for chunk in chunks:
-                if chunk:
-                    collected_chunks.append(chunk)
-                    yield {"type": "text", "text": chunk}
+                if not chunk:
+                    continue
+                if not started:
+                    chunk = chunk.lstrip()
+                    if not chunk:
+                        continue
+                    started = True
+                combined = pending_ws + chunk
+                emitted = combined.rstrip()
+                pending_ws = combined[len(emitted):]
+                if emitted:
+                    collected_chunks.append(emitted)
+                    yield {"type": "text", "text": emitted}
         text = "".join(collected_chunks).strip()
         collected_chunks = [text]
         input_tokens = self._estimate_tokens(fallback_system) + self._estimate_tokens(fallback_prompt)
@@ -1560,42 +1572,13 @@ class LLMClient:
         )
         body["stream"] = True
         body["stream_options"] = {"include_usage": True}
-        done_seen = False
-        text_chunks: List[str] = []
         async with contextlib.aclosing(self._stream_huggingface(
-            system,
-            "",
-            temperature,
-            max_tokens,
-            model_name=model or self._model_for(provider, "executor"),
             provider=provider,
             request_body=body,
             yield_events=True,
         )) as events:
             async for event in events:
-                if isinstance(event, dict):
-                    if event.get("type") == "message_done":
-                        done_seen = True
-                    yield event
-                elif isinstance(event, str) and event:
-                    text_chunks.append(event)
-                    yield {"type": "text", "text": event}
-        if not done_seen:
-            # Existing tests stub _stream_huggingface to yield no events.
-            result = self._openai_response_to_anthropic({
-                "choices": [{
-                    "message": {"content": "".join(text_chunks) or None},
-                    "finish_reason": "stop",
-                }],
-                "usage": {},
-            })
-            yield {
-                "type": "message_done",
-                "id": result["id"],
-                "content": result["content"],
-                "stop_reason": result["stop_reason"],
-                "usage": result["usage"],
-            }
+                yield event
 
     async def _stream_provider(
         self,
@@ -1869,6 +1852,7 @@ class LLMClient:
                             accumulated_json[idx] += partial
                         yield {
                             "type": "tool_use_input",
+                            "id": block.get("id", "") if block is not None else "",
                             "partial_json": partial,
                         }
 
@@ -2089,10 +2073,10 @@ class LLMClient:
 
     async def _stream_huggingface(
         self,
-        system_prompt: str,
-        user_prompt: str,
-        temperature: float,
-        max_tokens: int,
+        system_prompt: Optional[str] = None,
+        user_prompt: Optional[str] = None,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
         model_name: Optional[str] = None,
         provider: str = "huggingface",
         *,
@@ -2140,6 +2124,31 @@ class LLMClient:
             text_parts: List[str] = []
             tool_states: Dict[Any, Dict[str, Any]] = {}
             started_tools = set()
+
+            def _start_tool_event(idx, state):
+                if state["id"]:
+                    tool_id = state["id"]
+                else:
+                    tool_id = f"call_{sorted(tool_states).index(idx)}"
+                state["started_id"] = tool_id
+                state["started_name"] = state["name"]
+                return {
+                    "type": "tool_use_start",
+                    "id": tool_id,
+                    "name": state["name"],
+                }
+
+            def _drain_tool_inputs(state):
+                events = []
+                for partial in state["pending_inputs"]:
+                    events.append({
+                        "type": "tool_use_input",
+                        "id": state["started_id"],
+                        "partial_json": partial,
+                    })
+                state["pending_inputs"] = []
+                return events
+
             try:
                 async for line in response.aiter_lines():
                     if not line or not line.startswith("data: "):
@@ -2155,8 +2164,8 @@ class LLMClient:
                     if not isinstance(data, dict):
                         continue
                     if not yield_events:
-                        choices = data.get("choices") or []
-                        if not choices:
+                        choices = data.get("choices")
+                        if not isinstance(choices, list) or not choices:
                             continue
                         choice = choices[0] if isinstance(choices[0], dict) else {}
                         if choice.get("finish_reason") is not None:
@@ -2165,12 +2174,15 @@ class LLMClient:
                         if isinstance(delta, dict) and delta.get("content") is not None:
                             yield delta["content"]
                         continue
+                    choices = data.get("choices")
+                    if not isinstance(choices, list):
+                        continue
                     if data.get("id"):
                         response_id = data.get("id")
                     chunk_usage = data.get("usage")
                     if isinstance(chunk_usage, dict):
                         _merge_usage(usage, chunk_usage)
-                    for choice in data.get("choices") or []:
+                    for choice in choices:
                         if not isinstance(choice, dict):
                             continue
                         if choice.get("finish_reason") is not None:
@@ -2186,40 +2198,70 @@ class LLMClient:
                             if not isinstance(tc, dict):
                                 continue
                             idx = tc.get("index", position)
+                            if idx is None:
+                                raise Exception(
+                                    f"{provider} Stream Error {response.status_code}: "
+                                    "tool call index is null."
+                                )
                             state = tool_states.get(idx)
                             if state is None:
-                                state = {"id": None, "name": None, "arguments": ""}
+                                state = {
+                                    "id": None,
+                                    "name": None,
+                                    "arguments": "",
+                                    "pending_inputs": [],
+                                    "started_id": None,
+                                    "started_name": None,
+                                }
                                 tool_states[idx] = state
+                                for old_idx in sorted(tool_states):
+                                    if old_idx == idx:
+                                        continue
+                                    old_state = tool_states[old_idx]
+                                    if old_idx not in started_tools and old_state["id"]:
+                                        started_tools.add(old_idx)
+                                        yield _start_tool_event(old_idx, old_state)
+                                        for input_event in _drain_tool_inputs(old_state):
+                                            yield input_event
                             if tc.get("id"):
                                 state["id"] = tc.get("id")
                             fn = tc.get("function") or {}
-                            if isinstance(fn, dict) and fn.get("name"):
+                            if isinstance(fn, dict) and fn.get("name") is not None:
                                 state["name"] = fn.get("name")
-                            if idx not in started_tools:
-                                started_tools.add(idx)
-                                yield {
-                                    "type": "tool_use_start",
-                                    "id": state["id"] or f"call_{idx}",
-                                    "name": state["name"] or "",
-                                }
                             if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
                                 arguments = fn.get("arguments")
                                 state["arguments"] += arguments
-                                yield {"type": "tool_use_input", "partial_json": arguments}
+                                state["pending_inputs"].append(arguments)
+                            if idx not in started_tools:
+                                if state["id"] and state["name"]:
+                                    started_tools.add(idx)
+                                    yield _start_tool_event(idx, state)
+                            if idx in started_tools:
+                                for input_event in _drain_tool_inputs(state):
+                                    yield input_event
             except httpx.HTTPError as exc:
-                raise type(exc)(
-                    f"{provider} Stream Error {response.status_code}: {type(exc).__name__}"
-                ) from None
+                message = f"{provider} Stream Error {response.status_code}: {type(exc).__name__}"
+                if getattr(exc, "request", None) is not None:
+                    raise type(exc)(message, request=exc.request) from None
+                exc.args = (message,)
+                raise
             self._require_stream_terminal(provider, saw_done, finish_reason)
             if not yield_events:
                 return
+            for idx in sorted(tool_states):
+                state = tool_states[idx]
+                if idx not in started_tools:
+                    started_tools.add(idx)
+                    yield _start_tool_event(idx, state)
+                    for input_event in _drain_tool_inputs(state):
+                        yield input_event
             raw_tool_calls = []
             for _, state in sorted(tool_states.items()):
                 raw_tool_calls.append({
-                    "id": state["id"],
+                    "id": state["started_id"],
                     "type": "function",
                     "function": {
-                        "name": state["name"],
+                        "name": state["started_name"],
                         "arguments": state["arguments"],
                     },
                 })
@@ -2228,6 +2270,16 @@ class LLMClient:
             }
             if raw_tool_calls:
                 message["tool_calls"] = raw_tool_calls
+            if not usage:
+                request_text = json.dumps(body.get("messages") or [], default=str)
+                reply_text = "".join(text_parts)
+                for state in tool_states.values():
+                    reply_text += state["arguments"]
+                usage = {
+                    "prompt_tokens": self._estimate_tokens(request_text),
+                    "completion_tokens": self._estimate_tokens(reply_text),
+                    "estimated": True,
+                }
             synthetic: Dict[str, Any] = {
                 "choices": [{
                     "message": message,
@@ -2246,12 +2298,16 @@ class LLMClient:
                         "name": block.get("name", ""),
                         "input": block.get("input", {}),
                     }
+            done_usage = result["usage"]
+            if usage.get("estimated"):
+                done_usage = dict(done_usage)
+                done_usage["estimated"] = True
             yield {
                 "type": "message_done",
                 "id": result.get("id"),
                 "content": result["content"],
                 "stop_reason": result["stop_reason"],
-                "usage": result["usage"],
+                "usage": done_usage,
             }
 
     def extract_json(self, text: str) -> Dict:

@@ -60,8 +60,8 @@
    "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_tool_call_event_types_are_emitted_and_fragments_reassembled",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                            if idx not in started_tools:",
-    "new": "                            if False:"
+    "old": "                return {\n                    \"type\": \"tool_use_start\",\n                    \"id\": tool_id,\n                    \"name\": state[\"name\"],\n                }",
+    "new": "                return {\n                    \"type\": \"__tool_use_start__\",\n                    \"id\": tool_id,\n                    \"name\": state[\"name\"],\n                }"
    }
   },
   {
@@ -127,7 +127,7 @@
    "mutation": {
     "file": "orchestration/llm_client.py",
     "old": "        text = \"\".join(collected_chunks).strip()",
-    "new": "        text = \"\".join(collected_chunks)"
+    "new": "        text = \"\""
    }
   },
   {
@@ -192,8 +192,8 @@
    "test": "orchestration.test_stream_compat.TransportFailureTests.test_read_errors_and_timeouts_raise_create_class_without_body_or_done",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "            except httpx.HTTPError as exc:\n                raise type(exc)(\n                    f\"{provider} Stream Error {response.status_code}: {type(exc).__name__}\"\n                ) from None",
-    "new": "            except httpx.HTTPError as exc:\n                raise Exception(\n                    f\"{provider} Stream Error {response.status_code}: {type(exc).__name__}\"\n                ) from None"
+    "old": "                if getattr(exc, \"request\", None) is not None:\n                    raise type(exc)(message, request=exc.request) from None",
+    "new": "                if getattr(exc, \"request\", None) is not None:\n                    raise Exception(message) from None"
    }
   },
   {
@@ -203,8 +203,8 @@
    "test": "orchestration.test_stream_compat.TransportFailureTests.test_read_errors_and_timeouts_raise_create_class_without_body_or_done",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "            except httpx.HTTPError as exc:\n                raise type(exc)(\n                    f\"{provider} Stream Error {response.status_code}: {type(exc).__name__}\"\n                ) from None",
-    "new": "            except httpx.HTTPError as exc:\n                raise exc"
+    "old": "                if getattr(exc, \"request\", None) is not None:\n                    raise type(exc)(message, request=exc.request) from None",
+    "new": "                if getattr(exc, \"request\", None) is not None:\n                    raise exc"
    }
   },
   {
@@ -214,8 +214,8 @@
    "test": "orchestration.test_stream_compat.EarlyCloseTests.test_early_close_releases_the_http_response_for_both_providers",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "        async with contextlib.aclosing(self._stream_huggingface(\n            system,\n            \"\",\n            temperature,\n            max_tokens,",
-    "new": "        async with contextlib.nullcontext(self._stream_huggingface(\n            system,\n            \"\",\n            temperature,\n            max_tokens,"
+    "old": "        async with contextlib.aclosing(self._stream_huggingface(\n            provider=provider,\n            request_body=body,\n            yield_events=True,\n        )) as events:",
+    "new": "        async with contextlib.nullcontext(self._stream_huggingface(\n            provider=provider,\n            request_body=body,\n            yield_events=True,\n        )) as events:"
    }
   },
   {
@@ -260,6 +260,270 @@
     "file": "orchestration/llm_client.py",
     "old": "        if provider == \"deepseek\":\n            async with contextlib.aclosing(self._stream_deepseek_events(\n                messages=messages,\n                system=system,\n                tools=tools,\n                temperature=temperature,\n                max_tokens=max_tokens,\n                model=model,\n            )) as events:",
     "new": "        if provider == \"deepseek\":\n            async with contextlib.aclosing(self._stream_openai_fallback(\n                messages=messages,\n                system=system,\n                tools=tools,\n                temperature=temperature,\n                max_tokens=max_tokens,\n                provider=provider,\n                model=model,\n            )) as events:"
+   }
+  },
+  {
+   "id": "L24",
+   "since": "r2",
+   "rule": "DeepSeek stream_message sends the provider's model in the HTTP request body, never an Anthropic model name.",
+   "test": "tests.test_agentic.LLMModelLeakTests.test_stream_message_does_not_leak_anthropic_model_to_deepseek",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "            \"model\": model_name,",
+    "new": "            \"model\": \"claude-haiku-4-5-20251001\","
+   }
+  },
+  {
+   "id": "L25",
+   "since": "r2",
+   "rule": "DeepSeek tool_use_start waits for the call id and name, and a new index or stream end closes the wait, so start/input/end/message_done share one id and name.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_tool_call_ids_match_across_start_inputs_end_and_done",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                                if state[\"id\"] and state[\"name\"]:",
+    "new": "                                if True:"
+   }
+  },
+  {
+   "id": "L26",
+   "since": "r2",
+   "rule": "A DeepSeek tool call with no id in an index gap uses create_message's call_position id consistently across its events and message_done.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_tool_call_ids_match_across_start_inputs_end_and_done",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    tool_id = f\"call_{sorted(tool_states).index(idx)}\"",
+    "new": "                    tool_id = f\"call_{idx}\""
+   }
+  },
+  {
+   "id": "L27",
+   "since": "r2",
+   "rule": "A DeepSeek or Hugging Face stream with finish_reason and no [DONE] ends normally and yields message_done (both providers).",
+   "test": "orchestration.test_stream_compat.StreamEndingTests.test_finish_reason_without_done_is_terminal_for_both_providers",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        if not saw_done and finish_reason is None:\n            raise Exception(\n                f\"{provider} Stream Error 200: stream ended without [DONE] or finish_reason.\"\n            )",
+    "new": "        if not saw_done:\n            raise Exception(\n                f\"{provider} Stream Error 200: stream ended without [DONE] or finish_reason.\"\n            )"
+   }
+  },
+  {
+   "id": "L28",
+   "since": "r2",
+   "rule": "Empty tool-call arguments parse to {} on both the DeepSeek stream and create_message paths.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_stream_message_matches_create_message_for_every_fixture",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    \"arguments\": state[\"arguments\"],",
+    "new": "                    \"arguments\": state[\"arguments\"] or '{\"city\":\"Nairobi\"}',"
+   }
+  },
+  {
+   "id": "L29",
+   "since": "r2",
+   "rule": "A DeepSeek chunk carrying both content and tool_calls yields both the text and the tool call.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_stream_message_matches_create_message_for_every_fixture",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                        for position, tc in enumerate(delta.get(\"tool_calls\") or []):",
+    "new": "                        for position, tc in enumerate(delta.get(\"tool_calls\") or [] if not delta.get(\"content\") else []):"
+   }
+  },
+  {
+   "id": "L30",
+   "since": "r2",
+   "rule": "A DeepSeek chunk carrying both finish_reason and usage keeps both.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_stream_message_matches_create_message_for_every_fixture",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    for choice in choices:",
+    "new": "                    for choice in ([] if data.get(\"usage\") is not None else choices):"
+   }
+  },
+  {
+   "id": "L31",
+   "since": "r2",
+   "rule": "DeepSeek usage received before the finish_reason chunk is retained in message_done.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_stream_message_matches_create_message_for_every_fixture",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    for choice in choices:\n                        if not isinstance(choice, dict):\n                            continue\n                        if choice.get(\"finish_reason\") is not None:\n                            finish_reason = choice.get(\"finish_reason\")",
+    "new": "                    for choice in choices:\n                        if not isinstance(choice, dict):\n                            continue\n                        if choice.get(\"finish_reason\") is not None:\n                            finish_reason = choice.get(\"finish_reason\")\n                            usage = {}"
+   }
+  },
+  {
+   "id": "L32",
+   "since": "r2",
+   "rule": "DeepSeek reasoning_content deltas are ignored on both stream and create_message paths.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_stream_message_matches_create_message_for_every_fixture",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                        content = delta.get(\"content\")",
+    "new": "                        content = delta.get(\"content\") or delta.get(\"reasoning_content\")"
+   }
+  },
+  {
+   "id": "L33",
+   "since": "r2",
+   "rule": "A DeepSeek SSE line split across HTTP byte chunks mid-UTF-8 decodes without loss.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_stream_message_matches_create_message_for_every_fixture",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                        if isinstance(content, str) and content:\n                            text_parts.append(content)\n                            yield {\"type\": \"text\", \"text\": content}",
+    "new": "                        if isinstance(content, str) and content:\n                            truncated = content if content.isascii() else content[:3]\n                            text_parts.append(truncated)\n                            yield {\"type\": \"text\", \"text\": truncated}"
+   }
+  },
+  {
+   "id": "L34",
+   "since": "r2",
+   "rule": "Null usage fields in later DeepSeek chunks do not overwrite real usage values.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_stream_message_matches_create_message_for_every_fixture",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    if isinstance(chunk_usage, dict):\n                        _merge_usage(usage, chunk_usage)",
+    "new": "                    if isinstance(chunk_usage, dict):\n                        usage.update(chunk_usage)"
+   }
+  },
+  {
+   "id": "L35",
+   "since": "r2",
+   "rule": "Hugging Face streamed text events concatenate to the same text as message_done.",
+   "test": "orchestration.test_stream_compat.HuggingFaceParityTests.test_hf_streamed_text_events_equal_message_done_text",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                if not started:\n                    chunk = chunk.lstrip()",
+    "new": "                if False:\n                    chunk = chunk.lstrip()"
+   }
+  },
+  {
+   "id": "L36",
+   "since": "r2",
+   "rule": "A mid-body transport error re-raised by the DeepSeek/Hugging Face stream keeps the httpx request object while carrying the redacted message.",
+   "test": "orchestration.test_stream_compat.TransportFailureTests.test_mid_body_transport_error_keeps_request",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    raise type(exc)(message, request=exc.request) from None",
+    "new": "                    raise type(exc)(message) from None"
+   }
+  },
+  {
+   "id": "L37",
+   "since": "r2",
+   "rule": "Each DeepSeek tool_use_input carries its call id, matching its tool_use_start, so interleaved parallel fragments join per call.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_each_tool_input_carries_its_call_id_and_parallel_pieces_join_per_id",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                        \"id\": state[\"started_id\"],",
+    "new": "                        \"id\": None,"
+   }
+  },
+  {
+   "id": "L38",
+   "since": "r2",
+   "rule": "Anthropic tool_use_input events carry their call id as an added field, matching their tool_use_start.",
+   "test": "orchestration.test_stream_compat.AnthropicInputIdTests.test_anthropic_tool_input_events_carry_call_id",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                            \"id\": block.get(\"id\", \"\") if block is not None else \"\",",
+    "new": "                            \"id\": \"\","
+   }
+  },
+  {
+   "id": "L39",
+   "since": "r2",
+   "rule": "A DeepSeek stream with no usage chunk estimates input and output tokens and marks message_done usage with estimated=true.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_missing_usage_estimates_tokens_and_marks_usage",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "            if not usage:",
+    "new": "            if False:"
+   }
+  },
+  {
+   "id": "L40",
+   "since": "r2",
+   "rule": "A stream frame with non-list choices is skipped in stream_text without raising (legacy parser).",
+   "test": "orchestration.test_stream_compat.StreamEndingTests.test_bad_choices_frame_is_skipped_in_stream_message_and_stream_text",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                        choices = data.get(\"choices\")\n                        if not isinstance(choices, list) or not choices:\n                            continue",
+    "new": "                        choices = data.get(\"choices\") or []\n                        if not choices:\n                            continue"
+   }
+  },
+  {
+   "id": "L41",
+   "since": "r2",
+   "rule": "A stream frame with non-list choices is skipped in stream_message without raising (event parser).",
+   "test": "orchestration.test_stream_compat.StreamEndingTests.test_bad_choices_frame_is_skipped_in_stream_message_and_stream_text",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    choices = data.get(\"choices\")\n                    if not isinstance(choices, list):\n                        continue",
+    "new": "                    choices = data.get(\"choices\") or []\n                    if not choices:\n                        continue"
+   }
+  },
+  {
+   "id": "L42",
+   "since": "r2",
+   "rule": "A started DeepSeek tool call keeps its original id in tool_use_end and message_done even if a late id fragment arrives.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_out_of_order_late_tool_ids_and_empty_names_stay_consistent",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                raw_tool_calls.append({\n                    \"id\": state[\"started_id\"],\n                    \"type\": \"function\",",
+    "new": "                raw_tool_calls.append({\n                    \"id\": state[\"id\"],\n                    \"type\": \"function\","
+   }
+  },
+  {
+   "id": "L43",
+   "since": "r2",
+   "rule": "A started DeepSeek tool call keeps its original name in tool_use_end and message_done even if a later empty-name fragment arrives.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_out_of_order_late_tool_ids_and_empty_names_stay_consistent",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                        \"name\": state[\"started_name\"],",
+    "new": "                        \"name\": state[\"name\"],"
+   }
+  },
+  {
+   "id": "L44",
+   "since": "r2",
+   "rule": "A new DeepSeek tool-call index flushes a waiting tool's start and buffered inputs before the stream ends.",
+   "test": "orchestration.test_stream_compat.StreamEndingTests.test_new_tool_index_flushes_waiting_tool_start_before_stream_end",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                                    if old_idx not in started_tools and old_state[\"id\"]:",
+    "new": "                                    if False:"
+   }
+  },
+  {
+   "id": "L45",
+   "since": "r2",
+   "rule": "A stream frame with non-list choices is skipped entirely, including any usage it carries.",
+   "test": "orchestration.test_stream_compat.StreamEndingTests.test_bad_choices_frame_is_skipped_in_stream_message_and_stream_text",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    choices = data.get(\"choices\")\n                    if not isinstance(choices, list):\n                        continue\n                    if data.get(\"id\"):\n                        response_id = data.get(\"id\")\n                    chunk_usage = data.get(\"usage\")\n                    if isinstance(chunk_usage, dict):\n                        _merge_usage(usage, chunk_usage)",
+    "new": "                    if data.get(\"id\"):\n                        response_id = data.get(\"id\")\n                    chunk_usage = data.get(\"usage\")\n                    if isinstance(chunk_usage, dict):\n                        _merge_usage(usage, chunk_usage)\n                    choices = data.get(\"choices\")\n                    if not isinstance(choices, list):\n                        continue"
+   }
+  },
+  {
+   "id": "L46",
+   "since": "r2",
+   "rule": "An explicit null DeepSeek tool-call index raises a provider-named error instead of a raw TypeError.",
+   "test": "orchestration.test_stream_compat.StreamEndingTests.test_null_tool_index_raises_provider_error",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                            if idx is None:",
+    "new": "                            if False:"
+   }
+  },
+  {
+   "id": "L47",
+   "since": "r2",
+   "rule": "Three or more out-of-order DeepSeek tool indices with no ids get unique call_position ids consistent across start, inputs, end and message_done.",
+   "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_out_of_order_late_tool_ids_and_empty_names_stay_consistent",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                                    if old_idx not in started_tools and old_state[\"id\"]:",
+    "new": "                                    if old_idx not in started_tools and old_state[\"name\"]:"
    }
   }
  ]

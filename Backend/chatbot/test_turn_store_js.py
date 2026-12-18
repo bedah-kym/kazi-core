@@ -55,7 +55,7 @@ try {
     function viewsOf(state) {
         const turns = state && state.turns && typeof state.turns === 'object'
             ? state.turns : {};
-        const views = {};
+        const views = Object.create(null);
         Object.keys(turns).forEach(function (tid) {
             views[tid] = {
                 parts: api.renderedParts(state, tid),
@@ -787,6 +787,9 @@ console.log(JSON.stringify({
         self.assertIn("__proto__", turn["parts"])
         self.assertEqual(turn["parts"]["__proto__"]["text"], "x")
         self.assertEqual(turn["part_order"], ["__proto__"])
+        views = job["views"][-1]
+        self.assertIn("__proto__", views)
+        self.assertEqual(views["__proto__"]["answer"], "x")
 
     def test_edge_frame_corpus_matches_python(self):
         sequences = _edge_frame_corpus()

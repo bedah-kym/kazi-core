@@ -1,7 +1,9 @@
 """Static guards for FE-1 dead-weight removal."""
 from __future__ import annotations
 
+import shutil
 import subprocess  # nosec B404 — test infra spawns fixed-argv git
+from unittest import skipUnless
 from pathlib import Path
 
 from django.test import SimpleTestCase
@@ -64,6 +66,7 @@ class DeadWeightGuardTests(SimpleTestCase):
         policy = build_content_security_policy("/uploads/", [], [])
         self.assertNotIn("https://code.jquery.com", policy["script-src"])
 
+    @skipUnless(shutil.which("git") and (ROOT / ".git").exists(), "needs a git checkout")
     def test_no_tracked_files_under_e2e_node_modules(self):
         proc = subprocess.run(  # nosec B603 B607 - fixed argv git query
             ["git", "ls-files", "e2e/node_modules"],

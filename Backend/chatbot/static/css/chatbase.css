@@ -1134,6 +1134,10 @@ em-emoji-picker {
     color: white !important;
 }
 
+#searchToggle.active i {
+    color: white;
+}
+
 
 /* small screens like mobile */
 @media only screen and (max-width: 767px) {

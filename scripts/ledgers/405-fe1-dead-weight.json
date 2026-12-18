@@ -1,0 +1,100 @@
+{
+  "pr": 405,
+  "branch": "fe/f02-dead-weight",
+  "suites": [
+    "tests.test_dead_weight",
+    "tests.test_csp",
+    "chatbot.test_render_paths",
+    "chatbot.test_client_access_close"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "The unused app.css stylesheet is not referenced by any template or static file.",
+      "test": "tests.test_dead_weight.DeadWeightGuardTests.test_no_template_or_static_file_names_a_removed_file_or_host",
+      "mutation": {
+        "file": "chatbot/static/css/kazi-theme.css",
+        "old": "   so context-panel.css components pick up the warm",
+        "new": "   so app.css / context-panel.css components pick up the warm"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The unrendered chatbot.html template is not referenced by any template or static file.",
+      "test": "tests.test_dead_weight.DeadWeightGuardTests.test_no_template_or_static_file_names_a_removed_file_or_host",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <!-- Scripts -->",
+        "new": "    <!-- Scripts: chatbot.html was removed -->"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The unpatched minified reconnecting-websocket copy is not referenced by any template or static file.",
+      "test": "tests.test_dead_weight.DeadWeightGuardTests.test_no_template_or_static_file_names_a_removed_file_or_host",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'js/reconnecting-websocket.js'%}\"></script>",
+        "new": "    <script src=\"{% static 'js/reconnecting-websocket.js'%}\"></script>\n    <script src=\"{% static 'js/reconnecting-websocket.min.js'%}\"></script>"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "The dead diagnose_features.py script is not referenced by any template or static file.",
+      "test": "tests.test_dead_weight.DeadWeightGuardTests.test_no_template_or_static_file_names_a_removed_file_or_host",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <!-- Markdown & Security Libraries -->",
+        "new": "    <!-- Markdown & Security Libraries: diagnose_features.py removed -->"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "No template or static file loads the removed jQuery CDN script.",
+      "test": "tests.test_dead_weight.DeadWeightGuardTests.test_no_template_or_static_file_names_a_removed_file_or_host",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <!-- Markdown & Security Libraries -->",
+        "new": "    <script src=\"https://code.jquery.com/jquery-1.10.2.min.js\"></script>\n    <!-- Markdown & Security Libraries -->"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The CSP script-src no longer allows code.jquery.com.",
+      "test": "tests.test_dead_weight.DeadWeightGuardTests.test_csp_script_src_does_not_allow_code_jquery_com",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "            'https://unpkg.com',\n            'https://assets.calendly.com',\n        ],\n        'style-src': [",
+        "new": "            'https://unpkg.com',\n            'https://code.jquery.com',\n            'https://assets.calendly.com',\n        ],\n        'style-src': ["
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "The dead Playwright spec, config, fixture, results and e2e package files stay deleted.",
+      "test": "tests.test_dead_weight.DeadWeightGuardTests.test_removed_files_are_absent",
+      "mutation": {
+        "file": "tests/test_dead_weight.py",
+        "old": "    \"e2e/playwright.spec.js\",",
+        "new": "    \"e2e/harness/run.js\","
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "No tracked file sits under e2e/node_modules.",
+      "test": "tests.test_dead_weight.DeadWeightGuardTests.test_no_tracked_files_under_e2e_node_modules",
+      "mutation": {
+        "file": "tests/test_dead_weight.py",
+        "old": "            [\"git\", \"ls-files\", \"e2e/node_modules\"],",
+        "new": "            [\"git\", \"ls-files\", \"e2e\"],"
+      }
+    }
+  ]
+}

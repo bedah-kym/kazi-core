@@ -22,10 +22,7 @@ def _read(path: Path) -> str:
 class RenderPathWiringTests(SimpleTestCase):
     def test_wiring_chatbot_template_is_not_referenced(self):
         files = list(BACKEND.rglob("views.py")) + list(BACKEND.rglob("urls.py"))
-        files += [
-            path for path in (HERE / "templates").rglob("*.html")
-            if path.name != "chatbot.html"
-        ]
+        files += list((HERE / "templates").rglob("*.html"))
         needles = ("chatbot/chatbot.html", '"chatbot.html"', "'chatbot.html'")
         offenders = [
             str(path.relative_to(ROOT))
@@ -43,8 +40,6 @@ class RenderPathWiringTests(SimpleTestCase):
             if "marked.parse" in text or "DOMPurify.sanitize" in text:
                 offenders.append(path.name)
         for path in (HERE / "templates").rglob("*.html"):
-            if path.name == "chatbot.html":
-                continue
             text = _read(path)
             if "marked.parse" in text or "DOMPurify.sanitize" in text:
                 offenders.append(str(path.relative_to(HERE)))

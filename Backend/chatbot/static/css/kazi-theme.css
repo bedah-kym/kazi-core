@@ -5,7 +5,7 @@
    by the chatroom (chatbase.html) and the app shell + dashboard.
 
    Design tokens are defined once here (raw hex + shadcn-style HSL)
-   so app.css / context-panel.css components pick up the warm
+   so context-panel.css components pick up the warm
    palette automatically when this file loads after them.
    ============================================================ */
 
@@ -1804,7 +1804,7 @@ body.dark-mode .context-section-content::-webkit-scrollbar-thumb {
 
 /* ============================================================
    APP COMPONENTS (buttons, cards, pills, tabs, empty, toast)
-   Warm-styled equivalents of the old shadcn app.css components.
+   Warm-styled equivalents of the old shadcn components.
    ============================================================ */
 
 .app-header {

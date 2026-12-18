@@ -606,13 +606,36 @@ class LLMStreamFallbackTests(SimpleTestCase):
         from asgiref.sync import async_to_sync
 
         async def run():
+            import httpx
+            from unittest.mock import patch
+
             client = self._client(anthropic="fake-key", hf="fake-key")
-            client._stream_anthropic_events = LLMStreamFallbackTests._stream_factory(
-                [], RuntimeError("anthropic down"))
-            client._stream_huggingface = LLMStreamFallbackTests._stream_factory(["fb"])
-            events = []
-            async for event in client.stream_message(messages=[], system="s"):
-                events.append(event)
+
+            def handler(request):
+                if "anthropic" in request.url.host:
+                    return httpx.Response(
+                        529,
+                        json={"type": "error", "error": {
+                            "type": "overloaded_error", "message": "busy",
+                        }},
+                    )
+                return httpx.Response(
+                    200,
+                    content=(
+                        b'data: {"id":"hf1","choices":[{"index":0,'
+                        b'"delta":{"content":"fb"},"finish_reason":"stop"}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    ),
+                    headers={"content-type": "text/event-stream"},
+                )
+
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(handler)
+            ) as http:
+                with patch("orchestration.llm_client._get_http_client", return_value=http):
+                    events = []
+                    async for event in client.stream_message(messages=[], system="s"):
+                        events.append(event)
             return events
 
         events = async_to_sync(run)()
@@ -623,16 +646,46 @@ class LLMStreamFallbackTests(SimpleTestCase):
         from asgiref.sync import async_to_sync
 
         async def run():
+            import httpx
+            from unittest.mock import patch
+
             client = self._client(anthropic="fake-key", hf="fake-key")
             fallback_seen = []
-            client._stream_anthropic_events = LLMStreamFallbackTests._stream_factory(
-                [{"type": "text", "text": "par"}], RuntimeError("mid-stream"))
-            client._stream_huggingface = lambda *a, **k: (
-                LLMStreamFallbackTests._stream_factory([], calls=fallback_seen)(*a, **k))
-            events = []
-            with self.assertRaises(RuntimeError):
-                async for event in client.stream_message(messages=[], system="s"):
-                    events.append(event)
+
+            class _AnthropicBody(httpx.AsyncByteStream):
+                async def __aiter__(self):
+                    yield (
+                        b'event: content_block_delta\n'
+                        b'data: {"type":"content_block_delta","index":0,'
+                        b'"delta":{"type":"text_delta","text":"par"}}\n\n'
+                    )
+                    raise RuntimeError("mid-stream")
+
+                async def aclose(self):
+                    pass
+
+            def handler(request):
+                if "anthropic" in request.url.host:
+                    return httpx.Response(
+                        200,
+                        headers={"content-type": "text/event-stream"},
+                        stream=_AnthropicBody(),
+                    )
+                fallback_seen.append(request)
+                return httpx.Response(
+                    200,
+                    content=b"data: [DONE]\n\n",
+                    headers={"content-type": "text/event-stream"},
+                )
+
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(handler)
+            ) as http:
+                with patch("orchestration.llm_client._get_http_client", return_value=http):
+                    events = []
+                    with self.assertRaises(RuntimeError):
+                        async for event in client.stream_message(messages=[], system="s"):
+                            events.append(event)
             return events, fallback_seen
 
         events, fallback_seen = async_to_sync(run)()
@@ -685,22 +738,39 @@ class LLMModelLeakTests(SimpleTestCase):
         from asgiref.sync import async_to_sync
 
         async def run():
+            import json
+            import httpx
+            from unittest.mock import patch
+
             client = self._client(deepseek="fake-key")
             captured = {}
 
-            async def fake_stream(*args, **kwargs):
-                captured["model_name"] = kwargs.get("model_name")
-                captured["provider"] = kwargs.get("provider")
-                if False:
-                    yield
+            def handler(request):
+                body = json.loads(request.content)
+                captured["model_name"] = body.get("model")
+                captured["provider"] = (
+                    "deepseek" if "deepseek" in request.url.host else request.url.host
+                )
+                return httpx.Response(
+                    200,
+                    content=(
+                        b'data: {"id":"ds1","choices":[{"index":0,'
+                        b'"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    ),
+                    headers={"content-type": "text/event-stream"},
+                )
 
-            client._stream_huggingface = fake_stream
-            events = []
-            async for event in client.stream_message(
-                messages=[], system="s", model="claude-haiku-4-5-20251001"
-            ):
-                events.append(event)
-            return captured, client._model_for("deepseek", "executor")
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(handler)
+            ) as http:
+                with patch("orchestration.llm_client._get_http_client", return_value=http):
+                    events = []
+                    async for event in client.stream_message(
+                        messages=[], system="s", model="claude-haiku-4-5-20251001"
+                    ):
+                        events.append(event)
+            return captured, client.deepseek_model
 
         captured, expected = async_to_sync(run)()
         self.assertEqual(captured["provider"], "deepseek")
@@ -835,21 +905,38 @@ class ProviderRoutingTests(SimpleTestCase):
         from asgiref.sync import async_to_sync
 
         async def run():
+            import json
+            import httpx
+            from unittest.mock import patch
+
             client = self._client(deepseek="fake-key")
             captured = {}
 
-            async def fake_stream(*args, **kwargs):
-                captured["model_name"] = kwargs.get("model_name")
-                captured["provider"] = kwargs.get("provider")
-                if False:
-                    yield
+            def handler(request):
+                body = json.loads(request.content)
+                captured["model_name"] = body.get("model")
+                captured["provider"] = (
+                    "deepseek" if "deepseek" in request.url.host else request.url.host
+                )
+                return httpx.Response(
+                    200,
+                    content=(
+                        b'data: {"id":"ds1","choices":[{"index":0,'
+                        b'"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n'
+                        b"data: [DONE]\n\n"
+                    ),
+                    headers={"content-type": "text/event-stream"},
+                )
 
-            client._stream_huggingface = fake_stream
-            events = []
-            async for event in client.stream_message(
-                messages=[], system="s", provider="deepseek", model="deepseek-v4-flash"
-            ):
-                events.append(event)
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(handler)
+            ) as http:
+                with patch("orchestration.llm_client._get_http_client", return_value=http):
+                    events = []
+                    async for event in client.stream_message(
+                        messages=[], system="s", provider="deepseek", model="deepseek-v4-flash"
+                    ):
+                        events.append(event)
             return captured, events
 
         captured, events = async_to_sync(run)()

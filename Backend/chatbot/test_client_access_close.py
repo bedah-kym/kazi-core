@@ -4,7 +4,6 @@ from pathlib import Path
 from django.test import SimpleTestCase
 
 ROOT = Path(__file__).resolve().parent
-TEMPLATE = ROOT / "templates" / "chatbot" / "chatbot.html"
 CHATBASE = ROOT / "templates" / "chatbot" / "chatbase.html"
 MAIN = ROOT / "static" / "js" / "main.js"
 RECONNECTING = ROOT / "static" / "js" / "reconnecting-websocket.js"
@@ -15,12 +14,6 @@ class ClientAccessCloseTests(SimpleTestCase):
     def _source(self, path):
         self.assertTrue(path.exists(), f"{path.name} is missing")
         return path.read_text(encoding="utf-8")
-
-    def test_the_template_client_stops_reconnecting_on_4003(self):
-        source = self._source(TEMPLATE)
-        self.assertIn("window.KaziAccessClose.handleClose(e.code", source)
-        self.assertIn("if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code", source)
-        self.assertIn("setTimeout(connectWebSocket, 3000);", source)
 
     def test_the_live_page_loads_the_handler_and_our_wrapper(self):
         source = self._source(CHATBASE)

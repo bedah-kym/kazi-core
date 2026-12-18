@@ -984,7 +984,6 @@ def build_content_security_policy(media_url=None, trusted_origins=None, allowed_
             'https://cdnjs.cloudflare.com',
             'https://cdn.jsdelivr.net',
             'https://unpkg.com',
-            'https://code.jquery.com',
             'https://assets.calendly.com',
         ],
         'style-src': [

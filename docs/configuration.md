@@ -105,7 +105,7 @@ and are built by `build_content_security_policy()`.
 
 The policy starts from `default-src 'self'`. Scripts and styles come from the
 app itself plus the CDNs the templates actually use (cdnjs, jsdelivr, unpkg,
-jQuery, Google Fonts, and Calendly's asset host); fonts come from
+Google Fonts, and Calendly's asset host); fonts come from
 `fonts.gstatic.com` and cdnjs; images come from the app, `data:`, `blob:`, the
 named avatar and OpenStreetMap tile hosts, and the media origin. `object-src`,
 `base-uri`, `frame-ancestors` are locked down, and `form-action` allows the app

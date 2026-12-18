@@ -4,8 +4,9 @@
 # Run from a checkout with no repo-root env file (settings load it with
 # override=True, which would point migrate and the seed at a real database),
 # in a Python 3.11/3.12 env with requirements.lock installed and Playwright
-# available to node (npm --prefix e2e ci, or set HARNESS_PLAYWRIGHT to a
-# playwright module path). The server log is kept as out/server.log.
+# available to node (npm install --no-save --prefix e2e playwright@1.63.0,
+# or set HARNESS_PLAYWRIGHT to a playwright module path). The server log is
+# kept as out/server.log.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

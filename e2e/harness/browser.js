@@ -1,7 +1,7 @@
 'use strict';
 // Loads Playwright: $HARNESS_PLAYWRIGHT (a module path) first, then the
-// standalone `playwright` package, then the one bundled with e2e's
-// @playwright/test. PW_CHROMIUM_PATH pins a browser binary when the installed
+// standalone `playwright` package (CI: npm install --no-save --prefix e2e
+// playwright@1.63.0), then @playwright/test if one is installed. PW_CHROMIUM_PATH pins a browser binary when the installed
 // Playwright's own build is absent (e.g. a preinstalled Chromium).
 
 function loadPlaywright() {
@@ -15,7 +15,7 @@ function loadPlaywright() {
             errors.push(`${name}: ${err.message.split('\n')[0]}`);
         }
     }
-    throw new Error(`Playwright could not be loaded (run npm --prefix e2e ci, or set HARNESS_PLAYWRIGHT):\n  ${errors.join('\n  ')}`);
+    throw new Error(`Playwright could not be loaded (run npm install --no-save --prefix e2e playwright@1.63.0, or set HARNESS_PLAYWRIGHT):\n  ${errors.join('\n  ')}`);
 }
 
 async function launchBrowser() {

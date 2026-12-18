@@ -204,7 +204,6 @@ class CSPPinnedPolicyTests(TestCase):
                     'https://cdnjs.cloudflare.com',
                     'https://cdn.jsdelivr.net',
                     'https://unpkg.com',
-                    'https://code.jquery.com',
                     'https://assets.calendly.com',
                 ],
                 'style-src': [

@@ -1,0 +1,149 @@
+{
+  "pr": 408,
+  "branch": "fe/f41a-turn-store",
+  "suites": [
+    "chatbot.test_turn_store_js",
+    "chatbot.test_stream_adversarial"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "The JS turn store loads under Node and exports every public reducer and view function.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_node_loads_the_module_with_the_public_api",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        answerText: answerText, answer_text: answerText,",
+        "new": "        answerText: answerText,"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The JS reducer matches the Python reducer for every frame sequence in ReducerRuleTests, comparing JSON state and view helpers after every step.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_reducer_rule_sequences_match_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            if (tool.status == null) tool.closed = true;",
+        "new": "            if (false) tool.closed = true;"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The JS reducer matches the Python reducer for every seeded chaos plan through the same delivery helpers, comparing JSON state and view helpers after every step.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_seeded_chaos_plans_match_python_for_every_seed",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            turn.incomplete = Boolean(gap);",
+        "new": "            turn.incomplete = false;"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A turn applies one terminal state: a second terminal frame never replaces the first.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_one_terminal_state_per_turn",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        if (turn.terminal !== null || turn.resync_ended) return newState;",
+        "new": "        if (turn.resync_ended) return newState;"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Each numbered non-terminal seq is applied at most once: a duplicate frame is dropped without consuming a resync anchor.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_each_seq_is_applied_at_most_once",
+      "mutation": [
+        {
+          "file": "chatbot/static/js/turn-store.js",
+          "old": "        if (turn.applied_seqs.includes(seq)) return newState;",
+          "new": "        if (false) return newState;"
+        },
+        {
+          "file": "chatbot/static/js/turn-store.js",
+          "old": "        if (seq <= turn.last_seq) return newState;",
+          "new": "        if (false) return newState;"
+        }
+      ]
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A gap in seq marks the turn for resume and the frame beyond the gap is never glued over.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_a_gap_marks_resume_and_is_never_glued_over",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        } else if (seq !== turn.last_seq + 1) {",
+        "new": "        } else if (false) {"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A text delta appends to the part keyed by its own part_id and is never merged into another part.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_parts_are_never_merged_across_part_id",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            partId = field(frame, 'part_id');\n            text = field(frame, 'text');\n            part = typeof partId === 'string' && owns(turn.parts, partId)",
+        "new": "            partId = field(frame, 'part_id');\n            text = field(frame, 'text');\n            if (turn.part_order.length) partId = turn.part_order[turn.part_order.length - 1];\n            part = typeof partId === 'string' && owns(turn.parts, partId)"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A socket disconnect is not a cancel: turns stay unended without a terminal frame.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_disconnect_is_not_cancel",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        newState.connected = false;",
+        "new": "        newState.connected = false;\n        Object.keys(newState.turns || {}).forEach(function (tid) {\n            newState.turns[tid].ended = true;\n            newState.turns[tid].terminal = { v: 2, type: 'turn.cancelled', reason: 'disconnect' };\n        });"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "Persisted final text replaces live previews when a terminal frame carries final_text.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_persisted_final_text_replaces_previews",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        if (typeof finalText === 'string') {",
+        "new": "        if (false) {"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "rendered_parts, answer_text and narration_text keep parts and their channels separate.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_rendered_parts_and_region_text_separate_channels",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "            if (part.channel === 'answer') out += part.text;",
+        "new": "            if (part.channel === 'answer' || part.channel === 'narration') out += part.text;"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "Loaded as a classic browser script with no CommonJS module, the turn store exposes the KaziTurns namespace on window and reduces frames through it.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_browser_window_global_exposes_kazi_turns",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "    if (global) global.KaziTurns = api;",
+        "new": "    if (false) global.KaziTurns = api;"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "Dynamic state map keys, including __proto__, are stored as own JSON keys instead of mutating object prototypes.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_proto_keys_are_stored_as_own_json_keys",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        if (key === '__proto__') {",
+        "new": "        if (false) {"
+      }
+    }
+  ]
+}

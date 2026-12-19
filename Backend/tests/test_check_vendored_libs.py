@@ -452,7 +452,7 @@ class ManifestTests(VendorCheckTestCase):
         registry_requests = [
             request
             for request in self.network.requests
-            if "registry.npmjs.org" in request.full_url
+            if urlparse(request.full_url).hostname == "registry.npmjs.org"
         ]
         self.assertEqual(len(advisory_requests), 1)
         self.assertEqual(len(registry_requests), 1)
@@ -583,7 +583,7 @@ class RequestHygieneTests(VendorCheckTestCase):
         registry_urls = [
             request.full_url
             for request in self.network.requests
-            if "registry.npmjs.org" in request.full_url
+            if urlparse(request.full_url).hostname == "registry.npmjs.org"
         ]
         self.assertEqual(
             registry_urls,
@@ -595,8 +595,9 @@ class RequestHygieneTests(VendorCheckTestCase):
         advisory_urls = [
             request.full_url
             for request in self.network.requests
-            if "api.github.com" in request.full_url
-            and "marked%401.0.0" not in request.full_url
+            if urlparse(request.full_url).hostname == "api.github.com"
+            and parse_qs(urlparse(request.full_url).query).get("affects")
+            != ["marked@1.0.0"]
         ]
         self.assertEqual(len(advisory_urls), 1)
         query = parse_qs(urlparse(advisory_urls[0]).query)

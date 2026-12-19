@@ -1,0 +1,92 @@
+{
+  "files": [
+    {
+      "name": "marked-15.0.12/marked.min.js",
+      "package": "marked",
+      "version": "15.0.12",
+      "source_url": "https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js",
+      "sha384": "948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+",
+      "license": "MIT"
+    },
+    {
+      "name": "dompurify-3.4.17/purify.min.js",
+      "package": "dompurify",
+      "version": "3.4.17",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.4.17/purify.min.js",
+      "sha384": "P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "dompurify-3.4.17/purify.min.js.map",
+      "package": "dompurify",
+      "version": "3.4.17",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.4.17/purify.min.js.map",
+      "sha384": "e1wJgT06LqM0up9xNLgtegekxcS9hwlJhSi2gHtDejRJgtlInI8uu9WXcvZhEI0q",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "highlight.js-11.9.0/highlight.min.js",
+      "package": "highlight.js",
+      "version": "11.9.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js",
+      "sha384": "F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "highlight.js-11.9.0/atom-one-dark.min.css",
+      "package": "highlight.js",
+      "version": "11.9.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css",
+      "sha384": "oaMLBGEzBOJx3UHwac0cVndtX5fxGQIfnAeFZ35RTgqPcYlbprH9o9PUV/F8Le07",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "wavesurfer-7.12.12/wavesurfer.min.js",
+      "package": "wavesurfer.js",
+      "version": "7.12.12",
+      "source_url": "https://unpkg.com/wavesurfer.js@7.12.12/dist/wavesurfer.min.js",
+      "sha384": "NpDZywZ+3n6NCeya3JpL5NKUchUD3LjUMLgBQPZYe+jEmYsW7J8akPFUqx7vW7Wc",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "driver.js-1.0.1/driver.js.iife.js",
+      "package": "driver.js",
+      "version": "1.0.1",
+      "source_url": "https://cdn.jsdelivr.net/npm/driver.js@1.0.1/dist/driver.js.iife.js",
+      "sha384": "yPK823YWGKpXfBT8wLqUXmrB5ejcI7sgGBIary/01UavNc1bD92AOUBCBzjXQS/s",
+      "license": "MIT"
+    },
+    {
+      "name": "driver.js-1.0.1/driver.css",
+      "package": "driver.js",
+      "version": "1.0.1",
+      "source_url": "https://cdn.jsdelivr.net/npm/driver.js@1.0.1/dist/driver.css",
+      "sha384": "bovbcpDBo0pTIhd7ws6ebPh1PG31ubAHcX2pv8Tcu5EtFHNl5FBciYFtS/e2SN66",
+      "license": "MIT"
+    },
+    {
+      "name": "emoji-mart-5.6.0/browser.js",
+      "package": "emoji-mart",
+      "version": "5.6.0",
+      "source_url": "https://cdn.jsdelivr.net/npm/emoji-mart@5.6.0/dist/browser.js",
+      "sha384": "lONtvEeik96slH87Kr9CY74xGakohuxbgkyhwbPDOM9ZzVfW7Twaltwp+WrerZ9k",
+      "license": "MIT"
+    },
+    {
+      "name": "emoji-mart-5.6.0/browser.js.map",
+      "package": "emoji-mart",
+      "version": "5.6.0",
+      "source_url": "https://cdn.jsdelivr.net/npm/emoji-mart@5.6.0/dist/browser.js.map",
+      "sha384": "RDUP9KRA7yGU+BU5NP4XKw1n+ZUHhNH+oGEv2KH6RFWKHTYYmiyaVanxwiLX5Ji6",
+      "license": "MIT"
+    },
+    {
+      "name": "emoji-mart-data-1.2.1/native.json",
+      "package": "@emoji-mart/data",
+      "version": "1.2.1",
+      "source_url": "https://cdn.jsdelivr.net/npm/@emoji-mart/data@1.2.1/sets/15/native.json",
+      "sha384": "w/vkw1meE67e6qqXB6zpq/jtcYe17rEMeszdPPcbtzEMaBXVxd3LcGmGdBkopUdT",
+      "license": "MIT"
+    }
+  ]
+}

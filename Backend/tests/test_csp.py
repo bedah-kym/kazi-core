@@ -175,7 +175,6 @@ class CSPIndirectLoadsTests(TestCase):
             ('Google Fonts CSS loads its webfonts from gstatic', 'font-src', 'https://fonts.gstatic.com'),
             ('Font Awesome webfonts come from cdnjs', 'font-src', 'https://cdnjs.cloudflare.com'),
             ('the Calendly widget creates an iframe', 'frame-src', 'https://calendly.com'),
-            ('emoji-mart fetches its data', 'connect-src', 'https://cdn.jsdelivr.net/npm/@emoji-mart/'),
             ('the OAuth form targets Google', 'form-action', 'https://accounts.google.com'),
             ('the OAuth form targets GitHub', 'form-action', 'https://github.com'),
             ('the OAuth form targets LinkedIn', 'form-action', 'https://www.linkedin.com'),
@@ -234,7 +233,6 @@ class CSPPinnedPolicyTests(TestCase):
                 'connect-src': [
                     "'self'",
                     'wss://app.example.test',
-                    'https://cdn.jsdelivr.net/npm/@emoji-mart/',
                 ],
                 'frame-src': ["'self'", 'https://calendly.com'],
                 'object-src': ["'none'"],

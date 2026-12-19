@@ -14,7 +14,7 @@ shell is the reach story. Read
 [`v0.6-brief.md`](v0.6-brief.md) and [`v0.6-roadmap.md`](v0.6-roadmap.md);
 the epic is [issue #139](https://github.com/bedah-kym/kazi-core/issues/139).
 
-## Now: v0.7 — the teammate you can name
+## Shipped: v0.7 — the teammate you can name
 
 Shipped in 0.7.0: the learning foundation became product primitives. Skills
 (a six-part contract, drafted from repeated work), routines (owner, inputs,
@@ -31,6 +31,26 @@ A persisted turn state machine, a typed stream protocol, and a verification
 layer, so "done" is decided by the record and not by the narration. Read the
 [proposal](https://github.com/bedah-kym/kazi-core/blob/main/docs/proposals/2026-10-turn-state-and-verification.md); the epic is
 [issue #227](https://github.com/bedah-kym/kazi-core/issues/227).
+
+## Next: v0.9 — runs on your box and reaches you
+
+A guided setup, a doctor and a first-run flow; workflows strong enough for Kazi to run
+its own development loop; and Telegram, with a coach persona. Self-hosters also get a
+"keep this room local" switch that never falls back to a cloud model. Read the
+[setup proposal](https://github.com/bedah-kym/kazi-core/blob/main/docs/proposals/2026-12-setup-and-packaging.md).
+
+## Then: v0.10 — one shell, every device
+
+The frontend redesign: one layout for phone and desktop, search, live sub-agent threads,
+and drafts you approve before they replace your copy. Screens that a feature needs don't
+wait for it: they ship plain with the feature, from v0.8 on. Read the
+[redesign proposal](https://github.com/bedah-kym/kazi-core/blob/main/docs/proposals/2026-11-frontend-redesign.md).
+
+## v1.0 and after
+
+v1.0 is the stable release; its criteria are still being written. After it comes a record of
+who or what wrote each passage of a document, then a log that shows tampering, then richer
+editing. Features for organisations come last.
 
 ## Why we publish it
 

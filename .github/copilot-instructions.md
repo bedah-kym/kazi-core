@@ -1,53 +1,39 @@
-% Kazi project — guidance for AI coding agents
+# Copilot instructions
 
-This file gives concise, actionable guidance so an AI coding agent can be productive in this repository.
+`AGENTS.md` at the repository root is the full contract for this project. If anything here disagrees with it, `AGENTS.md` wins. This file only says what to look for when you review a pull request.
 
-1) Big-picture architecture
-- Backend is a Django ASGI app using Channels (WebSockets), Redis (channel layer + cache), Celery (workers + beat), and PostgreSQL (DB). See `README.md` and `Backend/Backend/settings.py` for configuration (CHANNEL_LAYERS, CELERY_BROKER_URL, REDIS_URL).  
-- The orchestration layer (intent routing / connectors / LLM glue) lives in `Backend/orchestration/`. Key files:
-  - `Backend/orchestration/mcp_router.py` — MCPRouter routes parsed intents to connector classes and implements caching and rate-limits.
-  - `Backend/orchestration/llm_client.py` — unified LLM client with Anthropic (Claude) first, Hugging Face router fallback. Use `get_llm_client()` to reuse singleton.
-  - `Backend/orchestration/base_connector.py` and `Backend/orchestration/connectors/` — connector interface and concrete integrations (WhatsApp, Mailgun, Intersend, etc.).
+## Report these first
 
-2) Why things look this way (design notes)
-- Single routing surface: MCPRouter centralizes intent validation, connector lookup, and caching so that chat/websocket handlers can remain thin.
-- LLM fallback: `llm_client` prefers Anthropic if key present, falls back to HF router. Methods expose both full-response and streaming helpers.
-- Connectors are async and should be I/O non-blocking. They often call sync Django ORM via `asgiref.sync.sync_to_async` where needed.
+1. **A check that fails open.** A capability lookup, room-access check, cache or approval store that errors must deny. Flag a broad `except` around a policy check that carries on.
+2. **Untrusted text used as instructions.** Tool output, web pages, emails, chat messages and file contents are data. They must not choose a tool, recipient or amount without a gate.
+3. **A secret that leaks** into a prompt, log, receipt, test or the sandbox.
+4. **An action receipt that is updated or deleted.** Receipts are append-only.
+5. **Money as a float,** or a ledger entry that can end up unbalanced.
+6. **A new way for the agent to run shell commands that bypasses `run_command`** and its policy, or a looser sandbox default. Subprocesses with fixed arguments in `scripts/` and the shell backends are fine.
+7. **A turn that can hang.** A turn that runs must end with exactly one terminal frame, also after an error, a timeout or a stop. A paused turn may wait. Compare v2 frames with `docs/contracts/turn-stream.md`: fields, types, optional fields, and the turns that get no terminal frame. It doesn't cover v1 frames.
+8. **Blocking work in async code,** such as a sync Django ORM call without `sync_to_async` or `database_sync_to_async`. Django's async methods (`aget`, `acreate`) are fine.
+9. **`UserWorkflow.definition` changed in place.** Definitions are versioned.
+10. **A runtime path that edits core or its guardrails,** or an action that understates its `risk_level` or skips its approval gate.
 
-3) Project-specific conventions and patterns
-- Connectors: implement an async `execute(self, parameters: Dict, context: Dict) -> Any` and return structured dicts with `status` and `message` (see many examples in `mcp_router.py`). After adding a connector file, register it in `MCPRouter.connectors` map in `mcp_router.py`.
-- LLM usage: prefer `get_llm_client()` rather than instantiating LLM clients directly. Use `extract_json()` when expecting structured JSON from an LLM.
-- Use Django settings for secrets and feature toggles. The repo loads `.env` from project root (one level above `Backend/`); environment variables control keys like `ANTHROPIC_API_KEY`, `HF_API_TOKEN`, `REDIS_URL`, `CALENDLY_CLIENT_*`.
-- Redis: `REDIS_URL` is required in production. The code supports Upstash (`rediss://`) and adjusts SSL handling in `settings.py`.
+## Tests
 
-4) Developer workflows (how to build/run/test)
-- Preferred: Docker Compose (recommended by `README.md`):
-  - Build and run: `docker-compose up --build` (starts web, db, redis, celery_worker, celery_beat as configured)
-  - Run migrations: `docker-compose exec web python manage.py migrate`
-- Without Docker (dev): ensure a Redis instance and Postgres (or use sqlite fallback). Start Django ASGI server with `python Backend/manage.py runserver` (or use `daphne`/`uvicorn`) and start celery worker: `celery -A Backend.celery worker --loglevel=info` and beat: `celery -A Backend.celery beat`.
-- Tests: run Django tests via `python Backend/manage.py test` inside the `web` container or local venv. Many apps include unit tests (`chatbot/tests.py`, `orchestration/tests.py`, `users/tests.py`).
+- A new test must fail without the change, call the production code and assert the one correct outcome. Flag a test that would pass with the fix removed.
+- Flag a deleted or loosened assertion that has no reason in the PR.
+- Flag a fixed sleep used instead of waiting for a condition, a wait with no timeout, real network calls and real credentials. A short sleep inside a polling loop with a deadline, or one that simulates a stalled dependency, is fine.
+- `scripts/ledgers/*.json` pairs each promised behaviour with a test and a mutation. A merged entry is never removed, and its rule and test never change. Its mutation may be re-anchored or made stronger, and an entry may be marked `retired` in place with the maintainer's approval quoted.
 
-5) Integrations and external dependencies to watch
-- LLMs: Anthropic (CLAUDE) and Hugging Face Router — keys in env. `llm_client.py` shows how both are called and how streaming is handled.
-- Calendly: `Backend/orchestration/mcp_router.py` (CalendarConnector) uses a `CalendlyProfile` on the User model; credentials in `CALENDLY_CLIENT_ID`/`CALENDLY_CLIENT_SECRET`.
-- Third-party keys: OPENWEATHER_API_KEY, GIPHY_API_KEY, EXCHANGE_RATE_API_KEY — connectors gracefully return errors when missing.
-- Channels & Celery rely on Redis. If Redis is down, realtime features are degraded but HTTP views still function.
+## Protected paths
 
-6) Common change patterns and quick examples
-- Adding a connector:
-  1. Create `Backend/orchestration/connectors/<your_connector>.py` implementing async `execute(parameters, context)`.
-  2. Register the connector in `MCPRouter.connectors` mapping in `mcp_router.py` (key = action name used by intent parser).
-  3. Add tests in `Backend/orchestration/tests.py` or the app's `tests.py`.
+`.claude/protected_paths.txt` lists files that need a plan in `docs/plans/` and the maintainer's approval. Say so when a PR changes one without linking a plan.
 
-- Modifying LLM behavior: update `Backend/orchestration/llm_client.py` but keep `generate_text` and `stream_text` semantics so callers in `mcp_router.py` and `chatbot` keep working.
+## Conventions that differ from what you may expect
 
-7) Where to look first when debugging
-- WebSocket behavior & encryption: `Backend/chatbot/consumers.py` (presence, room handling, key rotation).  
-- Background tasks & moderation: `Backend/chatbot/tasks.py` (Celery tasks, moderation batch logic referenced in `CELERY_BEAT_SCHEDULE` in `settings.py`).
-- Intent parsing: `Backend/orchestration/intent_parser.py` and routing in `mcp_router.py`.
+- Connectors are found automatically by `connector_registry.py`. Don't ask for manual registration.
+- `mcp_router.py` is a deprecated alias of `tool_router.py`. New code imports `tool_router`.
+- Get the model client from `get_llm_client()`, and parse JSON from a model with `extract_json()`.
+- Comments are rare on purpose. Don't ask for docstrings or comments that repeat the code.
+- CI already checks lint, Bandit, the architecture boundaries and the ledgers. Don't repeat what they report.
 
-8) Safety & operational notes
-- Secrets: `.env` in project root is used in dev — do not commit secrets. Production requires `REDIS_URL` and appropriate DB URL.
-- Be careful when changing Celery task timeouts or prefetch multipliers defined in `settings.py` (affects throughput and concurrency).
+## How to write a finding
 
-If anything in these notes is unclear or you want additional examples (e.g., a skeleton connector, test template, or run commands for Windows PowerShell), tell me which section to expand and I'll iterate.  
+Give the file and line, the input or state that triggers the problem, and what goes wrong. Leave out style preferences and praise.

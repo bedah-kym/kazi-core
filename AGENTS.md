@@ -76,7 +76,7 @@ examples/
 .github/
   workflows/               # CI: lint, bandit, Django tests, CodeQL, container release, eval, boundaries, ledger gate
   CODEOWNERS               # Protected-path ownership (mirror of .claude/protected_paths.txt)
-  copilot-instructions.md  # Legacy Copilot-specific notes (this file supersedes)
+  copilot-instructions.md  # What Copilot looks for in PR reviews (AGENTS.md wins if they disagree)
 .claude/
   protected_paths.txt      # Paths agents may not edit without a human OK
   hooks/protect_paths.py   # Claude Code PreToolUse hook enforcing the list

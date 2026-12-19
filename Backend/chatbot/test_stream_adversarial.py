@@ -666,10 +666,7 @@ def _fails(ops, truths, reduce_fn, resync_fn, persisted_fn,
     return False
 
 
-def _run_seed(seed, reduce_fn=reducer.reduce,
-              resync_fn=reducer.apply_resync,
-              persisted_fn=reducer.apply_persisted_text,
-              shrink=True):
+def _plan_for_seed(seed):
     truths_list = _make_truths(seed)
     truths = {truth["turn_id"]: truth for truth in truths_list}
     plan = _build_plan(
@@ -679,6 +676,14 @@ def _run_seed(seed, reduce_fn=reducer.reduce,
         raise AssertionError(
             f"fuzzer plan too large for seed {seed}: {len(plan)} > {MAX_STEPS}",
         )
+    return truths, plan
+
+
+def _run_seed(seed, reduce_fn=reducer.reduce,
+              resync_fn=reducer.apply_resync,
+              persisted_fn=reducer.apply_persisted_text,
+              shrink=True):
+    truths, plan = _plan_for_seed(seed)
     state = reducer.empty_state()
     ctx = _new_ctx(truths)
     steps = []

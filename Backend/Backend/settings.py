@@ -973,9 +973,6 @@ def build_content_security_policy(media_url=None, trusted_origins=None, allowed_
         img_src.append(media_origin)
         media_src.append(media_origin)
         connect_src.append(media_origin)
-    # emoji-mart fetches its data from this path on the same CDN as its script.
-    connect_src.append('https://cdn.jsdelivr.net/npm/@emoji-mart/')
-
     return {
         'default-src': ["'self'"],
         'script-src': [

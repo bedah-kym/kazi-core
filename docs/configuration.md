@@ -120,9 +120,10 @@ the plain-HTTP lite profile keeps working.
   each `DJANGO_CSRF_TRUSTED_ORIGINS` entry (`https`→`wss`, `http`→`ws`). With no
   trusted origins configured it adds no WebSocket source and same-origin `'self'`
   covers the connection. It never emits a port-less or wildcard host.
-- **emoji-mart.** `connect-src` allows the path-scoped
-  `https://cdn.jsdelivr.net/npm/@emoji-mart/` so the picker can fetch its data;
-  the rest of the CDN is not allowed for connections.
+- **Vendored chat libraries.** marked, DOMPurify, highlight.js, wavesurfer,
+  driver.js and emoji-mart (with its data) are served from the app's static
+  files, so the picker fetches its data same-origin and needs no CDN entry in
+  `connect-src`.
 - **Adding a host.** Add the origin only when a page really loads a resource
   from it. `Backend/tests/test_csp.py` inventories the templates and first-party
   static JS and fails when a loaded host is missing from the matching directive,

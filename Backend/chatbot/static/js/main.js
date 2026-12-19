@@ -1385,6 +1385,9 @@ function initEmojiPicker() {
     const savedTheme = localStorage.getItem('theme') || 'light';
     applyTheme(savedTheme);
     const pickerOptions = {
+        data: function () {
+            return fetch(window.KAZI_EMOJI_DATA_URL).then(function (response) { return response.json(); });
+        },
         onEmojiSelect: function (emoji) {
             const input = document.getElementById('chat-message-input');
             if (input) input.value += emoji.native;

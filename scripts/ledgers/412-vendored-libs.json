@@ -1,0 +1,133 @@
+{
+  "pr": 412,
+  "branch": "fe/f03a-vendored-libs",
+  "suites": [
+    "tests.test_vendored_libs",
+    "tests.test_csp",
+    "tests.test_dead_weight",
+    "chatbot.test_render_paths"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Every vendored file except licence texts is listed in MANIFEST.json and every listed file exists with the matching sha384.",
+      "test": "tests.test_vendored_libs.VendorManifestTests.test_every_vendor_file_is_listed_with_a_matching_sha384",
+      "mutation": {
+        "file": "chatbot/static/vendor/MANIFEST.json",
+        "old": "\"sha384\": \"948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+\"",
+        "new": "\"sha384\": \"948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv-\""
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "Every outside script and stylesheet in any template names an exact version, exempting only Google Fonts and Calendly by exact host.",
+      "test": "tests.test_vendored_libs.OutsideAssetVersionTests.test_every_outside_script_and_stylesheet_names_an_exact_version",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'vendor/emoji-mart-5.6.0/browser.js' %}\"></script>",
+        "new": "    <script src=\"https://cdn.jsdelivr.net/npm/emoji-mart@latest/dist/browser.js\"></script>"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The rendered chat page loads the vendored assets, has no unpkg script or stylesheet, and on jsdelivr or cdnjs loads only Bootstrap and Font Awesome.",
+      "test": "tests.test_vendored_libs.RenderedChatAssetsTests.test_chat_page_loads_vendored_assets_and_no_forbidden_cdn_hosts",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'vendor/wavesurfer-7.12.12/wavesurfer.min.js' %}\"></script>",
+        "new": "    <script src=\"https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.min.js\"></script>"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "The chat page gives the emoji picker a data URL built by {% static %}, that file resolves through the static finders, and the picker passes it through its data option.",
+      "test": "tests.test_vendored_libs.RenderedChatAssetsTests.test_chat_page_gives_the_emoji_picker_a_static_data_url",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    {% static 'vendor/emoji-mart-data-1.2.1/native.json' as kazi_emoji_data_url %}",
+        "new": "    {% with kazi_emoji_data_url=\"/static/vendor/emoji-mart-data-1.2.1/native.json\" %}{% endwith %}"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "The Content-Security-Policy has no @emoji-mart source.",
+      "test": "tests.test_vendored_libs.VendoredCSPTests.test_csp_has_no_emoji_mart_source",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "    connect_src = [\"'self'\"] + _websocket_origins(trusted_origins)",
+        "new": "    connect_src = [\"'self'\"] + _websocket_origins(trusted_origins)\n    connect_src.append('https://cdn.jsdelivr.net/npm/@emoji-mart/')"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "collectstatic into a temporary folder succeeds with CompressedManifestStaticFilesStorage.",
+      "test": "tests.test_vendored_libs.CollectStaticTests.test_collectstatic_succeeds_with_compressed_manifest_storage",
+      "mutation": {
+        "file": "chatbot/static/vendor/emoji-mart-5.6.0/browser.js",
+        "old": "//# sourceMappingURL=browser.js.map",
+        "new": "//# sourceMappingURL=missing.js.map"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "collectstatic with CompressedManifestStaticFilesStorage fails when a referenced source map is missing.",
+      "test": "tests.test_vendored_libs.CollectStaticTests.test_collectstatic_fails_when_a_referenced_source_map_is_missing",
+      "mutation": {
+        "file": "chatbot/static/vendor/emoji-mart-5.6.0/browser.js",
+        "old": "//# sourceMappingURL=browser.js.map",
+        "new": "//# sourceMappingURL=../driver.js-1.0.1/driver.css"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "Every vendored library folder contains its licence text matching the manifest licence.",
+      "test": "tests.test_vendored_libs.VendorManifestTests.test_every_vendored_library_folder_has_a_licence_text",
+      "mutation": {
+        "file": "chatbot/static/vendor/driver.js-1.0.1/license",
+        "old": "The MIT License",
+        "new": "The XXX License"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "An outside asset version must sit on the package path, not anywhere in the URL or its query string.",
+      "test": "tests.test_vendored_libs.OutsideAssetVersionTests.test_every_outside_script_and_stylesheet_names_an_exact_version",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'vendor/driver.js-1.0.1/driver.js.iife.js' %}\"></script>",
+        "new": "    <script src=\"https://cdn.jsdelivr.net/npm/driver.js/dist/driver.js.iife.js?cache=1.2.3\"></script>"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "The emoji picker's data option is a function that fetches the static URL from window.KAZI_EMOJI_DATA_URL.",
+      "test": "tests.test_vendored_libs.RenderedChatAssetsTests.test_chat_page_gives_the_emoji_picker_a_static_data_url",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        data: function () {\n            return fetch(window.KAZI_EMOJI_DATA_URL).then(function (response) { return response.json(); });\n        },",
+        "new": "        foo: function () {\n            return fetch(window.KAZI_EMOJI_DATA_URL).then(function (response) { return response.json(); });\n        },\n        data: null,"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1 (lead)",
+      "rule": "No script or stylesheet served from our static files carries an integrity hash: the hashed static build rewrites source-map lines, so the browser would block the file (DOMPurify).",
+      "test": "tests.test_vendored_libs.LocalAssetIntegrityTests.test_no_local_asset_carries_an_integrity_hash",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'vendor/dompurify-3.4.17/purify.min.js' %}\"></script>",
+        "new": "    <script src=\"{% static 'vendor/dompurify-3.4.17/purify.min.js' %}\" integrity=\"sha384-x\"></script>"
+      }
+    }
+  ]
+}

@@ -117,6 +117,17 @@
         "old": "        data: function () {\n            return fetch(window.KAZI_EMOJI_DATA_URL).then(function (response) { return response.json(); });\n        },",
         "new": "        foo: function () {\n            return fetch(window.KAZI_EMOJI_DATA_URL).then(function (response) { return response.json(); });\n        },\n        data: null,"
       }
+    },
+    {
+      "id": "L11",
+      "since": "r1 (lead)",
+      "rule": "No script or stylesheet served from our static files carries an integrity hash: the hashed static build rewrites source-map lines, so the browser would block the file (DOMPurify).",
+      "test": "tests.test_vendored_libs.LocalAssetIntegrityTests.test_no_local_asset_carries_an_integrity_hash",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'vendor/dompurify-3.4.17/purify.min.js' %}\"></script>",
+        "new": "    <script src=\"{% static 'vendor/dompurify-3.4.17/purify.min.js' %}\" integrity=\"sha384-x\"></script>"
+      }
     }
   ]
 }

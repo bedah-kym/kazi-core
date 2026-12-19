@@ -89,11 +89,12 @@ class RenderPathWiringTests(SimpleTestCase):
         )
         self.assertIsNotNone(marked_tag)
         self.assertIsNotNone(purify_tag)
-        self.assertRegex(marked_tag.group(1), r"marked@\d+\.\d+\.\d+/marked\.min\.js")
-        self.assertRegex(purify_tag.group(1), r"/dompurify/3\.4\.17/purify\.min\.js")
-        for tag in (marked_tag, purify_tag):
-            self.assertIn("integrity=", tag.group(0))
-            self.assertIn("crossorigin=", tag.group(0))
+        self.assertEqual(
+            marked_tag.group(1), "{% static 'vendor/marked-15.0.12/marked.min.js' %}",
+        )
+        self.assertEqual(
+            purify_tag.group(1), "{% static 'vendor/dompurify-3.4.17/purify.min.js' %}",
+        )
         render = source.index("js/kazi-render.js")
         self.assertLess(render, source.index("js/main.js"))
         self.assertLess(render, source.index("js/ai-assistant.js"))

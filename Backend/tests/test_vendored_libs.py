@@ -153,6 +153,21 @@ class OutsideAssetVersionTests(SimpleTestCase):
         self.assertEqual(offenders, [], f"outside assets without an exact version: {offenders}")
 
 
+class LocalAssetIntegrityTests(SimpleTestCase):
+    def test_no_local_asset_carries_an_integrity_hash(self):
+        # The hashed static build rewrites source-map lines, so a hash of the
+        # source file makes the browser block the served one.
+        offenders = [
+            f"{template.relative_to(BACKEND).as_posix()} {tag}"
+            for template in sorted(BACKEND.glob("**/templates/**/*.html"))
+            for tag in re.findall(
+                r"<(?:script|link)\b[^>]*>", template.read_text(encoding="utf-8"), re.I | re.S,
+            )
+            if "{% static" in tag and re.search(r"\bintegrity\s*=", tag, re.I)
+        ]
+        self.assertEqual(offenders, [])
+
+
 class ChatPageTestCase(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_user(

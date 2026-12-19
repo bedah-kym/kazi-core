@@ -646,6 +646,8 @@ def _malformed_identity_frames():
         ("channel_list", frame("part.started", part_id="p2", channel=["answer"])),
         ("part_id_list", frame("text.delta", part_id=["p1"], text="x")),
         ("part_id_dict", frame("part.ended", part_id={"p": 1})),
+        ("ended_channel_number", frame("part.ended", part_id="p1", channel=7)),
+        ("ended_channel_null", frame("part.ended", part_id="p1", channel=None)),
         ("code_dict", frame("error", code={"x": 1}, message="m")),
         ("requested_dict", frame("approval.requested", approval_id={"x": 1}, **approval)),
         ("requested_null", frame("approval.requested", approval_id=None, **approval)),

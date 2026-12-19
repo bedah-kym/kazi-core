@@ -37,7 +37,7 @@ CHANNELS = frozenset({"narration", "answer"})
 IDENTITY_FIELDS = {
     "part.started": ("part_id", "channel"),
     "text.delta": ("part_id",),
-    "part.ended": ("part_id",),
+    "part.ended": ("part_id", "channel"),
     "approval.requested": ("approval_id",),
     "approval.resolved": ("approval_id",),
     "turn.paused": ("approval_id",),

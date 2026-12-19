@@ -32,6 +32,17 @@ TERMINAL_TYPES = frozenset({
     "turn.expired",
 })
 CHANNELS = frozenset({"narration", "answer"})
+# Only fields the type defines: any other field is unknown, and the contract
+# says to ignore it, so it must never drop a frame (an ending above all).
+IDENTITY_FIELDS = {
+    "part.started": ("part_id", "channel"),
+    "text.delta": ("part_id",),
+    "part.ended": ("part_id", "channel"),
+    "approval.requested": ("approval_id",),
+    "approval.resolved": ("approval_id",),
+    "turn.paused": ("approval_id",),
+    "error": ("code",),
+}
 RESUME_ACTIONS = {
     "resume_unavailable": "reload",
     "resume_limited": "wait_and_retry",
@@ -203,7 +214,7 @@ def reduce(state, frame):
     kind = frame.get("type")
     if not isinstance(kind, str):
         return new_state
-    for field in ("channel", "code", "part_id", "approval_id"):
+    for field in IDENTITY_FIELDS.get(kind, ()):
         if field in frame and not isinstance(frame[field], str):
             return new_state
     if kind == "turn.resync":

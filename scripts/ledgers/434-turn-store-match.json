@@ -1,0 +1,121 @@
+{
+  "pr": 434,
+  "branch": "fix/409-turn-store-match",
+  "suites": [
+    "chatbot.test_turn_store_js",
+    "chatbot.test_stream_edge_frames",
+    "chatbot.test_stream_adversarial"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "The JS turn store drops a frame whose type is not a string before any state change, as the Python reducer does.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_frames_with_non_string_identity_fields_are_dropped_like_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        if (typeof kind !== 'string' || hasMalformedIdentity(kind, frame)) return newState;",
+        "new": "        if (hasMalformedIdentity(kind, frame)) return newState;"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The JS turn store drops a frame whose channel, part_id or approval_id is not a string, on the types that define that field, before any state change, as the Python reducer does.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_frames_with_non_string_identity_fields_are_dropped_like_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        if (typeof kind !== 'string' || hasMalformedIdentity(kind, frame)) return newState;",
+        "new": "        if (typeof kind !== 'string') return newState;"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A null or numeric approval_id counts as not a string, in both reducers.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_frames_with_non_string_identity_fields_are_dropped_like_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "typeof frame[key] !== 'string';",
+        "new": "typeof frame[key] === 'object' && frame[key] !== null;"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "The Python reference reducer drops a frame when an identity field its type defines is not a string (#410).",
+      "test": "chatbot.test_stream_edge_frames.MalformedIdentityFieldTest.test_non_string_fields_leave_state_unchanged",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "        if field in frame and not isinstance(frame[field], str):",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "In JS, an identity field that the frame's type does not define is ignored and never drops the frame, so it can't lose a turn's ending.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_an_identity_field_the_type_does_not_define_never_drops_the_frame",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        return owns(IDENTITY_FIELDS, kind) && IDENTITY_FIELDS[kind].some(function (key) {",
+        "new": "        return ['channel', 'code', 'part_id', 'approval_id'].some(function (key) {"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "In Python, an identity field that the frame's type does not define is ignored and never drops the frame, so it can't lose a turn's ending.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_an_identity_field_the_type_does_not_define_never_drops_the_frame",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    for field in IDENTITY_FIELDS.get(kind, ()):",
+        "new": "    for field in (\"channel\", \"code\", \"part_id\", \"approval_id\"):"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "The Python reference reducer drops a frame whose type is not a string (#410).",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_frames_with_non_string_identity_fields_are_dropped_like_python",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    if not isinstance(kind, str):\n        return new_state\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "The Python reference reducer ignores an error frame whose code is not a string (#410).",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_frames_with_non_string_identity_fields_are_dropped_like_python",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    \"error\": (\"code\",),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r2",
+      "rule": "In JS, a part.ended frame whose optional channel is present and not a string is dropped before any state change.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_frames_with_non_string_identity_fields_are_dropped_like_python",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "        'part.ended': ['part_id', 'channel'],\n",
+        "new": "        'part.ended': ['part_id'],\n"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r2",
+      "rule": "In Python, a part.ended frame whose optional channel is present and not a string is dropped before any state change.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_frames_with_non_string_identity_fields_are_dropped_like_python",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    \"part.ended\": (\"part_id\", \"channel\"),\n",
+        "new": "    \"part.ended\": (\"part_id\",),\n"
+      }
+    }
+  ]
+}

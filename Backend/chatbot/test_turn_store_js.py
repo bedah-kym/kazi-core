@@ -629,6 +629,36 @@ def _edge_frame_corpus():
     ]
 
 
+def _malformed_identity_frames():
+    """(label, frame) pairs whose type or identity field is not a string."""
+    def frame(frame_type, **fields):
+        return {"v": 2, "type": frame_type, "turn_id": "t1", "seq": 3, **fields}
+
+    approval = {
+        "owner": "alice", "prompt_text": "Approve?", "calls": [],
+        "effects": None, "tier": None, "expires_at": None,
+    }
+    missing_type = frame("notice", kind="info", text="x")
+    del missing_type["type"]
+    return [
+        ("type_list", frame(["turn.completed"])),
+        ("type_missing", missing_type),
+        ("channel_list", frame("part.started", part_id="p2", channel=["answer"])),
+        ("part_id_list", frame("text.delta", part_id=["p1"], text="x")),
+        ("part_id_dict", frame("part.ended", part_id={"p": 1})),
+        ("ended_channel_number", frame("part.ended", part_id="p1", channel=7)),
+        ("ended_channel_null", frame("part.ended", part_id="p1", channel=None)),
+        ("code_dict", frame("error", code={"x": 1}, message="m")),
+        ("requested_dict", frame("approval.requested", approval_id={"x": 1}, **approval)),
+        ("requested_null", frame("approval.requested", approval_id=None, **approval)),
+        ("resolved_list", frame(
+            "approval.resolved", approval_id=["a1"], decision="approved", by="bob",
+        )),
+        ("paused_list", frame("turn.paused", pause_kind="approval", approval_id=["a1"])),
+        ("paused_number", frame("turn.paused", pause_kind="approval", approval_id=7)),
+    ]
+
+
 class NodeAvailabilityTests(unittest.TestCase):
     def test_missing_node_skips_locally_and_fails_clearly_in_ci(self):
         for env in (
@@ -809,6 +839,91 @@ console.log(JSON.stringify({
             self._assert_job_matches(
                 job, expected_states, labels, "edge=%s" % seq["name"],
             )
+
+    def test_frames_with_non_string_identity_fields_are_dropped_like_python(self):
+        before = [
+            {"op": "empty"},
+            {"op": "reduce", "frame": {
+                "v": 2, "type": "turn.started", "turn_id": "t1", "seq": 0,
+                "request_message_id": 1, "model": "m", "user": "alice",
+                "persona": None,
+            }},
+            {"op": "reduce", "frame": {
+                "v": 2, "type": "part.started", "turn_id": "t1", "seq": 1,
+                "part_id": "p1", "channel": "answer",
+            }},
+            {"op": "reduce", "frame": {
+                "v": 2, "type": "approval.requested", "turn_id": "t1", "seq": 2,
+                "approval_id": "a1", "owner": "alice", "prompt_text": "Approve?",
+                "calls": [], "effects": None, "tier": None, "expires_at": None,
+            }},
+        ]
+        good = {"op": "reduce", "frame": {
+            "v": 2, "type": "text.delta", "turn_id": "t1", "seq": 3,
+            "part_id": "p1", "text": "kept",
+        }}
+        cases = _malformed_identity_frames()
+        jobs = [
+            {
+                "name": label, "with_views": True,
+                "ops": before + [{"op": "reduce", "frame": frame}, good],
+            }
+            for label, frame in cases
+        ]
+        for job, result in zip(jobs, self._run_jobs(jobs)):
+            with self.subTest(frame=job["name"]):
+                self.assertNotIn("error", result, result.get("error"))
+                states = result["states"]
+                self.assertEqual(states[-2], states[-3], "the bad frame changed state")
+                self.assertEqual(
+                    states[-1]["turns"]["t1"]["parts"]["p1"]["text"], "kept",
+                )
+                self._assert_job_matches(
+                    result, _python_run_ops(job["ops"]),
+                    ["op%d" % i for i in range(len(job["ops"]))],
+                    "malformed=%s" % job["name"],
+                )
+
+    def test_an_identity_field_the_type_does_not_define_never_drops_the_frame(self):
+        started = {"op": "reduce", "frame": {
+            "v": 2, "type": "turn.started", "turn_id": "t1", "seq": 0,
+            "request_message_id": 1, "model": "m", "user": "alice",
+            "persona": None,
+        }}
+        jobs = []
+        for field in ("channel", "code", "part_id", "approval_id"):
+            for value in (None, 7, {"x": 1}):
+                label = "%s=%r" % (field, value)
+                jobs.append({"name": "notice " + label, "with_views": True, "ops": [
+                    {"op": "empty"}, started,
+                    {"op": "reduce", "frame": {
+                        "v": 2, "type": "notice", "turn_id": "t1", "seq": 1,
+                        "kind": "info", "text": "x", field: value,
+                    }},
+                ]})
+                jobs.append({"name": "ending " + label, "with_views": True, "ops": [
+                    {"op": "empty"}, started,
+                    {"op": "reduce", "frame": {
+                        "v": 2, "type": "turn.failed", "turn_id": "t1", "seq": 1,
+                        "final_message_id": None, "end_reason": "error",
+                        field: value,
+                    }},
+                ]})
+        for job, result in zip(jobs, self._run_jobs(jobs)):
+            with self.subTest(frame=job["name"]):
+                self.assertNotIn("error", result, result.get("error"))
+                expected = _python_run_ops(job["ops"])
+                for side, states in (("python", expected), ("js", result["states"])):
+                    turn = states[-1]["turns"]["t1"]
+                    self.assertEqual(turn["last_seq"], 1, side)
+                    if job["name"].startswith("ending"):
+                        self.assertIs(turn["ended"], True, side)
+                    else:
+                        self.assertEqual(len(turn["notices"]), 1, side)
+                self._assert_job_matches(
+                    result, expected, ["empty", "started", "frame"],
+                    "undefined_field=%s" % job["name"],
+                )
 
     def test_reduce_does_not_alias_frames_or_mutate_input_state(self):
         probe = r"""

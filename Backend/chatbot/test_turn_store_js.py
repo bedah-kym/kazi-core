@@ -654,11 +654,6 @@ def _malformed_identity_frames():
         )),
         ("paused_list", frame("turn.paused", pause_kind="approval", approval_id=["a1"])),
         ("paused_number", frame("turn.paused", pause_kind="approval", approval_id=7)),
-        ("terminal_number", frame("turn.completed", part_id=7, final_message_id=1)),
-        ("resync_number", {
-            "v": 2, "type": "turn.resync", "turn_id": "t1", "state": "running",
-            "part_id": 7,
-        }),
     ]
 
 
@@ -885,6 +880,47 @@ console.log(JSON.stringify({
                     result, _python_run_ops(job["ops"]),
                     ["op%d" % i for i in range(len(job["ops"]))],
                     "malformed=%s" % job["name"],
+                )
+
+    def test_an_identity_field_the_type_does_not_define_never_drops_the_frame(self):
+        started = {"op": "reduce", "frame": {
+            "v": 2, "type": "turn.started", "turn_id": "t1", "seq": 0,
+            "request_message_id": 1, "model": "m", "user": "alice",
+            "persona": None,
+        }}
+        jobs = []
+        for field in ("channel", "code", "part_id", "approval_id"):
+            for value in (None, 7, {"x": 1}):
+                label = "%s=%r" % (field, value)
+                jobs.append({"name": "notice " + label, "with_views": True, "ops": [
+                    {"op": "empty"}, started,
+                    {"op": "reduce", "frame": {
+                        "v": 2, "type": "notice", "turn_id": "t1", "seq": 1,
+                        "kind": "info", "text": "x", field: value,
+                    }},
+                ]})
+                jobs.append({"name": "ending " + label, "with_views": True, "ops": [
+                    {"op": "empty"}, started,
+                    {"op": "reduce", "frame": {
+                        "v": 2, "type": "turn.failed", "turn_id": "t1", "seq": 1,
+                        "final_message_id": None, "end_reason": "error",
+                        field: value,
+                    }},
+                ]})
+        for job, result in zip(jobs, self._run_jobs(jobs)):
+            with self.subTest(frame=job["name"]):
+                self.assertNotIn("error", result, result.get("error"))
+                expected = _python_run_ops(job["ops"])
+                for side, states in (("python", expected), ("js", result["states"])):
+                    turn = states[-1]["turns"]["t1"]
+                    self.assertEqual(turn["last_seq"], 1, side)
+                    if job["name"].startswith("ending"):
+                        self.assertIs(turn["ended"], True, side)
+                    else:
+                        self.assertEqual(len(turn["notices"]), 1, side)
+                self._assert_job_matches(
+                    result, expected, ["empty", "started", "frame"],
+                    "undefined_field=%s" % job["name"],
                 )
 
     def test_reduce_does_not_alias_frames_or_mutate_input_state(self):

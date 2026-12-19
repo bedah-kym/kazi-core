@@ -20,7 +20,16 @@
         'turn.superseded', 'turn.expired'
     ]);
     var CHANNELS = new Set(['narration', 'answer']);
-    var IDENTITY_FIELDS = ['channel', 'code', 'part_id', 'approval_id'];
+    // Same table as stream_reducer.py: only fields the type defines, so an
+    // unknown field never drops a frame. applyError checks an error's code.
+    var IDENTITY_FIELDS = {
+        'part.started': ['part_id', 'channel'],
+        'text.delta': ['part_id'],
+        'part.ended': ['part_id'],
+        'approval.requested': ['approval_id'],
+        'approval.resolved': ['approval_id'],
+        'turn.paused': ['approval_id']
+    };
     var RESUME_ACTIONS = {
         resume_unavailable: 'reload',
         resume_limited: 'wait_and_retry'
@@ -41,8 +50,8 @@
         return value === undefined ? null : value;
     }
 
-    function hasMalformedIdentity(frame) {
-        return IDENTITY_FIELDS.some(function (key) {
+    function hasMalformedIdentity(kind, frame) {
+        return owns(IDENTITY_FIELDS, kind) && IDENTITY_FIELDS[kind].some(function (key) {
             return owns(frame, key) && typeof frame[key] !== 'string';
         });
     }
@@ -251,7 +260,7 @@
         if (!owns(newState, 'turns')) newState.turns = {};
         if (!isObject(frame) || field(frame, 'v') !== 2) return newState;
         var kind = field(frame, 'type');
-        if (typeof kind !== 'string' || hasMalformedIdentity(frame)) return newState;
+        if (typeof kind !== 'string' || hasMalformedIdentity(kind, frame)) return newState;
         if (kind === 'turn.resync') return applyResync(newState, frame);
         if (kind === 'error') {
             applyError(newState, frame);

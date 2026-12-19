@@ -1,7 +1,7 @@
 # Proposed release: one shell, every device (frontend redesign)
 
 **Date:** 2026-11-12
-**Status:** draft — not filed. Proposed as its own release after v0.8; the version number is the maintainer's call.
+**Status:** draft — not filed. Its own release, **v0.10** (Bedan, 2026-12-19). F-02, F-03 and the token file from F-10 ship early, during v0.8 (see §6).
 **Basis labels:** `[Evidence]` = counted or observed in the 2026-11-11 audit (code audit + a local run screenshotted at 390, 820 and 1440 px); `[Analysis]` = design judgment; `[Known]` = general platform knowledge not re-checked for this document.
 
 The design philosophy, colour and type values, component specifications, icon paths, mock-up
@@ -462,6 +462,19 @@ Each blocked issue ships its layout first and its v0.8 behaviour when the backen
   shown failing first); the panel is a docked column at expanded width and a sheet below it,
   and is fully keyboard-operable.
 
+**F-49 — Sub-agent card and threads** `[Analysis]` *(added 2026-12-19; #398; pausing one sub is protected core work)*
+- Build: one collapsed sub-agents card; each sub opens into its own thread; one approval queue across subs, using F-44's
+  card. Design: the mockup and spec linked from #398.
+- Depends on: F-40, F-41, F-44; the per-sub stream frames in #398; a plan for a saved approval request, because a sub
+  can wait 24 hours, longer than its turn. Voice approvals wait for F-89.
+- Acceptance: a sub waiting for approval is still there after a reload while its siblings finish; its text never appears in
+  Kazi's answer.
+
+**Draft, then approve (N3)** *(added 2026-12-19; ships with the artifact cards)*
+- Build: Kazi's edit to an artifact is a new version. The approved version moves only when the user presses Approve on the
+  artifact. Text diff and restore.
+- Acceptance: after an unapproved edit, opening or downloading the artifact still gives the approved version.
+
 ### Phase 4b — Search and team rooms (`F-8x`)
 
 **F-80 — Keyed word index for search** `[Evidence]` *(backend-owned; new stored data and key handling: security design, plan and human OK first)*
@@ -674,6 +687,14 @@ and kit; sign-in links to the docs, not to "request an invite". Acceptance: no i
 
 ## 6. Build order
 
+Split by kind of work (Bedan, 2026-12-19): safety work and the plain screens a backend feature needs ship during v0.8, in
+that feature's phase, on existing styles. Look, layout and navigation ship together in v0.10, in the order below.
+
+| Release | Frontend PRs |
+|---|---|
+| v0.8 | FE-1 (F-02, merged); FE-2 and FE-3 (F-03: pinned libraries, then one sanitising path); FE-4 (F-10: one token file); the plain screens backend features need, starting with live replies in today's chat |
+| v0.10 | FE-5 (F-10: theme before first paint); FE-7 (F-11); FE-8 and FE-9 (F-14); FE-10 (F-12); then the rest of this list. FE-6 (F-10: cascade layers) waits for F-21 |
+
 1. F-01 → F-04 → F-02 → F-06 → F-05 (with F-33) → F-03.
 2. F-10 → F-11 → F-12 → F-13 → F-14. Every later issue ships both themes.
 3. F-20 → F-21.
@@ -681,7 +702,7 @@ and kit; sign-in links to the docs, not to "request an invite". Acceptance: no i
 5. F-40, F-42, F-43, F-44 (approval card), F-45, F-46 as the kit and shell allow; F-47 once its stored data
    exists; F-41, F-48 and F-44's effects slot when the v0.8 contract and verifier exist.
    F-80 as soon as its plan is approved, since F-81 and F-82 wait on it; F-83 after F-41,
-   with F-84 following the backend's schedule.
+   with F-84 following the backend's schedule. F-49 after F-40, F-41 and F-44.
    F-85 first among the voice issues, then F-86 → F-87 → F-88 → F-89.
 6. F-50 → F-55, one family per PR.
 7. F-60 → F-61 → F-62.

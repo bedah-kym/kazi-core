@@ -1,0 +1,153 @@
+{
+  "pr": 439,
+  "branch": "fe/f03b-vendor-check",
+  "suites": [
+    "tests.test_check_vendored_libs",
+    "tests.test_vendored_libs"
+  ],
+  "entries": [
+    {
+      "id": "V01",
+      "since": "r1",
+      "rule": "A published advisory that is not withdrawn and affects a shipped version is reported with our version, id, severity, first fixed version (or no fix yet) and URL, and the script exits 1; withdrawn advisories are skipped.",
+      "test": "tests.test_check_vendored_libs.AdvisoryTests.test_published_advisory_exits_one_and_withdrawn_is_skipped",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "        if advisory.get(\"withdrawn_at\"):\n            continue",
+        "new": "        if False:\n            continue"
+      }
+    },
+    {
+      "id": "V02",
+      "since": "r1",
+      "rule": "Newer releases are listed with the library, our version and the latest version and never fail the run; a latest older than ours is not listed.",
+      "test": "tests.test_check_vendored_libs.UpdateTests.test_newer_release_is_listed_and_exits_zero",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "            if _is_newer(latest, version):",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "V03",
+      "since": "r1",
+      "rule": "A lookup that cannot be completed exits 2 naming the failed lookup, while an advisory found alongside a failure is still printed and exits 1.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_failures_exit_two_and_an_advisory_with_a_failure_exits_one",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    if failures:\n        return 2",
+        "new": "    if False:\n        return 2"
+      }
+    },
+    {
+      "id": "V04",
+      "since": "r1",
+      "rule": "Each run asks the advisory source about marked 1.0.0 and an empty canary answer exits 2 instead of reading as all clear.",
+      "test": "tests.test_check_vendored_libs.CanaryTests.test_an_empty_canary_answer_exits_two",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    published = [entry for entry in entries if not entry.get(\"withdrawn_at\")]\n    if not any(entry.get(\"ghsa_id\") in CANARY_IDS for entry in published):",
+        "new": "    published = [entry for entry in entries if not entry.get(\"withdrawn_at\")]\n    if False:"
+      }
+    },
+    {
+      "id": "V05",
+      "since": "r1",
+      "rule": "Every request uses https, a generic vendor-check User-Agent, no token or personal headers, and a timeout, and the run is bounded.",
+      "test": "tests.test_check_vendored_libs.RequestHygieneTests.test_every_request_is_https_with_a_generic_user_agent_and_timeout",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "USER_AGENT = \"vendor-check\"",
+        "new": "USER_AGENT = \"vendor-check/1.0 contact@example.com\""
+      }
+    },
+    {
+      "id": "V06",
+      "since": "r1",
+      "rule": "Control characters in network text such as advisory titles are stripped before printing.",
+      "test": "tests.test_check_vendored_libs.NetworkTextTests.test_control_characters_in_a_title_are_stripped_before_printing",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "def _clean(value):\n    return \"\".join(\n        ch for ch in str(value) if not unicodedata.category(ch).startswith(\"C\")\n    )",
+        "new": "def _clean(value):\n    return str(value)"
+      }
+    },
+    {
+      "id": "V07",
+      "since": "r1",
+      "rule": "A scheme-less //host asset is treated as an outside asset: OutsideAssetVersionTests flags one without an exact version and the rendered chat page check flags forbidden CDN hosts, including protocol-relative URLs.",
+      "test": "tests.test_vendored_libs.OutsideAssetVersionTests.test_protocol_relative_urls_without_a_scheme_are_outside_assets",
+      "mutation": {
+        "file": "tests/test_vendored_libs.py",
+        "old": "def _is_outside_url(url):\n    return url.startswith((\"http://\", \"https://\", \"//\"))",
+        "new": "def _is_outside_url(url):\n    return url.startswith((\"http://\", \"https://\"))"
+      }
+    },
+    {
+      "id": "V08",
+      "since": "r1",
+      "rule": "Licence detection accepts only exact license, licence or copying names with no extension, .md or .txt, so license-x.js is not skipped by the manifest scan.",
+      "test": "tests.test_vendored_libs.VendorManifestTests.test_license_detection_accepts_only_exact_license_text_names",
+      "mutation": {
+        "file": "tests/test_vendored_libs.py",
+        "old": "def _is_license(path):\n    name = path.name.lower()\n    for suffix in LICENSE_SUFFIXES:\n        if suffix and not name.endswith(suffix):\n            continue\n        stem = name[: -len(suffix)] if suffix else name\n        if stem in LICENSE_BASENAMES:\n            return True\n    return False",
+        "new": "def _is_license(path):\n    return path.name.lower().startswith((\"license\", \"licence\", \"copying\"))"
+      }
+    },
+    {
+      "id": "V09",
+      "since": "r1",
+      "rule": "The real pickerOptions.data() from main.js fetches exactly window.KAZI_EMOJI_DATA_URL and returns the parsed JSON.",
+      "test": "tests.test_vendored_libs.EmojiPickerDataOptionTests.test_emoji_picker_data_option_fetches_the_static_url_and_parses_the_json",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "            return fetch(window.KAZI_EMOJI_DATA_URL).then(function (response) { return response.json(); });",
+        "new": "            return fetch(window.KAZI_EMOJI_DATA_URL + '?x=1').then(function (response) { return response.json(); });"
+      }
+    },
+    {
+      "id": "V10",
+      "since": "r1",
+      "rule": "A transport-level HTTPException during a lookup exits 2 naming the failed lookup instead of escaping as a traceback or an advisory exit.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_a_transport_error_exits_two_and_names_the_lookup",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    except http.client.HTTPException as exc:\n        raise CheckError(f\"network error for {url}: {exc}\") from exc",
+        "new": "    except http.client.HTTPException as exc:\n        raise CheckError(f\"HTTP error for {url}: {exc}\") from exc"
+      }
+    },
+    {
+      "id": "V11",
+      "since": "r1",
+      "rule": "A manifest that is not valid UTF-8 exits 2 naming the manifest instead of crashing.",
+      "test": "tests.test_check_vendored_libs.ManifestTests.test_a_non_utf8_manifest_exits_two",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    except UnicodeDecodeError as exc:\n        raise CheckError(f\"manifest is not valid UTF-8: {path}\") from exc",
+        "new": "    except UnicodeDecodeError as exc:\n        raise CheckError(f\"manifest read failed: {path}\") from exc"
+      }
+    },
+    {
+      "id": "V12",
+      "since": "r1",
+      "rule": "The Node helper used by the emoji picker test skips only when Node is missing locally and fails clearly in CI.",
+      "test": "tests.test_vendored_libs.NodeAvailabilityTests.test_missing_node_skips_locally_and_fails_clearly_in_ci",
+      "mutation": {
+        "file": "tests/test_vendored_libs.py",
+        "old": "    if _ci_is_set(env):\n        raise AssertionError(",
+        "new": "    if not _ci_is_set(env):\n        raise AssertionError("
+      }
+    },
+    {
+      "id": "V13",
+      "since": "r1",
+      "rule": "HTTP redirects are refused instead of following a Location to another host or scheme.",
+      "test": "tests.test_check_vendored_libs.RedirectTests.test_redirects_are_refused_instead_of_contacting_another_url",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\n        raise urllib.error.HTTPError(",
+        "new": "class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\n        return super().redirect_request(req, fp, code, msg, headers, newurl)\n        raise urllib.error.HTTPError("
+      }
+    }
+  ]
+}

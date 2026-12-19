@@ -201,6 +201,11 @@ def reduce(state, frame):
     if not isinstance(frame, dict) or frame.get("v") != 2:
         return new_state
     kind = frame.get("type")
+    if not isinstance(kind, str):
+        return new_state
+    for field in ("channel", "code", "part_id", "approval_id"):
+        if field in frame and not isinstance(frame[field], str):
+            return new_state
     if kind == "turn.resync":
         return apply_resync(new_state, frame)
     if kind == "error":

@@ -9,17 +9,18 @@
 3. **A secret that leaks** into a prompt, log, receipt, test or the sandbox.
 4. **An action receipt that is updated or deleted.** Receipts are append-only.
 5. **Money as a float,** or a ledger entry that can end up unbalanced.
-6. **A shell command that runs outside `run_command`** and its sandbox.
-7. **A turn that can hang.** Every turn must reach an ending the client sees. Live messages follow `docs/contracts/turn-stream.md`: compare the fields, types and optional fields with it.
-8. **Blocking work in async code,** such as a Django ORM call without `sync_to_async`.
+6. **A new way for the agent to run shell commands that bypasses `run_command`** and its policy, or a looser sandbox default. Subprocesses with fixed arguments in `scripts/` and the shell backends are fine.
+7. **A turn that can hang.** A turn that runs must end with exactly one terminal frame, also after an error, a timeout or a stop. A paused turn may wait. Compare v2 frames with `docs/contracts/turn-stream.md`: fields, types, optional fields, and the turns that get no terminal frame. It doesn't cover v1 frames.
+8. **Blocking work in async code,** such as a sync Django ORM call without `sync_to_async` or `database_sync_to_async`. Django's async methods (`aget`, `acreate`) are fine.
 9. **`UserWorkflow.definition` changed in place.** Definitions are versioned.
+10. **A runtime path that edits core or its guardrails,** or an action that understates its `risk_level` or skips its approval gate.
 
 ## Tests
 
 - A new test must fail without the change, call the production code and assert the one correct outcome. Flag a test that would pass with the fix removed.
 - Flag a deleted or loosened assertion that has no reason in the PR.
-- Flag fixed sleeps, real network calls and real credentials in tests.
-- `scripts/ledgers/*.json` pairs each promised behaviour with a test and a mutation. A merged entry's rule and test must not change.
+- Flag a fixed sleep used instead of waiting for a condition, a wait with no timeout, real network calls and real credentials. A short sleep inside a polling loop with a deadline, or one that simulates a stalled dependency, is fine.
+- `scripts/ledgers/*.json` pairs each promised behaviour with a test and a mutation. A merged entry is never removed, and its rule and test never change. Its mutation may be re-anchored or made stronger, and an entry may be marked `retired` in place with the maintainer's approval quoted.
 
 ## Protected paths
 

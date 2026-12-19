@@ -20,6 +20,7 @@
         'turn.superseded', 'turn.expired'
     ]);
     var CHANNELS = new Set(['narration', 'answer']);
+    var IDENTITY_FIELDS = ['channel', 'code', 'part_id', 'approval_id'];
     var RESUME_ACTIONS = {
         resume_unavailable: 'reload',
         resume_limited: 'wait_and_retry'
@@ -38,6 +39,12 @@
         if (!owns(obj, key)) return null;
         var value = obj[key];
         return value === undefined ? null : value;
+    }
+
+    function hasMalformedIdentity(frame) {
+        return IDENTITY_FIELDS.some(function (key) {
+            return owns(frame, key) && typeof frame[key] !== 'string';
+        });
     }
 
     function setOwn(obj, key, value) {
@@ -244,6 +251,7 @@
         if (!owns(newState, 'turns')) newState.turns = {};
         if (!isObject(frame) || field(frame, 'v') !== 2) return newState;
         var kind = field(frame, 'type');
+        if (typeof kind !== 'string' || hasMalformedIdentity(frame)) return newState;
         if (kind === 'turn.resync') return applyResync(newState, frame);
         if (kind === 'error') {
             applyError(newState, frame);

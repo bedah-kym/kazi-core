@@ -6,7 +6,7 @@ import importlib.util
 import io
 import json
 import os
-import subprocess
+import subprocess  # nosec B404 - runs only this repo's script
 import sys
 import tempfile
 import threading
@@ -689,7 +689,7 @@ class FailureTests(VendorCheckTestCase):
                 reader, writer = os.pipe()
                 os.close(reader)
                 try:
-                    done = subprocess.run(
+                    done = subprocess.run(  # nosec B603 - fixed interpreter and argv, no shell
                         [
                             sys.executable,
                             *flags,

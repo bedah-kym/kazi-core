@@ -1,0 +1,156 @@
+{
+  "pr": 452,
+  "branch": "fe/f10a-one-token-file",
+  "suites": [
+    "tests.test_css_tokens",
+    "tests.test_dead_weight",
+    "tests.test_vendored_libs",
+    "chatbot.test_render_paths",
+    "chatbot.test_branding"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Every CSS custom property in static/css/ is defined only in tokens.css.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_each_custom_property_in_static_css_is_defined_in_tokens_only",
+      "mutation": {
+        "file": "chatbot/static/css/context-panel.css",
+        "old": "/* Context Panel Layout */",
+        "new": "@media (min-width: 1px) { .context-panel { --background: 0 0% 100%; --primary: 0 0% 0%; } }\n\n/* Context Panel Layout */"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "Every var(--x) without a fallback used by our CSS or a template that loads our stylesheets names a token in tokens.css or in that same template.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_every_var_without_fallback_is_defined",
+      "mutation": {
+        "file": "chatbot/static/css/chatbase.css",
+        "old": "    border: 1px solid #ced4da;",
+        "new": "    border: 1px solid var(--input-bg);"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "tokens.css is the first stylesheet link on every page that loads our stylesheets or uses app tokens.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_is_first_stylesheet_on_every_stylesheet_page",
+      "mutation": {
+        "file": "users/templates/users/base_app.html",
+        "old": "    <link href=\"{% static 'css/tokens.css' %}\" rel=\"stylesheet\">\n    <link href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css\" rel=\"stylesheet\">",
+        "new": "    <link href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css\" rel=\"stylesheet\">\n    <link href=\"{% static 'css/tokens.css' %}\" rel=\"stylesheet\">"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "Every token with a dark value in tokens.css also has a light value.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_each_dark_token_also_has_a_light_value",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --clay-fg: #a83c1e;",
+        "new": "    /* --clay-fg light value removed */"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "The chat font-size token is defined in tokens.css and still read and set by search.js.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_chat_font_size_token_is_in_tokens_and_read_by_search",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --chat-font-size: 14px;",
+        "new": "    /* --chat-font-size removed */"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The old blue and undefined token names appear nowhere in our CSS, JS or templates.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_old_blue_token_names_appear_nowhere",
+      "mutation": {
+        "file": "chatbot/static/css/chatbase.css",
+        "old": ".chat-list .active {\n    background: var(--clay);",
+        "new": ".chat-list .active {\n    background: var(--primary-color);"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1 (reviewer)",
+      "rule": "tokens.css dark tokens keep the original dark selectors [data-theme=\"dark\"], .dark-mode, body.dark-mode.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_has_one_light_block_and_one_dark_block",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "[data-theme=\"dark\"],\n.dark-mode,\nbody.dark-mode {",
+        "new": "[data-theme=\"dark\"],\n.dark-mode {"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1 (reviewer)",
+      "rule": "The old token-name scan covers our JS and CSS outside chatbot/static/css as well as its own directory.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_old_blue_token_names_appear_nowhere",
+      "mutation": {
+        "file": "payments/static/payments/js/wallet_dashboard.js",
+        "old": "(() => {\n  const getCookie = (name) => {",
+        "new": "(() => {\n  const legacyToken = \"--primary-color\";\n  const getCookie = (name) => {"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1 (reviewer)",
+      "rule": "The var() definition scan also covers templates that inherit our stylesheets through {% extends %}.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_every_var_without_fallback_is_defined",
+      "mutation": {
+        "file": "payments/templates/payments/wallet_dashboard.html",
+        "old": "style=\"border-radius: var(--radius);\"",
+        "new": "style=\"border-radius: var(--no-such-token);\""
+      }
+    },
+    {
+      "id": "L10",
+      "since": "lead QA",
+      "rule": "The var() scan reads a template past an HTML attribute that holds /*, such as accept=\"image/*\".",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_every_var_without_fallback_is_defined",
+      "mutation": {
+        "file": "users/templates/users/settings.html",
+        "old": "                <span class=\"plan-badge\" style=\"background: var(--clay-tint); color: var(--clay-strong);\">",
+        "new": "                <span class=\"plan-badge\" style=\"background: var(--no-such-token); color: var(--clay-strong);\">"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "lead QA",
+      "rule": "Every light token has its own dark value, except the named theme-neutral ones.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_each_light_token_also_has_a_dark_value_unless_theme_neutral",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --ink: #edeae2;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L12",
+      "since": "lead QA",
+      "rule": "Every token used as hsl(var(--x)) holds an HSL triple, in both themes.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_have_one_value_each_and_hsl_tokens_hold_hsl_triples",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --border: 40 18% 88%;",
+        "new": "    --border: #e5e0d5;"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "lead QA",
+      "rule": "A template that loads our stylesheets does not redefine a token from tokens.css.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_each_custom_property_in_static_css_is_defined_in_tokens_only",
+      "mutation": {
+        "file": "users/templates/users/base_app.html",
+        "old": "</head>",
+        "new": "<style>html { --clay: #000000; }</style>\n</head>"
+      }
+    }
+  ]
+}

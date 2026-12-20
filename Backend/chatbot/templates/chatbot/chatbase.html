@@ -824,7 +824,7 @@
         window.usernameGlobal = {{ username }};
         window.KAZI_MEDIA_URL = "{{ media_base_url|escapejs }}";
         window.currentRoomId = window.roomName || null;
-        window.otherUser = '{{ room_member|default:"" }}';
+        window.otherUser = '{{ room_member|default:""|escapejs }}';
         window.isAiOnlyRoom = {{ is_ai_room|yesno:"true,false" }};
         window.canInvite = {{ can_invite|yesno:"true,false" }};
 

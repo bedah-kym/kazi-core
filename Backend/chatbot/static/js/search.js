@@ -157,7 +157,8 @@
             if (!contentEl) return;
 
             // Get message data
-            const messageText = contentEl.textContent.toLowerCase();
+            const messageText = messageTextNodes(contentEl)
+                .map(node => node.textContent).join('').toLowerCase();
             const timestampEl = messageEl.querySelector('.time-label') || messageEl.querySelector('.message-time');
             const messageDate = timestampEl ? parseMessageDate(timestampEl.textContent) : null;
 
@@ -191,8 +192,8 @@
         }
     }
 
-    function highlightText(element, query) {
-        // Get text content, preserving HTML structure
+    // A message's own text, without the labels of its actions menu.
+    function messageTextNodes(element) {
         const walker = document.createTreeWalker(
             element,
             NodeFilter.SHOW_TEXT,
@@ -203,15 +204,18 @@
         const textNodes = [];
         let node;
         while (node = walker.nextNode()) {
-            if (node.textContent.trim()) {
+            if (!node.parentNode.closest('.message-actions-dropdown')) {
                 textNodes.push(node);
             }
         }
+        return textNodes;
+    }
 
+    function highlightText(element, query) {
         // Match on the original text: lowercasing can change its length.
         const pattern = new RegExp(escapeRegex(query), 'gi');
 
-        textNodes.forEach(textNode => {
+        messageTextNodes(element).forEach(textNode => {
             const text = textNode.textContent;
             const matches = Array.from(text.matchAll(pattern));
             if (!matches.length) return;

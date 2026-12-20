@@ -287,7 +287,7 @@ function connectToChat(roomId) {
             return;
         }
         if (data.command === 'voice_transcription_ready') {
-            const msgEl = document.querySelector(`[data-message-id="${data.message_id}"] .voice-transcript`);
+            const msgEl = document.querySelector(`#message-${data.message_id} .voice-transcript`);
             if (msgEl) {
                 msgEl.textContent = data.transcript;
                 msgEl.style.display = 'block';

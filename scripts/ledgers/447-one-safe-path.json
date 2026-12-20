@@ -183,12 +183,78 @@
     {
       "id": "L16",
       "since": "lead-qa",
-      "rule": "The guard also checks values inside markup that a helper builds and returns, not only the write itself.",
+      "rule": "The guard also checks values inside markup that a helper builds in a template literal and returns, not only the write itself.",
       "test": "chatbot.test_text_sinks.TextSinkGuardTests.test_every_html_write_is_constant_escaped_or_listed",
       "mutation": {
         "file": "chatbot/static/js/context-panel.js",
         "old": "${this.escapeHtml(note.content)}",
         "new": "${note.content}"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "lead-qa",
+      "rule": "Note type, note priority and receipt status cannot leave the attribute they are put in.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_context_panel_values_stay_inside_their_attributes",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "return div.innerHTML.split('\"').join('&quot;').split(\"'\").join('&#39;')",
+        "new": "return div.innerHTML"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "lead-qa",
+      "rule": "The guard trusts an escape helper only when it escapes quotes too.",
+      "test": "chatbot.test_text_sinks.TextSinkGuardTests.test_every_html_write_is_constant_escaped_or_listed",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "return div.innerHTML.split('\"').join('&quot;').split(\"'\").join('&#39;')",
+        "new": "return div.innerHTML"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "lead-qa",
+      "rule": "Model names are escaped in the Kazi badge, the model avatar and the model menu.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_model_names_are_escaped_in_the_badge_avatar_and_menu",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "(m ? esc(m.label) : 'Kazi')",
+        "new": "(m ? m.label : 'Kazi')"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "lead-qa",
+      "rule": "Search reads and marks a message's own text, never the labels of its actions menu.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_search_leaves_the_actions_menu_alone",
+      "mutation": {
+        "file": "chatbot/static/js/search.js",
+        "old": "!node.parentNode.closest('.message-actions-dropdown')",
+        "new": "true"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "lead-qa",
+      "rule": "The live transcript update finds the voice message by the id its row really has.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_voice_transcript_renders_as_text_and_stays_findable",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "`#message-${data.message_id} .voice-transcript`",
+        "new": "`[data-message-id=\"${data.message_id}\"] .voice-transcript`"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "lead-qa",
+      "rule": "A room or persona name with a backslash, quote or new line cannot break the page's script.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_a_room_name_cannot_break_the_page_script",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "room_member|default:\"\"|escapejs",
+        "new": "room_member|default:\"\""
       }
     }
   ]

@@ -438,7 +438,7 @@
     function escapeHtml(text) {
         const div = document.createElement('div')
         div.textContent = text
-        return div.innerHTML
+        return div.innerHTML.split('"').join('&quot;').split("'").join('&#39;')
     }
 
     console.log('[calendar] Initialization complete')

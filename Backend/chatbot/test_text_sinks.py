@@ -8,6 +8,7 @@ import shutil
 import unittest
 from pathlib import Path
 
+from django.template import Context, Template
 from django.test import SimpleTestCase
 
 from tests.turn_store_node import run_node
@@ -23,6 +24,8 @@ CALENDAR_JS = STATIC_JS / "calendar.js"
 CHATBASE = TEMPLATES / "chatbase.html"
 
 PAYLOAD = "<img src=x onerror=boom()>"
+QUOTES = "\" onmouseover=\"boom()'"
+QUOTES_ESCAPED = "&quot; onmouseover=&quot;boom()&#39;"
 
 
 def _ci_is_set(environ):
@@ -719,6 +722,12 @@ async function runSearch() {
         messageEl.className = 'message';
         li.appendChild(messageEl);
         messageEl.appendChild(doc.createTextNode(item.message));
+        if (item.menu) {
+            const menu = doc.createElement('div');
+            menu.className = 'message-actions-dropdown';
+            menu.appendChild(doc.createTextNode(item.menu));
+            messageEl.appendChild(menu);
+        }
         const timeEl = doc.createElement('span');
         timeEl.className = 'time-label';
         timeEl.textContent = '12:00:00';
@@ -733,6 +742,7 @@ async function runSearch() {
         sandbox.window.chatSearch.performSearch();
         const afterSearch = {
             text: messageEl.textContent,
+            shown: li.style.display !== 'none',
             highlights: doc.querySelectorAll('.search-highlight').map(function (h) {
                 return { text: h.textContent, className: h.className };
             }),
@@ -760,7 +770,8 @@ async function runSearch() {
 function runVoice() {
     const doc = createDocument();
     const wrapper = doc.createElement('li');
-    wrapper.setAttribute('data-message-id', input.message_id || 'm1');
+    // createMessage in main.js gives the row this id.
+    wrapper.id = 'message-' + (input.message_id || 'm1');
     const container = doc.createElement('div');
     wrapper.appendChild(container);
     doc.body.appendChild(wrapper);
@@ -941,6 +952,26 @@ function runImage() {
     };
 }
 
+function runModelMarkup() {
+    const doc = createDocument();
+    const sandbox = makeSandbox(doc, { KAZI_AVATAR_URL: '/static/kazi.png' });
+    const menu = doc.createElement('ul');
+    menu.className = 'model-selector-menu';
+    doc.body.appendChild(menu);
+    evaluateSource(sandbox, input.source, 'chatbase.html');
+    return {
+        badge: vm.runInContext('window.kaziBadgeHtml()', sandbox),
+        avatar: vm.runInContext('modelAvatarHtml(models[0])', sandbox),
+        menu: (vm.runInContext('renderMenus()', sandbox), menu.innerHTML),
+    };
+}
+
+function runValue() {
+    const sandbox = makeSandbox(createDocument(), {});
+    evaluateSource(sandbox, input.source, 'chatbase.html');
+    return vm.runInContext(input.name, sandbox);
+}
+
 function runContextMethod() {
     const doc = createDocument();
     const sandbox = makeSandbox(doc, {});
@@ -1009,6 +1040,8 @@ async function main() {
     else if (input.mode === 'upload') out.result = runUpload();
     else if (input.mode === 'image') out.result = runImage();
     else if (input.mode === 'context') out.result = runContextMethod();
+    else if (input.mode === 'model') out.result = runModelMarkup();
+    else if (input.mode === 'value') out.result = runValue();
     else if (input.mode === 'calendar') out.result = await runCalendar();
     else if (input.mode === 'quota') out.result = runQuota();
     else throw new Error('unknown mode ' + input.mode);
@@ -1099,6 +1132,74 @@ class TextSinkNodeTests(SimpleTestCase):
             self._search_highlights("a giraffe here", "giraffe", ["gi", "gir"]),
             ["giraffe"],
         )
+
+    def test_search_leaves_the_actions_menu_alone(self):
+        results = _run_node_case(self.node, {
+            "mode": "search",
+            "source": SEARCH_JS.read_text(encoding="utf-8"),
+            "cases": [
+                {"name": "both", "message": "my notes", "menu": "Pin to Notes", "query": "notes"},
+                {"name": "menu-only", "message": "hello", "menu": "Pin to Notes", "query": "pin"},
+            ],
+        })["results"]
+        both, menu_only = (r["afterSearch"] for r in results)
+        self.assertEqual([h["text"] for h in both["highlights"]], ["notes"])
+        self.assertTrue(both["shown"])
+        self.assertEqual(menu_only["highlights"], [])
+        self.assertFalse(menu_only["shown"])
+
+    def test_context_panel_values_stay_inside_their_attributes(self):
+        source = _extract_methods(
+            CONTEXT_PANEL_JS.read_text(encoding="utf-8"),
+            ["renderNotes", "getNoteIcon", "formatNoteType",
+             "renderReceipts", "formatTimestamp", "escapeHtml"],
+        )
+        row = {"type": QUOTES, "priority": QUOTES, "status": QUOTES, "content": "x"}
+        for method, count in (("renderNotes", 4), ("renderReceipts", 2)):
+            with self.subTest(method=method):
+                html = _run_node_case(self.node, {
+                    "mode": "context", "source": source, "method": method, "args": [[row]],
+                })["html"]
+                self.assertNotIn('" onmouseover', html)
+                self.assertEqual(html.count(QUOTES_ESCAPED), count)
+
+    def test_model_names_are_escaped_in_the_badge_avatar_and_menu(self):
+        template = CHATBASE.read_text(encoding="utf-8")
+        badge_at = template.index("window.kaziBadgeHtml = function () {")
+        source = "\n".join([
+            "var selected = 'm1';",
+            "var models = " + json.dumps([{
+                "id": "m1", "provider": "<b>", "label": PAYLOAD + QUOTES, "tier": "fast",
+            }]) + ";",
+            *(_extract_inline_function(template, name) for name in (
+                "esc", "providerColor", "modelAvatarHtml", "currentModel",
+                "tierBadge", "providerName", "renderMenus",
+            )),
+            _brace_block(template, badge_at, template.index("{", badge_at)),
+        ])
+        result = _run_node_case(self.node, {"mode": "model", "source": source})
+        label = "&lt;img src=x onerror=boom()&gt;" + QUOTES_ESCAPED
+        self.assertIn(label, result["badge"])
+        self.assertIn(label, result["menu"])
+        self.assertIn("&lt;b&gt;", result["menu"])
+        self.assertTrue(result["avatar"].endswith(">&lt;</span>"), result["avatar"])
+        for html in result.values():
+            self.assertNotIn(PAYLOAD, html)
+            self.assertNotIn("<b>", html)
+
+    def test_a_room_name_cannot_break_the_page_script(self):
+        lines = [
+            line for line in CHATBASE.read_text(encoding="utf-8").splitlines()
+            if "window.otherUser = " in line
+        ]
+        self.assertEqual(len(lines), 1)
+        for name in ("Amina\\", "two\nlines", "O'Neil </script>", ""):
+            with self.subTest(name=name):
+                script = Template(lines[0]).render(Context({"room_member": name}))
+                self.assertNotIn("</script>", script)
+                self.assertEqual(_run_node_case(self.node, {
+                    "mode": "value", "source": script, "name": "window.otherUser",
+                }), name)
 
     def test_voice_transcript_renders_as_text_and_stays_findable(self):
         main_source = MAIN_JS.read_text(encoding="utf-8")
@@ -1624,6 +1725,7 @@ def _split_ternary(expr):
 def _helper_body_escapes(body):
     dom_escape = (
         re.search(r"\.textContent\s*=", body) is not None
+        and "&quot;" in body and "&#39;" in body
         and re.search(r"return\s+[A-Za-z_$][\w$]*\.innerHTML\b", body) is not None
     )
     entity_escape = all(
@@ -1739,6 +1841,18 @@ def _dynamic_tokens(expr, helpers=frozenset()):
     return [normalized]
 
 
+def _regex_starts(source, i):
+    before = source[:i].rstrip()
+    return (
+        not before
+        or before[-1] in "([{:;,=!&|?+-*%^~<>"
+        or re.search(
+            r"(?<![\w$.])(?:return|case|throw|typeof|delete|void|in|of|new|yield|await)$",
+            before[-12:],
+        ) is not None
+    )
+
+
 def _markup_templates(source):
     """Every template literal that holds a tag, nested ones too.
 
@@ -1749,7 +1863,7 @@ def _markup_templates(source):
     i = 0
     while i < len(source):
         pair = source[i:i + 2]
-        if pair == "//" and (i == 0 or source[i - 1] in " \t\n;{}"):
+        if pair == "//":
             end = source.find("\n", i)
             i = len(source) if end == -1 else end
         elif pair == "/*":
@@ -1757,6 +1871,8 @@ def _markup_templates(source):
             i = len(source) if end == -1 else end + 2
         elif source[i] in "'\"":
             i = _skip_string(source, i)
+        elif source[i] == "/" and _regex_starts(source, i):
+            i = _skip_regex(source, i)
         elif source[i] == "`":
             end = _skip_template(source, i)
             literal = source[i:end]
@@ -2012,6 +2128,12 @@ class TextSinkGuardTests(SimpleTestCase):
             "const row = (n) => `<b>${n.ok ? `<i>${n.type}</i>` : ''}</b>`;",
         )], {})
         self.assertEqual(found, [("synthetic.js", "n.type")])
+        for before in (r"s.replace(/\"/g, '');", r"s.replace(/'/g, '');", "foo()// don't\n"):
+            with self.subTest(before=before):
+                found, _ = _unlisted_and_stale(
+                    [("synthetic.js", before + "x = `<b title=\"x\">${payload}</b>`;")], {},
+                )
+                self.assertEqual(found, [("synthetic.js", "payload")])
         for source in (
             'document.getElementById("x").innerHTML = payload;',
             'document.getElementById("x")["innerHTML"] = payload;',
@@ -2030,6 +2152,8 @@ class TextSinkGuardTests(SimpleTestCase):
         self.assertEqual(found, [("synthetic.js", "escapeHtml(payload)")])
         for helper in (
             "function escapeHtml(x) { return x; }",
+            "function escapeHtml(x) { const d = document.createElement('div'); "
+            "d.textContent = x; return d.innerHTML; }",
             "function escapeHtml(x) { const d = document.createElement('div'); "
             "d.textContent = x; d.innerHTML; return x; }",
             "function escapeHtml(x) { return x.replace(/</g, '&lt;')"

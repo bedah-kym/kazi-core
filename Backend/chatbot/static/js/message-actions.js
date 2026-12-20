@@ -430,20 +430,35 @@ class MessageActions {
         const icon = file.type.startsWith('image/') ? 'fa-file-image' : 'fa-file-pdf';
         const sizeKB = (file.size / 1024).toFixed(1);
 
-        preview.innerHTML = `
-            <div class="upload-preview-item">
-                <div class="upload-preview-icon">
-                    <i class="fas ${icon}"></i>
-                </div>
-                <div class="upload-preview-info">
-                    <div class="upload-preview-name">${file.name}</div>
-                    <div class="upload-preview-size">${sizeKB} KB</div>
-                    <div class="upload-progress">
-                        <div class="upload-progress-bar" id="uploadProgressBar" style="width: 0%"></div>
-                    </div>
-                </div>
-            </div>
-        `;
+        preview.textContent = '';
+        const item = document.createElement('div');
+        item.className = 'upload-preview-item';
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'upload-preview-icon';
+        const iconEl = document.createElement('i');
+        iconEl.className = `fas ${icon}`;
+        iconWrap.appendChild(iconEl);
+        const info = document.createElement('div');
+        info.className = 'upload-preview-info';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'upload-preview-name';
+        nameEl.textContent = file.name;
+        const sizeEl = document.createElement('div');
+        sizeEl.className = 'upload-preview-size';
+        sizeEl.textContent = `${sizeKB} KB`;
+        const progress = document.createElement('div');
+        progress.className = 'upload-progress';
+        const bar = document.createElement('div');
+        bar.className = 'upload-progress-bar';
+        bar.id = 'uploadProgressBar';
+        bar.style.width = '0%';
+        progress.appendChild(bar);
+        info.appendChild(nameEl);
+        info.appendChild(sizeEl);
+        info.appendChild(progress);
+        item.appendChild(iconWrap);
+        item.appendChild(info);
+        preview.appendChild(item);
         preview.style.display = 'block';
     }
 
@@ -513,25 +528,19 @@ class MessageActions {
             warning: 'fa-exclamation-triangle'
         };
 
-        toast.innerHTML = `
-            <i class="fas ${icons[type]}"></i>
-            <div class="action-toast-message">${message}</div>
-        `;
+        const icon = document.createElement('i');
+        icon.className = `fas ${icons[type]}`;
+        const messageEl = document.createElement('div');
+        messageEl.className = 'action-toast-message';
+        messageEl.textContent = message;
+        toast.appendChild(icon);
+        toast.appendChild(messageEl);
 
         document.body.appendChild(toast);
 
         setTimeout(() => {
             toast.remove();
         }, 4000);
-    }
-
-    /**
-     * Escape HTML for safe insertion
-     */
-    escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML.replace(/'/g, "\\'");
     }
 }
 

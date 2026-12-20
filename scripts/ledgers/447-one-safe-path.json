@@ -1,0 +1,96 @@
+{
+  "pr": 447,
+  "branch": "fe/f03b-one-safe-path",
+  "suites": [
+    "chatbot.test_text_sinks",
+    "chatbot.test_render_paths",
+    "tests.test_vendored_libs",
+    "tests.test_csp"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Search highlight marks every case-insensitive match with text nodes and search-highlight elements, preserves the original text and clears back to it.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_search_highlight_builds_text_nodes_and_clears",
+      "mutation": {
+        "file": "chatbot/static/js/search.js",
+        "old": "span.textContent = text.slice(index, index + queryLower.length);",
+        "new": "span.innerHTML = text.slice(index, index + queryLower.length);"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The voice transcript and the voice bubble are built as text and elements, an empty transcript stays hidden, the sender sees Transcribing..., and voice_transcription_ready finds .voice-transcript inside the bubble.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_voice_transcript_renders_as_text_and_stays_findable",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    transcriptEl.textContent = transcript;",
+        "new": "    transcriptEl.innerHTML = transcript;"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Invite success and failure show the server message as text with their icon and colour kept.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_invite_result_keeps_icon_and_colour_as_text",
+      "mutation": [
+        {
+          "file": "chatbot/templates/chatbot/chatbase.html",
+          "old": "                    successSpan.appendChild(document.createTextNode(data.message));",
+          "new": "                    successSpan.insertAdjacentHTML('beforeend', data.message);"
+        },
+        {
+          "file": "chatbot/templates/chatbot/chatbase.html",
+          "old": "                    failSpan.appendChild(document.createTextNode(data.message || 'Invite failed'));",
+          "new": "                    failSpan.insertAdjacentHTML('beforeend', data.message || 'Invite failed');"
+        }
+      ]
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A toast message, including a server error, is set as text and keeps its icon and toast type.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_toast_message_shows_server_error_as_text",
+      "mutation": {
+        "file": "chatbot/static/js/message-actions.js",
+        "old": "        messageEl.textContent = message;",
+        "new": "        messageEl.innerHTML = message;"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "The upload preview shows the file name as text and keeps its icon, size, id and display.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_upload_preview_shows_file_name_as_text",
+      "mutation": {
+        "file": "chatbot/static/js/message-actions.js",
+        "old": "        nameEl.textContent = file.name;",
+        "new": "        nameEl.innerHTML = file.name;"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The image preview sets the image src as a property instead of writing the result into HTML.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_image_preview_sets_src_as_a_property",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "                previewContent.textContent = '';\n                const img = document.createElement('img');\n                img.src = e.target.result;\n                img.alt = 'preview';\n                previewContent.appendChild(img);",
+        "new": "                previewContent.innerHTML = `<img src=\"${e.target.result}\" alt=\"preview\">`;"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "Every innerHTML, outerHTML and insertAdjacentHTML write in static/js and chatbot inline scripts is a constant, uses the file's escape helper or is listed with a reason, and the list has no stale entries.",
+      "test": "chatbot.test_text_sinks.TextSinkGuardTests.test_every_html_write_is_constant_escaped_or_listed",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "                nameEl.textContent = q.name;",
+        "new": "                nameEl.innerHTML = q.name;"
+      }
+    }
+  ]
+}

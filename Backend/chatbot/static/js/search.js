@@ -208,24 +208,34 @@
             }
         }
 
+        const queryLower = query.toLowerCase();
+
         textNodes.forEach(textNode => {
             const text = textNode.textContent;
             const lowerText = text.toLowerCase();
-            const queryLower = query.toLowerCase();
+            let index = lowerText.indexOf(queryLower);
+            if (index === -1) return;
 
-            if (lowerText.includes(queryLower)) {
-                const regex = new RegExp(`(${escapeRegex(query)})`, 'gi');
-                const highlighted = text.replace(regex, '<span class="search-highlight">$1</span>');
-
+            const parent = textNode.parentNode;
+            const parts = [];
+            let cursor = 0;
+            while (index !== -1) {
+                if (index > cursor) {
+                    parts.push(document.createTextNode(text.slice(cursor, index)));
+                }
                 const span = document.createElement('span');
-                span.innerHTML = highlighted;
-                textNode.parentNode.replaceChild(span, textNode);
+                span.className = 'search-highlight';
+                span.textContent = text.slice(index, index + queryLower.length);
+                parts.push(span);
+                cursor = index + queryLower.length;
+                index = lowerText.indexOf(queryLower, cursor);
             }
+            if (cursor < text.length) {
+                parts.push(document.createTextNode(text.slice(cursor)));
+            }
+            parts.forEach(part => parent.insertBefore(part, textNode));
+            parent.removeChild(textNode);
         });
-    }
-
-    function escapeRegex(string) {
-        return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
     function clearSearchResults() {

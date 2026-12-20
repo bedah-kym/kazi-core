@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import re
 import socket
 import sys
@@ -22,12 +23,16 @@ ADVISORIES_URL = "https://api.github.com/advisories"
 REGISTRY_PACKAGE_URL = "https://registry.npmjs.org/-/package/"
 USER_AGENT = "vendor-check"
 REQUEST_TIMEOUT = 5.0
-TOTAL_TIMEOUT = 30.0
+TOTAL_TIMEOUT = 45.0
 MAX_PAGES = 10
 MAX_BODY = 20 * 1024 * 1024
-CANARY_PACKAGE = "marked"
-CANARY_VERSION = "1.0.0"
-CANARY_IDS = {"GHSA-5v2h-r2cx-5xgj", "GHSA-rrrm-qjm4-v8hf"}
+# GitHub answers with reviewed advisories only unless a type is asked for. Its
+# third type, unreviewed, names no package, so it can't be matched to a library.
+ADVISORY_TYPES = ("reviewed", "malware")
+CANARIES = (
+    ("reviewed", "marked", "1.0.0", {"GHSA-5v2h-r2cx-5xgj", "GHSA-rrrm-qjm4-v8hf"}),
+    ("malware", "chalk", "5.6.1", {"GHSA-2v46-p5h4-248w"}),
+)
 LINK_PART = re.compile(r"<([^>]*)>([^<]*)")
 NEXT_REL = re.compile(r';\s*rel\s*=\s*"?[^";]*\bnext\b', re.I)
 COMPARATOR = re.compile(r"^(<=|>=|<|>|=)\s*(\S+)$")
@@ -81,7 +86,15 @@ def _clean(value):
 
 def _emit(text):
     encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-    print(text.encode(encoding, "backslashreplace").decode(encoding))
+    print(text.encode(encoding, "backslashreplace").decode(encoding), flush=True)
+
+
+def _drop_output():
+    """Point stdout at nothing, so Python's flush at exit can't change the exit code."""
+    try:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except Exception:
+        pass
 
 
 def _header(headers, name):
@@ -102,6 +115,8 @@ def _read_body(response, deadline):
             raise CheckError("timed out reading the answer")
         chunk = response.read1(65536)
         if not chunk:
+            if getattr(response, "length", None):
+                raise CheckError("the answer was cut short")
             return b"".join(chunks).decode("utf-8", errors="replace")
         size += len(chunk)
         if size > MAX_BODY:
@@ -198,10 +213,11 @@ def _next_link(headers):
     return None
 
 
-def _advisory_query_url(package, version):
+def _advisory_query_url(package, version, kind):
     query = urllib.parse.urlencode(
         {
             "ecosystem": "npm",
+            "type": kind,
             "per_page": "100",
             "affects": f"{package}@{version}",
         }
@@ -215,8 +231,8 @@ def _validate_advisory_page_url(url, original):
         raise CheckError(f"refusing next page URL {url} for {original}")
 
 
-def _advisory_pages(package, version, deadline):
-    first_url = _advisory_query_url(package, version)
+def _advisory_pages(package, version, kind, deadline):
+    first_url = _advisory_query_url(package, version, kind)
     url = first_url
     pages = 0
     while url:
@@ -244,11 +260,11 @@ def _reason(exc):
     return str(exc) if isinstance(exc, CheckError) else f"{type(exc).__name__}: {exc}"
 
 
-def _find_advisories(package, version, deadline, advisories, failures):
+def _find_advisories(package, version, kind, deadline, advisories, failures):
     """Add what this lookup finds, even when a later advisory or page fails."""
-    failed = f"advisory lookup failed for {package}@{version}: "
+    failed = f"{kind} advisory lookup failed for {package}@{version}: "
     try:
-        for page in _advisory_pages(package, version, deadline):
+        for page in _advisory_pages(package, version, kind, deadline):
             for advisory in page:
                 try:
                     advisories.extend(_advisory_rows([advisory], package, version))
@@ -427,20 +443,21 @@ def _load_pairs(path):
     return pairs
 
 
-def _check_canary(deadline):
+def _check_canary(kind, package, version, known_ids, deadline):
+    """Ask about a version known to be bad, so a silent empty answer is noticed."""
     try:
         entries = [
             entry
-            for page in _advisory_pages(CANARY_PACKAGE, CANARY_VERSION, deadline)
+            for page in _advisory_pages(package, version, kind, deadline)
             for entry in page
         ]
     except Exception as exc:
-        return f"canary lookup failed: {_reason(exc)}"
+        return f"{kind} canary lookup failed: {_reason(exc)}"
     published = [entry for entry in entries if not entry.get("withdrawn_at")]
-    if not any(entry.get("ghsa_id") in CANARY_IDS for entry in published):
+    if not any(entry.get("ghsa_id") in known_ids for entry in published):
         return (
-            f"canary lookup returned no known advisories for "
-            f"{CANARY_PACKAGE}@{CANARY_VERSION}"
+            f"{kind} canary lookup returned no known advisories for "
+            f"{package}@{version}"
         )
     return None
 
@@ -460,11 +477,13 @@ def _run(argv):
     updates = []
     advisories = []
     failures = []
-    canary_failure = _check_canary(deadline)
-    if canary_failure:
-        failures.append(canary_failure)
+    for canary in CANARIES:
+        canary_failure = _check_canary(*canary, deadline)
+        if canary_failure:
+            failures.append(canary_failure)
     for package, version in pairs:
-        _find_advisories(package, version, deadline, advisories, failures)
+        for kind in ADVISORY_TYPES:
+            _find_advisories(package, version, kind, deadline, advisories, failures)
         _find_update(package, version, deadline, updates, failures)
     lines = []
     for package, ours, latest in updates:
@@ -490,7 +509,7 @@ def _run(argv):
     elif failures:
         lines.append(f"result: {len(failures)} lookup(s) failed; check incomplete")
     else:
-        lines.append("result: no published advisories affect shipped libraries")
+        lines.append("result: no reviewed or malware advisory affects a shipped library")
     _emit("\n".join(lines))
     if advisories:
         return 1
@@ -507,7 +526,7 @@ def main(argv=None):
         try:
             _emit(f"error: check crashed: {type(exc).__name__}: {_clean(exc)}")
         except Exception:  # the output itself is what failed
-            pass
+            _drop_output()
         return 2
 
 

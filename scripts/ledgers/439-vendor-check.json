@@ -46,7 +46,7 @@
       "test": "tests.test_check_vendored_libs.CanaryTests.test_an_empty_canary_answer_exits_two",
       "mutation": {
         "file": "../scripts/check_vendored_libs.py",
-        "old": "    published = [entry for entry in entries if not entry.get(\"withdrawn_at\")]\n    if not any(entry.get(\"ghsa_id\") in CANARY_IDS for entry in published):",
+        "old": "    published = [entry for entry in entries if not entry.get(\"withdrawn_at\")]\n    if not any(entry.get(\"ghsa_id\") in known_ids for entry in published):",
         "new": "    published = [entry for entry in entries if not entry.get(\"withdrawn_at\")]\n    if False:"
       }
     },
@@ -244,8 +244,8 @@
       "test": "tests.test_check_vendored_libs.FailureTests.test_a_closed_output_exits_two_not_one",
       "mutation": {
         "file": "../scripts/check_vendored_libs.py",
-        "old": "        except Exception:  # the output itself is what failed\n            pass",
-        "new": "        except ZeroDivisionError:  # the output itself is what failed\n            pass"
+        "old": "        except Exception:  # the output itself is what failed\n",
+        "new": "        except ZeroDivisionError:  # the output itself is what failed\n"
       }
     },
     {
@@ -290,6 +290,50 @@
         "file": "../scripts/check_vendored_libs.py",
         "old": ".startswith((\"C\", \"Zl\", \"Zp\"))",
         "new": ".startswith((\"C\",))"
+      }
+    },
+    {
+      "id": "V27",
+      "since": "r3",
+      "rule": "Malware advisories are asked for too, and one that affects a shipped version exits 1.",
+      "test": "tests.test_check_vendored_libs.AdvisoryTests.test_a_malware_advisory_exits_one",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "ADVISORY_TYPES = (\"reviewed\", \"malware\")",
+        "new": "ADVISORY_TYPES = (\"reviewed\",)"
+      }
+    },
+    {
+      "id": "V28",
+      "since": "r3",
+      "rule": "Each run asks the malware source about chalk 5.6.1, and an empty answer exits 2.",
+      "test": "tests.test_check_vendored_libs.CanaryTests.test_an_empty_malware_canary_answer_exits_two",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    (\"malware\", \"chalk\", \"5.6.1\", {\"GHSA-2v46-p5h4-248w\"}),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "V29",
+      "since": "r3",
+      "rule": "A body that ends before its declared length is refused.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_a_body_cut_short_is_refused",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "            if getattr(response, \"length\", None):",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "V30",
+      "since": "r3",
+      "rule": "A closed pipe exits 2 from the command line, not Python's own exit code.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_a_closed_pipe_exits_two_from_the_command_line",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "            _drop_output()\n",
+        "new": "            pass\n"
       }
     }
   ]

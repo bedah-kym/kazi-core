@@ -5,9 +5,12 @@ import http.client
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -51,6 +54,16 @@ CANARY = [
 ]
 
 
+MALWARE_CANARY = [
+    {
+        "ghsa_id": "GHSA-2v46-p5h4-248w",
+        "type": "malware",
+        "withdrawn_at": None,
+        "vulnerabilities": [{"package": {"ecosystem": "npm", "name": "chalk"}}],
+    }
+]
+
+
 def _advisory(
     ghsa_id,
     package="demo",
@@ -85,6 +98,25 @@ def _http_error(code, headers=None, body=b""):
         headers or {},
         io.BytesIO(body),
     )
+
+
+def _serve_once(testcase, answer):
+    """Start a loopback HTTP server whose GET handler is answer(handler)."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            answer(self)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    testcase.addCleanup(server.server_close)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    testcase.addCleanup(thread.join, 5)
+    testcase.addCleanup(server.shutdown)
+    return f"http://127.0.0.1:{server.server_port}"
 
 
 class FakeResponse:
@@ -129,8 +161,10 @@ class EndlessResponse(FakeResponse):
 class FakeNetwork:
     def __init__(self):
         self.advisories = {}
+        self.malware = {}
         self.latest = {}
         self.canary = CANARY
+        self.malware_canary = MALWARE_CANARY
         self.requests = []
         self.timeouts = []
 
@@ -149,7 +183,10 @@ class FakeNetwork:
         if parsed.netloc == "api.github.com":
             query = parse_qs(parsed.query, keep_blank_values=True)
             affects = (query.get("affects") or [""])[0]
-            if affects == "marked@1.0.0":
+            if (query.get("type") or ["reviewed"])[0] == "malware":
+                canary = {"chalk@5.6.1": self.malware_canary}
+                value = canary.get(affects, self.malware.get(affects, []))
+            elif affects == "marked@1.0.0":
                 value = self.canary
             else:
                 value = self.advisories.get(affects, [])
@@ -236,6 +273,28 @@ class AdvisoryTests(VendorCheckTestCase):
             out,
         )
         self.assertNotIn("GHSA-with-with-with", out)
+
+    def test_a_malware_advisory_exits_one(self):
+        self.network.malware["demo@1.0.0"] = [
+            _advisory("GHSA-malw-malw-malw", severity="critical", fixed=None)
+        ]
+        code, out = self.run_check(
+            self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+        )
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "advisory: demo 1.0.0 GHSA-malw-malw-malw severity=critical "
+            "fixed=no fix yet",
+            out,
+        )
+
+    def test_a_failed_malware_lookup_exits_two_and_names_it(self):
+        self.network.malware["demo@1.0.0"] = _http_error(500)
+        code, out = self.run_check(
+            self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("malware advisory lookup failed for demo@1.0.0", out)
 
     def test_only_a_withdrawn_advisory_exits_zero(self):
         self.network.advisories["demo@1.0.0"] = [
@@ -606,6 +665,45 @@ class FailureTests(VendorCheckTestCase):
         self.assertIn("timed out reading", out)
         self.assertLess(body.reads, V.TOTAL_TIMEOUT + 1)
 
+    def test_a_body_cut_short_is_refused(self):
+        def declare(handler, length):
+            handler.send_response(200)
+            handler.send_header("Content-Length", length)
+            handler.end_headers()
+            handler.wfile.write(b"[]")
+
+        def read(length):
+            url = _serve_once(self, lambda handler: declare(handler, length))
+            with patch.dict("os.environ", {"no_proxy": "*"}):
+                with V._urlopen(urllib.request.Request(url), timeout=5) as response:
+                    return V._read_body(response, time.monotonic() + 5)
+
+        self.assertEqual(read("2"), "[]")
+        with self.assertRaises(V.CheckError) as caught:
+            read("100")
+        self.assertIn("cut short", str(caught.exception))
+
+    def test_a_closed_pipe_exits_two_from_the_command_line(self):
+        for flags in ([], ["-u"]):
+            with self.subTest(flags=flags):
+                reader, writer = os.pipe()
+                os.close(reader)
+                try:
+                    done = subprocess.run(
+                        [
+                            sys.executable,
+                            *flags,
+                            str(SCRIPTS / "check_vendored_libs.py"),
+                            str(Path(self.tmp.name) / "missing.json"),
+                        ],
+                        stdout=writer,
+                        stderr=subprocess.PIPE,
+                        timeout=30,
+                    )
+                finally:
+                    os.close(writer)
+                self.assertEqual(done.returncode, 2, done.stderr)
+
     def test_a_huge_body_is_refused(self):
         body = EndlessResponse(b" " * 2**20)
         self.network.advisories["demo@1.0.0"] = body
@@ -667,7 +765,13 @@ class ManifestTests(VendorCheckTestCase):
             for request in self.network.requests
             if urlparse(request.full_url).hostname == "registry.npmjs.org"
         ]
-        self.assertEqual(len(advisory_requests), 1)
+        self.assertEqual(
+            [
+                parse_qs(urlparse(request.full_url).query)["type"]
+                for request in advisory_requests
+            ],
+            [["reviewed"], ["malware"]],
+        )
         self.assertEqual(len(registry_requests), 1)
         self.assertNotIn("advisory:", out)
 
@@ -765,6 +869,15 @@ class CanaryTests(VendorCheckTestCase):
         ]
         self.assertEqual(len(canary_requests), 1)
 
+    def test_an_empty_malware_canary_answer_exits_two(self):
+        self.network.malware_canary = []
+        code, out = self.run_check(
+            self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("canary", out)
+        self.assertIn("chalk@5.6.1", out)
+
     def test_a_withdrawn_only_canary_answer_exits_two(self):
         self.network.canary = [
             _advisory(
@@ -839,11 +952,12 @@ class RequestHygieneTests(VendorCheckTestCase):
             for request in self.network.requests
             if urlparse(request.full_url).hostname == "api.github.com"
             and parse_qs(urlparse(request.full_url).query).get("affects")
-            != ["marked@1.0.0"]
+            not in (["marked@1.0.0"], ["chalk@5.6.1"])
         ]
-        self.assertEqual(len(advisory_urls), 1)
-        query = parse_qs(urlparse(advisory_urls[0]).query)
-        self.assertEqual(query.get("affects"), ["@emoji-mart/data@1.2.1"])
+        self.assertEqual(len(advisory_urls), 2)
+        for url in advisory_urls:
+            query = parse_qs(urlparse(url).query)
+            self.assertEqual(query.get("affects"), ["@emoji-mart/data@1.2.1"])
 
     def test_no_request_url_repeats_affects(self):
         code, _ = self.run_check(
@@ -868,26 +982,14 @@ class RedirectTests(unittest.TestCase):
     def test_a_real_redirect_is_not_followed(self):
         seen = []
 
-        class Redirecting(BaseHTTPRequestHandler):
-            def do_GET(self):
-                seen.append(self.path)
-                self.send_response(302 if self.path == "/start" else 200)
-                self.send_header("Location", "/elsewhere")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+        def redirect(handler):
+            seen.append(handler.path)
+            handler.send_response(302 if handler.path == "/start" else 200)
+            handler.send_header("Location", "/elsewhere")
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
 
-            def log_message(self, *args):
-                pass
-
-        server = HTTPServer(("127.0.0.1", 0), Redirecting)
-        self.addCleanup(server.server_close)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(thread.join, 5)
-        self.addCleanup(server.shutdown)
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{server.server_port}/start"
-        )
+        request = urllib.request.Request(_serve_once(self, redirect) + "/start")
         with patch.dict("os.environ", {"no_proxy": "*"}):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 V._urlopen(request, timeout=5).close()

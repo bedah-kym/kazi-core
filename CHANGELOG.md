@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `scripts/check_vendored_libs.py` reports published advisories (exit 1) and newer releases for the vendored chat libraries, and fails closed (exit 2) when a lookup cannot be completed.
 
+### Changed — DOMPurify 3.5.1
+
+- The chat page cleans message HTML with DOMPurify 3.5.1, served by Kazi itself.
+  Version 0.7.0 loaded 3.0.6 from a CDN. No published advisory affected 3.5.1 on
+  20 December 2026.
+
 ### Changed — the Redis channel layer is encrypted (upgrade step)
 
 - Every message on the Redis channel layer is now encrypted with

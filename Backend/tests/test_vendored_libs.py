@@ -48,7 +48,7 @@ VENDORED_ASSETS = (
     "vendor/highlight.js-11.9.0/atom-one-dark.min.css",
     "vendor/driver.js-1.0.1/driver.css",
     "vendor/marked-15.0.12/marked.min.js",
-    "vendor/dompurify-3.4.17/purify.min.js",
+    "vendor/dompurify-3.5.1/purify.min.js",
     "vendor/highlight.js-11.9.0/highlight.min.js",
     "vendor/emoji-mart-5.6.0/browser.js",
     "vendor/driver.js-1.0.1/driver.js.iife.js",

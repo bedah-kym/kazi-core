@@ -542,6 +542,29 @@ class TokenStreamingTests(StreamV2TestCase):
         state = self._state(v2)
         self.assertEqual(reducer.answer_text(state, v2[0]["turn_id"]), "")
 
+    def test_a_shutdown_mid_reply_still_counts_the_search_and_the_work(self):
+        self.llm.queue(self._search_reply())
+        gate = self._cut_after("Paris")
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi hello")
+            await asyncio.wait_for(gate.reached.wait(), timeout=5)
+            await self._wait_until_shown(comm, "The page says")
+            await self.runner.shutdown(grace_seconds=0)
+            return self._turn_frames(await self._drain(comm))
+
+        with patch.object(self.llm, "record_work_tokens") as charged:
+            v2 = self._run(scenario())
+        self.assertEqual(v2[-1]["type"], "turn.failed")
+        # What the page has seen came from the web, so the next turn must know.
+        self.assertTrue(cache.get(AGENT_TAINT_KEY.format(room_id=self.room.id)))
+        self.assertEqual(
+            get_remaining_searches(self.user.id), DAILY_SEARCH_LIMIT - 1,
+        )
+        charged.assert_called_once()
+        self.assertGreater(charged.call_args.args[0], 0)
+
     def _paused_by(self, *responses):
         async def start(comm):
             self.llm.queue(*responses)

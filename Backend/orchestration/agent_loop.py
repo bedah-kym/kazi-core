@@ -3325,6 +3325,12 @@ async def run_agent_loop(
                     yield event
             yield AgentEvent("error", {"message": model_failure_note(exc)})
             break
+        except (asyncio.CancelledError, GeneratorExit):
+            # A shutdown. Nobody reads events any more, but what was written
+            # still counts, and what came from the web still taints the room.
+            if step is not None:
+                _settle_cut_step(step)
+            raise
 
         if step is not None and step.stopped:
             # A stop or a lost lease while the model was writing.

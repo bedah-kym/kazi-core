@@ -582,6 +582,17 @@
     "old": "        piece = self.take()\n        self._look_again_at = 0\n",
     "new": "        piece = self.take()\n"
    }
+  },
+  {
+   "id": "L53",
+   "since": "r2",
+   "rule": "A step cut by a shutdown still taints the room after a web search, uses up the search and is charged to the hourly quota.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_mid_reply_still_counts_the_search_and_the_work",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "            if step is not None:\n                _settle_cut_step(step)\n            raise",
+    "new": "            raise"
+   }
   }
  ]
 }

@@ -115,7 +115,8 @@ plugins:
           options:
             show_source: false
   # Serves llms.txt (an index) and llms-full.txt (every page as plain text).
-  # A new docs page must be listed here as well as in nav.
+  # A new docs page must be listed here as well as in nav. The two superseded
+  # design drafts (kazi-shell-exec-design, kazi-vnext-design) are left out on purpose.
   - llmstxt:
       full_output: llms-full.txt
       sections:
@@ -151,10 +152,8 @@ plugins:
         Community:
           - contributing.md
           - roadmap.md
-        Release notes and older designs:
+        Release notes:
           - v0.*.md
-          - kazi-shell-exec-design.md
-          - kazi-vnext-design.md
 
 exclude_docs: |
   MONETIZATION_STRATEGIES.md

@@ -1,0 +1,262 @@
+{
+ "pr": 455,
+ "branch": "fix/437-undo-appends",
+ "suites": [
+  "orchestration.test_action_receipts"
+ ],
+ "entries": [
+  {
+   "id": "L01",
+   "since": "r1",
+   "rule": "Undo leaves every field of the original receipt as it was and adds one cancel_reminder receipt.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_undo_leaves_the_original_row_exactly_as_it_was",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "            if cancelled:\n",
+    "new": "            if cancelled:\n                ActionReceipt.objects.filter(pk=receipt.pk).update(status=\"cancelled\")\n"
+   }
+  },
+  {
+   "id": "L02",
+   "since": "r1",
+   "rule": "An undo sends only an INSERT to the receipts table, never an UPDATE or a DELETE.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_undo_sends_no_update_or_delete_to_the_receipts_table",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "            if cancelled:\n",
+    "new": "            if cancelled:\n                ActionReceipt.objects.filter(pk=receipt.pk).update(reason=receipt.reason)\n"
+   }
+  },
+  {
+   "id": "L03",
+   "since": "r1",
+   "rule": "Each further undo skips what was undone and moves to the reminder before it, then says nothing is left.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_each_undo_moves_to_the_reminder_before",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "[receipt for receipt in receipts if not receipt.undone][:limit]",
+    "new": "receipts[:limit]"
+   }
+  },
+  {
+   "id": "L04",
+   "since": "r1",
+   "rule": "One undo covers every receipt of the same reminder, so the next undo reaches the older reminder.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_one_undo_covers_a_reminder_that_was_set_twice",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "[receipt for receipt in receipts if not receipt.undone][:limit]",
+    "new": "receipts[:limit]"
+   }
+  },
+  {
+   "id": "L05",
+   "since": "r1",
+   "rule": "A reminder that is due within a minute, or overdue and unsent, can be undone.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_undo_works_when_the_reminder_is_due_soon_or_overdue",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "            cancelled = mine.filter(status=\"pending\").update(status=\"cancelled\")\n",
+    "new": "            cancelled = mine.filter(status=\"pending\").first()\n            if cancelled:\n                cancelled.status = \"cancelled\"\n                cancelled.save(update_fields=[\"status\"])\n"
+   }
+  },
+  {
+   "id": "L06",
+   "since": "r1",
+   "rule": "The cancelled reminder and its receipt are saved together or not at all.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_a_failed_receipt_write_undoes_nothing",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "        with transaction.atomic():\n",
+    "new": "        if True:\n"
+   }
+  },
+  {
+   "id": "L07",
+   "since": "r1",
+   "rule": "If the lookup of earlier undos fails, undo fails and changes nothing.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_a_failed_undone_lookup_undoes_nothing",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "        undone_ids = _undone_reminder_ids(user_id, oldest)\n",
+    "new": "        try:\n            undone_ids = _undone_reminder_ids(user_id, oldest)\n        except Exception:\n            undone_ids = set()\n"
+   }
+  },
+  {
+   "id": "L08",
+   "since": "r1",
+   "rule": "A reminder that was already sent is reported, gets no receipt, and no older reminder is cancelled in its place.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_a_sent_reminder_is_reported_and_nothing_older_is_cancelled",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "mine.filter(status=\"pending\").update(",
+    "new": "mine.update("
+   }
+  },
+  {
+   "id": "L09",
+   "since": "r1",
+   "rule": "Two undos that picked the same receipt cancel once and add one receipt.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_two_undos_that_picked_the_same_receipt_add_one_receipt",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "mine.filter(status=\"pending\").update(",
+    "new": "mine.update("
+   }
+  },
+  {
+   "id": "L10",
+   "since": "r1",
+   "rule": "Undo stays inside the room.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_undo_stays_inside_the_user_and_the_room",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "        if room_id:\n            qs = qs.filter(room_id=room_id)\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L11",
+   "since": "r1",
+   "rule": "Undo stays with the asking user's own receipts.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_undo_stays_inside_the_user_and_the_room",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "filter(user_id=user_id, created_at__gte=since)",
+    "new": "filter(created_at__gte=since)"
+   }
+  },
+  {
+   "id": "L12",
+   "since": "r1",
+   "rule": "A reminder the agent set in chat can be undone: its receipt names the reminder.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_a_reminder_set_by_the_agent_can_be_undone",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "            data_payload[\"reminder_id\"] = result[\"reminder_id\"]\n",
+    "new": "            pass\n"
+   }
+  },
+  {
+   "id": "L13",
+   "since": "r1",
+   "rule": "Another user's cancel receipt never marks or blocks mine.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_another_users_cancel_receipt_does_not_mark_mine",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "        user_id=user_id, action=\"cancel_reminder\", status=\"success\", created_at__gte=since,\n",
+    "new": "        action=\"cancel_reminder\", status=\"success\", created_at__gte=since,\n"
+   }
+  },
+  {
+   "id": "L14",
+   "since": "r1",
+   "rule": "A receipt that undo edited before #437 still reads as cancelled, offers no undo and is not undone again.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_a_row_edited_by_the_old_undo_still_reads_as_cancelled",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "    if receipt.status == \"cancelled\":\n        return True  # Undo edited the row itself before #437.\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L15",
+   "since": "r1",
+   "rule": "The chat list names an undone action as cancelled.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_the_user_sees_which_actions_were_undone",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "    if getattr(receipt, \"undone\", False):\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "L16",
+   "since": "r1",
+   "rule": "The receipts panel offers no undo on an undone action.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_the_user_sees_which_actions_were_undone",
+   "mutation": {
+    "file": "chatbot/message_actions.py",
+    "old": "receipt.reversible and not receipt.undone",
+    "new": "receipt.reversible"
+   }
+  },
+  {
+   "id": "L17",
+   "since": "r1",
+   "rule": "The receipts panel gives an undone action the status cancelled.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_the_user_sees_which_actions_were_undone",
+   "mutation": {
+    "file": "chatbot/message_actions.py",
+    "old": "\"status\": shown_status(receipt)",
+    "new": "\"status\": receipt.status"
+   }
+  },
+  {
+   "id": "L18",
+   "since": "r1",
+   "rule": "A failed action is never shown as undone.",
+   "test": "orchestration.test_action_receipts.UndoAppendsOnlyTests.test_a_failed_action_is_never_shown_as_undone",
+   "mutation": {
+    "file": "orchestration/action_receipts.py",
+    "old": "    return receipt.status == \"success\" and bool(reminder_id)",
+    "new": "    return bool(reminder_id)"
+   }
+  },
+  {
+   "id": "L19",
+   "since": "r1",
+   "rule": "Saving a stored receipt is refused.",
+   "test": "orchestration.test_action_receipts.ReceiptLockTests.test_saving_a_stored_receipt_is_refused",
+   "mutation": {
+    "file": "orchestration/models.py",
+    "old": "            raise ValueError(\"ActionReceipt rows are append-only\")\n",
+    "new": "            pass\n"
+   }
+  },
+  {
+   "id": "L20",
+   "since": "r1",
+   "rule": "The admin cannot edit a receipt.",
+   "test": "orchestration.test_action_receipts.ReceiptLockTests.test_the_admin_can_look_but_not_edit_or_add",
+   "mutation": {
+    "file": "orchestration/admin.py",
+    "old": "    def has_change_permission(self, request, obj=None):\n        return False\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L21",
+   "since": "r1",
+   "rule": "The admin cannot add a receipt.",
+   "test": "orchestration.test_action_receipts.ReceiptLockTests.test_the_admin_can_look_but_not_edit_or_add",
+   "mutation": {
+    "file": "orchestration/admin.py",
+    "old": "    def has_add_permission(self, request):\n        return False\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L22",
+   "since": "r2",
+   "rule": "The admin cannot delete a receipt, one by one or in bulk.",
+   "test": "orchestration.test_action_receipts.ReceiptLockTests.test_the_admin_cannot_delete_a_receipt",
+   "mutation": {
+    "file": "orchestration/admin.py",
+    "old": "if match is None or (match.url_name or \"\").startswith(\"orchestration_actionreceipt\"):",
+    "new": "if match is None:"
+   }
+  },
+  {
+   "id": "L23",
+   "since": "r2",
+   "rule": "Deleting a user in the admin still takes their receipts along.",
+   "test": "orchestration.test_action_receipts.ReceiptLockTests.test_deleting_a_user_in_the_admin_takes_their_receipts_along",
+   "mutation": {
+    "file": "orchestration/admin.py",
+    "old": "        return super().has_delete_permission(request, obj)",
+    "new": "        return False"
+   }
+  }
+ ]
+}

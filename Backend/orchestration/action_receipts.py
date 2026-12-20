@@ -1,11 +1,12 @@
 """Action receipt helpers for audit, confirmation, and undo."""
 from __future__ import annotations
 
-from datetime import timedelta
-from typing import Any, Dict, Iterable, List, Optional
+from datetime import datetime, timedelta
+from typing import Any, Dict, Iterable, List, Optional, Set
 import re
 
 from asgiref.sync import sync_to_async
+from django.db import transaction
 from django.utils import timezone
 
 from orchestration.action_catalog import requires_confirmation as catalog_requires_confirmation
@@ -196,9 +197,42 @@ def summarize_action(action: str, params: Dict[str, Any]) -> str:
     return action.replace("_", " ")
 
 
+def _undone_reminder_ids(user_id: int, since: datetime) -> Set[str]:
+    """Reminders this user has cancelled by undo since ``since``."""
+    rows = ActionReceipt.objects.filter(
+        user_id=user_id, action="cancel_reminder", status="success", created_at__gte=since,
+    ).values_list("params", flat=True)
+    return {str((params or {}).get("reminder_id")) for params in rows}
+
+
+def _was_undone(receipt: ActionReceipt, undone_ids: Set[str]) -> bool:
+    if receipt.status == "cancelled":
+        return True  # Undo edited the row itself before #437.
+    reminder_id = (receipt.undo_params or {}).get("reminder_id")
+    return receipt.status == "success" and bool(reminder_id) and str(reminder_id) in undone_ids
+
+
+def mark_undone(user_id: int, receipts: Iterable[ActionReceipt]) -> List[ActionReceipt]:
+    """Set ``undone`` on each of one user's receipts, in memory only."""
+    receipt_list = list(receipts)
+    if receipt_list:
+        oldest = min(receipt.created_at for receipt in receipt_list)
+        undone_ids = _undone_reminder_ids(user_id, oldest)
+        for receipt in receipt_list:
+            receipt.undone = _was_undone(receipt, undone_ids)
+    return receipt_list
+
+
+def shown_status(receipt: ActionReceipt) -> str:
+    """The status to show: the stored one, or "cancelled" once undone."""
+    if getattr(receipt, "undone", False):
+        return "cancelled"
+    return receipt.status or "success"
+
+
 def format_receipt_summary(receipt: ActionReceipt) -> str:
     summary = summarize_action(receipt.action, receipt.params or {})
-    status = receipt.status or "success"
+    status = shown_status(receipt)
     if status == "error":
         return f"Failed: {summary}"
     if status == "cancelled":
@@ -226,6 +260,57 @@ def build_confirmation_prompt(action: str, params: Dict[str, Any]) -> str:
     )
 
 
+def _create_receipt(
+    *,
+    user_id: int,
+    room_id: Optional[int],
+    action: str,
+    service: str,
+    params: Optional[Dict[str, Any]],
+    result: Optional[Dict[str, Any]],
+    status: str,
+    reason: str = "",
+) -> ActionReceipt:
+    policy = get_action_policy(action)
+    reversible = bool(policy.get("reversible"))
+    undo_action = policy.get("undo_action") if reversible else ""
+    undo_params: Dict[str, Any] = {}
+    result = result or {}
+
+    if reversible and action == "set_reminder":
+        reminder_id = result.get("reminder_id") or (params or {}).get("reminder_id")
+        if reminder_id:
+            undo_params["reminder_id"] = reminder_id
+
+    # Append-only: each execution gets its own receipt row so the audit
+    # trail is never overwritten and undo state cannot be resurrected.
+    return ActionReceipt.objects.create(
+        user_id=user_id,
+        room_id=room_id,
+        action=normalize_action(action),
+        service=service or "",
+        params=_sanitize_payload(params or {}),
+        result=_sanitize_payload(result or {}),
+        status=status,
+        reversible=reversible,
+        undo_action=undo_action or "",
+        undo_params=undo_params,
+        reason=reason or "",
+    )
+
+
+def _record_receipt_event(user_id: int, room_id: Optional[int], action: str, status: str) -> None:
+    try:
+        record_event("action_receipt", {
+            "user_id": user_id,
+            "room_id": room_id,
+            "action": action,
+            "status": status,
+        })
+    except Exception:
+        pass
+
+
 async def record_action_receipt(
     *,
     user_id: int,
@@ -239,48 +324,11 @@ async def record_action_receipt(
 ) -> Optional[ActionReceipt]:
     if not user_id or not action:
         return None
-
-    policy = get_action_policy(action)
-    reversible = bool(policy.get("reversible"))
-    undo_action = policy.get("undo_action") if reversible else ""
-    undo_params: Dict[str, Any] = {}
-    result = result or {}
-
-    if reversible and action == "set_reminder":
-        reminder_id = result.get("reminder_id") or (params or {}).get("reminder_id")
-        if reminder_id:
-            undo_params["reminder_id"] = reminder_id
-
-    sanitized_params = _sanitize_payload(params or {})
-    sanitized_result = _sanitize_payload(result or {})
-
-    def _create():
-        # Append-only: each execution gets its own receipt row so the audit
-        # trail is never overwritten and undo state cannot be resurrected.
-        return ActionReceipt.objects.create(
-            user_id=user_id,
-            room_id=room_id,
-            action=normalize_action(action),
-            service=service or "",
-            params=sanitized_params,
-            result=sanitized_result,
-            status=status,
-            reversible=reversible,
-            undo_action=undo_action or "",
-            undo_params=undo_params,
-            reason=reason or "",
-        )
-
-    receipt = await sync_to_async(_create)()
-    try:
-        record_event("action_receipt", {
-            "user_id": user_id,
-            "room_id": room_id,
-            "action": action,
-            "status": status,
-        })
-    except Exception:
-        pass
+    receipt = await sync_to_async(_create_receipt)(
+        user_id=user_id, room_id=room_id, action=action, service=service,
+        params=params, result=result, status=status, reason=reason,
+    )
+    _record_receipt_event(user_id, room_id, action, status)
     return receipt
 
 
@@ -315,9 +363,11 @@ async def fetch_recent_receipts(
         qs = ActionReceipt.objects.filter(user_id=user_id, created_at__gte=since)
         if room_id:
             qs = qs.filter(room_id=room_id)
+        qs = qs.order_by("-created_at", "-id")
         if reversible_only:
-            qs = qs.filter(reversible=True, status="success")
-        return list(qs.order_by("-created_at")[:limit])
+            receipts = mark_undone(user_id, qs.filter(reversible=True, status="success"))
+            return [receipt for receipt in receipts if not receipt.undone][:limit]
+        return mark_undone(user_id, qs[:limit])
 
     return await sync_to_async(_query)()
 
@@ -352,39 +402,28 @@ async def _undo_reminder(receipt: ActionReceipt) -> Dict[str, Any]:
         return {"status": "error", "message": "I could not find the reminder to cancel."}
 
     def _cancel():
-        reminder = Reminder.objects.filter(id=reminder_id, user_id=receipt.user_id).first()
-        if not reminder:
-            return "not_found", None
-        if reminder.status != "pending":
-            return reminder.status, reminder
-        reminder.status = "cancelled"
-        reminder.save(update_fields=["status"])
-        return "cancelled", reminder
+        mine = Reminder.objects.filter(id=reminder_id, user_id=receipt.user_id)
+        with transaction.atomic():
+            # A queryset update: Reminder.save() refuses a time that is due or past.
+            cancelled = mine.filter(status="pending").update(status="cancelled")
+            if cancelled:
+                _create_receipt(
+                    user_id=receipt.user_id,
+                    room_id=receipt.room_id,
+                    action="cancel_reminder",
+                    service="reminder",
+                    params={"reminder_id": reminder_id},
+                    result={"status": "cancelled"},
+                    status="success",
+                )
+            return bool(cancelled), mine.first()
 
-    status, reminder = await sync_to_async(_cancel)()
-    if status == "not_found":
+    cancelled, reminder = await sync_to_async(_cancel)()
+    if not reminder:
         return {"status": "error", "message": "I could not find that reminder."}
-    if status != "cancelled":
-        return {"status": "noop", "message": f"That reminder is already {status}."}
+    if not cancelled:
+        return {"status": "noop", "message": f"That reminder is already {reminder.status}."}
+    _record_receipt_event(receipt.user_id, receipt.room_id, "cancel_reminder", "success")
 
-    def _update_receipt():
-        receipt.status = "cancelled"
-        receipt.save(update_fields=["status"])
-
-    await sync_to_async(_update_receipt)()
-
-    await record_action_receipt(
-        user_id=receipt.user_id,
-        room_id=receipt.room_id,
-        action="cancel_reminder",
-        service="reminder",
-        params={"reminder_id": reminder_id},
-        result={"status": "cancelled"},
-        status="success",
-    )
-
-    when_text = ""
-    if reminder:
-        when_text = timezone.localtime(reminder.scheduled_time).strftime("%b %d %H:%M")
-    suffix = f" (was scheduled for {when_text})" if when_text else ""
-    return {"status": "success", "message": f"Cancelled the reminder{suffix}."}
+    when_text = timezone.localtime(reminder.scheduled_time).strftime("%b %d %H:%M")
+    return {"status": "success", "message": f"Cancelled the reminder (was scheduled for {when_text})."}

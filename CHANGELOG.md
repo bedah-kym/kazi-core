@@ -13,6 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `scripts/check_vendored_libs.py` reports published advisories (exit 1) and newer releases for the vendored chat libraries, and fails closed (exit 2) when a lookup cannot be completed.
 
+### Fixed — undo never edits a receipt
+
+- Undoing a reminder only adds a `cancel_reminder` receipt. The original keeps
+  its status, and the chat and the receipts panel still show it as cancelled.
+- Undo works for a reminder that is due within a minute or overdue. It used to
+  fail, and the reminder still went off.
+- A reminder set twice is undone once, and the next undo moves to the one before.
+- Undo works for reminders set in chat. Their receipts did not name the reminder,
+  so undo could not find it.
+- Saving a stored receipt again is refused, and receipts are view-only in the admin.
+
 ### Changed — DOMPurify 3.5.1
 
 - The chat page cleans message HTML with DOMPurify 3.5.1, served by Kazi itself.

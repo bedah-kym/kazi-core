@@ -23,7 +23,7 @@ from chatbot.models import (
     DocumentUpload,
 )
 from orchestration.models import ActionReceipt
-from orchestration.action_receipts import format_receipt_summary
+from orchestration.action_receipts import format_receipt_summary, mark_undone, shown_status
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +52,10 @@ def get_action_receipts(request, room_id):
             limit = 5
         limit = max(1, min(limit, 10))
 
-        receipts = ActionReceipt.objects.filter(
+        receipts = mark_undone(request.user.id, ActionReceipt.objects.filter(
             user=request.user,
             room_id=room_id,
-        ).order_by('-created_at')[:limit]
+        ).order_by('-created_at', '-id')[:limit])
 
         payload = []
         for receipt in receipts:
@@ -64,8 +64,8 @@ def get_action_receipts(request, room_id):
                 "action": receipt.action,
                 "service": receipt.service,
                 "summary": format_receipt_summary(receipt),
-                "status": receipt.status,
-                "reversible": receipt.reversible,
+                "status": shown_status(receipt),
+                "reversible": receipt.reversible and not receipt.undone,
                 "created_at": receipt.created_at.isoformat(),
             })
 

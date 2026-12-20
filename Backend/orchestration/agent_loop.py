@@ -1940,6 +1940,9 @@ async def _record_receipt(
         reason = result.get("message") or result.get("error") or ""
         data_payload = result.get("data") if isinstance(result.get("data"), dict) else {}
         data_payload = dict(data_payload or {"message": reason})
+        if result.get("reminder_id"):
+            # Undo finds the reminder by this id, which is returned outside "data".
+            data_payload["reminder_id"] = result["reminder_id"]
         if basis:
             data_payload["approval_basis"] = basis
         receipt = await record_action_receipt(

@@ -504,9 +504,9 @@ and the bridge call it. `chatbot/` is not protected.
 
 **Where reality disagrees with AGENTS.md (§10 asks me to report these):**
 
-- **Receipts are append-only only by convention.** `_undo_reminder` updates
-  `receipt.status` (`orchestration/action_receipts.py:370-374`), and the admin allows
-  edits (`orchestration/admin.py:6-30`). This contradicts non-negotiable 4.
+- **Receipts were append-only only by convention.** Fixed in #437: undo adds a receipt
+  instead of editing one, `ActionReceipt.save()` refuses a stored row, and the admin is
+  view-only.
 - **The capability gate fails open** when preferences are missing (`tool_executor.py:110-111`).
   This contradicts non-negotiable 3.
 - **`docs/contracts/approval.md` is out of date.**

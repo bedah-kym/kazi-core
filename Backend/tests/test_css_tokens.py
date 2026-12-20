@@ -23,6 +23,94 @@ REQUIRED_PAGES = {
     "Backend/users/templates/users/onboarding.html",
     "Backend/users/templates/users/trial_applications_admin.html",
 }
+EXPECTED_LIGHT_TOKENS = {
+    "accent": "13 45% 92%",
+    "accent-foreground": "13 70% 30%",
+    "app-sidebar-width": "260px",
+    "app-topbar-height": "60px",
+    "background": "40 25% 97%",
+    "border": "40 18% 88%",
+    "card": "40 33% 99%",
+    "card-foreground": "45 20% 20%",
+    "chat-font-size": "14px",
+    "clay": "#a83c1e",
+    "clay-fg": "#a83c1e",
+    "clay-fg-strong": "#8a3016",
+    "clay-glow": "rgba(var(--clay-rgb), 0.35)",
+    "clay-rgb": "168, 60, 30",
+    "clay-strong": "#8a3016",
+    "clay-tint": "rgba(var(--clay-rgb), 0.12)",
+    "danger-hex": "#c85c3f",
+    "danger-soft": "rgba(200, 92, 63, 0.14)",
+    "destructive": "12 70% 50%",
+    "destructive-foreground": "40 33% 99%",
+    "font-mono": "ui-monospace, SFMono-Regular, \"Cascadia Code\", Menlo, Consolas, monospace",
+    "font-sans": "\"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Helvetica, Arial, sans-serif",
+    "foreground": "45 20% 20%",
+    "info": "210 60% 48%",
+    "ink": "#3d3929",
+    "ink-soft": "#6e6a5e",
+    "input": "40 18% 88%",
+    "line": "#e5e0d5",
+    "muted": "40 20% 94%",
+    "muted-foreground": "40 8% 44%",
+    "paper": "#f6f3ec",
+    "popover": "40 33% 99%",
+    "popover-foreground": "45 20% 20%",
+    "primary": "13 70% 39%",
+    "primary-foreground": "40 33% 99%",
+    "radius": "0.625rem",
+    "raised": "#ffffff",
+    "ring": "13 70% 39%",
+    "secondary": "40 20% 93%",
+    "secondary-foreground": "45 20% 20%",
+    "success": "142 44% 46%",
+    "success-hex": "#2f855a",
+    "success-soft": "rgba(72, 150, 101, 0.14)",
+    "surface": "#fcfbf8",
+    "warning": "38 72% 47%",
+    "warning-hex": "#b57a1f",
+    "warning-soft": "rgba(217, 150, 60, 0.14)",
+}
+EXPECTED_DARK_TOKENS = {
+    "accent": "13 25% 22%",
+    "accent-foreground": "15 80% 66%",
+    "background": "40 4% 15%",
+    "border": "40 6% 24%",
+    "card": "40 4% 17%",
+    "card-foreground": "40 20% 92%",
+    "clay-fg": "#ef8460",
+    "clay-fg-strong": "#f6a685",
+    "clay-tint": "rgba(var(--clay-rgb), 0.18)",
+    "danger-hex": "#e5664f",
+    "danger-soft": "rgba(200, 92, 63, 0.22)",
+    "destructive": "12 60% 45%",
+    "destructive-foreground": "40 20% 92%",
+    "foreground": "40 20% 92%",
+    "info": "210 60% 62%",
+    "ink": "#edeae2",
+    "ink-soft": "#a5a098",
+    "input": "40 6% 24%",
+    "line": "#3e3d38",
+    "muted": "40 5% 24%",
+    "muted-foreground": "40 8% 62%",
+    "paper": "#262624",
+    "popover": "40 4% 17%",
+    "popover-foreground": "40 20% 92%",
+    "primary": "13 70% 39%",
+    "primary-foreground": "40 20% 92%",
+    "raised": "#383733",
+    "ring": "15 82% 66%",
+    "secondary": "40 5% 24%",
+    "secondary-foreground": "40 20% 92%",
+    "success": "142 44% 52%",
+    "success-hex": "#63b581",
+    "success-soft": "rgba(72, 150, 101, 0.22)",
+    "surface": "#30302d",
+    "warning": "38 80% 55%",
+    "warning-hex": "#d9a63c",
+    "warning-soft": "rgba(217, 150, 60, 0.20)",
+}
 
 
 def _rel(path: Path) -> str:
@@ -54,6 +142,16 @@ def _custom_property_definitions(text: str) -> list[str]:
             r"(?<![\w-])--([A-Za-z0-9_-]+)\s*:", cleaned
         )
     ]
+
+
+def _custom_property_values(text: str) -> dict[str, str]:
+    cleaned = _strip_css_comments(text)
+    values = {}
+    for match in re.finditer(
+        r"(?<![\w-])--([A-Za-z0-9_-]+)\s*:\s*([^;]+);", cleaned
+    ):
+        values[match.group(1)] = " ".join(match.group(2).split())
+    return values
 
 
 def _var_references_without_fallback(text: str) -> list[str]:
@@ -126,11 +224,33 @@ def _template_loads_our_stylesheet(text: str) -> bool:
     )
 
 
+def _template_name(path: Path) -> str:
+    parts = path.parts
+    index = parts.index("templates")
+    return "/".join(parts[index + 1:])
+
+
 def _stylesheet_templates() -> list[Path]:
-    return [
+    by_name = {_template_name(path): path for path in TEMPLATES}
+    loaded = {
         path for path in TEMPLATES
         if _template_loads_our_stylesheet(path.read_text(encoding="utf-8"))
-    ]
+    }
+    changed = True
+    while changed:
+        changed = False
+        for path in TEMPLATES:
+            if path in loaded:
+                continue
+            text = path.read_text(encoding="utf-8")
+            for match in re.finditer(
+                r"{%\s*extends\s+['\"]([^'\"]+)['\"]\s*%}", text
+            ):
+                if by_name.get(match.group(1)) in loaded:
+                    loaded.add(path)
+                    changed = True
+                    break
+    return sorted(loaded)
 
 
 def _pages_requiring_tokens() -> list[Path]:
@@ -238,6 +358,26 @@ class CssTokenGuardTests(SimpleTestCase):
             sorted(dark - light), [], "dark tokens without a light value"
         )
 
+    def test_tokens_css_keeps_warm_values_and_dark_selectors(self):
+        tokens_text = TOKENS.read_text(encoding="utf-8") if TOKENS.is_file() else ""
+        light_prelude = dark_prelude = ""
+        light_body = dark_body = ""
+        for prelude, body in _rule_blocks(tokens_text):
+            normalized = " ".join(prelude.split())
+            if normalized == ":root":
+                light_prelude = prelude
+                light_body = body
+            elif "data-theme" in normalized:
+                dark_prelude = prelude
+                dark_body = body
+        self.assertEqual(light_prelude.strip(), ":root")
+        self.assertEqual(
+            " ".join(dark_prelude.split()),
+            '[data-theme="dark"], .dark-mode, body.dark-mode',
+        )
+        self.assertEqual(_custom_property_values(light_body), EXPECTED_LIGHT_TOKENS)
+        self.assertEqual(_custom_property_values(dark_body), EXPECTED_DARK_TOKENS)
+
     def test_chat_font_size_token_is_in_tokens_and_read_by_search(self):
         tokens_text = TOKENS.read_text(encoding="utf-8") if TOKENS.is_file() else ""
         self.assertRegex(
@@ -250,11 +390,15 @@ class CssTokenGuardTests(SimpleTestCase):
         self.assertIn("setProperty('--chat-font-size'", search_js)
 
     def test_old_blue_token_names_appear_nowhere(self):
-        js_paths = [
-            path for path in BACKEND.glob("**/static/js/**/*.js")
-            if "staticfiles" not in path.parts
+        css_paths = [
+            path for path in BACKEND.glob("**/static/**/*.css")
+            if "staticfiles" not in path.parts and "vendor" not in path.parts
         ]
-        paths = sorted(CSS_DIR.glob("*.css")) + sorted(js_paths) + TEMPLATES
+        js_paths = [
+            path for path in BACKEND.glob("**/static/**/*.js")
+            if "staticfiles" not in path.parts and "vendor" not in path.parts
+        ]
+        paths = sorted(set(css_paths)) + sorted(set(js_paths)) + TEMPLATES
         offenders = []
         for path in paths:
             text = path.read_text(encoding="utf-8")

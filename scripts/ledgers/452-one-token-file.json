@@ -74,6 +74,61 @@
         "old": ".chat-list .active {\n    background: var(--clay);",
         "new": ".chat-list .active {\n    background: var(--primary-color);"
       }
+    },
+    {
+      "id": "L07",
+      "since": "r1 (reviewer)",
+      "rule": "tokens.css keeps the warm light token values from kazi-theme.css unchanged, plus --chat-font-size: 14px.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_keeps_warm_values_and_dark_selectors",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --clay: #a83c1e;",
+        "new": "    --clay: #000000;"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1 (reviewer)",
+      "rule": "tokens.css keeps the warm dark token values from kazi-theme.css unchanged.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_keeps_warm_values_and_dark_selectors",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --ink: #edeae2;",
+        "new": "    --ink: #000000;"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1 (reviewer)",
+      "rule": "tokens.css dark tokens keep the original dark selectors [data-theme=\"dark\"], .dark-mode, body.dark-mode.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_keeps_warm_values_and_dark_selectors",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "[data-theme=\"dark\"],\n.dark-mode,\nbody.dark-mode {",
+        "new": "[data-theme=\"dark\"],\n.dark-mode {"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1 (reviewer)",
+      "rule": "The old token-name scan covers our JS and CSS outside chatbot/static/css as well as its own directory.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_old_blue_token_names_appear_nowhere",
+      "mutation": {
+        "file": "payments/static/payments/js/wallet_dashboard.js",
+        "old": "(() => {\n  const getCookie = (name) => {",
+        "new": "(() => {\n  const legacyToken = \"--primary-color\";\n  const getCookie = (name) => {"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1 (reviewer)",
+      "rule": "The var() definition scan also covers templates that inherit our stylesheets through {% extends %}.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_every_var_without_fallback_is_defined",
+      "mutation": {
+        "file": "payments/templates/payments/wallet_dashboard.html",
+        "old": "style=\"border-radius: var(--radius);\"",
+        "new": "style=\"border-radius: var(--no-such-token);\""
+      }
     }
   ]
 }

@@ -218,7 +218,7 @@ def _extract_method(source, name):
 
 def _extract_inline_function(template, name):
     for attrs, body in re.findall(
-        r"<script\b([^>]*)>(.*?)</script>", template, re.I | re.S,
+        r"<script\b([^>]*)>(.*?)</script\b[^>]*>", template, re.I | re.S,
     ):
         if re.search(r"\bsrc\s*=", attrs, re.I):
             continue
@@ -1720,7 +1720,9 @@ def _sink_sources():
     for path in sorted(TEMPLATES.glob("*.html")):
         text = path.read_text(encoding="utf-8")
         label = "templates/chatbot/" + path.name
-        for attrs, body in re.findall(r"<script\b([^>]*)>(.*?)</script>", text, re.I | re.S):
+        for attrs, body in re.findall(
+            r"<script\b([^>]*)>(.*?)</script\b[^>]*>", text, re.I | re.S,
+        ):
             if re.search(r"\bsrc\s*=", attrs, re.I):
                 continue
             sources.append((label, body))

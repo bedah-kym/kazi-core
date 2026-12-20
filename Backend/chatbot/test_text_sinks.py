@@ -1246,7 +1246,7 @@ class TextSinkNodeTests(SimpleTestCase):
             "escape_source": _extract_function(calendar_source, "escapeHtml"),
             "load_source": _extract_function(calendar_source, "loadEvents"),
             "events": [{
-                "title": "Meet " + PAYLOAD,
+                "title": "Meet",
                 "start": "2026-01-01T00:00:00Z",
                 "duration": PAYLOAD,
             }],
@@ -1254,7 +1254,10 @@ class TextSinkNodeTests(SimpleTestCase):
         for written in result["writes"]:
             self.assertNotIn(PAYLOAD, written)
         self.assertTrue(
-            any("&lt;img" in written for written in result["writes"]),
+            any(
+                "&lt;img src=x onerror=boom()&gt; min" in written
+                for written in result["writes"]
+            ),
         )
         self.assertNotIn("IMG", result["tags"])
 
@@ -1270,7 +1273,7 @@ class TextSinkNodeTests(SimpleTestCase):
                     "name": "Search " + PAYLOAD,
                     "used": 3,
                     "limit": 10,
-                    "unit": "per day",
+                    "unit": "per day " + PAYLOAD,
                     "status": "good",
                     "color": "green",
                     "reset": "Midnight " + PAYLOAD,
@@ -1288,7 +1291,9 @@ class TextSinkNodeTests(SimpleTestCase):
         )
         self.assertEqual(result["barClass"], "quota-progress-bar bg-success")
         self.assertEqual(result["barWidth"], "30%")
-        self.assertEqual(result["usedText"], "Used: 3 / 10 per day")
+        self.assertEqual(
+            result["usedText"], "Used: 3 / 10 per day " + PAYLOAD,
+        )
         self.assertEqual(result["resetText"], "Resets: Midnight " + PAYLOAD)
         self.assertNotIn("IMG", result["tags"])
 
@@ -1574,9 +1579,15 @@ def _split_ternary(expr):
 
 
 def _helper_body_escapes(body):
-    if "textContent" in body and "innerHTML" in body:
-        return True
-    return "&lt;" in body and "&gt;" in body
+    dom_escape = (
+        re.search(r"\.textContent\s*=", body) is not None
+        and re.search(r"return\s+[A-Za-z_$][\w$]*\.innerHTML\b", body) is not None
+    )
+    entity_escape = all(
+        token in body
+        for token in ("&amp;", "&lt;", "&gt;", "&quot;", "&#39;")
+    )
+    return dom_escape or entity_escape
 
 
 def _defined_escaping_helpers(source):
@@ -1844,15 +1855,22 @@ class TextSinkGuardTests(SimpleTestCase):
             [("synthetic.js", 'el.innerHTML = escapeHtml(payload);')], {},
         )
         self.assertEqual(found, [("synthetic.js", "escapeHtml(payload)")])
-        found, _ = _unlisted_and_stale(
-            [(
-                "synthetic.js",
-                "function escapeHtml(x) { return x; }\n"
-                "el.innerHTML = escapeHtml(payload);",
-            )],
-            {},
-        )
-        self.assertEqual(found, [("synthetic.js", "escapeHtml(payload)")])
+        for helper in (
+            "function escapeHtml(x) { return x; }",
+            "function escapeHtml(x) { const d = document.createElement('div'); "
+            "d.textContent = x; d.innerHTML; return x; }",
+            "function escapeHtml(x) { return x.replace(/</g, '&lt;')"
+            ".replace(/>/g, '&gt;'); }",
+        ):
+            with self.subTest(helper=helper):
+                found, _ = _unlisted_and_stale(
+                    [(
+                        "synthetic.js",
+                        helper + "\nel.innerHTML = escapeHtml(payload);",
+                    )],
+                    {},
+                )
+                self.assertEqual(found, [("synthetic.js", "escapeHtml(payload)")])
         found, stale = _unlisted_and_stale(
             [(
                 "synthetic.js",

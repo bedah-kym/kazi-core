@@ -146,6 +146,17 @@
         "old": "    transcriptEl.textContent = transcript;",
         "new": "    transcriptEl.innerHTML += transcript;"
       }
+    },
+    {
+      "id": "L13",
+      "since": "r2",
+      "rule": "The HTML sink guard only trusts an escaping helper when its body returns escaped innerHTML from textContent or contains the full entity map for ampersand, angle brackets and quotes.",
+      "test": "chatbot.test_text_sinks.TextSinkGuardTests.test_every_html_write_is_constant_escaped_or_listed",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "'&': '&amp;'",
+        "new": "'&': '&'"
+      }
     }
   ]
 }

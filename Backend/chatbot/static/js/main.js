@@ -287,7 +287,7 @@ function connectToChat(roomId) {
             return;
         }
         if (data.command === 'voice_transcription_ready') {
-            const msgEl = document.querySelector(`[data-message-id="${data.message_id}"] .voice-transcript`);
+            const msgEl = document.querySelector(`#message-${data.message_id} .voice-transcript`);
             if (msgEl) {
                 msgEl.textContent = data.transcript;
                 msgEl.style.display = 'block';
@@ -741,18 +741,31 @@ function renderVoiceBubble(container, data) {
     const currentUname = window.usernameGlobal || (typeof username !== 'undefined' ? username : null);
     const transcript = data.voice_transcript || (data.member === currentUname ? 'Transcribing...' : '');
 
-    container.innerHTML = `
-        <div class="voice-bubble">
-            <button class="play-btn" id="play-${data.id}">
-                <i class="fas fa-play"></i>
-            </button>
-            <div id="waveform-${data.id}" class="voice-waveform"></div>
-            <span class="voice-duration" id="duration-${data.id}">0:00</span>
-        </div>
-        <div class="voice-transcript" style="${transcript ? '' : 'display:none;'}">
-            ${transcript}
-        </div>
-    `;
+    container.textContent = '';
+    const bubble = document.createElement('div');
+    bubble.className = 'voice-bubble';
+    const playBtnEl = document.createElement('button');
+    playBtnEl.className = 'play-btn';
+    playBtnEl.id = `play-${data.id}`;
+    const playIcon = document.createElement('i');
+    playIcon.className = 'fas fa-play';
+    playBtnEl.appendChild(playIcon);
+    const waveformEl = document.createElement('div');
+    waveformEl.id = `waveform-${data.id}`;
+    waveformEl.className = 'voice-waveform';
+    const durationEl = document.createElement('span');
+    durationEl.className = 'voice-duration';
+    durationEl.id = `duration-${data.id}`;
+    durationEl.textContent = '0:00';
+    bubble.appendChild(playBtnEl);
+    bubble.appendChild(waveformEl);
+    bubble.appendChild(durationEl);
+    const transcriptEl = document.createElement('div');
+    transcriptEl.className = 'voice-transcript';
+    if (!transcript) transcriptEl.style.display = 'none';
+    transcriptEl.textContent = transcript;
+    container.appendChild(bubble);
+    container.appendChild(transcriptEl);
 
     if (!audioUrl) return;
 
@@ -1027,7 +1040,11 @@ function initFileHandlers() {
         if (file.type.startsWith('image/') && previewContent) {
             const reader = new FileReader();
             reader.onload = function (e) {
-                previewContent.innerHTML = `<img src="${e.target.result}" alt="preview">`;
+                previewContent.textContent = '';
+                const img = document.createElement('img');
+                img.src = e.target.result;
+                img.alt = 'preview';
+                previewContent.appendChild(img);
             };
             reader.readAsDataURL(file);
         } else if (previewContent) {

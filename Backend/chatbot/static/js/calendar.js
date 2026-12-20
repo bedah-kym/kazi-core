@@ -232,7 +232,7 @@
                                 <div class="fw-bold">${escapeHtml(event.title)}</div>
                                 <div class="small text-muted">
                                     <i class="fas fa-clock me-1"></i>${escapeHtml(event.start)}
-                                    ${event.duration ? `• ${event.duration} min` : ''}
+                                    ${event.duration ? `• ${escapeHtml(event.duration)} min` : ''}
                                 </div>
                             </div>
                             <i class="fas fa-calendar-check text-primary"></i>
@@ -438,7 +438,7 @@
     function escapeHtml(text) {
         const div = document.createElement('div')
         div.textContent = text
-        return div.innerHTML
+        return div.innerHTML.split('"').join('&quot;').split("'").join('&#39;')
     }
 
     console.log('[calendar] Initialization complete')

@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HTML shapes still render as links or images.
 - Tags such as `<sup>`, `<sub>`, `<kbd>` and `<details>` in replies now show as
   text, and `<br>` inside a table cell is text too.
+- Search highlights, voice transcripts, invite results, pop-up notices, file names, quota cards, context panel notes and receipts, and calendar durations always show outside text as plain text. Search also keeps marking a word while you type it, and leaves the message menu alone. A live voice transcript now reaches its message, and a persona name with a backslash no longer breaks the chat page.
 - Images from the configured media origin load on S3 and custom-domain
   installs; images from other sites show as a short note instead.
 

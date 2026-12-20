@@ -157,7 +157,8 @@
             if (!contentEl) return;
 
             // Get message data
-            const messageText = contentEl.textContent.toLowerCase();
+            const messageText = messageTextNodes(contentEl)
+                .map(node => node.textContent).join('').toLowerCase();
             const timestampEl = messageEl.querySelector('.time-label') || messageEl.querySelector('.message-time');
             const messageDate = timestampEl ? parseMessageDate(timestampEl.textContent) : null;
 
@@ -191,8 +192,8 @@
         }
     }
 
-    function highlightText(element, query) {
-        // Get text content, preserving HTML structure
+    // A message's own text, without the labels of its actions menu.
+    function messageTextNodes(element) {
         const walker = document.createTreeWalker(
             element,
             NodeFilter.SHOW_TEXT,
@@ -203,24 +204,40 @@
         const textNodes = [];
         let node;
         while (node = walker.nextNode()) {
-            if (node.textContent.trim()) {
+            if (!node.parentNode.closest('.message-actions-dropdown')) {
                 textNodes.push(node);
             }
         }
+        return textNodes;
+    }
 
-        textNodes.forEach(textNode => {
+    function highlightText(element, query) {
+        // Match on the original text: lowercasing can change its length.
+        const pattern = new RegExp(escapeRegex(query), 'gi');
+
+        messageTextNodes(element).forEach(textNode => {
             const text = textNode.textContent;
-            const lowerText = text.toLowerCase();
-            const queryLower = query.toLowerCase();
+            const matches = Array.from(text.matchAll(pattern));
+            if (!matches.length) return;
 
-            if (lowerText.includes(queryLower)) {
-                const regex = new RegExp(`(${escapeRegex(query)})`, 'gi');
-                const highlighted = text.replace(regex, '<span class="search-highlight">$1</span>');
-
+            const parent = textNode.parentNode;
+            const parts = [];
+            let cursor = 0;
+            matches.forEach(match => {
+                if (match.index > cursor) {
+                    parts.push(document.createTextNode(text.slice(cursor, match.index)));
+                }
                 const span = document.createElement('span');
-                span.innerHTML = highlighted;
-                textNode.parentNode.replaceChild(span, textNode);
+                span.className = 'search-highlight';
+                span.textContent = match[0];
+                parts.push(span);
+                cursor = match.index + match[0].length;
+            });
+            if (cursor < text.length) {
+                parts.push(document.createTextNode(text.slice(cursor)));
             }
+            parts.forEach(part => parent.insertBefore(part, textNode));
+            parent.removeChild(textNode);
         });
     }
 
@@ -230,10 +247,13 @@
 
     function clearSearchResults() {
         // Remove all highlights
+        const parents = new Set();
         document.querySelectorAll('.search-highlight').forEach(highlight => {
-            const text = highlight.textContent;
-            highlight.replaceWith(text);
+            parents.add(highlight.parentNode);
+            highlight.replaceWith(highlight.textContent);
         });
+        // Join the split text, or the next search misses words across the cut.
+        parents.forEach(parent => parent.normalize());
 
         // Show all messages
         showAllMessages();

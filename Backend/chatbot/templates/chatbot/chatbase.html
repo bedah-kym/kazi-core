@@ -824,7 +824,7 @@
         window.usernameGlobal = {{ username }};
         window.KAZI_MEDIA_URL = "{{ media_base_url|escapejs }}";
         window.currentRoomId = window.roomName || null;
-        window.otherUser = '{{ room_member|default:"" }}';
+        window.otherUser = '{{ room_member|default:""|escapejs }}';
         window.isAiOnlyRoom = {{ is_ai_room|yesno:"true,false" }};
         window.canInvite = {{ can_invite|yesno:"true,false" }};
 
@@ -855,15 +855,29 @@
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 if (data.status === 'success') {
-                    msgEl.innerHTML = '<span class="text-success"><i class="fas fa-check me-1"></i>' + data.message + '</span>';
+                    msgEl.textContent = '';
+                    var successSpan = document.createElement('span');
+                    successSpan.className = 'text-success';
+                    var successIcon = document.createElement('i');
+                    successIcon.className = 'fas fa-check me-1';
+                    successSpan.appendChild(successIcon);
+                    successSpan.appendChild(document.createTextNode(data.message));
+                    msgEl.appendChild(successSpan);
                     document.getElementById('inviteEmail').value = '';
                     setTimeout(function() {
                         var modal = bootstrap.Modal.getInstance(document.getElementById('inviteUserModal'));
                         if (modal) modal.hide();
-                        msgEl.innerHTML = '';
+                        msgEl.textContent = '';
                     }, 1500);
                 } else {
-                    msgEl.innerHTML = '<span class="text-danger"><i class="fas fa-exclamation-circle me-1"></i>' + (data.message || 'Invite failed') + '</span>';
+                    msgEl.textContent = '';
+                    var failSpan = document.createElement('span');
+                    failSpan.className = 'text-danger';
+                    var failIcon = document.createElement('i');
+                    failIcon.className = 'fas fa-exclamation-circle me-1';
+                    failSpan.appendChild(failIcon);
+                    failSpan.appendChild(document.createTextNode(data.message || 'Invite failed'));
+                    msgEl.appendChild(failSpan);
                 }
             })
             .catch(function() {
@@ -1173,21 +1187,38 @@
 
                 const card = document.createElement('div');
                 card.className = `quota-card ${q.status}`;
-                card.innerHTML = `
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="fw-bold text-dark">${q.name}</span>
-                        <span class="badge bg-${bsColor}-subtle text-${bsColor} border border-${bsColor}-subtle">
-                            ${q.status.toUpperCase()}
-                        </span>
-                    </div>
-                    <div class="quota-progress">
-                        <div class="quota-progress-bar bg-${bsColor}" style="width: ${pct}%"></div>
-                    </div>
-                    <div class="d-flex justify-content-between x-small text-muted mt-1" style="font-size: 0.75rem;">
-                        <span>Used: <strong>${q.used}</strong> / ${q.limit} ${q.unit}</span>
-                        <span>Resets: ${q.reset}</span>
-                    </div>
-                `;
+                const top = document.createElement('div');
+                top.className = 'd-flex justify-content-between align-items-center mb-1';
+                const nameEl = document.createElement('span');
+                nameEl.className = 'fw-bold text-dark';
+                nameEl.textContent = q.name;
+                const badge = document.createElement('span');
+                badge.className = `badge bg-${bsColor}-subtle text-${bsColor} border border-${bsColor}-subtle`;
+                badge.textContent = String(q.status).toUpperCase();
+                top.appendChild(nameEl);
+                top.appendChild(badge);
+                const progress = document.createElement('div');
+                progress.className = 'quota-progress';
+                const bar = document.createElement('div');
+                bar.className = `quota-progress-bar bg-${bsColor}`;
+                bar.style.width = `${pct}%`;
+                progress.appendChild(bar);
+                const meta = document.createElement('div');
+                meta.className = 'd-flex justify-content-between x-small text-muted mt-1';
+                meta.style.fontSize = '0.75rem';
+                const usedEl = document.createElement('span');
+                usedEl.appendChild(document.createTextNode('Used: '));
+                const usedStrong = document.createElement('strong');
+                usedStrong.textContent = q.used;
+                usedEl.appendChild(usedStrong);
+                usedEl.appendChild(document.createTextNode(` / ${q.limit} ${q.unit}`));
+                const resetEl = document.createElement('span');
+                resetEl.textContent = `Resets: ${q.reset}`;
+                meta.appendChild(usedEl);
+                meta.appendChild(resetEl);
+                card.appendChild(top);
+                card.appendChild(progress);
+                card.appendChild(meta);
                 container.appendChild(card);
             });
 

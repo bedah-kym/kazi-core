@@ -480,15 +480,15 @@ class ContextPanel {
             `;
         }
         return receipts.map(receipt => {
-            const summary = this.escapeHtml(receipt.summary || receipt.action || 'Action');
+            const summary = receipt.summary || receipt.action || 'Action';
             const timeLabel = this.formatTimestamp(receipt.created_at);
             const status = receipt.status || 'success';
             const reversible = receipt.reversible ? '<span class="receipt-pill">undo</span>' : '';
             return `
-                <div class="receipt-item receipt-${status}">
+                <div class="receipt-item receipt-${this.escapeHtml(status)}">
                     <div class="receipt-main">
-                        <div class="receipt-summary">${summary}</div>
-                        <div class="receipt-meta">${timeLabel} - ${status}</div>
+                        <div class="receipt-summary">${this.escapeHtml(summary)}</div>
+                        <div class="receipt-meta">${timeLabel} - ${this.escapeHtml(status)}</div>
                     </div>
                     ${reversible}
                 </div>
@@ -750,12 +750,12 @@ class ContextPanel {
         return notes.map(note => `
             <div class="note-card">
                 <div class="note-card-header">
-                    <span class="note-type-badge note-type-${note.type}">
-                        ${this.getNoteIcon(note.type)} ${this.formatNoteType(note.type)}
+                    <span class="note-type-badge note-type-${this.escapeHtml(note.type)}">
+                        ${this.getNoteIcon(note.type)} ${this.escapeHtml(this.formatNoteType(note.type))}
                         ${note.is_private ? '<i class="fas fa-lock text-muted ms-1 note-private-icon" title="Private (room-only)"></i>' : ''}
                     </span>
-                    <span class="note-priority note-priority-${note.priority}"
-                          title="${note.priority} priority"></span>
+                    <span class="note-priority note-priority-${this.escapeHtml(note.priority)}"
+                          title="${this.escapeHtml(note.priority)} priority"></span>
                 </div>
                 <div class="note-content">
                     ${this.escapeHtml(note.content)}
@@ -1017,8 +1017,8 @@ class ContextPanel {
 
     escapeHtml(text) {
         const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
+        div.textContent = text == null ? '' : String(text);
+        return div.innerHTML.split('"').join('&quot;').split("'").join('&#39;');
     }
 
     getCookie(name) {

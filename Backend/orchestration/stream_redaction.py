@@ -1,0 +1,94 @@
+"""Redact a reply while it is still being written (#217b-2).
+
+Redacting each piece on its own would show a secret that arrives split across
+pieces. This holds text back until no later text can change how it is
+redacted, so the pieces add up to what ``redact_sensitive_text`` makes of the
+whole reply. One exception: when a private key block has another secret glued to
+its END line, the whole-text redaction hides everything after the block too, and
+this shows what follows it.
+"""
+from __future__ import annotations
+
+import re
+
+from orchestration.security_policy import redact_sensitive_text
+
+_GAP = r"[-.\s]?"
+_PEM_END = r"-----END [A-Z ]*PRIVATE KEY-----"
+
+# Every secret or PII pattern matches inside one word, except these. Each regex
+# finds text that could be part of a match with a space in it, finished or
+# still open at the end (``\Z``). They are looser than the real patterns, never
+# tighter: holding a word too long is harmless, releasing it early is not. The
+# lookahead reports overlapping matches too, because what an earlier pattern
+# redacts decides which of them a later one gets to see.
+# A new pattern that can contain a space needs an entry here; the split tests
+# fail until every pattern has a sample.
+_SPANS = tuple(re.compile(f"(?=({body}))") for body in (
+    r"(?i:api[_-]?key|(?:access|auth|refresh)[_-]?token|password|passwd|pwd|secret)"
+    r"[ \t]*(?:\Z|[:=][ \t]*(?:\Z|\S+))",
+    r"(?i:bearer)[ \t]+(?:\Z|\S+)",
+    rf"\+\d{{1,3}}(?:{_GAP}\d{{2,4}}(?:{_GAP}\d{{3,4}})?)?\s\Z",
+    rf"\+\d{{1,3}}{_GAP}\d{{2,4}}{_GAP}\d{{3,4}}{_GAP}\d+",
+    rf"0\d{{2,3}}(?:{_GAP}\d{{3}})?\s\Z",
+    rf"0\d{{2,3}}{_GAP}\d{{3}}{_GAP}\d{{3,}}",
+    r"\(\d{2,4}\)(?:\s?\d{3})?\s\Z",
+    rf"\(\d{{2,4}}\)\s?\d{{3}}{_GAP}\d{{3,}}",
+    r"-----BEGIN [A-Z ]*\Z",
+)) + (
+    # No lookahead: a block inside a block ends where the outer one does.
+    re.compile(rf"(-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:{_PEM_END}|\Z))"),
+)
+# Longer held text is looked at again only once it has grown by a tenth, so a
+# reply that keeps everything open cannot cost a full scan for every piece.
+_LONG_HOLD = 1000
+
+
+def _word_start(text: str, index: int) -> int:
+    """The start of the run of non-space characters that reaches ``index``."""
+    before = text[:index]
+    if not before or before[-1].isspace():
+        return index
+    return index - len(before.rsplit(None, 1)[-1])
+
+
+def _safe_cut(text: str) -> int:
+    """How much of ``text`` no later text can change the redaction of."""
+    # The last word may still grow into anything, and half a word can look like
+    # something it is not, so only the complete words before it are judged.
+    words = text[:_word_start(text, len(text))]
+    cut = end = len(words)
+    spans = [match.span(1) for pattern in _SPANS for match in pattern.finditer(words)]
+    # Latest first: the cut only moves back, so one pass settles it.
+    for start, stop in sorted(spans, reverse=True):
+        if start < cut and (cut < stop or stop == end):
+            cut = _word_start(words, start)
+    return cut
+
+
+class StreamRedactor:
+    """Feed raw text in; take redacted text out once it is settled."""
+
+    def __init__(self) -> None:
+        self._held = ""
+        self._look_again_at = 0
+
+    def feed(self, text: str) -> None:
+        self._held += text
+
+    def take(self) -> str:
+        """The redacted text that is settled now, or an empty string."""
+        if len(self._held) < self._look_again_at:
+            return ""
+        cut = _safe_cut(self._held)
+        left = len(self._held) - cut
+        self._look_again_at = left * 11 // 10 if left > _LONG_HOLD else 0
+        if not cut:
+            return ""
+        settled, self._held = self._held[:cut], self._held[cut:]
+        return redact_sensitive_text(settled)
+
+    def finish(self) -> str:
+        """The rest, redacted: nothing more is coming."""
+        rest, self._held = self._held, ""
+        return redact_sensitive_text(rest)

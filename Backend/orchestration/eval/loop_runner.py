@@ -59,6 +59,23 @@ def _scripted_response(turn: Dict[str, Any], index: int) -> Dict[str, Any]:
     }
 
 
+def _scripted_stream(create_message):
+    """``stream_message`` for a scripted model: the same response, in pieces."""
+    async def stream_message(**kwargs):
+        response = await create_message(**kwargs)
+        for block in response["content"]:
+            if block["type"] == "text":
+                for line in block["text"].splitlines(keepends=True):
+                    yield {"type": "text", "text": line}
+            else:
+                yield {
+                    "type": "tool_use_start", "id": block["id"], "name": block["name"],
+                }
+        yield {**response, "type": "message_done"}
+
+    return stream_message
+
+
 def _tool_result_for(tool_results: Dict[str, Any], tool_name: str) -> Dict[str, Any]:
     configured = (tool_results or {}).get(tool_name)
     if isinstance(configured, dict):
@@ -74,6 +91,7 @@ async def _run_loop(scenario: Dict[str, Any]) -> LoopRunResult:
     ]
     mock_llm = MagicMock()
     mock_llm.create_message = AsyncMock(side_effect=responses)
+    mock_llm.stream_message = _scripted_stream(mock_llm.create_message)
 
     tool_results = loop_cfg.get("tool_results") or {}
 

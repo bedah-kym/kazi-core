@@ -106,11 +106,41 @@ def _response(blocks, stop_reason="end_turn", usage=None):
     }
 
 
+def stream_events(response, piece_size=5):
+    """The events ``stream_message`` yields for ``response``, its result last."""
+    events = []
+    for block in response["content"]:
+        if block["type"] == "text":
+            text = block["text"]
+            events.extend(
+                {"type": "text", "text": text[at:at + piece_size]}
+                for at in range(0, len(text), piece_size)
+            )
+        elif block["type"] == "tool_use":
+            events.append({
+                "type": "tool_use_start", "id": block["id"], "name": block["name"],
+            })
+            events.append({
+                "type": "tool_use_input", "id": block["id"],
+                "partial_json": json.dumps(block["input"]),
+            })
+        elif block["type"] == "server_tool_use":
+            # The provider runs this one itself, so the client announces no start.
+            events.append({
+                "type": "tool_use_input", "id": block["id"],
+                "partial_json": json.dumps(block["input"]),
+            })
+    events.append({"id": "msg", **response, "type": "message_done"})
+    return events
+
+
 class _FakeLLM:
     def __init__(self):
         self.calls = []
         self._responses = []
         self.before_call = None
+        self.between = None
+        self.piece_size = 5
 
     def queue(self, *responses):
         self._responses.extend(responses)
@@ -135,6 +165,18 @@ class _FakeLLM:
             [_text("ok")],
         )
         return await response() if callable(response) else response
+
+    async def stream_message(self, **kwargs):
+        """The same response, written a piece at a time.
+
+        ``between`` runs before each event with its index, so a test can stop,
+        stall or break the stream at an exact point.
+        """
+        response = await self.create_message(**kwargs)
+        for index, event in enumerate(stream_events(response, self.piece_size)):
+            if self.between is not None:
+                await self.between(index, event)
+            yield event
 
 
 class _ForceUser:

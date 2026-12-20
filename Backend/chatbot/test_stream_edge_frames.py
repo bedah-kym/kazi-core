@@ -34,6 +34,8 @@ class MalformedIdentityFieldTest(unittest.TestCase):
              "part_id": ["p1"], "text": "x"},
             {"v": 2, "type": "part.ended", "turn_id": "t1", "seq": 3,
              "part_id": {"p": 1}},
+            {"v": 2, "type": "part.ended", "turn_id": "t1", "seq": 3,
+             "part_id": "p1", "channel": ["answer"]},
             {"v": 2, "type": "error", "turn_id": "t1", "seq": 3,
              "code": {"x": 1}, "message": "m"},
             {"v": 2, "type": "approval.requested", "turn_id": "t1", "seq": 3,

@@ -56,15 +56,25 @@ class _TurnBuilder:
     def part_chunks(self, channel, index, chunks):
         part_id = f"p{index}"
         text = "".join(chunks)
+        # A streamed part starts "pending" and its ending names the channel.
+        # The choice has its own generator, so the rest of a seed's plan stays.
+        streamed = random.Random(  # nosec B311 - seeded fuzzer
+            f"{self.token}-{index}",
+        ).random() < 0.6
         self.parts.append({
             "part_id": part_id, "channel": channel, "text": text,
+            "streamed": streamed,
         })
-        self.add("part.started", part_id=part_id, channel=channel)
+        self.add(
+            "part.started", part_id=part_id,
+            channel="pending" if streamed else channel,
+        )
         seqs = []
         for chunk in chunks:
             frame = self.add("text.delta", part_id=part_id, text=chunk)
             seqs.append(frame["seq"])
-        self.add("part.ended", part_id=part_id)
+        ending = {"channel": channel} if streamed else {}
+        self.add("part.ended", part_id=part_id, **ending)
         return seqs
 
     def part(self, channel, index):
@@ -412,7 +422,12 @@ def _check_invariants(state, ctx):
             true_part = true_parts.get(part_id)
             if true_part is None:
                 raise AssertionError(f"invariant 1: unknown part {part_id!r}")
-            if part["channel"] != true_part["channel"]:
+            allowed = {true_part["channel"]}
+            if true_part.get("streamed") and part_id not in ctx["model"][tid]["named"]:
+                # Its ending never arrived, so the client cannot call it the
+                # answer: it is still open, or it counts as narration.
+                allowed = {"narration"} if part["ended"] else {"pending"}
+            if part["channel"] not in allowed:
                 raise AssertionError(
                     f"invariant 2: part {part_id} channel {part['channel']!r}",
                 )
@@ -518,6 +533,8 @@ def _deliver(state, frame, ctx, reduce_fn, persisted_fn):
                 applied = True
             if applied and kind == "part.started":
                 model["channels"][frame.get("part_id")] = frame.get("channel")
+            if applied and kind == "part.ended":
+                model["named"].add(frame.get("part_id"))
             if applied and kind == "text.delta":
                 text = frame.get("text")
                 if model["channels"].get(frame.get("part_id")) in reducer.CHANNELS:
@@ -602,7 +619,8 @@ def _new_ctx(truths):
         "model": {
             tid: {"last_seq": -1, "applied": set(), "ended": False,
                   "anchor": False, "expected_terminal": None,
-                  "expected_resync_ended": False, "channels": {}}
+                  "expected_resync_ended": False, "channels": {},
+                  "named": set()}
             for tid in truths
         },
     }
@@ -737,6 +755,53 @@ class ReducerRuleTests(unittest.TestCase):
             "v": 2, "type": "part.started", "turn_id": tid, "seq": seq,
             "part_id": part_id, "channel": channel,
         }
+
+    def _streamed(self):
+        """A turn whose one part is being written and has no channel yet."""
+        state = reducer.reduce(reducer.empty_state(), self._started())
+        state = reducer.reduce(state, self._part("t1", 1, "p0", "pending"))
+        return reducer.reduce(state, self._delta("t1", 2, "p0", "hello"))
+
+    def _texts(self, state):
+        return (
+            reducer.pending_text(state, "t1"), reducer.narration_text(state, "t1"),
+            reducer.answer_text(state, "t1"),
+        )
+
+    def test_streamed_text_is_neither_region_until_its_part_ends(self):
+        state = self._streamed()
+        self.assertEqual(self._texts(state), ("hello", "", ""))
+        for channel, texts in (
+            ("answer", ("", "", "hello")), ("narration", ("", "hello", "")),
+        ):
+            ended = reducer.reduce(state, {
+                "v": 2, "type": "part.ended", "turn_id": "t1", "seq": 3,
+                "part_id": "p0", "channel": channel,
+            })
+            self.assertEqual(self._texts(ended), texts)
+
+    def test_streamed_text_nobody_named_is_never_the_answer(self):
+        state = self._streamed()
+        for frame in (
+            {"v": 2, "type": "part.ended", "turn_id": "t1", "seq": 3, "part_id": "p0"},
+            {"v": 2, "type": "part.ended", "turn_id": "t1", "seq": 3,
+             "part_id": "p0", "channel": "unheard-of"},
+            {"v": 2, "type": "turn.cancelled", "turn_id": "t1", "seq": 3,
+             "reason": "user_cancel"},
+        ):
+            self.assertEqual(
+                self._texts(reducer.reduce(state, frame)), ("", "hello", ""), frame,
+            )
+
+    def test_an_ending_never_renames_a_part_that_had_a_channel(self):
+        state = reducer.reduce(reducer.empty_state(), self._started())
+        state = reducer.reduce(state, self._part("t1", 1, "p0", "narration"))
+        state = reducer.reduce(state, self._delta("t1", 2, "p0", "hello"))
+        state = reducer.reduce(state, {
+            "v": 2, "type": "part.ended", "turn_id": "t1", "seq": 3,
+            "part_id": "p0", "channel": "answer",
+        })
+        self.assertEqual(self._texts(state), ("", "hello", ""))
 
     def test_each_seq_is_applied_at_most_once(self):
         state = reducer.empty_state()

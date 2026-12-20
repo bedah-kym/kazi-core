@@ -174,6 +174,8 @@ class StreamContractTests(StreamV2TestCase):
                 pid = frame.get("part_id")
                 if pid in parts:
                     parts[pid]["text"] += frame["text"]
+            elif frame.get("type") == "part.ended" and frame.get("channel"):
+                parts[frame["part_id"]]["channel"] = frame["channel"]
         return {pid: parts[pid] for pid in order}
 
     async def _buffer_frames(self, turn_id):

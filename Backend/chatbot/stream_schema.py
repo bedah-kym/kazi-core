@@ -77,10 +77,13 @@ SCHEMAS = {
     "turn.resumed": _frame("turn.resumed", [], {"request_message_id": _NINT}),
     "part.started": _frame("part.started", ["part_id", "channel"], {
         "part_id": _STR,
-        "channel": {"type": "string", "enum": ["narration", "answer"]},
+        "channel": {"type": "string", "enum": ["narration", "answer", "pending"]},
     }),
     "text.delta": _frame("text.delta", ["part_id", "text"], {"part_id": _STR, "text": _STR}),
-    "part.ended": _frame("part.ended", ["part_id"], {"part_id": _STR}),
+    "part.ended": _frame("part.ended", ["part_id"], {
+        "part_id": _STR,
+        "channel": {"type": "string", "enum": ["narration", "answer"]},
+    }),
     "notice": _frame("notice", ["kind", "text"], {"kind": _STR, "text": _STR}),
     "tool.started": _frame("tool.started", ["call_id", "name", "kind", "summary"], {
         "call_id": _STR, "name": _STR, "summary": _STR, "parent_call_id": _STR,

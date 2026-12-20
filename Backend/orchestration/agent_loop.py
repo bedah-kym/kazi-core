@@ -8,6 +8,7 @@ sees the results, and iterates until the task is complete.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -35,6 +36,7 @@ from orchestration.security_policy import (
     sanitize_parameters,
 )
 from orchestration.telemetry import record_event
+from orchestration.token_stream import ModelStep, model_failure_note, token_streaming_enabled
 from orchestration.tool_executor import execute_tool, get_tool_risk_info, preview_tool
 from orchestration.tool_record import tool_record_input
 from orchestration.tool_schemas import get_tool_definitions, native_search_allowed
@@ -2735,6 +2737,37 @@ async def run_agent_loop(
         """The coordinator's self-fence; fail closed when it cannot answer."""
         return _context_lease_live(context)
 
+    def _note_provider_searches(count: int) -> AgentEvent:
+        """Count searches the provider ran itself, and taint the run."""
+        _record_search_usage(user_id, count)
+        record_event("web_search_used", {
+            "user_id": user_id,
+            "room_id": room_id,
+            "turn_id": context.get("turn_id"),
+            "searches": count,
+            "remaining": get_remaining_searches(user_id),
+        })
+        _taint_run(state, room_id)
+        # The harness never saw a call, so hand the count to the Turn record
+        # (P3-5, B1).
+        return AgentEvent("server_tool_use", {
+            "count": count,
+            "name": "web_search",
+            "iteration": state.iteration,
+        })
+
+    def _settle_cut_step(step: ModelStep) -> List[AgentEvent]:
+        """Account for a step that ended early, with no usage report."""
+        if step.estimated_tokens:
+            llm.record_work_tokens(step.estimated_tokens, user_id)
+        events = []
+        if step.sent_text or step.stopped:
+            events.append(AgentEvent("text_end", {"channel": "narration", "cut": True}))
+        if step.provider_tool_calls:
+            # What it wrote may come from the web, and stays in the room.
+            events.append(_note_provider_searches(step.provider_tool_calls))
+        return events
+
     # One work-token bound per turn (T-F3). The old all-or-nothing caps switch
     # no longer turns caps off; a legacy install where it was off maps to the
     # largest bound (_turn_token_budget). Sub-agents inherit the flag via
@@ -3206,18 +3239,33 @@ async def run_agent_loop(
             if native_search else tools
         )
         override_provider, override_model = await sync_to_async(_resolve_model_override)(room_id)
+        call_args = {
+            "messages": state.messages,
+            "system": system,
+            "tools": call_tools if call_tools else None,
+            "temperature": 0.3,
+            "max_tokens": 4096,
+            "user_id": user_id,
+            "model": override_model,
+            "provider": override_provider,
+            "use_prompt_cache": True,
+        }
+        step = None
         try:
-            response = await llm.create_message(
-                messages=state.messages,
-                system=system,
-                tools=call_tools if call_tools else None,
-                temperature=0.3,
-                max_tokens=4096,
-                user_id=user_id,
-                model=override_model,
-                provider=override_provider,
-                use_prompt_cache=True,
-            )
+            if token_streaming_enabled():
+                step = ModelStep(
+                    llm.stream_message(**call_args), still_live=_lease_live,
+                )
+                async with contextlib.aclosing(step.pieces()) as pieces:
+                    async for piece in pieces:
+                        # Whether this is narration or the answer is known only
+                        # when the step ends; ``text_end`` says which.
+                        yield AgentEvent("text_delta", {
+                            "text": piece, "channel": "pending",
+                        })
+                response = step.response
+            else:
+                response = await llm.create_message(**call_args)
         except TokenQuotaExceeded as quota_exc:
             # The hour's work-token quota blocked the call. End the turn the
             # same way a budget stop does: keep the state so the user can
@@ -3272,11 +3320,37 @@ async def run_agent_loop(
         except Exception as exc:
             logger.error("Agent loop LLM call failed: %s", exc, exc_info=True)
             state.end_reason = "error"
-            yield AgentEvent("error", {"message": f"LLM error: {exc}"})
+            if step is not None:
+                for event in _settle_cut_step(step):
+                    yield event
+            yield AgentEvent("error", {"message": model_failure_note(exc)})
+            break
+
+        if step is not None and step.stopped:
+            # A stop or a lost lease while the model was writing.
+            for event in _settle_cut_step(step):
+                yield event
+            state.end_reason = "lease_lost"
+            yield AgentEvent("harness", {"text": LEASE_LOST_NOTE})
             break
 
         content_blocks = response.get("content", [])
         stop_reason = response.get("stop_reason", "end_turn")
+        text = redact_sensitive_text(_extract_text(content_blocks))
+        # Text written before a tool step is narration; anything else is the
+        # answer. Only the loop knows the stop reason (#217a, E6). A step that
+        # asks for more budget ends the turn, so its text is the answer the
+        # user reads.
+        text_channel = "narration" if (
+            stop_reason in NARRATION_STOP_REASONS
+            and not any(
+                tc["name"] == REQUEST_MORE_BUDGET_TOOL
+                for tc in _extract_tool_calls(content_blocks)
+            )
+        ) else "answer"
+        text_streamed = step is not None and step.sent_text
+        if text_streamed:
+            yield AgentEvent("text_end", {"channel": text_channel})
 
         # Count only work: generated tokens plus the input newly read since the
         # previous call. The resent prefix is not charged (T-F3).
@@ -3298,43 +3372,15 @@ async def run_agent_loop(
         # Track web search usage
         search_count = _count_search_uses(response)
         if search_count > 0:
-            _record_search_usage(user_id, search_count)
-            record_event("web_search_used", {
-                "user_id": user_id,
-                "room_id": room_id,
-                "turn_id": context.get("turn_id"),
-                "searches": search_count,
-                "remaining": get_remaining_searches(user_id),
-            })
-            _taint_run(state, room_id)
-            # The provider ran its own search: the harness never saw a call, so
-            # hand the count to the Turn record (P3-5, B1).
-            yield AgentEvent("server_tool_use", {
-                "count": search_count,
-                "name": "web_search",
-                "iteration": state.iteration,
-            })
+            yield _note_provider_searches(search_count)
 
         # Append the assistant message to the conversation
         state.messages.append({"role": "assistant", "content": content_blocks})
 
-        # ---- Emit the model's text as one block ---------------------- #
-        text = redact_sensitive_text(_extract_text(content_blocks))
-        if text:
-            # Text written before a tool step is narration; anything else is
-            # the answer. Only the loop knows the stop reason (#217a, E6). A
-            # step that asks for more budget ends the turn, so its text is the
-            # answer the user reads.
-            narration = (
-                stop_reason in NARRATION_STOP_REASONS
-                and not any(
-                    tc["name"] == REQUEST_MORE_BUDGET_TOOL
-                    for tc in _extract_tool_calls(content_blocks)
-                )
-            )
+        # ---- Emit the model's text as one block, unless it streamed -- #
+        if text and not text_streamed:
             yield AgentEvent("text_delta", {
-                "text": text,
-                "channel": "narration" if narration else "answer",
+                "text": text, "channel": text_channel,
             })
 
         # ---- If LLM is done talking, exit the loop ------------------- #
@@ -4193,7 +4239,7 @@ async def resume_after_confirmation(
 
     clear_loop_state(room_id, user_id)
 
-    async for event in run_agent_loop(
+    async with contextlib.aclosing(run_agent_loop(
         user_message="",  # Not used on resume
         context=context,
         preferences=preferences,
@@ -4202,8 +4248,9 @@ async def resume_after_confirmation(
         environment_block=environment_block,
         resumed_state=state,
         confirmed_tool=True,
-    ):
-        yield event
+    )) as events:
+        async for event in events:
+            yield event
 
 
 async def resume_after_expiry(
@@ -4254,7 +4301,7 @@ async def resume_after_expiry(
         "text": f"{_expiry_text(turn.pause_expires_at, noun=noun)}; nothing ran.\n\n",
     })
     try:
-        async for event in run_agent_loop(
+        async with contextlib.aclosing(run_agent_loop(
             user_message="",
             context=context,
             preferences=preferences,
@@ -4263,8 +4310,9 @@ async def resume_after_expiry(
             environment_block=environment_block,
             resumed_state=state,
             expired_pending=True,
-        ):
-            yield event
+        )) as events:
+            async for event in events:
+                yield event
     finally:
         # The synthetic results have been produced; keep no encrypted body.
         await turns_mod.aclear_paused_state(turn.pk)
@@ -4340,7 +4388,7 @@ async def resume_after_quota(
         })
         return
     clear_loop_state(room_id, user_id)
-    async for event in run_agent_loop(
+    async with contextlib.aclosing(run_agent_loop(
         user_message="",  # Not used on resume
         context=context,
         preferences=preferences,
@@ -4349,8 +4397,9 @@ async def resume_after_quota(
         environment_block=environment_block,
         resumed_state=state,
         quota_resumed=True,
-    ):
-        yield event
+    )) as events:
+        async for event in events:
+            yield event
 
 
 async def resume_with_more_budget(
@@ -4378,7 +4427,7 @@ async def resume_with_more_budget(
         })
         return
     clear_loop_state(room_id, user_id)
-    async for event in run_agent_loop(
+    async with contextlib.aclosing(run_agent_loop(
         user_message="",  # Not used on resume
         context=context,
         preferences=preferences,
@@ -4387,8 +4436,9 @@ async def resume_with_more_budget(
         environment_block=environment_block,
         resumed_state=state,
         budget_extended=True,
-    ):
-        yield event
+    )) as events:
+        async for event in events:
+            yield event
 
 
 async def cancel_pending_action(

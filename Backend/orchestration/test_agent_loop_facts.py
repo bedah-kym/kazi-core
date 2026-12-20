@@ -15,8 +15,9 @@ import asyncio
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
+from chatbot.stream_v2_testkit import stream_events
 from orchestration.agent_loop import (
     LoopState,
     reset_circuit_breakers,
@@ -120,6 +121,32 @@ class LoopFactsTests(SimpleTestCase):
         self.assertEqual(
             [(e.data["text"], e.data.get("channel")) for e in events if e.kind == "text_delta"],
             [("Scanning 40 files needs more budget; may I continue?", "answer")],
+        )
+
+    def test_a_streamed_step_that_asks_for_more_budget_is_the_answer(self):
+        step = _response(
+            [_text("Scanning 40 files needs more budget; may I continue?"),
+             _tool("b1", "request_more_budget", {"reason": "40 files"}),
+             _tool("c1", "get_weather", {"city": "Paris"})],
+            stop_reason="tool_use",
+        )
+        llm = _Llm()
+
+        async def stream_message(**_kwargs):
+            for event in stream_events(step):
+                yield event
+
+        llm.stream_message = stream_message
+        with override_settings(KAZI_TOKEN_STREAMING=True), patch(
+            "orchestration.agent_loop.save_loop_state",
+        ):
+            events = self._run(llm, context={"room_id": 7})
+        self.assertEqual(
+            "".join(e.data["text"] for e in events if e.kind == "text_delta"),
+            "Scanning 40 files needs more budget; may I continue?",
+        )
+        self.assertEqual(
+            [e.data for e in events if e.kind == "text_end"], [{"channel": "answer"}],
         )
 
     def test_running_low_is_a_harness_event_not_model_text(self):

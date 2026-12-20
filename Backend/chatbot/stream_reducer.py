@@ -31,7 +31,8 @@ TERMINAL_TYPES = frozenset({
     "turn.completed", "turn.failed", "turn.cancelled", "turn.superseded",
     "turn.expired",
 })
-CHANNELS = frozenset({"narration", "answer"})
+FINAL_CHANNELS = frozenset({"narration", "answer"})
+CHANNELS = FINAL_CHANNELS | {"pending"}
 # Only fields the type defines: any other field is unknown, and the contract
 # says to ignore it, so it must never drop a frame (an ending above all).
 IDENTITY_FIELDS = {
@@ -72,9 +73,16 @@ def _new_turn(turn_id):
     }
 
 
+def _close_part(part, channel=None):
+    """End a part; a pending one takes ``channel``, or counts as narration."""
+    part["ended"] = True
+    if part["channel"] == "pending":
+        part["channel"] = channel if channel in FINAL_CHANNELS else "narration"
+
+
 def _close_parts(turn):
     for part in turn["parts"].values():
-        part["ended"] = True
+        _close_part(part)
 
 
 def _close_calls_and_approvals(turn):
@@ -117,7 +125,7 @@ def _apply_turn_frame(turn, frame):
     elif kind == "part.ended":
         part = turn["parts"].get(frame.get("part_id"))
         if part is not None:
-            part["ended"] = True
+            _close_part(part, frame.get("channel"))
     elif kind == "notice":
         turn["notices"].append(copy.deepcopy(frame))
     elif kind == "tool.started":
@@ -374,6 +382,17 @@ def answer_text(state, turn_id):
     return "".join(
         turn["parts"][pid]["text"] for pid in turn["part_order"]
         if turn["parts"][pid]["channel"] == "answer"
+    )
+
+
+def pending_text(state, turn_id):
+    """Text being written now: shown, but not yet narration or answer."""
+    turn = state.get("turns", {}).get(str(turn_id))
+    if turn is None:
+        return ""
+    return "".join(
+        turn["parts"][pid]["text"] for pid in turn["part_order"]
+        if turn["parts"][pid]["channel"] == "pending"
     )
 
 

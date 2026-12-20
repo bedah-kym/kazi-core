@@ -247,12 +247,13 @@
 
     function clearSearchResults() {
         // Remove all highlights
+        const parents = new Set();
         document.querySelectorAll('.search-highlight').forEach(highlight => {
-            const parent = highlight.parentNode;
+            parents.add(highlight.parentNode);
             highlight.replaceWith(highlight.textContent);
-            // Join the split text, or the next search misses words across the cut.
-            parent.normalize();
         });
+        // Join the split text, or the next search misses words across the cut.
+        parents.forEach(parent => parent.normalize());
 
         // Show all messages
         showAllMessages();

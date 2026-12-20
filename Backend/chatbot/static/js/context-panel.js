@@ -480,15 +480,15 @@ class ContextPanel {
             `;
         }
         return receipts.map(receipt => {
-            const summary = this.escapeHtml(receipt.summary || receipt.action || 'Action');
+            const summary = receipt.summary || receipt.action || 'Action';
             const timeLabel = this.formatTimestamp(receipt.created_at);
-            const status = this.escapeHtml(receipt.status || 'success');
+            const status = receipt.status || 'success';
             const reversible = receipt.reversible ? '<span class="receipt-pill">undo</span>' : '';
             return `
-                <div class="receipt-item receipt-${status}">
+                <div class="receipt-item receipt-${this.escapeHtml(status)}">
                     <div class="receipt-main">
-                        <div class="receipt-summary">${summary}</div>
-                        <div class="receipt-meta">${timeLabel} - ${status}</div>
+                        <div class="receipt-summary">${this.escapeHtml(summary)}</div>
+                        <div class="receipt-meta">${timeLabel} - ${this.escapeHtml(status)}</div>
                     </div>
                     ${reversible}
                 </div>

@@ -110,8 +110,8 @@
       "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_context_panel_renders_receipt_status_escaped",
       "mutation": {
         "file": "chatbot/static/js/context-panel.js",
-        "old": "            const status = this.escapeHtml(receipt.status || 'success');",
-        "new": "            const status = receipt.status || 'success';"
+        "old": "receipt-${this.escapeHtml(status)}\">",
+        "new": "receipt-${status}\">"
       }
     },
     {
@@ -176,7 +176,7 @@
       "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_search_still_marks_a_word_typed_letter_by_letter",
       "mutation": {
         "file": "chatbot/static/js/search.js",
-        "old": "parent.normalize();",
+        "old": "parents.forEach(parent => parent.normalize());",
         "new": ""
       }
     },

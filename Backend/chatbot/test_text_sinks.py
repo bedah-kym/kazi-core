@@ -968,7 +968,11 @@ function runModelMarkup() {
 
 function runValue() {
     const sandbox = makeSandbox(createDocument(), {});
-    evaluateSource(sandbox, input.source, 'chatbase.html');
+    try {
+        evaluateSource(sandbox, input.source, 'chatbase.html');
+    } catch (err) {
+        return { scriptBroke: true };
+    }
     return vm.runInContext(input.name, sandbox);
 }
 
@@ -1723,6 +1727,13 @@ def _split_ternary(expr):
 
 
 def _helper_body_escapes(body):
+    # Every way out must be an escape: no early `return text;`.
+    returned = re.findall(r"\breturn\b\s*([^;\n]*)", body)
+    if not all(
+        re.match(r"[A-Za-z_$][\w$]*\.innerHTML\b|String\(.*\)\.replace\(|\{", value)
+        for value in returned
+    ):
+        return False
     dom_escape = (
         re.search(r"\.textContent\s*=", body) is not None
         and "&quot;" in body and "&#39;" in body
@@ -1853,13 +1864,10 @@ def _regex_starts(source, i):
     )
 
 
-def _markup_templates(source):
-    """Every template literal that holds a tag, nested ones too.
-
-    A helper such as renderNotes returns its HTML from a template far from the
-    write, so checking the write alone would trust the helper by name.
-    """
-    found = []
+def _templates(source):
+    """Every template literal and every ``${...}`` body, nested ones too."""
+    literals = []
+    bodies = []
     i = 0
     while i < len(source):
         pair = source[i:i + 2]
@@ -1876,28 +1884,39 @@ def _markup_templates(source):
         elif source[i] == "`":
             end = _skip_template(source, i)
             literal = source[i:end]
-            if re.search(r"<[a-zA-Z/]", literal):
-                found.append(literal)
+            literals.append(literal)
             j = 1
             while j < len(literal):
                 if literal[j] == "\\":
                     j += 2
                 elif literal.startswith("${", j):
                     stop = _skip_template_expression(literal, j + 2)
-                    found.extend(_markup_templates(literal[j + 2:stop - 1]))
+                    body = literal[j + 2:stop - 1]
+                    inner_literals, inner_bodies = _templates(body)
+                    literals.extend(inner_literals)
+                    bodies.extend([body, *inner_bodies])
                     j = stop
                 else:
                     j += 1
             i = end
         else:
             i += 1
-    return found
+    return literals, bodies
 
 
 def _html_sink_tokens(label, source):
+    """Unproven values in HTML writes and in templates that hold a tag.
+
+    A helper such as renderNotes returns its HTML from a template far from the
+    write, so checking the write alone would trust the helper by name.
+    """
     helpers = _defined_escaping_helpers(source)
+    literals, bodies = _templates(source)
+    checked = [text for text in literals if re.search(r"<[a-zA-Z/]", text)]
+    for code in [source, *bodies]:
+        checked.extend(_write_expressions(label, code))
     tokens = []
-    for expr in _write_expressions(label, source) + _markup_templates(source):
+    for expr in checked:
         for token in _dynamic_tokens(expr, helpers):
             tokens.append((label, token))
     return set(tokens)
@@ -2084,12 +2103,6 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "section.label"): (
         "from the fixed section definitions in this file"
     ),
-    ("static/js/context-panel.js", "status"): (
-        "escaped by this.escapeHtml where renderReceipts assigns it"
-    ),
-    ("static/js/context-panel.js", "summary"): (
-        "escaped by this.escapeHtml where renderReceipts assigns it"
-    ),
     ("static/js/context-panel.js", "this._renderContactList(contacts)"): (
         "contact names and details are escaped by this.escapeHtml; ids are server integers"
     ),
@@ -2136,6 +2149,7 @@ class TextSinkGuardTests(SimpleTestCase):
                 self.assertEqual(found, [("synthetic.js", "payload")])
         for source in (
             'document.getElementById("x").innerHTML = payload;',
+            'const text = `${el.innerHTML = payload}`;',
             'document.getElementById("x")["innerHTML"] = payload;',
             'el.innerHTML += payload;',
             'el.outerHTML = payload;',
@@ -2152,6 +2166,9 @@ class TextSinkGuardTests(SimpleTestCase):
         self.assertEqual(found, [("synthetic.js", "escapeHtml(payload)")])
         for helper in (
             "function escapeHtml(x) { return x; }",
+            "function escapeHtml(x) { if (x) return x; const d = document.createElement('div'); "
+            "d.textContent = x; "
+            "return d.innerHTML.split('\"').join('&quot;').split(\"'\").join('&#39;'); }",
             "function escapeHtml(x) { const d = document.createElement('div'); "
             "d.textContent = x; return d.innerHTML; }",
             "function escapeHtml(x) { const d = document.createElement('div'); "

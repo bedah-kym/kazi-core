@@ -91,6 +91,61 @@
         "old": "                nameEl.textContent = q.name;",
         "new": "                nameEl.innerHTML = q.name;"
       }
+    },
+    {
+      "id": "L08",
+      "since": "r2",
+      "rule": "Context panel notes escape the note type and priority as well as the content before returning HTML.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_context_panel_renders_note_fields_escaped",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "<span class=\"note-type-badge note-type-${this.escapeHtml(note.type)}\">",
+        "new": "<span class=\"note-type-badge note-type-${note.type}\">"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r2",
+      "rule": "Context panel receipts escape the receipt status as well as the summary before returning HTML.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_context_panel_renders_receipt_status_escaped",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "            const status = this.escapeHtml(receipt.status || 'success');",
+        "new": "            const status = receipt.status || 'success';"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r2",
+      "rule": "The calendar event duration from the server is escaped before it is placed in the event card HTML.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_calendar_event_duration_is_escaped",
+      "mutation": {
+        "file": "chatbot/static/js/calendar.js",
+        "old": "                                    ${event.duration ? `• ${escapeHtml(event.duration)} min` : ''}",
+        "new": "                                    ${event.duration ? `• ${event.duration} min` : ''}"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r2",
+      "rule": "Quota cards show server quota names, units and reset text as text with their classes, badge, bar width and structure kept.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_quota_cards_show_server_text_as_text",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "                resetEl.textContent = `Resets: ${q.reset}`;",
+        "new": "                resetEl.innerHTML = `Resets: ${q.reset}`;"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r2",
+      "rule": "The HTML sink guard catches innerHTML and outerHTML writes including += and bracket notation, insertAdjacentHTML writes, helpers that do not escape, and stale allowlist entries.",
+      "test": "chatbot.test_text_sinks.TextSinkGuardTests.test_every_html_write_is_constant_escaped_or_listed",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    transcriptEl.textContent = transcript;",
+        "new": "    transcriptEl.innerHTML += transcript;"
+      }
     }
   ]
 }

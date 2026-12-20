@@ -58,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HTML shapes still render as links or images.
 - Tags such as `<sup>`, `<sub>`, `<kbd>` and `<details>` in replies now show as
   text, and `<br>` inside a table cell is text too.
-- Search highlights, voice transcripts, invite and toast messages, upload and image previews and quota cards now insert text as text, never as HTML.
+- Search highlights, voice transcripts, invite and toast messages, upload and image previews, quota cards, context panel notes/receipts and calendar event durations now insert text as text, never as HTML.
 - Images from the configured media origin load on S3 and custom-domain
   installs; images from other sites show as a short note instead.
 

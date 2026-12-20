@@ -18,6 +18,8 @@ TEMPLATES = HERE / "templates" / "chatbot"
 MAIN_JS = STATIC_JS / "main.js"
 SEARCH_JS = STATIC_JS / "search.js"
 MESSAGE_ACTIONS_JS = STATIC_JS / "message-actions.js"
+CONTEXT_PANEL_JS = STATIC_JS / "context-panel.js"
+CALENDAR_JS = STATIC_JS / "calendar.js"
 CHATBASE = TEMPLATES / "chatbase.html"
 
 PAYLOAD = "<img src=x onerror=boom()>"
@@ -102,24 +104,66 @@ def _skip_template_expression(text, i):
     return i
 
 
+def _skip_regex(text, i):
+    j = i + 1
+    in_class = False
+    while j < len(text):
+        char = text[j]
+        if char == "\\":
+            j += 2
+            continue
+        if char == "[":
+            in_class = True
+        elif char == "]":
+            in_class = False
+        elif char == "/" and not in_class:
+            j += 1
+            while j < len(text) and text[j].isalpha():
+                j += 1
+            return j
+        elif char == "\n":
+            return j
+        j += 1
+    return j
+
+
 def _brace_block(text, start, open_index):
     depth = 0
     i = open_index
+    last_significant = ""
+    last_word = ""
     while i < len(text):
         char = text[i]
-        if char in "'\"":
-            i = _skip_string(text, i)
-            continue
-        if char == "`":
-            i = _skip_template(text, i)
-            continue
-        if char == "/" and i + 1 < len(text) and text[i + 1] == "/":
+        pair = text[i:i + 2]
+        if pair == "//":
             end = text.find("\n", i + 2)
             i = len(text) if end == -1 else end
             continue
-        if char == "/" and i + 1 < len(text) and text[i + 1] == "*":
+        if pair == "/*":
             end = text.find("*/", i + 2)
             i = len(text) if end == -1 else end + 2
+            continue
+        if char in "'\"":
+            i = _skip_string(text, i)
+            last_significant = char
+            last_word = ""
+            continue
+        if char == "`":
+            i = _skip_template(text, i)
+            last_significant = "`"
+            last_word = ""
+            continue
+        if char == "/" and (
+            last_significant == ""
+            or last_significant in "([{:;,=!&|?+-*%^~<>"
+            or last_word in {
+                "return", "case", "throw", "typeof", "delete", "void",
+                "in", "of", "new", "yield", "await",
+            }
+        ):
+            i = _skip_regex(text, i)
+            last_significant = "/"
+            last_word = ""
             continue
         if char == "{":
             depth += 1
@@ -127,16 +171,38 @@ def _brace_block(text, start, open_index):
             depth -= 1
             if depth == 0:
                 return text[start:i + 1]
+        if not char.isspace():
+            last_significant = char
+            if char.isalnum() or char in "_$":
+                last_word += char
+            else:
+                last_word = ""
         i += 1
     raise AssertionError("unterminated brace block in source")
 
 
 def _extract_function(source, name):
-    match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
+    match = re.search(
+        r"\b(?:async\s+)?function\s+" + re.escape(name) + r"\s*\(", source,
+    )
     if not match:
         raise AssertionError(f"function {name} not found")
     open_index = source.index("{", match.end())
     return _brace_block(source, match.start(), open_index)
+
+
+def _extract_methods(source, names):
+    return "{\n" + ",\n".join(
+        _extract_method(source, name) for name in names
+    ) + "\n}"
+
+
+def _extract_voice_update_source(source):
+    marker = "if (data.command === 'voice_transcription_ready') {"
+    start = source.index(marker)
+    open_index = source.index("{", start)
+    block = _brace_block(source, start, open_index)
+    return "function applyVoiceUpdate(data) {\n" + block + "\n}"
 
 
 def _extract_method(source, name):
@@ -227,8 +293,27 @@ function FakeElement(tag, doc) {
     };
 }
 
+function serializeHtmlNode(node) {
+    if (node.nodeType === 3) {
+        return String(node.textContent)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    let attrs = '';
+    if (node.className) attrs += ' class="' + node.className + '"';
+    if (node.id) attrs += ' id="' + node.id + '"';
+    const inner = node.childNodes.map(serializeHtmlNode).join('');
+    return '<' + tag + attrs + '>' + inner + '</' + tag + '>';
+}
+
 Object.defineProperty(FakeElement.prototype, 'innerHTML', {
-    get() { return this._innerHTML; },
+    get() {
+        if (this._innerHTML) return this._innerHTML;
+        return this.childNodes.map(serializeHtmlNode).join('');
+    },
     set(value) {
         const text = String(value);
         this._innerHTML = text;
@@ -263,6 +348,7 @@ Object.defineProperty(FakeElement.prototype, 'textContent', {
     set(value) {
         this.childNodes.forEach(function (child) { child.parentNode = null; });
         this.childNodes = [];
+        this._innerHTML = '';
         const text = value == null ? '' : String(value);
         if (text !== '') this.appendChild(new FakeText(this.ownerDocument, text));
     },
@@ -286,6 +372,7 @@ FakeElement.prototype.appendChild = function (child) {
     if (child.parentNode) child.parentNode.removeChild(child);
     child.parentNode = this;
     this.childNodes.push(child);
+    this._innerHTML = '';
     return child;
 };
 FakeElement.prototype.append = function () {
@@ -671,21 +758,42 @@ function runVoice() {
     const transcript = container.querySelector('.voice-transcript');
     const text = transcript ? transcript.textContent : null;
     const display = transcript ? (transcript.style.display || '') : null;
-    const found = doc.querySelector(
-        '[data-message-id="' + (input.message_id || 'm1') + '"] .voice-transcript'
-    );
-    if (found && input.update !== undefined) {
-        found.textContent = input.update;
-        found.style.display = 'block';
+    if (input.update_source) {
+        evaluateSource(sandbox, input.update_source, 'main.js');
     }
+    if (input.update !== undefined) {
+        if (typeof sandbox.applyVoiceUpdate === 'function') {
+            sandbox.applyVoiceUpdate({
+                command: 'voice_transcription_ready',
+                message_id: input.message_id || 'm1',
+                transcript: input.update,
+            });
+        }
+    }
+    const bubble = container.querySelector('.voice-bubble');
+    const playBtn = container.querySelector('.voice-bubble .play-btn');
+    const waveform = container.querySelector('.voice-bubble .voice-waveform');
+    const duration = container.querySelector('.voice-bubble .voice-duration');
+    const playIcon = playBtn ? playBtn.querySelector('i') : null;
+    const updated = container.querySelector('.voice-transcript');
     return {
         writes: doc._writes.map(function (w) { return w.value; }),
         text: text,
         display: display,
-        found: !!found,
-        updatedText: found ? found.textContent : null,
+        found: !!updated,
+        updatedText: updated ? updated.textContent : null,
+        updatedDisplay: updated ? (updated.style.display || '') : null,
         tags: allTags(doc),
-        bubble: !!container.querySelector('.voice-bubble'),
+        bubble: !!bubble,
+        bubbleClass: bubble ? bubble.className : null,
+        playId: playBtn ? playBtn.id : null,
+        playClass: playBtn ? playBtn.className : null,
+        playIconClass: playIcon ? playIcon.className : null,
+        waveformId: waveform ? waveform.id : null,
+        waveformClass: waveform ? waveform.className : null,
+        durationId: duration ? duration.id : null,
+        durationClass: duration ? duration.className : null,
+        durationText: duration ? duration.textContent : null,
     };
 }
 
@@ -814,6 +922,66 @@ function runImage() {
     };
 }
 
+function runContextMethod() {
+    const doc = createDocument();
+    const sandbox = makeSandbox(doc, {});
+    const holder = vm.runInContext('(' + input.source + ')', sandbox);
+    const html = holder[input.method].apply(holder, input.args);
+    return {
+        html: html == null ? '' : String(html),
+        writes: doc._writes.map(function (w) { return w.value; }),
+    };
+}
+
+async function runCalendar() {
+    const doc = createDocument();
+    const upcoming = setById(doc, 'div', 'upcomingMeetings');
+    const sandbox = makeSandbox(doc, {
+        upcomingMeetings: upcoming,
+        fetch() {
+            return Promise.resolve({
+                json() { return Promise.resolve({ events: input.events }); },
+            });
+        },
+    });
+    evaluateSource(sandbox, input.escape_source, 'calendar.js');
+    evaluateSource(sandbox, input.load_source, 'calendar.js');
+    await sandbox.loadEvents();
+    return {
+        writes: doc._writes.map(function (w) { return w.value; }),
+        tags: allTags(doc),
+    };
+}
+
+function runQuota() {
+    const doc = createDocument();
+    const container = setById(doc, 'div', 'quota-modal-body');
+    const sandbox = makeSandbox(doc, {});
+    evaluateSource(sandbox, input.source, 'chatbase.html');
+    sandbox.updateQuotaUI(input.quotas);
+    const card = container.children[0] || null;
+    const top = card ? card.children[0] : null;
+    const nameEl = top ? top.children[0] : null;
+    const badge = top ? top.children[1] : null;
+    const progress = card ? card.children[1] : null;
+    const bar = progress ? progress.children[0] : null;
+    const meta = card ? card.children[2] : null;
+    const usedEl = meta ? meta.children[0] : null;
+    const resetEl = meta ? meta.children[1] : null;
+    return {
+        writes: doc._writes.map(function (w) { return w.value; }),
+        cardClass: card ? card.className : null,
+        nameText: nameEl ? nameEl.textContent : null,
+        badgeText: badge ? badge.textContent : null,
+        badgeClass: badge ? badge.className : null,
+        barClass: bar ? bar.className : null,
+        barWidth: bar ? (bar.style.width || '') : null,
+        usedText: usedEl ? usedEl.textContent : null,
+        resetText: resetEl ? resetEl.textContent : null,
+        tags: allTags(doc),
+    };
+}
+
 async function main() {
     if (input.mode === 'search') out.result = await runSearch();
     else if (input.mode === 'voice') out.result = runVoice();
@@ -821,6 +989,9 @@ async function main() {
     else if (input.mode === 'toast') out.result = runToast();
     else if (input.mode === 'upload') out.result = runUpload();
     else if (input.mode === 'image') out.result = runImage();
+    else if (input.mode === 'context') out.result = runContextMethod();
+    else if (input.mode === 'calendar') out.result = await runCalendar();
+    else if (input.mode === 'quota') out.result = runQuota();
     else throw new Error('unknown mode ' + input.mode);
 }
 
@@ -887,7 +1058,9 @@ class TextSinkNodeTests(SimpleTestCase):
                     self.assertEqual(result["afterClear"]["highlights"], 0)
 
     def test_voice_transcript_renders_as_text_and_stays_findable(self):
-        source = _extract_function(MAIN_JS.read_text(encoding="utf-8"), "renderVoiceBubble")
+        main_source = MAIN_JS.read_text(encoding="utf-8")
+        source = _extract_function(main_source, "renderVoiceBubble")
+        update_source = _extract_voice_update_source(main_source)
         cases = [
             {"name": "payload", "transcript": PAYLOAD, "member": "kazi", "update": "done"},
             {"name": "empty", "transcript": "", "member": "kazi"},
@@ -898,6 +1071,7 @@ class TextSinkNodeTests(SimpleTestCase):
                 data = {
                     "mode": "voice",
                     "source": source,
+                    "update_source": update_source,
                     "message_id": "m1",
                     "current_user": "alice",
                     "transcript": case["transcript"],
@@ -910,10 +1084,23 @@ class TextSinkNodeTests(SimpleTestCase):
                 if expected is None:
                     expected = "Transcribing..." if case["member"] == "alice" else ""
                 self.assertEqual(result["writes"], [])
-                self.assertTrue(result["bubble"])
+                self.assertEqual(result["bubbleClass"], "voice-bubble")
+                self.assertEqual(result["playId"], "play-m1")
+                self.assertEqual(result["playClass"], "play-btn")
+                self.assertEqual(result["playIconClass"], "fas fa-play")
+                self.assertEqual(result["waveformId"], "waveform-m1")
+                self.assertEqual(result["waveformClass"], "voice-waveform")
+                self.assertEqual(result["durationId"], "duration-m1")
+                self.assertEqual(result["durationClass"], "voice-duration")
+                self.assertEqual(result["durationText"], "0:00")
                 self.assertEqual(result["text"], expected)
                 self.assertTrue(result["found"])
-                self.assertEqual(result["updatedText"], case.get("update", expected))
+                self.assertEqual(
+                    result["updatedText"],
+                    case.get("update", expected),
+                )
+                if "update" in case:
+                    self.assertEqual(result["updatedDisplay"], "block")
                 self.assertEqual(result["display"] == "none", expected == "")
                 self.assertNotIn("IMG", result["tags"])
 
@@ -1010,6 +1197,101 @@ class TextSinkNodeTests(SimpleTestCase):
         self.assertEqual(result["imgSrc"], PAYLOAD)
         self.assertEqual(result["imgAlt"], "preview")
 
+    def test_context_panel_renders_note_fields_escaped(self):
+        source = _extract_methods(
+            CONTEXT_PANEL_JS.read_text(encoding="utf-8"),
+            ["renderNotes", "getNoteIcon", "formatNoteType", "escapeHtml"],
+        )
+        result = _run_node_case(self.node, {
+            "mode": "context",
+            "source": source,
+            "method": "renderNotes",
+            "args": [[{
+                "type": PAYLOAD,
+                "priority": PAYLOAD,
+                "content": PAYLOAD,
+                "created_at": "2026-01-01T00:00:00Z",
+                "is_private": True,
+            }]],
+        })
+        self.assertNotIn(PAYLOAD, result["html"])
+        self.assertIn("&lt;img", result["html"])
+        self.assertIn("note-type-&lt;img", result["html"])
+
+    def test_context_panel_renders_receipt_status_escaped(self):
+        source = _extract_methods(
+            CONTEXT_PANEL_JS.read_text(encoding="utf-8"),
+            ["renderReceipts", "formatTimestamp", "escapeHtml"],
+        )
+        result = _run_node_case(self.node, {
+            "mode": "context",
+            "source": source,
+            "method": "renderReceipts",
+            "args": [[{
+                "summary": "Ran " + PAYLOAD,
+                "action": "run",
+                "status": PAYLOAD,
+                "created_at": "2026-01-01T00:00:00Z",
+                "reversible": False,
+            }]],
+        })
+        self.assertNotIn(PAYLOAD, result["html"])
+        self.assertIn("&lt;img", result["html"])
+        self.assertIn("receipt-&lt;img", result["html"])
+
+    def test_calendar_event_duration_is_escaped(self):
+        calendar_source = CALENDAR_JS.read_text(encoding="utf-8")
+        result = _run_node_case(self.node, {
+            "mode": "calendar",
+            "escape_source": _extract_function(calendar_source, "escapeHtml"),
+            "load_source": _extract_function(calendar_source, "loadEvents"),
+            "events": [{
+                "title": "Meet " + PAYLOAD,
+                "start": "2026-01-01T00:00:00Z",
+                "duration": PAYLOAD,
+            }],
+        })
+        for written in result["writes"]:
+            self.assertNotIn(PAYLOAD, written)
+        self.assertTrue(
+            any("&lt;img" in written for written in result["writes"]),
+        )
+        self.assertNotIn("IMG", result["tags"])
+
+    def test_quota_cards_show_server_text_as_text(self):
+        source = _extract_inline_function(
+            CHATBASE.read_text(encoding="utf-8"), "updateQuotaUI",
+        )
+        result = _run_node_case(self.node, {
+            "mode": "quota",
+            "source": source,
+            "quotas": {
+                "search": {
+                    "name": "Search " + PAYLOAD,
+                    "used": 3,
+                    "limit": 10,
+                    "unit": "per day",
+                    "status": "good",
+                    "color": "green",
+                    "reset": "Midnight " + PAYLOAD,
+                },
+            },
+        })
+        for written in result["writes"]:
+            self.assertNotIn(PAYLOAD, written)
+        self.assertEqual(result["cardClass"], "quota-card good")
+        self.assertEqual(result["nameText"], "Search " + PAYLOAD)
+        self.assertEqual(result["badgeText"], "GOOD")
+        self.assertEqual(
+            result["badgeClass"],
+            "badge bg-success-subtle text-success border border-success-subtle",
+        )
+        self.assertEqual(result["barClass"], "quota-progress-bar bg-success")
+        self.assertEqual(result["barWidth"], "30%")
+        self.assertEqual(result["usedText"], "Used: 3 / 10 per day")
+        self.assertEqual(result["resetText"], "Resets: Midnight " + PAYLOAD)
+        self.assertNotIn("IMG", result["tags"])
+
 
 def _mask_js(text):
     out = []
@@ -1039,7 +1321,11 @@ def _mask_js(text):
             continue
         if char in "'\"":
             end = _skip_string(text, i)
-            emit_spaces(i, end)
+            content = text[i + 1:end - 1]
+            if content in {"innerHTML", "outerHTML", "insertAdjacentHTML"}:
+                out.append(text[i:end])
+            else:
+                emit_spaces(i, end)
             i = end
             last_significant = char
             last_word = ""
@@ -1154,16 +1440,15 @@ def _read_js_expression(text, i, stop_at_paren=False):
 def _write_expressions(label, source):
     mask = _mask_js(source)
     expressions = []
-    pattern = re.compile(r"\.(?:innerHTML|outerHTML)[ \t]*=|(?<![\w$])insertAdjacentHTML[ \t]*\(")
+    pattern = re.compile(
+        r"(?:\.\s*(?:innerHTML|outerHTML)|"
+        r"\[\s*['\"](?:innerHTML|outerHTML)['\"]\s*\])\s*\+?="
+        r"|(?:(?<![\w$])insertAdjacentHTML|"
+        r"\[\s*['\"]insertAdjacentHTML['\"]\s*\])\s*\("
+    )
     for match in pattern.finditer(mask):
         token = match.group(0)
-        if token.startswith("."):
-            i = match.end()
-            while i < len(source) and source[i].isspace():
-                i += 1
-            expr, _ = _read_js_expression(source, i)
-            expressions.append(expr.strip())
-        else:
+        if "insertAdjacentHTML" in token:
             i = match.end()
             while i < len(source) and source[i].isspace():
                 i += 1
@@ -1171,6 +1456,12 @@ def _write_expressions(label, source):
             while i < len(source) and source[i] != ",":
                 i += 1
             i += 1
+            while i < len(source) and source[i].isspace():
+                i += 1
+            expr, _ = _read_js_expression(source, i)
+            expressions.append(expr.strip())
+        else:
+            i = match.end()
             while i < len(source) and source[i].isspace():
                 i += 1
             expr, _ = _read_js_expression(source, i)
@@ -1282,7 +1573,45 @@ def _split_ternary(expr):
     return None
 
 
-def _dynamic_tokens(expr):
+def _helper_body_escapes(body):
+    if "textContent" in body and "innerHTML" in body:
+        return True
+    return "&lt;" in body and "&gt;" in body
+
+
+def _defined_escaping_helpers(source):
+    helpers = set()
+    for name in ("escapeHtml", "esc"):
+        brace_patterns = (
+            r"\bfunction\s+" + re.escape(name) + r"\s*\([^)]*\)\s*\{",
+            r"(?m)^[ \t]*" + re.escape(name) + r"\s*\([^)]*\)\s*\{",
+            r"\b(?:const|let|var)\s+" + re.escape(name)
+            + r"\s*=\s*(?:async\s*)?(?:function\s*)?\([^)]*\)\s*=>\s*\{",
+            r"\b(?:const|let|var)\s+" + re.escape(name)
+            + r"\s*=\s*function\s*\([^)]*\)\s*\{",
+        )
+        found = False
+        for pattern in brace_patterns:
+            for match in re.finditer(pattern, source):
+                open_index = source.rfind("{", match.start(), match.end())
+                body = _brace_block(source, match.start(), open_index)
+                if _helper_body_escapes(body):
+                    found = True
+        arrow_pattern = (
+            r"\b(?:const|let|var)\s+" + re.escape(name)
+            + r"\s*=\s*(?:async\s*)?(?:function\s*)?\([^)]*\)\s*=>\s*(?!\{)"
+        )
+        for match in re.finditer(arrow_pattern, source):
+            end = source.find(";", match.end())
+            body = source[match.end():end if end != -1 else len(source)]
+            if _helper_body_escapes(body):
+                found = True
+        if found:
+            helpers.add(name)
+    return helpers
+
+
+def _dynamic_tokens(expr, helpers=frozenset()):
     expr = _strip_outer_parens(expr)
     if not expr:
         return []
@@ -1304,15 +1633,15 @@ def _dynamic_tokens(expr):
                     start = i + 2
                     end = _skip_template_expression(expr, start)
                     inner = expr[start:end - 1]
-                    tokens.extend(_dynamic_tokens(inner))
+                    tokens.extend(_dynamic_tokens(inner, helpers))
                     i = end
                     continue
                 i += 1
             return tokens
     if re.fullmatch(r"-?\d+(?:\.\d+)?|true|false|null|undefined", expr):
         return []
-    helper = re.match(r"^(?:this\.)?(?:escapeHtml|esc)\s*\(", expr)
-    if helper:
+    helper = re.match(r"^(?:this\.)?(escapeHtml|esc)\s*\(", expr)
+    if helper and helper.group(1) in helpers:
         depth = 0
         end = None
         i = helper.end() - 1
@@ -1336,30 +1665,40 @@ def _dynamic_tokens(expr):
             return []
     ternary = _split_ternary(expr)
     if ternary:
-        return _dynamic_tokens(ternary[0]) + _dynamic_tokens(ternary[1])
+        return _dynamic_tokens(ternary[0], helpers) + _dynamic_tokens(
+            ternary[1], helpers,
+        )
     for operators in (("||", "??"), ("&&",)):
         parts = _split_top_level(expr, operators)
         if len(parts) > 1:
             tokens = []
             for part in parts:
-                tokens.extend(_dynamic_tokens(part))
+                tokens.extend(_dynamic_tokens(part, helpers))
             return tokens
     parts = _split_top_level(expr, ("+",))
     if len(parts) > 1:
         tokens = []
         for part in parts:
-            tokens.extend(_dynamic_tokens(part))
+            tokens.extend(_dynamic_tokens(part, helpers))
         return tokens
     normalized = re.sub(r"\s+", " ", expr).strip()
     return [normalized]
 
 
 def _html_sink_tokens(label, source):
+    helpers = _defined_escaping_helpers(source)
     tokens = []
     for expr in _write_expressions(label, source):
-        for token in _dynamic_tokens(expr):
+        for token in _dynamic_tokens(expr, helpers):
             tokens.append((label, token))
     return set(tokens)
+
+
+def _unlisted_and_stale(sources, allowed):
+    seen = set()
+    for label, source in sources:
+        seen |= _html_sink_tokens(label, source)
+    return sorted(seen - set(allowed)), sorted(set(allowed) - seen)
 
 
 def _sink_sources():
@@ -1408,9 +1747,6 @@ SAFE_HTML_VALUES = {
     ("static/js/ai-assistant.js", "window.kaziBadgeHtml()"): (
         "badge markup from chatbase.html escapes the model label and uses the static avatar URL"
     ),
-    ("static/js/calendar.js", "event.duration"): (
-        "event duration in minutes from the calendar API, shown inside literal text"
-    ),
     ("static/js/calendar.js", "originalHTML"): (
         "saved innerHTML of the connect or copy button, whose markup is a constant"
     ),
@@ -1430,10 +1766,10 @@ SAFE_HTML_VALUES = {
         "room names are escaped by this.escapeHtml; ids are server integers"
     ),
     ("static/js/context-panel.js", "this.renderNotes(notes)"): (
-        "note content is escaped by this.escapeHtml; type and priority are model choice values"
+        "note content, type and priority are escaped by this.escapeHtml"
     ),
     ("static/js/context-panel.js", "this.renderReceipts(receipts)"): (
-        "receipt summary is escaped by this.escapeHtml; status is a model choice value"
+        "receipt summary and status are escaped by this.escapeHtml"
     ),
     ("static/js/dashboard.js", "ICONS[item.kind]"): (
         "class name comes from the fixed ICONS map in this file, with a constant fallback"
@@ -1485,32 +1821,44 @@ SAFE_HTML_VALUES = {
 
 class TextSinkGuardTests(SimpleTestCase):
     def test_every_html_write_is_constant_escaped_or_listed(self):
-        seen = set()
-        for label, source in _sink_sources():
-            seen |= _html_sink_tokens(label, source)
-        allowed = set(SAFE_HTML_VALUES)
-        self.assertEqual(sorted(seen - allowed), [])
-        self.assertEqual(sorted(allowed - seen), [])
+        unlisted, stale = _unlisted_and_stale(
+            _sink_sources(), SAFE_HTML_VALUES,
+        )
+        self.assertEqual(unlisted, [])
+        self.assertEqual(stale, [])
         for key, reason in SAFE_HTML_VALUES.items():
             self.assertTrue(str(reason).strip(), key)
-        synthetic_new = _html_sink_tokens(
-            "synthetic.js", 'document.getElementById("x").innerHTML = payload;',
+        for source in (
+            'document.getElementById("x").innerHTML = payload;',
+            'document.getElementById("x")["innerHTML"] = payload;',
+            'el.innerHTML += payload;',
+            'el.outerHTML = payload;',
+            "el.insertAdjacentHTML('afterbegin', payload);",
+        ):
+            with self.subTest(source=source):
+                found, _ = _unlisted_and_stale(
+                    [("synthetic.js", source)], {},
+                )
+                self.assertEqual(found, [("synthetic.js", "payload")])
+        found, _ = _unlisted_and_stale(
+            [("synthetic.js", 'el.innerHTML = escapeHtml(payload);')], {},
         )
-        self.assertEqual(synthetic_new, {("synthetic.js", "payload")})
-        self.assertIn(("synthetic.js", "payload"), synthetic_new - allowed)
-        self.assertIn(
-            ("synthetic.js", "payload"),
-            _html_sink_tokens("synthetic.js", "el.outerHTML = payload;"),
-        )
-        self.assertIn(
-            ("synthetic.js", "payload"),
-            _html_sink_tokens(
+        self.assertEqual(found, [("synthetic.js", "escapeHtml(payload)")])
+        found, _ = _unlisted_and_stale(
+            [(
                 "synthetic.js",
-                "el.insertAdjacentHTML('afterbegin', payload);",
-            ),
+                "function escapeHtml(x) { return x; }\n"
+                "el.innerHTML = escapeHtml(payload);",
+            )],
+            {},
         )
-        stale = {("synthetic.js", "oldValue"): "removed later"}
-        synthetic_const = _html_sink_tokens(
-            "synthetic.js", 'document.getElementById("x").innerHTML = "fixed";',
+        self.assertEqual(found, [("synthetic.js", "escapeHtml(payload)")])
+        found, stale = _unlisted_and_stale(
+            [(
+                "synthetic.js",
+                'document.getElementById("x").innerHTML = "fixed";',
+            )],
+            {("synthetic.js", "oldValue"): "removed later"},
         )
-        self.assertIn(("synthetic.js", "oldValue"), set(stale) - synthetic_const)
+        self.assertEqual(found, [])
+        self.assertEqual(stale, [("synthetic.js", "oldValue")])

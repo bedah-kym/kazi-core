@@ -232,7 +232,7 @@
                                 <div class="fw-bold">${escapeHtml(event.title)}</div>
                                 <div class="small text-muted">
                                     <i class="fas fa-clock me-1"></i>${escapeHtml(event.start)}
-                                    ${event.duration ? `• ${event.duration} min` : ''}
+                                    ${event.duration ? `• ${escapeHtml(event.duration)} min` : ''}
                                 </div>
                             </div>
                             <i class="fas fa-calendar-check text-primary"></i>

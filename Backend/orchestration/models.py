@@ -213,6 +213,11 @@ class ActionReceipt(models.Model):
             models.Index(fields=["user", "action", "created_at"]),
         ]
 
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("ActionReceipt rows are append-only")
+        return super().save(*args, **kwargs)
+
     def __str__(self):
         return f"ActionReceipt({self.user_id}, {self.action}, {self.status})"
 

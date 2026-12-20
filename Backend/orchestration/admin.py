@@ -30,6 +30,12 @@ class ActionReceiptAdmin(admin.ModelAdmin):
         }),
     )
 
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
     def status_badge(self, obj):
         colors = {
             'success': '#27ae60',

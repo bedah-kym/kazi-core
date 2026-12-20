@@ -152,7 +152,7 @@ window.KAZI_ARCH = {
         {"id": "receipts", "x": 760, "y": 690, "kind": "module", "label": "Action receipts", "sub": "action_receipts.py (protected)",
          "role": "Append-only audit record for sensitive actions, with a sanitised payload.",
          "refs": [{"file": "Backend/orchestration/action_receipts.py", "symbol": "record_action_receipt"}],
-         "facts": ["Values truncated at 160 characters with no marker (known T-D3 follow-up)"]},
+         "facts": ["Values truncated at 160 characters with no marker (known T-D3 follow-up)", "Undo adds a cancel_reminder receipt in the same transaction as the cancelled reminder; a saved receipt refuses edits", "A receipt reads as undone when a later cancel_reminder receipt names its reminder"]},
         {"id": "turnbuffer", "x": 940, "y": 690, "kind": "module", "label": "Turn buffer", "sub": "orchestration/turn_buffer.py",
          "role": "A bounded, encrypted replay buffer per turn. The running sink and an out-of-run terminal writer append every numbered v2 frame; turn.resume replays the frames after the client's last seq, or answers turn.resync with the Turn row's state now and the saved reply id when ended.",
          "refs": [{"file": "Backend/orchestration/turn_buffer.py", "symbol": "TurnBuffer"}, {"file": "Backend/orchestration/turn_buffer.py", "symbol": "get_turn_buffer"}, {"file": "Backend/orchestration/turn_buffer.py", "symbol": "append_out_of_run"}],

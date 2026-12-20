@@ -9,19 +9,19 @@
       "license": "MIT"
     },
     {
-      "name": "dompurify-3.4.17/purify.min.js",
+      "name": "dompurify-3.5.1/purify.min.js",
       "package": "dompurify",
-      "version": "3.4.17",
-      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.4.17/purify.min.js",
-      "sha384": "P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx",
+      "version": "3.5.1",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.5.1/purify.min.js",
+      "sha384": "0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV",
       "license": "Apache-2.0"
     },
     {
-      "name": "dompurify-3.4.17/purify.min.js.map",
+      "name": "dompurify-3.5.1/purify.min.js.map",
       "package": "dompurify",
-      "version": "3.4.17",
-      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.4.17/purify.min.js.map",
-      "sha384": "e1wJgT06LqM0up9xNLgtegekxcS9hwlJhSi2gHtDejRJgtlInI8uu9WXcvZhEI0q",
+      "version": "3.5.1",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.5.1/purify.min.js.map",
+      "sha384": "DaNzOUEFauFNSL3nHpn3LFRPavaPzNygNUg7uHQgDdlWgQzjR/q/jmnZcZFiQlX3",
       "license": "Apache-2.0"
     },
     {

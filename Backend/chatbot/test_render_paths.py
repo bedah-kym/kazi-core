@@ -93,7 +93,7 @@ class RenderPathWiringTests(SimpleTestCase):
             marked_tag.group(1), "{% static 'vendor/marked-15.0.12/marked.min.js' %}",
         )
         self.assertEqual(
-            purify_tag.group(1), "{% static 'vendor/dompurify-3.4.17/purify.min.js' %}",
+            purify_tag.group(1), "{% static 'vendor/dompurify-3.5.1/purify.min.js' %}",
         )
         render = source.index("js/kazi-render.js")
         self.assertLess(render, source.index("js/main.js"))

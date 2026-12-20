@@ -125,8 +125,8 @@
       "test": "tests.test_vendored_libs.LocalAssetIntegrityTests.test_no_local_asset_carries_an_integrity_hash",
       "mutation": {
         "file": "chatbot/templates/chatbot/chatbase.html",
-        "old": "    <script src=\"{% static 'vendor/dompurify-3.4.17/purify.min.js' %}\"></script>",
-        "new": "    <script src=\"{% static 'vendor/dompurify-3.4.17/purify.min.js' %}\" integrity=\"sha384-x\"></script>"
+        "old": "    <script src=\"{% static 'vendor/dompurify-3.5.1/purify.min.js' %}\"></script>",
+        "new": "    <script src=\"{% static 'vendor/dompurify-3.5.1/purify.min.js' %}\" integrity=\"sha384-x\"></script>"
       }
     }
   ]

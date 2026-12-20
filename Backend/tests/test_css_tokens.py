@@ -35,20 +35,14 @@ def _rel(path: Path) -> str:
 
 
 def _strip_css_comments(text: str) -> str:
-    out = []
-    i = 0
-    n = len(text)
-    while i < n:
-        if text[i:i + 2] == "/*":
-            end = text.find("*/", i + 2)
-            if end == -1:
-                end = n - 2
-            out.append("\n" * text[i:end + 2].count("\n"))
-            i = end + 2
-        else:
-            out.append(text[i])
-            i += 1
-    return "".join(out)
+    """Drop comments, keep their line breaks, and leave a /* inside quotes alone."""
+    quoted_or_comment = r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|/\*.*?(?:\*/|\Z)"""
+    return re.sub(
+        quoted_or_comment,
+        lambda match: match.group(1) or "\n" * match.group(0).count("\n"),
+        text,
+        flags=re.S,
+    )
 
 
 def _strip_template_comments(text: str) -> str:
@@ -219,12 +213,14 @@ class CssTokenGuardTests(SimpleTestCase):
         @media (max-width: 600px) {
             .inside { --inside-media: 1; }
         }
+        /* don't */
+        .quoted { content: "/*"; }
         .same-line { --first: 1; --second: 2; }
         """
         self.assertEqual(
             _custom_property_definitions(_strip_css_comments(sample)),
             ["inside-media", "first", "second"],
-            "the scanner must ignore comments and find @media and same-line definitions",
+            "the scanner must ignore comments, not quoted /*, and find @media and same-line definitions",
         )
         offenders = []
         token_names = set(_custom_property_definitions(_source(TOKENS)))

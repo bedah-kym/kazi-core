@@ -15,8 +15,8 @@
       "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_search_highlight_builds_text_nodes_and_clears",
       "mutation": {
         "file": "chatbot/static/js/search.js",
-        "old": "span.textContent = text.slice(index, index + queryLower.length);",
-        "new": "span.innerHTML = text.slice(index, index + queryLower.length);"
+        "old": "span.textContent = match[0];",
+        "new": "span.innerHTML = match[0];"
       }
     },
     {
@@ -156,6 +156,39 @@
         "file": "chatbot/static/js/calendar.js",
         "old": "        return div.innerHTML",
         "new": "        return text"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "lead-qa",
+      "rule": "Search marks the matched letters themselves when an earlier letter changes length once lowercased.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_search_marks_the_right_letters_after_a_letter_that_grows",
+      "mutation": {
+        "file": "chatbot/static/js/search.js",
+        "old": "Array.from(text.matchAll(pattern))",
+        "new": "Array.from(text.toLowerCase().matchAll(pattern))"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "lead-qa",
+      "rule": "Clearing a search joins the text again, so a word typed letter by letter is still marked.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_search_still_marks_a_word_typed_letter_by_letter",
+      "mutation": {
+        "file": "chatbot/static/js/search.js",
+        "old": "parent.normalize();",
+        "new": ""
+      }
+    },
+    {
+      "id": "L16",
+      "since": "lead-qa",
+      "rule": "The guard also checks values inside markup that a helper builds and returns, not only the write itself.",
+      "test": "chatbot.test_text_sinks.TextSinkGuardTests.test_every_html_write_is_constant_escaped_or_listed",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "${this.escapeHtml(note.content)}",
+        "new": "${note.content}"
       }
     }
   ]

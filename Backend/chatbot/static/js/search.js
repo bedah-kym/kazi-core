@@ -208,28 +208,27 @@
             }
         }
 
-        const queryLower = query.toLowerCase();
+        // Match on the original text: lowercasing can change its length.
+        const pattern = new RegExp(escapeRegex(query), 'gi');
 
         textNodes.forEach(textNode => {
             const text = textNode.textContent;
-            const lowerText = text.toLowerCase();
-            let index = lowerText.indexOf(queryLower);
-            if (index === -1) return;
+            const matches = Array.from(text.matchAll(pattern));
+            if (!matches.length) return;
 
             const parent = textNode.parentNode;
             const parts = [];
             let cursor = 0;
-            while (index !== -1) {
-                if (index > cursor) {
-                    parts.push(document.createTextNode(text.slice(cursor, index)));
+            matches.forEach(match => {
+                if (match.index > cursor) {
+                    parts.push(document.createTextNode(text.slice(cursor, match.index)));
                 }
                 const span = document.createElement('span');
                 span.className = 'search-highlight';
-                span.textContent = text.slice(index, index + queryLower.length);
+                span.textContent = match[0];
                 parts.push(span);
-                cursor = index + queryLower.length;
-                index = lowerText.indexOf(queryLower, cursor);
-            }
+                cursor = match.index + match[0].length;
+            });
             if (cursor < text.length) {
                 parts.push(document.createTextNode(text.slice(cursor)));
             }
@@ -238,11 +237,17 @@
         });
     }
 
+    function escapeRegex(string) {
+        return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
     function clearSearchResults() {
         // Remove all highlights
         document.querySelectorAll('.search-highlight').forEach(highlight => {
-            const text = highlight.textContent;
-            highlight.replaceWith(text);
+            const parent = highlight.parentNode;
+            highlight.replaceWith(highlight.textContent);
+            // Join the split text, or the next search misses words across the cut.
+            parent.normalize();
         });
 
         // Show all messages

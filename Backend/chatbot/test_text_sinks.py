@@ -421,6 +421,20 @@ FakeElement.prototype.replaceWith = function () {
         parent.childNodes.splice(index + offset, 0, node);
     });
 };
+FakeElement.prototype.normalize = function () {
+    const merged = [];
+    this.childNodes.forEach(function (child) {
+        const last = merged[merged.length - 1];
+        if (child.nodeType === 3 && last && last.nodeType === 3) {
+            last.textContent += child.textContent;
+            child.parentNode = null;
+            return;
+        }
+        if (child.nodeType === 1) child.normalize();
+        merged.push(child);
+    });
+    this.childNodes = merged;
+};
 FakeElement.prototype.remove = function () {
     if (this.parentNode) this.parentNode.removeChild(this);
 };
@@ -711,6 +725,11 @@ async function runSearch() {
         li.appendChild(timeEl);
         const sandbox = makeSandbox(doc, { currentRoomId: null });
         evaluateSource(sandbox, input.source, 'search.js');
+        (item.earlier || []).forEach(function (query) {
+            searchInput.value = query;
+            sandbox.window.chatSearch.performSearch();
+        });
+        searchInput.value = item.query;
         sandbox.window.chatSearch.performSearch();
         const afterSearch = {
             text: messageEl.textContent,
@@ -1056,6 +1075,30 @@ class TextSinkNodeTests(SimpleTestCase):
                 if case.get("clear"):
                     self.assertEqual(result["afterClear"]["text"], case["message"])
                     self.assertEqual(result["afterClear"]["highlights"], 0)
+
+    def _search_highlights(self, message, query, earlier=()):
+        results = _run_node_case(self.node, {
+            "mode": "search",
+            "source": SEARCH_JS.read_text(encoding="utf-8"),
+            "cases": [{
+                "name": "one", "message": message, "query": query,
+                "earlier": list(earlier),
+            }],
+        })["results"]
+        self.assertEqual(results[0]["afterSearch"]["text"], message)
+        return [h["text"] for h in results[0]["afterSearch"]["highlights"]]
+
+    def test_search_marks_the_right_letters_after_a_letter_that_grows(self):
+        # U+0130 is one character, but two once lowercased.
+        self.assertEqual(
+            self._search_highlights("\u0130stanbul \u0130 giraffe", "gir"), ["gir"],
+        )
+
+    def test_search_still_marks_a_word_typed_letter_by_letter(self):
+        self.assertEqual(
+            self._search_highlights("a giraffe here", "giraffe", ["gi", "gir"]),
+            ["giraffe"],
+        )
 
     def test_voice_transcript_renders_as_text_and_stays_findable(self):
         main_source = MAIN_JS.read_text(encoding="utf-8")
@@ -1696,10 +1739,49 @@ def _dynamic_tokens(expr, helpers=frozenset()):
     return [normalized]
 
 
+def _markup_templates(source):
+    """Every template literal that holds a tag, nested ones too.
+
+    A helper such as renderNotes returns its HTML from a template far from the
+    write, so checking the write alone would trust the helper by name.
+    """
+    found = []
+    i = 0
+    while i < len(source):
+        pair = source[i:i + 2]
+        if pair == "//" and (i == 0 or source[i - 1] in " \t\n;{}"):
+            end = source.find("\n", i)
+            i = len(source) if end == -1 else end
+        elif pair == "/*":
+            end = source.find("*/", i + 2)
+            i = len(source) if end == -1 else end + 2
+        elif source[i] in "'\"":
+            i = _skip_string(source, i)
+        elif source[i] == "`":
+            end = _skip_template(source, i)
+            literal = source[i:end]
+            if re.search(r"<[a-zA-Z/]", literal):
+                found.append(literal)
+            j = 1
+            while j < len(literal):
+                if literal[j] == "\\":
+                    j += 2
+                elif literal.startswith("${", j):
+                    stop = _skip_template_expression(literal, j + 2)
+                    found.extend(_markup_templates(literal[j + 2:stop - 1]))
+                    j = stop
+                else:
+                    j += 1
+            i = end
+        else:
+            i += 1
+    return found
+
+
 def _html_sink_tokens(label, source):
     helpers = _defined_escaping_helpers(source)
     tokens = []
-    for expr in _write_expressions(label, source):
+    for expr in _write_expressions(label, source) + _markup_templates(source):
         for token in _dynamic_tokens(expr, helpers):
             tokens.append((label, token))
     return set(tokens)
@@ -1729,8 +1811,8 @@ def _sink_sources():
     return sources
 
 
-# Every dynamic value written through innerHTML/outerHTML/insertAdjacentHTML
-# that is neither a constant literal nor wrapped by the file's escapeHtml/esc
+# Every dynamic value written through innerHTML/outerHTML/insertAdjacentHTML,
+# or placed in a template literal that holds a tag, that is neither a constant literal nor wrapped by the file's escapeHtml/esc
 # helper. Each reason must be true for every occurrence in that file.
 SAFE_HTML_VALUES = {
     ("static/js/ai-assistant.js", "action.icon"): (
@@ -1764,7 +1846,7 @@ SAFE_HTML_VALUES = {
         "saved innerHTML of the connect or copy button, whose markup is a constant"
     ),
     ("static/js/context-panel.js", "html"): (
-        "section shell built only from fixed section definitions and numeric counts"
+        "built in this file from templates whose values this guard checks"
     ),
     ("static/js/context-panel.js", "originalText"): (
         "saved innerHTML of the save button, whose markup is a constant"
@@ -1829,6 +1911,90 @@ SAFE_HTML_VALUES = {
     ("templates/chatbot/chatbase.html", "html"): (
         "model menu built with esc() for provider, id and label plus fixed markup helpers"
     ),
+    ("static/js/ai-assistant.js", "f.default"): (
+        "from the hard-coded ACTIONS field definitions"
+    ),
+    ("static/js/ai-assistant.js", "f.label"): (
+        "from the hard-coded ACTIONS field definitions"
+    ),
+    ("static/js/ai-assistant.js", "f.name"): (
+        "from the hard-coded ACTIONS field definitions"
+    ),
+    ("static/js/ai-assistant.js", "f.placeholder"): (
+        "from the hard-coded ACTIONS field definitions"
+    ),
+    ("static/js/ai-assistant.js", "f.type"): (
+        "from the hard-coded ACTIONS field definitions"
+    ),
+    ("static/js/ai-assistant.js", "o"): (
+        "from the hard-coded ACTIONS field definitions"
+    ),
+    ("static/js/ai-assistant.js", "opts"): (
+        "from the hard-coded ACTIONS field definitions"
+    ),
+    ("static/js/ai-assistant.js", "required"): (
+        "from the hard-coded ACTIONS field definitions"
+    ),
+    ("static/js/context-panel.js", "badge"): (
+        "count badge from _getSectionBadge, a number in fixed markup"
+    ),
+    ("static/js/context-panel.js", "c.id"): (
+        "contact id, a server integer"
+    ),
+    ("static/js/context-panel.js", '''data.active_topics.map(t => `<span class="note-tag">${this.escapeHtml(t)}</span>`).join('')'''): (
+        "topics are escaped by this.escapeHtml inside the map"
+    ),
+    ("static/js/context-panel.js", "globalIcon"): (
+        "one of two constants"
+    ),
+    ("static/js/context-panel.js", '''linkable.map(r => `<option value="${r.id}">${this.escapeHtml(r.name || `Room #${r.id}`)}</option>`).join('')'''): (
+        "room names are escaped by this.escapeHtml; ids are server integers"
+    ),
+    ("static/js/context-panel.js", "new Date(note.created_at || Date.now()).toLocaleDateString()"): (
+        "browser-formatted date"
+    ),
+    ("static/js/context-panel.js", "r.id"): (
+        "room id, a server integer"
+    ),
+    ("static/js/context-panel.js", "reversible"): (
+        "one of two constants"
+    ),
+    ("static/js/context-panel.js", "section.icon"): (
+        "from the fixed section definitions in this file"
+    ),
+    ("static/js/context-panel.js", "section.id"): (
+        "from the fixed section definitions in this file"
+    ),
+    ("static/js/context-panel.js", "section.label"): (
+        "from the fixed section definitions in this file"
+    ),
+    ("static/js/context-panel.js", "status"): (
+        "escaped by this.escapeHtml where renderReceipts assigns it"
+    ),
+    ("static/js/context-panel.js", "summary"): (
+        "escaped by this.escapeHtml where renderReceipts assigns it"
+    ),
+    ("static/js/context-panel.js", "this._renderContactList(contacts)"): (
+        "contact names and details are escaped by this.escapeHtml; ids are server integers"
+    ),
+    ("static/js/context-panel.js", "this._renderEagerSection(section.id)"): (
+        "fixed controls markup, no outside text"
+    ),
+    ("static/js/context-panel.js", "this.contextData.contacts.length"): (
+        "a number"
+    ),
+    ("static/js/context-panel.js", "this.contextData.recent_notes.length"): (
+        "a number"
+    ),
+    ("static/js/context-panel.js", "this.getNoteIcon(note.type)"): (
+        "constant icon markup from a fixed map"
+    ),
+    ("static/js/context-panel.js", "timeLabel"): (
+        "browser-formatted date from formatTimestamp, or a constant"
+    ),
+    ("static/js/main.js", "formattedTime"): (
+        "clock string from Date.toLocaleTimeString"
+    ),
 }
 
 
@@ -1841,6 +2007,11 @@ class TextSinkGuardTests(SimpleTestCase):
         self.assertEqual(stale, [])
         for key, reason in SAFE_HTML_VALUES.items():
             self.assertTrue(str(reason).strip(), key)
+        found, _ = _unlisted_and_stale([(
+            "synthetic.js",
+            "const row = (n) => `<b>${n.ok ? `<i>${n.type}</i>` : ''}</b>`;",
+        )], {})
+        self.assertEqual(found, [("synthetic.js", "n.type")])
         for source in (
             'document.getElementById("x").innerHTML = payload;',
             'document.getElementById("x")["innerHTML"] = payload;',

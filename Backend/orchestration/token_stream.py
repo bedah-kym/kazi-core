@@ -134,6 +134,10 @@ class ModelStep:
                 with contextlib.suppress(TimeoutError):
                     async with asyncio.timeout(timeout):
                         event = await queue.get()
+                # First, so a stop also wins over an answer that was just finished.
+                if not self._still_live():
+                    self.stopped = True
+                    return
                 if event is None:
                     await asyncio.wait({pump})
                     if not pump.cancelled() and pump.exception() is not None:
@@ -143,18 +147,15 @@ class ModelStep:
                 if kind == "message_done":
                     self.response = event
                     break
-                if not self._still_live():
-                    self.stopped = True
-                    return
                 text = event.get("text") or "" if kind == "text" else ""
                 if text:
                     redactor.feed(text)
                     unread = True
                 piece = ""
                 if kind == "tool_use_start":
-                    # The text is over. Show its last word now, not after the
-                    # model has written the whole tool input.
-                    piece = redactor.finish()
+                    # The text is usually over. Show its last word now, not after
+                    # the model has written the whole tool input.
+                    piece = redactor.pause()
                     unread = False
                 elif unread and time.monotonic() >= next_release:
                     piece = redactor.take()

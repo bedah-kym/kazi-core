@@ -10,6 +10,7 @@ from django.test import SimpleTestCase, override_settings
 
 from chatbot import stream_protocol
 from orchestration import token_stream
+from orchestration.security_policy import redact_sensitive_text
 from orchestration.token_stream import (
     ModelStep,
     ModelStreamEnded,
@@ -100,6 +101,36 @@ class ModelStepTests(SimpleTestCase):
         ])
         self.assertEqual("".join(seen.pieces), "Let me check.")
         self.assertLess(seen.at[-1], 0.3)
+
+    def test_a_secret_split_around_a_tool_call_is_never_shown(self):
+        call = [
+            {"type": "tool_use_start", "id": "c1", "name": "get_weather"},
+            {"type": "tool_use_input", "id": "c1", "partial_json": "{}"},
+            0.1,
+        ]
+        for before, after in (
+            (SECRET[:12], SECRET[12:] + " ok"),
+            ("password:", " hunter2"),
+            ("Bearer abcdefgh.", "ijklmnopqrstuv ok"),
+            ("postgres:", "//kazi:hunter2@db.example.com ok"),
+        ):
+            with self.subTest(before=before):
+                text = "Use " + before + after
+                seen = self._read([_t("Use " + before), *call, _t(after), DONE])
+                self.assertEqual("".join(seen.pieces), redact_sensitive_text(text))
+
+    def test_a_stop_wins_over_the_last_event_of_the_stream(self):
+        live = {"now": True}
+
+        def stop(_piece):
+            live["now"] = False
+
+        seen = self._read(
+            [_t("Hello tail"), DONE], live=lambda: live["now"], on_piece=stop,
+        )
+        self.assertEqual(seen.pieces, ["Hello "])
+        self.assertTrue(seen.step.stopped)
+        self.assertIsNone(seen.step.response)
 
     def test_a_stop_ends_a_step_whose_provider_is_silent(self):
         live = {"now": True}

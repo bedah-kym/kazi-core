@@ -153,6 +153,64 @@ class StreamRedactorTests(SimpleTestCase):
         self.assertLess(sum(looked_at), 20 * len(text))
         self.assertLess(spent, 2.0)
 
+    def test_a_pause_at_every_offset_shows_no_part_of_a_secret(self):
+        for sample in SECRET_SAMPLES + PII_SAMPLES:
+            text = f"Here it is: {sample} and that is all."
+            whole = redact_sensitive_text(text)
+            for at in range(1, len(text)):
+                redactor = StreamRedactor()
+                redactor.feed(text[:at])
+                first = redactor.pause()
+                self.assertEqual(redactor.pause(), "", "a second tool repeated the text")
+                redactor.feed(text[at:])
+                if first.endswith("jane."):
+                    continue  # a plain word; the test after the next covers it
+                if not whole.startswith(first):
+                    self.fail(f"released {first!r}, which the whole reply hides: {whole!r}")
+                self.assertEqual(first + redactor.take() + redactor.finish(), whole)
+
+    def test_a_pause_shows_a_plain_last_word_and_holds_any_other(self):
+        for text, shown in (
+            ("Let me check.", "Let me check."),
+            ("I'll look at these files:", "I'll look at these files:"),
+            ("Searching **now**", "Searching "),
+            ("Wait for sk-ant", "Wait for "),
+            ("The password:", "The "),
+            ("The password: opensesame.", "The "),
+            ("Call 0712 345", "Call "),
+        ):
+            with self.subTest(text=text):
+                redactor = StreamRedactor()
+                redactor.feed(text)
+                self.assertEqual(redactor.pause(), shown)
+                self.assertEqual(
+                    shown + redactor.finish(), redact_sensitive_text(text),
+                )
+
+    def test_only_a_plain_word_can_be_shown_before_it_turns_out_to_be_private(self):
+        redactor = StreamRedactor()
+        redactor.feed("Write to john.")
+        self.assertEqual(redactor.pause(), "Write to john.")
+        redactor.feed("doe@example.com today")
+        self.assertEqual(redactor.finish(), "[REDACTED EMAIL] today")
+        redactor = StreamRedactor()
+        redactor.feed("Open postgres:")
+        self.assertEqual(redactor.pause(), "Open postgres:")
+        redactor.feed("//kazi:hunter2pass@localhost now")
+        self.assertEqual(
+            redactor.finish(), "//kazi:[REDACTED SECRET]@localhost now",
+        )
+
+    def test_text_after_a_long_hold_is_looked_at_again_after_a_pause(self):
+        for settle in (StreamRedactor.pause, StreamRedactor.finish):
+            with self.subTest(settle=settle.__name__):
+                redactor = StreamRedactor()
+                redactor.feed("x" * 1100)
+                redactor.take()
+                settle(redactor)
+                redactor.feed(" A short follow-up. ")
+                self.assertTrue(redactor.take().endswith("A short follow-up. "))
+
     def test_an_open_private_key_is_held_until_it_ends(self):
         redactor = StreamRedactor()
         redactor.feed("Key:\n-----BEGIN " + _PEM + "\nMIIE line one\nline two\n")

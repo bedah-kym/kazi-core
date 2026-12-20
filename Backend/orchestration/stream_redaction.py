@@ -5,10 +5,13 @@ pieces. This holds text back until no later text can change how it is
 redacted, so the pieces add up to what ``redact_sensitive_text`` makes of the
 whole reply. One exception: when a private key block has another secret glued to
 its END line, the whole-text redaction hides everything after the block too, and
-this shows what follows it.
+this shows what follows it. A plain word shown by ``pause`` also stays shown if
+later text glued to it makes an address or a link with a password of them: the
+rest is hidden, the word is not.
 """
 from __future__ import annotations
 
+import os
 import re
 
 from orchestration.security_policy import redact_sensitive_text
@@ -42,6 +45,9 @@ _SPANS = tuple(re.compile(f"(?=({body}))") for body in (
 # Longer held text is looked at again only once it has grown by a tenth, so a
 # reply that keeps everything open cannot cost a full scan for every piece.
 _LONG_HOLD = 1000
+# A finished word of a sentence. None of these can hold any part of a secret
+# (``eyJ`` opens a JWT).
+_PLAIN_WORD_RE = re.compile(r"[(\"'*`]*(?!eyJ)[A-Za-z]+(?:['\u2019][A-Za-z]+)?[.!?:;,\u2026]+[)\"'*`]*\Z")
 
 
 def _word_start(text: str, index: int) -> int:
@@ -57,6 +63,10 @@ def _safe_cut(text: str) -> int:
     # The last word may still grow into anything, and half a word can look like
     # something it is not, so only the complete words before it are judged.
     words = text[:_word_start(text, len(text))]
+    return _settled(words)
+
+
+def _settled(words: str) -> int:
     cut = end = len(words)
     spans = [match.span(1) for pattern in _SPANS for match in pattern.finditer(words)]
     # Latest first: the cut only moves back, so one pass settles it.
@@ -71,6 +81,8 @@ class StreamRedactor:
 
     def __init__(self) -> None:
         self._held = ""
+        # The start of ``_held`` that ``pause`` has shown already.
+        self._shown = ""
         self._look_again_at = 0
 
     def feed(self, text: str) -> None:
@@ -85,10 +97,33 @@ class StreamRedactor:
         self._look_again_at = left * 11 // 10 if left > _LONG_HOLD else 0
         if not cut:
             return ""
-        settled, self._held = self._held[:cut], self._held[cut:]
-        return redact_sensitive_text(settled)
+        return self._release(cut)
+
+    def pause(self) -> str:
+        """What can be shown while the model writes a tool call.
+
+        Text can still follow in the same step, joined to this text. So the last
+        word is shown only when it is a plain one, and it is kept to judge what
+        comes after it.
+        """
+        held = self._held
+        self._look_again_at = 0
+        last = _word_start(held, len(held))
+        if held != self._shown and _PLAIN_WORD_RE.match(held, last) and _settled(held) == len(held):
+            piece = self._release(len(held))
+            self._held = self._shown = held[last:]
+            return piece
+        piece = self.take()
+        self._look_again_at = 0
+        return piece
 
     def finish(self) -> str:
         """The rest, redacted: nothing more is coming."""
-        rest, self._held = self._held, ""
-        return redact_sensitive_text(rest)
+        self._look_again_at = 0
+        return self._release(len(self._held))
+
+    def _release(self, cut: int) -> str:
+        settled, self._held = self._held[:cut], self._held[cut:]
+        piece = redact_sensitive_text(settled)
+        shown, self._shown = self._shown, ""
+        return piece[len(os.path.commonprefix((shown, piece))):]

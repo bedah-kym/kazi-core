@@ -516,6 +516,72 @@
     "old": "yield AgentEvent(\"text_end\", {\"channel\": text_channel})",
     "new": "yield AgentEvent(\"text_end\", {\"channel\": \"narration\"})"
    }
+  },
+  {
+   "id": "L47",
+   "since": "r2",
+   "rule": "A secret split around a tool call in one step is never shown.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_secret_split_around_a_tool_call_is_never_shown",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                    piece = redactor.pause()",
+    "new": "                    piece = redactor.finish()"
+   }
+  },
+  {
+   "id": "L48",
+   "since": "r2",
+   "rule": "A stop also wins over the last event of the stream: no more text, and the step counts as cut.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_stop_wins_over_the_last_event_of_the_stream",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                if not self._still_live():\n                    self.stopped = True",
+    "new": "                if (event or {}).get(\"type\") != \"message_done\" and not self._still_live():\n                    self.stopped = True"
+   }
+  },
+  {
+   "id": "L49",
+   "since": "r2",
+   "rule": "A tool call shows the last word before it only when that word is a plain one.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_a_pause_at_every_offset_shows_no_part_of_a_secret",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "held != self._shown and _PLAIN_WORD_RE.match(held, last) and",
+    "new": "held != self._shown and"
+   }
+  },
+  {
+   "id": "L50",
+   "since": "r2",
+   "rule": "A plain last word stays hidden while it may be part of a secret that began before it.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_a_pause_shows_a_plain_last_word_and_holds_any_other",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": " and _settled(held) == len(held):",
+    "new": ":"
+   }
+  },
+  {
+   "id": "L51",
+   "since": "r2",
+   "rule": "A word shown before a tool call still counts when the text after it is redacted.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_only_a_plain_word_can_be_shown_before_it_turns_out_to_be_private",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "            self._held = self._shown = held[last:]\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L52",
+   "since": "r2",
+   "rule": "Text after a long hold is looked at again once a tool call or the end of the text came between.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_text_after_a_long_hold_is_looked_at_again_after_a_pause",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "        piece = self.take()\n        self._look_again_at = 0\n",
+    "new": "        piece = self.take()\n"
+   }
   }
  ]
 }

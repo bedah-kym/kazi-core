@@ -1,5 +1,7 @@
 site_name: Kazi Core
 site_description: A self-hostable runtime for human-supervised agent workflows.
+# Read the Docs sets the variable to the URL of the version being built.
+site_url: !ENV [READTHEDOCS_CANONICAL_URL, "https://kazi-core.readthedocs.io/en/latest/"]
 repo_name: bedah-kym/kazi-core
 repo_url: https://github.com/bedah-kym/kazi-core
 edit_uri: edit/main/docs/
@@ -112,6 +114,46 @@ plugins:
           paths: [Backend]
           options:
             show_source: false
+  # Serves llms.txt (an index) and llms-full.txt (every page as plain text).
+  # A new docs page must be listed here as well as in nav. The two superseded
+  # design drafts (kazi-shell-exec-design, kazi-vnext-design) are left out on purpose.
+  - llmstxt:
+      full_output: llms-full.txt
+      sections:
+        Start here:
+          - index.md
+          - quickstart.md
+          - run-locally.md
+          - run-lite.md
+          - kazi-command.md
+          - demo-mode.md
+        How-to:
+          - add-a-connector.md
+          - writing-a-connector.md
+          - community-connectors.md
+          - add-a-workflow.md
+          - operate-a-workflow.md
+          - deploy-safely.md
+          - telegram.md
+          - memory.md
+          - skills.md
+          - notifications.md
+        Reference:
+          - configuration.md
+          - connector-api-reference.md
+          - contracts/*.md
+          - trace.md
+          - eval.md
+        Explanation:
+          - features.md
+          - architecture.md
+          - security.md
+          - use-cases.md
+        Community:
+          - contributing.md
+          - roadmap.md
+        Release notes:
+          - v0.*.md
 
 exclude_docs: |
   MONETIZATION_STRATEGIES.md

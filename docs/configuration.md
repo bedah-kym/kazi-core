@@ -135,7 +135,8 @@ the plain-HTTP lite profile keeps working.
   version; exit `2` means the check could not be completed (network error,
   timeout, non-200 or rate limit, unexpected JSON shape, missing or empty
   manifest, an entry without `package` or `version`, more result pages than it
-  read, or the `marked@1.0.0` canary came back empty). An advisory found
+  read, an advisory with no npm entry for our package, the `marked@1.0.0`
+  canary coming back empty, or the script itself failing). An advisory found
   alongside a failed lookup is still printed and exits `1`.
   To update a library:
   1. Add a new versioned folder `vendor/<package>-<version>/` instead of

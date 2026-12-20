@@ -24,8 +24,8 @@
       "test": "tests.test_check_vendored_libs.UpdateTests.test_newer_release_is_listed_and_exits_zero",
       "mutation": {
         "file": "../scripts/check_vendored_libs.py",
-        "old": "            if _is_newer(latest, version):",
-        "new": "            if False:"
+        "old": "        if _is_newer(latest, version):",
+        "new": "        if False:"
       }
     },
     {
@@ -68,8 +68,8 @@
       "test": "tests.test_check_vendored_libs.NetworkTextTests.test_control_characters_in_a_title_are_stripped_before_printing",
       "mutation": {
         "file": "../scripts/check_vendored_libs.py",
-        "old": "def _clean(value):\n    return \"\".join(\n        ch for ch in str(value) if not unicodedata.category(ch).startswith(\"C\")\n    )",
-        "new": "def _clean(value):\n    return str(value)"
+        "old": "        if not unicodedata.category(ch).startswith((\"C\", \"Zl\", \"Zp\"))",
+        "new": "        if True"
       }
     },
     {
@@ -147,6 +147,149 @@
         "file": "../scripts/check_vendored_libs.py",
         "old": "class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\n        raise urllib.error.HTTPError(",
         "new": "class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\n        return super().redirect_request(req, fp, code, msg, headers, newurl)\n        raise urllib.error.HTTPError("
+      }
+    },
+    {
+      "id": "V14",
+      "since": "r2",
+      "rule": "An advisory the source returns without an npm row for our package exits 2 instead of reading as all clear.",
+      "test": "tests.test_check_vendored_libs.AdvisoryTests.test_an_advisory_without_a_row_for_our_npm_package_exits_two",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    if not own:\n        raise CheckError(",
+        "new": "    if False:\n        raise CheckError("
+      }
+    },
+    {
+      "id": "V15",
+      "since": "r2",
+      "rule": "The fixed version comes from the npm range that covers our version, not from another range or ecosystem.",
+      "test": "tests.test_check_vendored_libs.AdvisoryTests.test_the_fix_comes_from_the_range_that_covers_our_version",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "        }[match.group(1)]:\n            return False",
+        "new": "        }[match.group(1)]:\n            return True"
+      }
+    },
+    {
+      "id": "V16",
+      "since": "r2",
+      "rule": "An advisory whose ranges cannot be matched to our version is still reported.",
+      "test": "tests.test_check_vendored_libs.AdvisoryTests.test_an_advisory_is_kept_when_no_range_can_be_matched",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    ] or own\n",
+        "new": "    ]\n"
+      }
+    },
+    {
+      "id": "V17",
+      "since": "r2",
+      "rule": "An unexpected error exits 2, never 1, so a crash cannot read as an advisory.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_an_unexpected_crash_exits_two_not_one",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    except Exception as exc:\n        # An uncaught error",
+        "new": "    except ZeroDivisionError as exc:\n        # An uncaught error"
+      }
+    },
+    {
+      "id": "V18",
+      "since": "r2",
+      "rule": "A title the console cannot encode is escaped, so the advisory is still reported.",
+      "test": "tests.test_check_vendored_libs.NetworkTextTests.test_a_title_the_console_cannot_encode_is_still_reported",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "text.encode(encoding, \"backslashreplace\")",
+        "new": "text.encode(encoding)"
+      }
+    },
+    {
+      "id": "V19",
+      "since": "r2",
+      "rule": "A real redirect answer is refused without requesting its target.",
+      "test": "tests.test_check_vendored_libs.RedirectTests.test_a_real_redirect_is_not_followed",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    urllib.request._opener = _opener()\n",
+        "new": "    urllib.request._opener = None\n"
+      }
+    },
+    {
+      "id": "V20",
+      "since": "r2",
+      "rule": "An advisory already found is still printed, with exit 1, when a later advisory or page of the same lookup fails.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_an_advisory_is_kept_when_the_same_lookup_then_fails",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "                except Exception as exc:\n                    failures.append(failed + _reason(exc))",
+        "new": "                except ZeroDivisionError as exc:\n                    failures.append(failed + _reason(exc))"
+      }
+    },
+    {
+      "id": "V21",
+      "since": "r2",
+      "rule": "An unexpected error in one lookup is reported for that lookup and never hides what the others found.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_an_unexpected_error_in_one_lookup_keeps_the_others",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    except Exception as exc:\n        failures.append(f\"latest lookup",
+        "new": "    except CheckError as exc:\n        failures.append(f\"latest lookup"
+      }
+    },
+    {
+      "id": "V22",
+      "since": "r2",
+      "rule": "When the output itself fails, the script exits 2, never 1.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_a_closed_output_exits_two_not_one",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "        except Exception:  # the output itself is what failed\n            pass",
+        "new": "        except ZeroDivisionError:  # the output itself is what failed\n            pass"
+      }
+    },
+    {
+      "id": "V23",
+      "since": "r2",
+      "rule": "Reading a slow body stops at the run deadline and exits 2.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_a_body_that_never_ends_stops_at_the_run_deadline",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "        if time.monotonic() >= deadline:\n            raise CheckError(\"timed out reading the answer\")",
+        "new": "        if False:\n            raise CheckError(\"timed out reading the answer\")"
+      }
+    },
+    {
+      "id": "V24",
+      "since": "r2",
+      "rule": "A body larger than the limit is refused and exits 2.",
+      "test": "tests.test_check_vendored_libs.FailureTests.test_a_huge_body_is_refused",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "        if size > MAX_BODY:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "V25",
+      "since": "r2",
+      "rule": "A next page is followed however its Link header is written, and one that cannot be read exits 2 instead of ending the results.",
+      "test": "tests.test_check_vendored_libs.PaginationTests.test_a_next_page_is_never_missed",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": "    if \"next\" in LINK_PART.sub(\"\", link).lower():",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "V26",
+      "since": "r2",
+      "rule": "Unicode line separators in a title are stripped, so it cannot forge a line of the report.",
+      "test": "tests.test_check_vendored_libs.NetworkTextTests.test_a_title_cannot_start_a_new_line",
+      "mutation": {
+        "file": "../scripts/check_vendored_libs.py",
+        "old": ".startswith((\"C\", \"Zl\", \"Zp\"))",
+        "new": ".startswith((\"C\",))"
       }
     }
   ]

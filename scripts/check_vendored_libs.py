@@ -24,10 +24,13 @@ USER_AGENT = "vendor-check"
 REQUEST_TIMEOUT = 5.0
 TOTAL_TIMEOUT = 30.0
 MAX_PAGES = 10
+MAX_BODY = 20 * 1024 * 1024
 CANARY_PACKAGE = "marked"
 CANARY_VERSION = "1.0.0"
 CANARY_IDS = {"GHSA-5v2h-r2cx-5xgj", "GHSA-rrrm-qjm4-v8hf"}
-NEXT_LINK = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?', re.I)
+LINK_PART = re.compile(r"<([^>]*)>([^<]*)")
+NEXT_REL = re.compile(r';\s*rel\s*=\s*"?[^";]*\bnext\b', re.I)
+COMPARATOR = re.compile(r"^(<=|>=|<|>|=)\s*(\S+)$")
 VERSION = re.compile(r"^\d+(?:\.\d+){0,2}(?:[-+][0-9A-Za-z.-]+)?$")
 
 
@@ -70,8 +73,15 @@ def _urlopen(request, timeout):
 
 def _clean(value):
     return "".join(
-        ch for ch in str(value) if not unicodedata.category(ch).startswith("C")
+        ch
+        for ch in str(value)
+        if not unicodedata.category(ch).startswith(("C", "Zl", "Zp"))
     )
+
+
+def _emit(text):
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding))
 
 
 def _header(headers, name):
@@ -83,18 +93,27 @@ def _header(headers, name):
     return value
 
 
-def _read_body(response):
-    body = response.read()
-    if isinstance(body, bytes):
-        return body.decode("utf-8", errors="replace")
-    return str(body)
+def _read_body(response, deadline):
+    chunks = []
+    size = 0
+    while True:
+        # The socket timeout covers one read, so a slow body needs its own check.
+        if time.monotonic() >= deadline:
+            raise CheckError("timed out reading the answer")
+        chunk = response.read1(65536)
+        if not chunk:
+            return b"".join(chunks).decode("utf-8", errors="replace")
+        size += len(chunk)
+        if size > MAX_BODY:
+            raise CheckError("the answer is too large")
+        chunks.append(chunk)
 
 
-def _http_error_message(exc, url):
+def _http_error_message(exc, url, deadline):
     code = getattr(exc, "code", None)
     headers = getattr(exc, "headers", None)
     try:
-        body = _read_body(exc)
+        body = _read_body(exc, deadline)
     except Exception:
         body = ""
     if code == 429 or (
@@ -124,7 +143,7 @@ def _fetch_json(url, deadline):
             timeout=min(REQUEST_TIMEOUT, remaining),
         )
     except urllib.error.HTTPError as exc:
-        raise CheckError(_http_error_message(exc, url)) from exc
+        raise CheckError(_http_error_message(exc, url, deadline)) from exc
     except (TimeoutError, socket.timeout) as exc:
         raise CheckError(f"timeout for {url}: {exc}") from exc
     except urllib.error.URLError as exc:
@@ -154,7 +173,7 @@ def _fetch_json(url, deadline):
             original = urllib.parse.urlparse(url)
             if final.scheme != "https" or final.hostname != original.hostname:
                 raise CheckError(f"response redirected to disallowed URL {final_url}")
-        body = _read_body(response)
+        body = _read_body(response, deadline)
     except CheckError:
         raise
     except Exception as exc:
@@ -170,13 +189,12 @@ def _fetch_json(url, deadline):
 
 
 def _next_link(headers):
-    link = _header(headers, "Link")
-    if not link:
-        return None
-    for part in str(link).split(","):
-        match = NEXT_LINK.search(part)
-        if match:
-            return match.group(1)
+    link = str(_header(headers, "Link") or "")
+    for url, params in LINK_PART.findall(link):
+        if NEXT_REL.search(params):
+            return url
+    if "next" in LINK_PART.sub("", link).lower():
+        raise CheckError("could not read the next page link")
     return None
 
 
@@ -197,9 +215,8 @@ def _validate_advisory_page_url(url, original):
         raise CheckError(f"refusing next page URL {url} for {original}")
 
 
-def _fetch_advisories(package, version, deadline):
+def _advisory_pages(package, version, deadline):
     first_url = _advisory_query_url(package, version)
-    entries = []
     url = first_url
     pages = 0
     while url:
@@ -216,12 +233,75 @@ def _fetch_advisories(package, version, deadline):
             raise CheckError(
                 f"advisory response for {first_url} has a non-object entry"
             )
-        entries.extend(data)
+        yield data
         pages += 1
         url = _next_link(headers)
         if url and pages >= MAX_PAGES:
             raise CheckError(f"more than {MAX_PAGES} result pages for {first_url}")
-    return entries
+
+
+def _reason(exc):
+    return str(exc) if isinstance(exc, CheckError) else f"{type(exc).__name__}: {exc}"
+
+
+def _find_advisories(package, version, deadline, advisories, failures):
+    """Add what this lookup finds, even when a later advisory or page fails."""
+    failed = f"advisory lookup failed for {package}@{version}: "
+    try:
+        for page in _advisory_pages(package, version, deadline):
+            for advisory in page:
+                try:
+                    advisories.extend(_advisory_rows([advisory], package, version))
+                except Exception as exc:
+                    failures.append(failed + _reason(exc))
+    except Exception as exc:
+        failures.append(failed + _reason(exc))
+
+
+def _find_update(package, version, deadline, updates, failures):
+    try:
+        latest = _fetch_latest(package, deadline)
+        if _is_newer(latest, version):
+            updates.append((package, version, latest))
+    except Exception as exc:
+        failures.append(f"latest lookup failed for {package}: {_reason(exc)}")
+
+
+def _covers(version_range, version):
+    """Whether an advisory's range holds our version; a range we can't read counts."""
+    ours = _version_key(version)
+    for part in str(version_range).split(","):
+        match = COMPARATOR.match(part.strip())
+        if not match or not VERSION.match(match.group(2)):
+            return True
+        other = _version_key(match.group(2))
+        if not {
+            "<": ours < other,
+            "<=": ours <= other,
+            ">": ours > other,
+            ">=": ours >= other,
+            "=": ours == other,
+        }[match.group(1)]:
+            return False
+    return True
+
+
+def _own_rows(vulnerabilities, ghsa_id, package, version):
+    own = []
+    for row in vulnerabilities:
+        if not isinstance(row, dict):
+            raise CheckError(f"advisory {ghsa_id} vulnerability row is not an object")
+        pkg = row.get("package")
+        if not isinstance(pkg, dict):
+            raise CheckError(f"advisory {ghsa_id} vulnerability row has no package")
+        if pkg.get("name") == package and pkg.get("ecosystem", "npm") == "npm":
+            own.append(row)
+    if not own:
+        raise CheckError(f"advisory {ghsa_id} has no npm row for {package}")
+    # The source says our version is affected, so never drop every row over a range.
+    return [
+        row for row in own if _covers(row.get("vulnerable_version_range"), version)
+    ] or own
 
 
 def _advisory_rows(entries, package, version):
@@ -248,18 +328,7 @@ def _advisory_rows(entries, package, version):
         title = advisory.get("summary") or advisory.get("title") or ""
         if not isinstance(title, str):
             title = str(title)
-        for row in advisories:
-            if not isinstance(row, dict):
-                raise CheckError(
-                    f"advisory {ghsa_id} vulnerability row is not an object"
-                )
-            pkg = row.get("package")
-            if not isinstance(pkg, dict):
-                raise CheckError(
-                    f"advisory {ghsa_id} vulnerability row has no package"
-                )
-            if pkg.get("name") != package:
-                continue
+        for row in _own_rows(advisories, ghsa_id, package, version):
             fixed = row.get("first_patched_version")
             if fixed is not None and not isinstance(fixed, str):
                 fixed = str(fixed)
@@ -360,9 +429,13 @@ def _load_pairs(path):
 
 def _check_canary(deadline):
     try:
-        entries = _fetch_advisories(CANARY_PACKAGE, CANARY_VERSION, deadline)
-    except CheckError as exc:
-        return f"canary lookup failed: {exc}"
+        entries = [
+            entry
+            for page in _advisory_pages(CANARY_PACKAGE, CANARY_VERSION, deadline)
+            for entry in page
+        ]
+    except Exception as exc:
+        return f"canary lookup failed: {_reason(exc)}"
     published = [entry for entry in entries if not entry.get("withdrawn_at")]
     if not any(entry.get("ghsa_id") in CANARY_IDS for entry in published):
         return (
@@ -372,7 +445,7 @@ def _check_canary(deadline):
     return None
 
 
-def main(argv=None):
+def _run(argv):
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) > 1:
         print("error: usage: check_vendored_libs.py [MANIFEST]")
@@ -381,7 +454,7 @@ def main(argv=None):
     try:
         pairs = _load_pairs(manifest_path)
     except CheckError as exc:
-        print(f"error: {_clean(exc)}")
+        _emit(f"error: {_clean(exc)}")
         return 2
     deadline = time.monotonic() + TOTAL_TIMEOUT
     updates = []
@@ -391,20 +464,8 @@ def main(argv=None):
     if canary_failure:
         failures.append(canary_failure)
     for package, version in pairs:
-        try:
-            entries = _fetch_advisories(package, version, deadline)
-            advisories.extend(_advisory_rows(entries, package, version))
-        except CheckError as exc:
-            failures.append(
-                f"advisory lookup failed for {package}@{version}: {exc}"
-            )
-        try:
-            latest = _fetch_latest(package, deadline)
-        except CheckError as exc:
-            failures.append(f"latest lookup failed for {package}: {exc}")
-        else:
-            if _is_newer(latest, version):
-                updates.append((package, version, latest))
+        _find_advisories(package, version, deadline, advisories, failures)
+        _find_update(package, version, deadline, updates, failures)
     lines = []
     for package, ours, latest in updates:
         lines.append(
@@ -430,12 +491,24 @@ def main(argv=None):
         lines.append(f"result: {len(failures)} lookup(s) failed; check incomplete")
     else:
         lines.append("result: no published advisories affect shipped libraries")
-    print("\n".join(lines))
+    _emit("\n".join(lines))
     if advisories:
         return 1
     if failures:
         return 2
     return 0
+
+
+def main(argv=None):
+    try:
+        return _run(argv)
+    except Exception as exc:
+        # An uncaught error would exit 1, which means "advisory found".
+        try:
+            _emit(f"error: check crashed: {type(exc).__name__}: {_clean(exc)}")
+        except Exception:  # the output itself is what failed
+            pass
+        return 2
 
 
 if __name__ == "__main__":

@@ -7,10 +7,12 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
 import urllib.request
 from contextlib import redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, unquote, urlparse
@@ -91,18 +93,37 @@ class FakeResponse:
             body = body.encode("utf-8")
         elif not isinstance(body, bytes):
             body = json.dumps(body).encode("utf-8")
-        self._body = body
+        self._body = io.BytesIO(body)
         self.status = status
         self.headers = headers or {}
 
     def read(self):
-        return self._body
+        return self._body.read()
+
+    def read1(self, size=-1):
+        return self._body.read1(size)
 
     def getcode(self):
         return self.status
 
     def close(self):
         pass
+
+
+class EndlessResponse(FakeResponse):
+    """A body that keeps coming; it gives up after 500 reads so a test can end."""
+
+    def __init__(self, chunk):
+        super().__init__(b"")
+        self.chunk = chunk
+        self.reads = 0
+
+    def read1(self, size=-1):
+        self.reads += 1
+        return self.chunk if self.reads < 500 else b""
+
+    def read(self):
+        return b"".join(iter(self.read1, b""))
 
 
 class FakeNetwork:
@@ -250,6 +271,91 @@ class AdvisoryTests(VendorCheckTestCase):
         self.assertIn("fixed=1.0.1", out)
         self.assertNotIn("other-package", out)
         self.assertNotIn("9.9.9", out)
+
+    def test_an_advisory_without_a_row_for_our_npm_package_exits_two(self):
+        rows = {
+            "no rows": [],
+            "another package": [{"package": {"ecosystem": "npm", "name": "other"}}],
+            "another ecosystem": [
+                {"package": {"ecosystem": "rubygems", "name": "demo"}}
+            ],
+        }
+        for label, vulnerabilities in rows.items():
+            with self.subTest(label=label):
+                self.network = FakeNetwork()
+                advisory = _advisory("GHSA-none-none-none")
+                advisory["vulnerabilities"] = vulnerabilities
+                self.network.advisories["demo@1.0.0"] = [advisory]
+                code, out = self.run_check(
+                    self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+                )
+                self.assertEqual(code, 2)
+                self.assertIn("advisory lookup failed for demo@1.0.0", out)
+                self.assertIn("GHSA-none-none-none", out)
+
+    def test_the_fix_comes_from_the_range_that_covers_our_version(self):
+        def row(version_range, fixed, ecosystem="npm"):
+            return {
+                "package": {"ecosystem": ecosystem, "name": "demo"},
+                "vulnerable_version_range": version_range,
+                "first_patched_version": fixed,
+            }
+
+        advisory = _advisory("GHSA-rang-rang-rang")
+        advisory["vulnerabilities"] = [
+            row(">= 4.0.0, < 4.1.2", "4.1.2"),
+            row(">= 2.3.0, < 3.4.0", "3.4.0"),
+            row(">= 2.3.0, < 3.4.0", "3.4.9", ecosystem="rubygems"),
+        ]
+        for version, fixed in (("3.3.0", "3.4.0"), ("4.1.1", "4.1.2")):
+            with self.subTest(version=version):
+                self.network.advisories[f"demo@{version}"] = [advisory]
+                code, out = self.run_check(
+                    self.write_manifest([{"package": "demo", "version": version}])
+                )
+                self.assertEqual(code, 1)
+                reported = [
+                    line for line in out.splitlines() if line.startswith("advisory:")
+                ]
+                self.assertEqual(len(reported), 1, out)
+                self.assertIn(f"fixed={fixed} ", reported[0])
+
+    def test_every_range_operator_is_understood(self):
+        for covering, other in (
+            ("<= 1.0.0", "<= 0.9.0"),
+            ("> 0.9.0", "> 1.0.0"),
+            ("= 1.0.0", "= 0.9.0"),
+        ):
+            with self.subTest(covering=covering):
+                advisory = _advisory("GHSA-oper-oper-oper")
+                advisory["vulnerabilities"] = [
+                    {
+                        "package": {"ecosystem": "npm", "name": "demo"},
+                        "vulnerable_version_range": version_range,
+                        "first_patched_version": fixed,
+                    }
+                    for version_range, fixed in ((other, "9.9.9"), (covering, "1.0.1"))
+                ]
+                self.network.advisories["demo@1.0.0"] = [advisory]
+                code, out = self.run_check(
+                    self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+                )
+                self.assertEqual(code, 1)
+                self.assertIn("fixed=1.0.1 ", out)
+                self.assertNotIn("9.9.9", out)
+
+    def test_an_advisory_is_kept_when_no_range_can_be_matched(self):
+        for version_range in ("every version", "< 0.5.0", None, 7):
+            with self.subTest(version_range=version_range):
+                self.network = FakeNetwork()
+                advisory = _advisory("GHSA-keep-keep-keep")
+                advisory["vulnerabilities"][0]["vulnerable_version_range"] = version_range
+                self.network.advisories["demo@1.0.0"] = [advisory]
+                code, out = self.run_check(
+                    self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+                )
+                self.assertEqual(code, 1)
+                self.assertIn("advisory: demo 1.0.0 GHSA-keep-keep-keep", out)
 
 
 class UpdateTests(VendorCheckTestCase):
@@ -400,6 +506,113 @@ class FailureTests(VendorCheckTestCase):
         self.assertIn("advisory: demo 1.0.0 GHSA-mixd-mixd-mixd", out)
         self.assertIn("latest lookup failed for other", out)
 
+    def test_an_advisory_is_kept_when_the_same_lookup_then_fails(self):
+        found = _advisory("GHSA-kept-kept-kept")
+        broken = _advisory("GHSA-brok-brok-brok")
+        broken["vulnerabilities"] = []
+
+        def second_page_fails(request):
+            if "page=2" in request.full_url:
+                return _http_error(500)
+            return FakeResponse(
+                [found],
+                headers={
+                    "Link": (
+                        "<https://api.github.com/advisories?"
+                        'affects=demo%401.0.0&page=2>; rel="next"'
+                    )
+                },
+            )
+
+        for label, answer in (
+            ("broken advisory first", [broken, found]),
+            ("broken advisory last", [found, broken]),
+            ("second page fails", second_page_fails),
+        ):
+            with self.subTest(label=label):
+                self.network = FakeNetwork()
+                self.network.advisories["demo@1.0.0"] = answer
+                code, out = self.run_check(
+                    self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+                )
+                self.assertEqual(code, 1)
+                self.assertIn("advisory: demo 1.0.0 GHSA-kept-kept-kept", out)
+                self.assertIn("advisory lookup failed for demo@1.0.0", out)
+
+    def test_an_unexpected_error_in_one_lookup_keeps_the_others(self):
+        huge = "9" * 5000
+        bad_range = _advisory("GHSA-huge-huge-huge")
+        bad_range["vulnerabilities"][0]["vulnerable_version_range"] = f"< {huge}"
+        cases = {
+            "advisory": (
+                RuntimeError("boom"),
+                [bad_range],
+                FakeResponse("[" * 200000),
+                FakeResponse([], headers={"Link": '<https://[bad>; rel="next"'}),
+            ),
+            "latest": (RuntimeError("boom"), {"latest": huge}),
+        }
+        for lookup, answers in cases.items():
+            for index, answer in enumerate(answers):
+                with self.subTest(lookup=lookup, index=index):
+                    self.network = FakeNetwork()
+                    self.network.advisories["demo@1.0.0"] = [
+                        _advisory("GHSA-kept-kept-kept")
+                    ]
+                    if lookup == "advisory":
+                        self.network.advisories["other@2.0.0"] = answer
+                    else:
+                        self.network.latest["other"] = answer
+                    code, out = self.run_check(
+                        self.write_manifest(
+                            [
+                                {"package": "demo", "version": "1.0.0"},
+                                {"package": "other", "version": "2.0.0"},
+                            ]
+                        )
+                    )
+                    self.assertEqual(code, 1)
+                    self.assertIn("advisory: demo 1.0.0 GHSA-kept-kept-kept", out)
+                    self.assertIn(f"{lookup} lookup failed for other", out)
+
+    def _main_or_exception(self, stdout, manifest):
+        with patch("urllib.request.urlopen", side_effect=self.network):
+            with redirect_stdout(stdout):
+                try:
+                    return V.main([str(manifest)])
+                except Exception as exc:
+                    return type(exc).__name__
+
+    def test_an_unexpected_crash_exits_two_not_one(self):
+        out = io.StringIO()
+        code = self._main_or_exception(out, self.write_manifest(raw="[" * 200000))
+        self.assertEqual(code, 2)
+        self.assertIn("check crashed", out.getvalue())
+
+    def test_a_closed_output_exits_two_not_one(self):
+        class Closed(io.StringIO):
+            def write(self, text):
+                raise BrokenPipeError("closed")
+
+        manifest = self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+        self.assertEqual(self._main_or_exception(Closed(), manifest), 2)
+
+    def test_a_body_that_never_ends_stops_at_the_run_deadline(self):
+        clock = iter(range(100000))
+        body = EndlessResponse(b" ")
+        self.network.advisories["demo@1.0.0"] = body
+        with patch.object(V.time, "monotonic", lambda: next(clock)):
+            out = self._run_failure(lambda: None)
+        self.assertIn("timed out reading", out)
+        self.assertLess(body.reads, V.TOTAL_TIMEOUT + 1)
+
+    def test_a_huge_body_is_refused(self):
+        body = EndlessResponse(b" " * 2**20)
+        self.network.advisories["demo@1.0.0"] = body
+        out = self._run_failure(lambda: None)
+        self.assertIn("too large", out)
+        self.assertLess(body.reads, 50)
+
 
 class ManifestTests(VendorCheckTestCase):
     def test_a_missing_manifest_exits_two(self):
@@ -482,6 +695,35 @@ class PaginationTests(VendorCheckTestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("advisory: demo 1.0.0 GHSA-page-page-page", out)
+
+    def test_a_next_page_is_never_missed(self):
+        page = "https://api.github.com/advisories?affects=demo%401.0.0&page=2"
+        followed = (
+            f'<{page}>; title="x"; rel="next"',
+            f'<{page}>; rel = "next"',
+            f"<{page}>; rel=next",
+            f'<{page}&a=1,2>; rel="next"',
+            f'<{page}&p=1>; rel="prev", <{page}>; rel="next"',
+        )
+        refused = ('page=2; rel="next"', "next")
+        for link in followed + refused:
+            with self.subTest(link=link):
+                self.network = FakeNetwork()
+                self.network.advisories["demo@1.0.0"] = lambda request, link=link: (
+                    [_advisory("GHSA-page-page-page")]
+                    if "page=2" in request.full_url
+                    else FakeResponse([], headers={"Link": link})
+                )
+                code, out = self.run_check(
+                    self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+                )
+                self.assertEqual(code, 1 if link in followed else 2, out)
+        last = FakeResponse([], headers={"Link": f'<{page}>; rel="prev"'})
+        self.network.advisories["demo@1.0.0"] = last
+        code, _ = self.run_check(
+            self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+        )
+        self.assertEqual(code, 0)
 
     def test_more_result_pages_than_read_exits_two(self):
         def endless(request):
@@ -623,6 +865,36 @@ class RequestHygieneTests(VendorCheckTestCase):
 
 
 class RedirectTests(unittest.TestCase):
+    def test_a_real_redirect_is_not_followed(self):
+        seen = []
+
+        class Redirecting(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                self.send_response(302 if self.path == "/start" else 200)
+                self.send_header("Location", "/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Redirecting)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.shutdown)
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.server_port}/start"
+        )
+        with patch.dict("os.environ", {"no_proxy": "*"}):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                V._urlopen(request, timeout=5).close()
+        caught.exception.close()
+        self.assertEqual(caught.exception.code, 302)
+        self.assertEqual(seen, ["/start"])
+
     def test_redirects_are_refused_instead_of_contacting_another_url(self):
         handler = V._NoRedirectHandler()
         request = urllib.request.Request("https://api.github.com/advisories")
@@ -654,3 +926,29 @@ class NetworkTextTests(VendorCheckTestCase):
         self.assertNotIn("\x1b", out)
         self.assertNotIn("\r", out)
         self.assertIn("title=safe[2Jforged title", out)
+
+    def test_a_title_cannot_start_a_new_line(self):
+        self.network.advisories["demo@1.0.0"] = [
+            _advisory("GHSA-line-line-line", summary="a\u2028result: b\u2029c\x85d")
+        ]
+        _, out = self.run_check(
+            self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+        )
+        self.assertIn("title=aresult: bcd", out)
+        self.assertEqual(len(out.splitlines()), 2, out)
+
+    def test_a_title_the_console_cannot_encode_is_still_reported(self):
+        self.network.advisories["demo@1.0.0"] = [
+            _advisory("GHSA-arro-arro-arro", summary="before \u2192 after")
+        ]
+        manifest = self.write_manifest([{"package": "demo", "version": "1.0.0"}])
+        raw = io.BytesIO()
+        console = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
+        with patch("urllib.request.urlopen", side_effect=self.network):
+            with redirect_stdout(console):
+                code = V.main([str(manifest)])
+        console.flush()
+        out = raw.getvalue().decode("cp1252")
+        self.assertEqual(code, 1)
+        self.assertIn("advisory: demo 1.0.0 GHSA-arro-arro-arro", out)
+        self.assertIn("before \\u2192 after", out)

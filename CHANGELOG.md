@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed — DOMPurify 3.5.1
 
-- The chat page's HTML cleaner moves from 3.4.17 to 3.5.1. Two published advisories
-  affect 3.4.17, but only with `SAFE_FOR_TEMPLATES`, which Kazi does not use.
+- The chat page cleans message HTML with DOMPurify 3.5.1, served by Kazi itself.
+  Version 0.7.0 loaded 3.0.6 from a CDN. No published advisory affected 3.5.1 on
+  20 December 2026.
 
 ### Changed — the Redis channel layer is encrypted (upgrade step)
 

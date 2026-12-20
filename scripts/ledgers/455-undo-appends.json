@@ -235,6 +235,28 @@
     "old": "    def has_add_permission(self, request):\n        return False\n",
     "new": ""
    }
+  },
+  {
+   "id": "L22",
+   "since": "r2",
+   "rule": "The admin cannot delete a receipt, one by one or in bulk.",
+   "test": "orchestration.test_action_receipts.ReceiptLockTests.test_the_admin_cannot_delete_a_receipt",
+   "mutation": {
+    "file": "orchestration/admin.py",
+    "old": "if match is None or (match.url_name or \"\").startswith(\"orchestration_actionreceipt\"):",
+    "new": "if match is None:"
+   }
+  },
+  {
+   "id": "L23",
+   "since": "r2",
+   "rule": "Deleting a user in the admin still takes their receipts along.",
+   "test": "orchestration.test_action_receipts.ReceiptLockTests.test_deleting_a_user_in_the_admin_takes_their_receipts_along",
+   "mutation": {
+    "file": "orchestration/admin.py",
+    "old": "        return super().has_delete_permission(request, obj)",
+    "new": "        return False"
+   }
   }
  ]
 }

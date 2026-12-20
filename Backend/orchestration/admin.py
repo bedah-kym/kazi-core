@@ -36,6 +36,14 @@ class ActionReceiptAdmin(admin.ModelAdmin):
     def has_change_permission(self, request, obj=None):
         return False
 
+    def has_delete_permission(self, request, obj=None):
+        # Django asks this too when a user is deleted, and their receipts must
+        # be able to go with them. From the receipts' own pages it is always no.
+        match = request.resolver_match
+        if match is None or (match.url_name or "").startswith("orchestration_actionreceipt"):
+            return False
+        return super().has_delete_permission(request, obj)
+
     def status_badge(self, obj):
         colors = {
             'success': '#27ae60',

@@ -421,3 +421,26 @@ class ReceiptLockTests(TransactionTestCase):
         add = reverse("admin:orchestration_actionreceipt_add")
         self.assertEqual(client.get(add).status_code, 403)
         self.assertEqual(self._stored_status(), "success")
+
+    def test_the_admin_cannot_delete_a_receipt(self):
+        client = Client()
+        client.force_login(self.admin_user)
+        delete = reverse("admin:orchestration_actionreceipt_delete", args=[self.receipt.pk])
+        self.assertEqual(client.post(delete, {"post": "yes"}).status_code, 403)
+        client.post(reverse("admin:orchestration_actionreceipt_changelist"), {
+            "action": "delete_selected", "_selected_action": [self.receipt.pk], "post": "yes",
+        })
+        self.assertEqual(self._stored_status(), "success")
+
+    def test_deleting_a_user_in_the_admin_takes_their_receipts_along(self):
+        leaving = get_user_model().objects.create_user(
+            username="leaving", password="fake-token",  # nosec B106 — test fixture — fake credential
+        )
+        ActionReceipt.objects.create(user=leaving, action="send_email", status="success")
+        client = Client()
+        client.force_login(self.admin_user)
+        meta = get_user_model()._meta
+        delete = reverse(f"admin:{meta.app_label}_{meta.model_name}_delete", args=[leaving.pk])
+        self.assertEqual(client.post(delete, {"post": "yes"}).status_code, 302)
+        self.assertFalse(get_user_model().objects.filter(pk=leaving.pk).exists())
+        self.assertEqual(list(ActionReceipt.objects.all()), [self.receipt])

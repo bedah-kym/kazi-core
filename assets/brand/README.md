@@ -7,7 +7,7 @@ Status: adopted.
 - App favicons and web manifest: `Backend/chatbot/static/` (`favicon.*`, `icon-*.png`, `site.webmanifest`), linked from `Backend/users/templates/brand/head_icons.html`.
 - Inline mark in templates: `Backend/users/templates/brand/kazi_mark.html` (body is `currentColor`, gate is `--kazi-gate` or the `gate` argument).
 - Kazi's chat avatar: `Backend/users/static/img/kazi-avatar.svg` (a copy of `kazi-avatar.svg`).
-- App colours: `Backend/chatbot/static/css/kazi-theme.css` (`--clay` is Murram; `--clay-fg` is the dark-mode-safe foreground).
+- App colours: `Backend/chatbot/static/css/tokens.css` (`--clay` is Murram; `--clay-fg` is the dark-mode-safe foreground).
 - Docs site: `docs/assets/brand/` and `docs/stylesheets/kazi.css`.
 - GitHub README header: `kazi-lockup.svg` and `kazi-lockup-reversed.svg`.
 

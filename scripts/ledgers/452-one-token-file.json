@@ -78,30 +78,8 @@
     {
       "id": "L07",
       "since": "r1 (reviewer)",
-      "rule": "tokens.css keeps the warm light token values from kazi-theme.css unchanged, plus --chat-font-size: 14px.",
-      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_keeps_warm_values_and_dark_selectors",
-      "mutation": {
-        "file": "chatbot/static/css/tokens.css",
-        "old": "    --clay: #a83c1e;",
-        "new": "    --clay: #000000;"
-      }
-    },
-    {
-      "id": "L08",
-      "since": "r1 (reviewer)",
-      "rule": "tokens.css keeps the warm dark token values from kazi-theme.css unchanged.",
-      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_keeps_warm_values_and_dark_selectors",
-      "mutation": {
-        "file": "chatbot/static/css/tokens.css",
-        "old": "    --ink: #edeae2;",
-        "new": "    --ink: #000000;"
-      }
-    },
-    {
-      "id": "L09",
-      "since": "r1 (reviewer)",
       "rule": "tokens.css dark tokens keep the original dark selectors [data-theme=\"dark\"], .dark-mode, body.dark-mode.",
-      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_keeps_warm_values_and_dark_selectors",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_has_one_light_block_and_one_dark_block",
       "mutation": {
         "file": "chatbot/static/css/tokens.css",
         "old": "[data-theme=\"dark\"],\n.dark-mode,\nbody.dark-mode {",
@@ -109,7 +87,7 @@
       }
     },
     {
-      "id": "L10",
+      "id": "L08",
       "since": "r1 (reviewer)",
       "rule": "The old token-name scan covers our JS and CSS outside chatbot/static/css as well as its own directory.",
       "test": "tests.test_css_tokens.CssTokenGuardTests.test_old_blue_token_names_appear_nowhere",
@@ -120,7 +98,7 @@
       }
     },
     {
-      "id": "L11",
+      "id": "L09",
       "since": "r1 (reviewer)",
       "rule": "The var() definition scan also covers templates that inherit our stylesheets through {% extends %}.",
       "test": "tests.test_css_tokens.CssTokenGuardTests.test_every_var_without_fallback_is_defined",
@@ -128,6 +106,50 @@
         "file": "payments/templates/payments/wallet_dashboard.html",
         "old": "style=\"border-radius: var(--radius);\"",
         "new": "style=\"border-radius: var(--no-such-token);\""
+      }
+    },
+    {
+      "id": "L10",
+      "since": "lead QA",
+      "rule": "The var() scan reads a template past an HTML attribute that holds /*, such as accept=\"image/*\".",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_every_var_without_fallback_is_defined",
+      "mutation": {
+        "file": "users/templates/users/settings.html",
+        "old": "                <span class=\"plan-badge\" style=\"background: var(--clay-tint); color: var(--clay-strong);\">",
+        "new": "                <span class=\"plan-badge\" style=\"background: var(--no-such-token); color: var(--clay-strong);\">"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "lead QA",
+      "rule": "Every light token has its own dark value, except the named theme-neutral ones.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_each_light_token_also_has_a_dark_value_unless_theme_neutral",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --ink: #edeae2;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L12",
+      "since": "lead QA",
+      "rule": "Every token used as hsl(var(--x)) holds an HSL triple, in both themes.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_have_one_value_each_and_hsl_tokens_hold_hsl_triples",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --border: 40 18% 88%;",
+        "new": "    --border: #e5e0d5;"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "lead QA",
+      "rule": "A template that loads our stylesheets does not redefine a token from tokens.css.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_each_custom_property_in_static_css_is_defined_in_tokens_only",
+      "mutation": {
+        "file": "users/templates/users/base_app.html",
+        "old": "</head>",
+        "new": "<style>html { --clay: #000000; }</style>\n</head>"
       }
     }
   ]

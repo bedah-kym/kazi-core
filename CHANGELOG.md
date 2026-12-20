@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — vendored library check
+
+- `scripts/check_vendored_libs.py` reports published advisories (exit 1) and newer releases for the vendored chat libraries, and fails closed (exit 2) when a lookup cannot be completed.
+
 ### Changed — the Redis channel layer is encrypted (upgrade step)
 
 - Every message on the Redis channel layer is now encrypted with

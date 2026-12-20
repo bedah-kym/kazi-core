@@ -124,6 +124,40 @@ the plain-HTTP lite profile keeps working.
   driver.js and emoji-mart (with its data) are served from the app's static
   files, so the picker fetches its data same-origin and needs no CDN entry in
   `connect-src`.
+  Run `python scripts/check_vendored_libs.py` (standard library only; it reads
+  `Backend/chatbot/static/vendor/MANIFEST.json` and never downloads, installs
+  or edits a library) to check the shipped versions for published advisories
+  and newer releases. It contacts only `api.github.com` (advisories) and
+  `registry.npmjs.org` (latest dist-tags) over https with a generic
+  `User-Agent: vendor-check` and no token. Exit `0` means no reviewed or malware
+  advisory affects a shipped version (newer releases are listed but do not
+  fail; GitHub's unreviewed advisories name no package, so they can't be
+  matched); exit `1` means at least one advisory that isn't withdrawn affects a
+  shipped version; exit `2` means the check could not be completed (network error,
+  timeout, non-200 or rate limit, unexpected JSON shape, missing or empty
+  manifest, an entry without `package` or `version`, more result pages than it
+  read, an advisory with no npm entry for our package, a canary
+  (`marked@1.0.0` or `chalk@5.6.1`, both known to be bad) coming back empty, or
+  the script itself failing). An advisory found alongside a failed lookup is
+  still printed and exits `1`.
+  To update a library:
+  1. Add a new versioned folder `vendor/<package>-<version>/` instead of
+     overwriting the old one.
+  2. Save the file from the manifest entry's `source_url` for the new version
+     (including any referenced source map) in that folder.
+  3. Compute its `sha384` (`openssl dgst -sha384 -binary <file> | openssl
+     base64 -A`) and add the new `MANIFEST.json` entry with `name`, `package`,
+     `version`, `source_url`, `sha384` and `license`; remove the old folder and
+     entry.
+  4. Put the licence text in the folder using an exact base name `LICENSE`,
+     `LICENCE` or `COPYING`, with no extension or a `.md` / `.txt` suffix (for
+     example `LICENSE`, `LICENSE.md` or `license`), matching the manifest's
+     `license`; other names are not treated as licence files.
+  5. Point the template tags to the new `{% static 'vendor/<folder>/<file>' %}`
+     path (and the emoji data template tag if it applies), update the paths and
+     versions pinned in `Backend/tests/test_vendored_libs.py`, then run
+     `python Backend/manage.py test tests.test_vendored_libs` and
+     `python scripts/check_vendored_libs.py`.
 - **Adding a host.** Add the origin only when a page really loads a resource
   from it. `Backend/tests/test_csp.py` inventories the templates and first-party
   static JS and fails when a loaded host is missing from the matching directive,

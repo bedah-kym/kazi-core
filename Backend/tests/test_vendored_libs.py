@@ -4,9 +4,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
 import tempfile
+import unittest
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -22,6 +24,7 @@ from whitenoise.storage import MissingFileError
 
 from Backend.settings import build_content_security_policy
 from chatbot.models import Chatroom, Member
+from tests.turn_store_node import run_node
 
 HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parent
@@ -51,6 +54,175 @@ VENDORED_ASSETS = (
     "vendor/driver.js-1.0.1/driver.js.iife.js",
 )
 EMOJI_DATA_FILE = "vendor/emoji-mart-data-1.2.1/native.json"
+MAIN_JS = BACKEND / "chatbot" / "static" / "js" / "main.js"
+LICENSE_BASENAMES = {"license", "licence", "copying"}
+LICENSE_SUFFIXES = ("", ".md", ".txt")
+PICKER_OPTIONS_NODE_RUNNER = r"""
+const fs = require('fs');
+const vm = require('vm');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const source = fs.readFileSync(input.main_js, 'utf8');
+const out = {fetches: []};
+function makeElement() {
+    const el = {
+        style: {},
+        dataset: {},
+        classList: {add() {}, remove() {}, toggle() {}, contains() { return false; }},
+        childNodes: [],
+        firstChild: null,
+        textContent: '',
+        innerHTML: '',
+        value: '',
+        className: '',
+        appendChild(child) {
+            this.childNodes.push(child);
+            if (!this.firstChild) this.firstChild = child;
+            return child;
+        },
+        insertBefore(child) {
+            this.childNodes.unshift(child);
+            this.firstChild = child;
+            return child;
+        },
+        removeChild(child) {
+            const i = this.childNodes.indexOf(child);
+            if (i >= 0) this.childNodes.splice(i, 1);
+            return child;
+        },
+        remove() {},
+        addEventListener() {},
+        removeEventListener() {},
+        setAttribute() {},
+        getAttribute() { return null; },
+        querySelector() { return makeElement(); },
+        querySelectorAll() { return []; },
+        getContext() { return {}; },
+        getBoundingClientRect() {
+            return {top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0};
+        },
+        focus() {},
+        click() {},
+        scrollIntoView() {},
+        insertAdjacentHTML() {},
+        contains() { return false; },
+    };
+    return el;
+}
+const listeners = {};
+const documentStub = {
+    addEventListener(type, fn) {
+        (listeners[type] = listeners[type] || []).push(fn);
+    },
+    removeEventListener() {},
+    querySelector() { return makeElement(); },
+    querySelectorAll() { return []; },
+    getElementById() { return makeElement(); },
+    createElement() { return makeElement(); },
+    createTextNode(text) { return {nodeType: 3, textContent: String(text)}; },
+    createDocumentFragment() { return makeElement(); },
+    body: makeElement(),
+    documentElement: makeElement(),
+    cookie: '',
+    readyState: 'complete',
+};
+const storage = {};
+let capturedOptions = null;
+const sandbox = {
+    console: {log() {}, warn() {}, error() {}, debug() {}, info() {}},
+    document: documentStub,
+    localStorage: {
+        getItem(key) {
+            return Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null;
+        },
+        setItem(key, value) { storage[key] = String(value); },
+        removeItem(key) { delete storage[key]; },
+    },
+    EmojiMart: {
+        Picker: function (options) {
+            capturedOptions = options;
+            this.style = {};
+        },
+    },
+    fetch: function (url) {
+        out.fetches.push(url);
+        return Promise.resolve({
+            json: function () { return Promise.resolve(input.payload); },
+        });
+    },
+    setTimeout: function () { return 1; },
+    clearTimeout: function () {},
+    requestAnimationFrame: function () { return 1; },
+    cancelAnimationFrame: function () {},
+    WebSocket: {OPEN: 1, CLOSED: 3, CONNECTING: 0, CLOSING: 2},
+    Node: {TEXT_NODE: 3, ELEMENT_NODE: 1},
+    URL: URL,
+    FormData: function () {},
+    File: function () {},
+    Blob: function () {},
+    location: {href: 'http://localhost/'},
+    navigator: {userAgent: ''},
+    alert: function () {},
+    confirm: function () { return false; },
+    prompt: function () { return null; },
+    io: function () {
+        return {on() {}, emit() {}, disconnect() {}};
+    },
+    getComputedStyle: function () {
+        return {getPropertyValue() { return ''; }};
+    },
+};
+sandbox.window = sandbox;
+sandbox.globalThis = sandbox;
+sandbox.self = sandbox;
+sandbox.window.addEventListener = function () {};
+sandbox.window.removeEventListener = function () {};
+sandbox.window.KAZI_EMOJI_DATA_URL = input.data_url;
+try {
+    vm.createContext(sandbox);
+    vm.runInContext(source, sandbox, {filename: input.main_js});
+    vm.runInContext('initEmojiPicker()', sandbox);
+    if (!capturedOptions) {
+        out.error = 'EmojiMart.Picker was not constructed';
+        process.stdout.write(JSON.stringify(out));
+    } else if (typeof capturedOptions.data !== 'function') {
+        out.error = 'pickerOptions.data is not a function';
+        process.stdout.write(JSON.stringify(out));
+    } else {
+        Promise.resolve(capturedOptions.data()).then(function (value) {
+            out.result = value;
+            process.stdout.write(JSON.stringify(out));
+        }, function (err) {
+            out.error = err && err.stack ? err.stack : String(err);
+            process.stdout.write(JSON.stringify(out));
+        });
+    }
+} catch (err) {
+    out.error = err && err.stack ? err.stack : String(err);
+    process.stdout.write(JSON.stringify(out));
+}
+"""
+
+
+def _ci_is_set(environ):
+    value = environ.get("CI")
+    if value is None:
+        return False
+    value = str(value).strip().lower()
+    return bool(value) and value not in ("false", "0")
+
+
+def _require_node(which=None, environ=None):
+    which = which or shutil.which
+    env = os.environ if environ is None else environ
+    node = which("node")
+    if node:
+        return node
+    if _ci_is_set(env):
+        raise AssertionError(
+            "node is required to run the vendored-libs JS test when CI is set; "
+            "GitHub's ubuntu-latest runner provides Node 20+."
+        )
+    raise unittest.SkipTest("node is not installed and CI is not set")
 
 
 def _attr(tag, name):
@@ -72,8 +244,47 @@ def _asset_urls(html):
     return items
 
 
+def _is_outside_url(url):
+    return url.startswith(("http://", "https://", "//"))
+
+
 def _is_license(path):
-    return path.name.lower().startswith(("license", "licence", "copying"))
+    name = path.name.lower()
+    for suffix in LICENSE_SUFFIXES:
+        if suffix and not name.endswith(suffix):
+            continue
+        stem = name[: -len(suffix)] if suffix else name
+        if stem in LICENSE_BASENAMES:
+            return True
+    return False
+
+
+def _outside_version_offenders(html, label):
+    text = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    offenders = []
+    for kind, url in _asset_urls(text):
+        if not _is_outside_url(url):
+            continue
+        host = urlparse(url).hostname
+        if host in EXEMPT_EXTERNAL_HOSTS:
+            continue
+        if not _names_exact_version(url):
+            offenders.append(f"{label} {kind} {url}")
+    return offenders
+
+
+def _rendered_outside_offenders(html):
+    offenders = []
+    for kind, url in _asset_urls(html):
+        if not _is_outside_url(url):
+            continue
+        host = urlparse(url).hostname
+        if host == "unpkg.com":
+            offenders.append(f"{kind} {url}")
+        elif host in {"cdn.jsdelivr.net", "cdnjs.cloudflare.com"}:
+            if not any(pattern.search(url) for pattern in ALLOWED_CDN_URLS):
+                offenders.append(f"{kind} {url}")
+    return offenders
 
 
 def _manifest_entries():
@@ -118,6 +329,18 @@ class VendorManifestTests(SimpleTestCase):
                 self.assertTrue(entry["source_url"].startswith("https://"))
                 self.assertTrue(entry["license"])
 
+    def test_license_detection_accepts_only_exact_license_text_names(self):
+        for name in (
+            "LICENSE", "LICENSE.md", "license", "licence", "licence.txt", "COPYING",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(_is_license(Path(name)))
+        for name in (
+            "license-x.js", "licence-extra.txt", "license.md.bak", "copying.js", "notlicense",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(_is_license(Path(name)))
+
     def test_every_vendored_library_folder_has_a_licence_text(self):
         self.assertTrue(MANIFEST.is_file(), "vendor MANIFEST.json is missing")
         expected_licenses = {}
@@ -141,16 +364,25 @@ class OutsideAssetVersionTests(SimpleTestCase):
     def test_every_outside_script_and_stylesheet_names_an_exact_version(self):
         offenders = []
         for template in sorted(BACKEND.glob("**/templates/**/*.html")):
-            text = re.sub(r"<!--.*?-->", "", template.read_text(encoding="utf-8"), flags=re.S)
-            for kind, url in _asset_urls(text):
-                if not url.startswith(("http://", "https://")):
-                    continue
-                host = urlparse(url).hostname
-                if host in EXEMPT_EXTERNAL_HOSTS:
-                    continue
-                if not _names_exact_version(url):
-                    offenders.append(f"{template.relative_to(BACKEND)} {kind} {url}")
+            offenders.extend(
+                _outside_version_offenders(
+                    template.read_text(encoding="utf-8"),
+                    template.relative_to(BACKEND),
+                )
+            )
         self.assertEqual(offenders, [], f"outside assets without an exact version: {offenders}")
+
+    def test_protocol_relative_urls_without_a_scheme_are_outside_assets(self):
+        html = '<script src="//host/lib.js"></script>'
+        self.assertEqual(
+            _outside_version_offenders(html, "template.html"),
+            ["template.html script //host/lib.js"],
+        )
+        unpkg = '<script src="//unpkg.com/wavesurfer.js@7/wavesurfer.min.js"></script>'
+        self.assertEqual(
+            _rendered_outside_offenders(unpkg),
+            ["script //unpkg.com/wavesurfer.js@7/wavesurfer.min.js"],
+        )
 
 
 class LocalAssetIntegrityTests(SimpleTestCase):
@@ -191,16 +423,7 @@ class RenderedChatAssetsTests(ChatPageTestCase):
         for rel in VENDORED_ASSETS:
             with self.subTest(asset=rel):
                 self.assertIn(static(rel), html)
-        offenders = []
-        for kind, url in _asset_urls(html):
-            if not url.startswith(("http://", "https://")):
-                continue
-            host = urlparse(url).hostname
-            if host == "unpkg.com":
-                offenders.append(f"{kind} {url}")
-            elif host in {"cdn.jsdelivr.net", "cdnjs.cloudflare.com"}:
-                if not any(pattern.search(url) for pattern in ALLOWED_CDN_URLS):
-                    offenders.append(f"{kind} {url}")
+        offenders = _rendered_outside_offenders(html)
         self.assertEqual(offenders, [], f"chat page still loads outside assets: {offenders}")
 
     def test_chat_page_gives_the_emoji_picker_a_static_data_url(self):
@@ -232,6 +455,44 @@ class RenderedChatAssetsTests(ChatPageTestCase):
             r"\.then\(function \(response\) \{ return response\.json\(\); \}\);\s*\},",
         )
         self.assertIn("new EmojiMart.Picker(pickerOptions)", main_js)
+
+
+class NodeAvailabilityTests(SimpleTestCase):
+    def test_missing_node_skips_locally_and_fails_clearly_in_ci(self):
+        for env in ({}, {"CI": ""}, {"CI": "false"}, {"CI": "FALSE"}, {"CI": "0"}):
+            with self.subTest(ci=env.get("CI")):
+                with self.assertRaises(unittest.SkipTest):
+                    _require_node(which=lambda _name: None, environ=env)
+        for env in ({"CI": "true"}, {"CI": "1"}):
+            with self.subTest(ci=env["CI"]):
+                with self.assertRaises(AssertionError) as caught:
+                    _require_node(which=lambda _name: None, environ=env)
+                self.assertIn("node", str(caught.exception).lower())
+
+
+class EmojiPickerDataOptionTests(SimpleTestCase):
+    def test_emoji_picker_data_option_fetches_the_static_url_and_parses_the_json(self):
+        node = _require_node()
+        data_url = static(EMOJI_DATA_FILE)
+        payload = {"categories": [{"id": "smileys"}], "aliases": {"a": "b"}}
+        proc = run_node(
+            [node, "-e", PICKER_OPTIONS_NODE_RUNNER],
+            json.dumps(
+                {
+                    "main_js": str(MAIN_JS),
+                    "data_url": data_url,
+                    "payload": payload,
+                }
+            ),
+            60,
+        )
+        self.assertEqual(
+            proc.returncode, 0, f"node exited {proc.returncode}: {proc.stderr[-2000:]}"
+        )
+        result = json.loads(proc.stdout)
+        self.assertNotIn("error", result, result.get("error"))
+        self.assertEqual(result["fetches"], [data_url])
+        self.assertEqual(result["result"], payload)
 
 
 class VendoredCSPTests(SimpleTestCase):

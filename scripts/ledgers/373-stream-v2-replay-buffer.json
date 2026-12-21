@@ -334,7 +334,7 @@
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_slow_redis_never_holds_the_live_frame",
       "mutation": {
         "file": "orchestration/turn_buffer.py",
-        "old": "                timeout=BUFFER_APPEND_TIMEOUT_SECONDS,\n            )\n        except asyncio.TimeoutError:",
+        "old": "                timeout=remaining,\n            )\n        except asyncio.TimeoutError:",
         "new": "                timeout=None,\n            )\n        except asyncio.TimeoutError:"
       }
     },

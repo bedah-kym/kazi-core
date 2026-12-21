@@ -126,22 +126,39 @@ class TurnBuffer:
                 frames, turn_id=turn_id, room=room, room_id=room_id,
             )
         # The Redis client is synchronous; keep it off the event loop, and
-        # never make a live frame wait on a slow Redis (G11).
-        await self._update_active_part_async(tid, frames)
+        # never make a live frame wait on a slow Redis (G11). Both writes share
+        # one deadline, with half reserved for the buffer append if the
+        # active-part update stalls.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + BUFFER_APPEND_TIMEOUT_SECONDS
+        if self._has_active_change(tid, frames):
+            remaining = max(0.0, deadline - loop.time())
+            active_timeout = min(
+                remaining, BUFFER_APPEND_TIMEOUT_SECONDS / 2,
+            )
+            await self._update_active_part_async(
+                tid, frames, active_timeout,
+            )
+        remaining = max(0.0, deadline - loop.time())
         try:
             return await asyncio.wait_for(
                 asyncio.to_thread(
                     self._append, frames, turn_id=turn_id, room=room,
                     room_id=room_id,
                 ),
-                timeout=BUFFER_APPEND_TIMEOUT_SECONDS,
+                timeout=remaining,
             )
         except asyncio.TimeoutError:
             self._record_broken(tid)
+            mark_timeout = max(0.0, deadline - loop.time())
+            if mark_timeout <= 0:
+                self._queue_pending_mark(tid)
+                logger.warning("Turn buffer broken mark timed out")
+                return False
             try:
                 await asyncio.wait_for(
                     asyncio.to_thread(self._mark_broken, tid),
-                    timeout=BUFFER_APPEND_TIMEOUT_SECONDS,
+                    timeout=mark_timeout,
                 )
             except (asyncio.TimeoutError, Exception):  # noqa: BLE001
                 self._queue_pending_mark(tid)
@@ -150,15 +167,19 @@ class TurnBuffer:
 
     async def _update_active_part_async(
         self, turn_id: str, frames: List[Dict[str, Any]],
+        timeout: float,
     ) -> None:
         if not self._has_active_change(turn_id, frames):
+            return
+        if timeout <= 0:
+            logger.warning("Turn active part update timed out for %s", turn_id)
             return
         try:
             await asyncio.wait_for(
                 asyncio.to_thread(
                     self._update_active_part, turn_id, frames,
                 ),
-                BUFFER_APPEND_TIMEOUT_SECONDS,
+                timeout,
             )
         except asyncio.TimeoutError:
             logger.warning("Turn active part update timed out for %s", turn_id)
@@ -561,6 +582,12 @@ class TurnBuffer:
                     drop = len(state.entries) - self._max_frames
                     del state.entries[:drop]
                 state.expires_at = time.monotonic() + self._ttl
+                active = self._active.get(turn_id)
+                if active is not None:
+                    self._active[turn_id] = (
+                        active[0], state.expires_at,
+                    )
+                    self._active.move_to_end(turn_id)
             return
         client = self._client()
         key = self._key(turn_id)
@@ -569,6 +596,7 @@ class TurnBuffer:
             pipe.rpush(key, json.dumps({"seq": seq, "blob": blob}))
         pipe.ltrim(key, -self._max_frames, -1)
         pipe.expire(key, int(self._ttl))
+        pipe.expire(self._active_key(turn_id), int(self._ttl))
         pipe.execute()
 
     def _load(self, turn_id: str) -> Optional[List[Tuple[int, str]]]:

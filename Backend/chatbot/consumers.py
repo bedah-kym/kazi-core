@@ -111,21 +111,29 @@ def _resync_state(turn_id):
         return None
     state = row["state"]
     stream_seq = int(row["stream_seq"] or 0)
-    active_part = None
-    if state not in TERMINAL_STATES and state != "paused":
-        try:
-            from orchestration.turn_buffer import get_active_part
-
-            active_part = get_active_part(turn_id)
-        except Exception:
-            active_part = None
     if state in TERMINAL_STATES:
         if state in ("cancelled", "superseded", "expired"):
-            return "ended", None, stream_seq, None
-        return "ended", _saved_reply_message_id(turn_id), stream_seq, None
+            return "ended", None, stream_seq
+        return "ended", _saved_reply_message_id(turn_id), stream_seq
     if state == "paused":
-        return "paused", None, stream_seq, None
-    return "running", None, stream_seq, active_part
+        return "paused", None, stream_seq
+    return "running", None, stream_seq
+
+
+async def _read_active_part(turn_id):
+    """Read the open part off the ORM thread within the buffer append bound."""
+    from orchestration.turn_buffer import (
+        BUFFER_APPEND_TIMEOUT_SECONDS,
+        get_active_part,
+    )
+
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(get_active_part, turn_id),
+            timeout=BUFFER_APPEND_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        return None
 
 
 def _replay_reaches_tail(frames, last_seq, state, stream_seq):
@@ -1115,19 +1123,20 @@ class ChatConsumer(AsyncWebsocketConsumer):
             # Both the completeness and resync reads fail closed.
             await self._send_v2_error("resume_unavailable", turn_id)
             return
-        state, final_message_id, stream_seq, active_part = resync
+        state, final_message_id, stream_seq = resync
         if frames is None or not _replay_reaches_tail(
             frames, last_seq, state, stream_seq,
         ):
+            active_part = None
+            if state == "running":
+                active_part = await _read_active_part(turn_id)
             resync_frame = {
                 "v": 2,
                 "type": "turn.resync",
                 "turn_id": str(turn_id),
                 "state": state,
                 "final_message_id": final_message_id,
-                "active_part": (
-                    active_part if state == "running" else None
-                ),
+                "active_part": active_part,
             }
             await self._send_v2_frames([resync_frame])
             return

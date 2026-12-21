@@ -77,6 +77,18 @@ class _Capture(logging.Handler):
         self.lines.append(self.format(record))
 
 
+class _RaisingReadStream(httpx.AsyncByteStream):
+    def __init__(self, message):
+        self.message = message
+
+    async def __aiter__(self):
+        raise RuntimeError(self.message)
+        yield b""
+
+    async def aclose(self):
+        pass
+
+
 class ProviderErrorBodyTests(SimpleTestCase):
     def _handler(self, provider):
         body = _error_body(provider)
@@ -271,6 +283,134 @@ class ProviderErrorBodyTests(SimpleTestCase):
         )
         self.assertNotIn("sk-ant-fake-planted-0000", message)
         self.assertNotIn(SECRET_BODY, message)
+
+    def _raising_handler(self):
+        message = SECRET_BODY + "\nForge: leak"
+        stream = _RaisingReadStream(message)
+
+        def handler(request):
+            return httpx.Response(500, stream=stream)
+
+        return handler, message
+
+    def test_stream_aread_error_openai_hides_secret(self):
+        client = _client("openai")
+        handler, secret = self._raising_handler()
+        capture = _Capture()
+        logger = logging.getLogger("orchestration.llm_client")
+        logger.addHandler(capture)
+        try:
+            with patch.object(
+                LLMClient, "_auto_provider_order", return_value=["openai"],
+            ):
+                with self.assertRaises(Exception) as raised:
+                    self._stream(client, None, handler)
+        finally:
+            logger.removeHandler(capture)
+        message = str(raised.exception)
+        logged = "\n".join(capture.lines)
+        self.assertEqual(message, "OpenAI stream_message Error 500: error")
+        self.assertNotIn(secret, message)
+        self.assertNotIn(secret, logged)
+        self.assertNotIn("sk-ant-fake-planted-0000", message)
+        self.assertNotIn("sk-ant-fake-planted-0000", logged)
+        self.assertTrue(capture.lines)
+
+    def test_stream_aread_error_anthropic_hides_secret(self):
+        client = _client("anthropic")
+        handler, secret = self._raising_handler()
+        capture = _Capture()
+        logger = logging.getLogger("orchestration.llm_client")
+        logger.addHandler(capture)
+        try:
+            with patch.object(
+                LLMClient, "_auto_provider_order",
+                return_value=["anthropic"],
+            ):
+                with self.assertRaises(Exception) as raised:
+                    self._stream(client, None, handler)
+        finally:
+            logger.removeHandler(capture)
+        message = str(raised.exception)
+        logged = "\n".join(capture.lines)
+        self.assertEqual(
+            message, "Anthropic stream_message Error 500: error",
+        )
+        self.assertNotIn(secret, message)
+        self.assertNotIn(secret, logged)
+        self.assertNotIn("sk-ant-fake-planted-0000", message)
+        self.assertNotIn("sk-ant-fake-planted-0000", logged)
+        self.assertTrue(capture.lines)
+
+    def test_stream_aread_error_legacy_anthropic_hides_secret(self):
+        client = _client("anthropic")
+        handler, secret = self._raising_handler()
+
+        async def call():
+            return [
+                chunk async for chunk in client._call_claude_stream(
+                    "sys", "user", 0.3, 100,
+                )
+            ]
+
+        with self.assertRaises(Exception) as raised:
+            _run(_with_transport(httpx.MockTransport(handler), call))
+        message = str(raised.exception)
+        self.assertEqual(
+            message, "Anthropic stream_message Error 500: error",
+        )
+        self.assertNotIn(secret, message)
+        self.assertNotIn("sk-ant-fake-planted-0000", message)
+
+        capture = _Capture()
+        logger = logging.getLogger("orchestration.llm_client")
+        logger.addHandler(capture)
+        try:
+            async def call_text():
+                return [
+                    chunk async for chunk in client.stream_text(
+                        "sys", "user", provider_preference="anthropic",
+                    )
+                ]
+
+            with self.assertRaises(Exception) as routed:
+                _run(_with_transport(httpx.MockTransport(handler), call_text))
+        finally:
+            logger.removeHandler(capture)
+        logged = "\n".join(capture.lines)
+        self.assertNotIn(secret, str(routed.exception))
+        self.assertNotIn(secret, logged)
+        self.assertNotIn("sk-ant-fake-planted-0000", logged)
+        self.assertTrue(capture.lines)
+
+    def test_stream_aread_error_openai_shaped_hides_secret(self):
+        for provider in ("deepseek", "huggingface"):
+            with self.subTest(provider=provider):
+                client = _client(provider)
+                handler, secret = self._raising_handler()
+                capture = _Capture()
+                logger = logging.getLogger("orchestration.llm_client")
+                logger.addHandler(capture)
+                try:
+                    with patch.object(
+                        LLMClient, "_auto_provider_order",
+                        return_value=[provider],
+                    ):
+                        with self.assertRaises(Exception) as raised:
+                            self._stream(client, None, handler)
+                finally:
+                    logger.removeHandler(capture)
+                message = str(raised.exception)
+                logged = "\n".join(capture.lines)
+                self.assertEqual(
+                    message,
+                    f"{LABELS[provider]} stream_message Error 500: error",
+                )
+                self.assertNotIn(secret, message)
+                self.assertNotIn(secret, logged)
+                self.assertNotIn("sk-ant-fake-planted-0000", message)
+                self.assertNotIn("sk-ant-fake-planted-0000", logged)
+                self.assertTrue(capture.lines)
 
     def test_anthropic_in_stream_error_names_only_the_type(self):
         error_event = {

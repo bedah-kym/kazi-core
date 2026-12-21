@@ -2682,6 +2682,203 @@ class ResumeTestCase(StreamV2TestCase):
                 self.assertEqual(len(resyncs), 1, frames)
                 self.assertEqual(resyncs[0]["active_part"], expected)
 
+    def test_a_tail_replay_makes_no_active_part_read(self):
+        turn = self._create_turn("running", stream_seq=1)
+        tid = str(turn.pk)
+
+        async def scenario():
+            await self._append(
+                [_frame(tid, 0), _frame(tid, 1)], turn_id=tid,
+            )
+            comm = await self._open()
+            with patch(
+                "orchestration.turn_buffer.get_active_part",
+                side_effect=AssertionError("active part must not be read"),
+            ) as reader:
+                await self._resume(comm, tid, 0)
+                frames = await self._drain(comm)
+            return frames, reader
+
+        frames, reader = self._run(scenario())
+        self.assertEqual(
+            self._turn_frames(frames, turn_id=turn.pk),
+            [_frame(tid, 1)],
+            frames,
+        )
+        reader.assert_not_called()
+
+    def test_a_hanging_active_part_read_resyncs_null_within_the_bound(self):
+        import time
+        from orchestration import turn_buffer
+
+        turn = self._create_turn("running", stream_seq=1)
+        tid = str(turn.pk)
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def slow_active_part(turn_id):
+            release.wait(timeout=3)
+            return {"part_id": "p0", "channel": "answer"}
+
+        async def scenario():
+            buffer = turn_buffer.TurnBuffer(lite=True)
+            await buffer.append(
+                [_frame(
+                    tid, 0, "part.started",
+                    part_id="p0", channel="answer",
+                )],
+                turn_id=tid, room=self.room,
+            )
+            comm = await self._open()
+            with patch.object(
+                turn_buffer, "get_turn_buffer", return_value=buffer,
+            ), patch(
+                "orchestration.turn_buffer.get_active_part",
+                side_effect=slow_active_part,
+            ):
+                started = time.monotonic()
+                await self._resume(comm, tid, 0)
+                frames = await self._wait_for_resync(comm)
+                return frames, time.monotonic() - started
+
+        frames, elapsed = self._run(scenario())
+        deltas = [
+            frame for frame in frames
+            if frame.get("type") == "turn.resync"
+        ]
+        self.assertEqual(len(deltas), 1, frames)
+        self.assertIsNone(deltas[0]["active_part"], frames)
+        self.assertLess(
+            elapsed, turn_buffer.BUFFER_APPEND_TIMEOUT_SECONDS + 1.0,
+        )
+
+    def test_active_and_buffer_updates_share_one_deadline(self):
+        import time
+        from orchestration import turn_buffer
+
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        class _StalledBothRedis(_BlockingRedis):
+            def get(self, key):
+                self.gate.wait()
+                return super().get(key)
+
+        fake = _StalledBothRedis(gate)
+        buffer = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(buffer.reset)
+        tid = str(self.turn.pk)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                started = time.monotonic()
+                try:
+                    stored = await buffer.append(
+                        [_frame(
+                            tid, 0, "part.started",
+                            part_id="p0", channel="answer",
+                        )],
+                        turn_id=tid, room=self.room,
+                    )
+                    elapsed = time.monotonic() - started
+                finally:
+                    gate.set()
+                    buffer.reset()
+                return stored, elapsed
+
+        stored, elapsed = self._run(scenario())
+        self.assertFalse(stored)
+        self.assertLess(
+            elapsed, turn_buffer.BUFFER_APPEND_TIMEOUT_SECONDS + 0.3,
+        )
+
+    def test_active_part_outlives_its_original_ttl_and_renews_with_buffer(self):
+        from orchestration import turn_buffer
+
+        tid = str(self.turn.pk)
+        clock = PinnedClock()
+        lite_buffer = turn_buffer.TurnBuffer(lite=True)
+
+        async def lite_scenario():
+            with clock.patcher(turn_buffer):
+                await lite_buffer.append(
+                    [_frame(
+                        tid, 0, "part.started",
+                        part_id="p0", channel="answer",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                clock.advance(turn_buffer.BUFFER_TTL_SECONDS - 100)
+                await lite_buffer.append(
+                    [_frame(
+                        tid, 1, "text.delta",
+                        part_id="p0", text="a",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                clock.advance(200)
+                return lite_buffer.read_active_part(tid)
+
+        lite_active = self._run(lite_scenario())
+        self.assertEqual(
+            lite_active, {"part_id": "p0", "channel": "answer"},
+        )
+
+        class _RecordingPipeline(_FakePipeline):
+            def __init__(self, store, expires, expired):
+                super().__init__(store, expires)
+                self.expired = expired
+
+            def expire(self, key, ttl):
+                self.expired.append(key)
+                super().expire(key, ttl)
+
+        class _RecordingRedis(_FakeRedis):
+            def __init__(self):
+                super().__init__()
+                self.expired = []
+
+            def pipeline(self):
+                return _RecordingPipeline(
+                    self.store, self.expires, self.expired,
+                )
+
+        fake = _RecordingRedis()
+        full_buffer = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(full_buffer.reset)
+
+        async def full_scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await full_buffer.append(
+                    [_frame(
+                        tid, 0, "part.started",
+                        part_id="p0", channel="answer",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                fake.expired.clear()
+                await full_buffer.append(
+                    [_frame(
+                        tid, 1, "text.delta",
+                        part_id="p0", text="a",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                return (
+                    list(fake.expired),
+                    fake.expires.get(f"turnactive:{tid}"),
+                    fake.expires.get(f"turnbuf:{tid}"),
+                )
+
+        expired, active_ttl, buffer_ttl = self._run(full_scenario())
+        self.assertIn(f"turnactive:{tid}", expired)
+        self.assertEqual(active_ttl, buffer_ttl)
+        self.assertEqual(active_ttl, turn_buffer.BUFFER_TTL_SECONDS)
+
     def test_a_slow_active_part_store_never_holds_a_live_frame(self):
         import time
         from orchestration import turn_buffer

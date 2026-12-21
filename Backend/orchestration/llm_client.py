@@ -878,7 +878,10 @@ class LLMClient:
                 timeout=_OPENAI_TIMEOUT,
             ) as response:
                 if response.status_code != 200:
-                    error_body = await response.aread()
+                    try:
+                        error_body = await response.aread()
+                    except Exception:
+                        error_body = None
                     raise OpenAIAPIError(
                         response.status_code,
                         _provider_error_label(error_body),
@@ -1841,7 +1844,10 @@ class LLMClient:
             timeout=120.0,
         ) as response:
             if response.status_code != 200:
-                error_body = await response.aread()
+                try:
+                    error_body = await response.aread()
+                except Exception:
+                    error_body = None
                 raise Exception(_provider_error(
                     "Anthropic", "stream_message", response.status_code,
                     error_body,
@@ -2049,7 +2055,10 @@ class LLMClient:
             timeout=40.0,
         ) as response:
             if response.status_code != 200:
-                body = await response.aread()
+                try:
+                    body = await response.aread()
+                except Exception:
+                    body = None
                 raise Exception(_provider_error(
                     "Anthropic", "stream_message", response.status_code,
                     body,
@@ -2189,7 +2198,10 @@ class LLMClient:
             timeout=60.0,
         ) as response:
             if response.status_code != 200:
-                body = await response.aread()
+                try:
+                    body = await response.aread()
+                except Exception:
+                    body = None
                 raise Exception(_provider_error(
                     provider, "stream_message", response.status_code, body,
                 ))

@@ -1,0 +1,173 @@
+{
+  "issue": 450,
+  "branch": "fix/450-receipt-trigger",
+  "suites": [
+    "orchestration.test_receipt_trigger",
+    "orchestration.test_action_receipts"
+  ],
+  "entries": [
+    {
+      "id": "R01",
+      "since": "r1",
+      "rule": "Every UPDATE of a saved receipt is refused by the database: each field through .update(), bulk_update() and raw SQL, and the row stays the same.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_bulk_update_and_raw_sql_are_refused",
+      "mutation": [
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "    f\"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n)",
+          "new": "    \"BEGIN SELECT 1; END\",\n)"
+        },
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "    RAISE EXCEPTION '{REFUSED}' USING ERRCODE = 'integrity_constraint_violation';",
+          "new": "    RETURN NEW;"
+        }
+      ]
+    },
+    {
+      "id": "R02",
+      "since": "r1",
+      "rule": "The SQLite trigger in the database compares every column of the table except room_id, so a column left out (or added later without it) is caught.",
+      "test": "orchestration.test_receipt_trigger.SqliteColumnListTests.test_the_sqlite_trigger_names_every_column_but_the_room",
+      "mutation": {
+        "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+        "old": "    \"reversible\", \"undo_action\",",
+        "new": "    \"undo_action\","
+      }
+    },
+    {
+      "id": "R03",
+      "since": "r1",
+      "rule": "Clearing room_id alone is allowed: deleting a room keeps its receipts, otherwise unchanged.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_deleting_a_room_keeps_its_receipts",
+      "mutation": [
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "f\"WHEN NEW.room_id IS NOT NULL OR {'",
+          "new": "f\"WHEN 1 OR {'"
+        },
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "WHEN (NEW.room_id IS NOT NULL OR to_jsonb(NEW) - 'room_id' IS DISTINCT FROM to_jsonb(OLD) - 'room_id')\n",
+          "new": ""
+        }
+      ]
+    },
+    {
+      "id": "R04",
+      "since": "r1",
+      "rule": "Moving a receipt to another room is refused: room_id may only be cleared.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_update_is_refused_for_every_field",
+      "mutation": [
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "f\"WHEN NEW.room_id IS NOT NULL OR {'",
+          "new": "f\"WHEN {'"
+        },
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "WHEN (NEW.room_id IS NOT NULL OR to_jsonb",
+          "new": "WHEN (to_jsonb"
+        }
+      ]
+    },
+    {
+      "id": "R05",
+      "since": "r1",
+      "rule": "Clearing the room together with any other change is refused.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_clearing_the_room_cannot_carry_another_edit",
+      "mutation": [
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "\"result\", \"status\",",
+          "new": "\"result\","
+        },
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "NEW.room_id IS NOT NULL OR to_jsonb(NEW) - 'room_id' IS DISTINCT FROM to_jsonb(OLD) - 'room_id')",
+          "new": "NEW.room_id IS NOT NULL)"
+        }
+      ]
+    },
+    {
+      "id": "R06",
+      "since": "r1",
+      "rule": "Deleting stays allowed: deleting an account deletes its receipts.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_deleting_an_account_still_deletes_its_receipts",
+      "mutation": [
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "    f\"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n)",
+          "new": "    f\"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n    f\"CREATE TRIGGER kazi_receipt_no_delete BEFORE DELETE ON {TABLE} BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n)"
+        },
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "EXECUTE FUNCTION kazi_receipt_refuse_update();\n\"\"\"\nPOSTGRES_UNDO",
+          "new": "EXECUTE FUNCTION kazi_receipt_refuse_update();\nCREATE TRIGGER kazi_receipt_no_delete BEFORE DELETE ON {TABLE} FOR EACH ROW EXECUTE FUNCTION kazi_receipt_refuse_update();\n\"\"\"\nPOSTGRES_UNDO"
+        }
+      ]
+    },
+    {
+      "id": "R07",
+      "since": "r1",
+      "rule": "The trigger exists after all migrations (SQLite drops it silently when a later migration rebuilds the table).",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_the_trigger_is_present_after_all_migrations",
+      "mutation": {
+        "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+        "old": "            for statement in sqlite:",
+        "new": "            for statement in sqlite[:0]:"
+      }
+    },
+    {
+      "id": "R08",
+      "since": "r1",
+      "rule": "The migration can be undone, which removes only the trigger, and run again; it neither reads nor changes existing rows.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerMigrationTests.test_the_migration_can_be_undone_and_run_again",
+      "mutation": {
+        "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+        "old": "_run(POSTGRES, SQLITE), _run(POSTGRES_UNDO, SQLITE_UNDO)",
+        "new": "_run(POSTGRES, SQLITE), migrations.RunPython.noop"
+      }
+    },
+    {
+      "id": "R09",
+      "since": "r1",
+      "rule": "Any database other than PostgreSQL or SQLite stops the migration with a clear message instead of skipping the trigger.",
+      "test": "orchestration.test_receipt_trigger.OtherDatabaseTests.test_another_database_stops_the_migration",
+      "mutation": {
+        "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+        "old": "            raise NotImplementedError(f\"No receipt trigger for {vendor}: Kazi supports PostgreSQL and SQLite\")",
+        "new": "            return"
+      }
+    },
+    {
+      "id": "R10",
+      "since": "r2",
+      "rule": "A receipt with no room (its room deleted, or never set) still refuses a change to any other field: the whole row is compared, not only the room.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_a_receipt_with_no_room_refuses_every_field_too",
+      "mutation": [
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "for c in COLUMNS)}",
+          "new": "for c in (\"status\",))}"
+        },
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "to_jsonb(NEW) - 'room_id' IS DISTINCT FROM to_jsonb(OLD) - 'room_id'",
+          "new": "NEW.status IS DISTINCT FROM OLD.status"
+        }
+      ]
+    },
+    {
+      "id": "R11",
+      "since": "r2",
+      "rule": "On SQLite a new id through rowid (or _rowid_, oid) is refused: the trigger compares values, not the column names an UPDATE uses.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_sqlite_refuses_a_new_id_through_rowid",
+      "mutation": {
+        "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+        "old": "f\"CREATE TRIGGER kazi_receipt_append_only BEFORE UPDATE ON {TABLE} FOR EACH ROW \"",
+        "new": "f\"CREATE TRIGGER kazi_receipt_append_only BEFORE UPDATE OF {', '.join(COLUMNS)}, room_id ON {TABLE} FOR EACH ROW \""
+      }
+    }
+  ]
+}

@@ -50,6 +50,24 @@ parameters, and whether it's reversible. You can review what the agent did and
 undo what it shouldn't have. Receipts are **append-only** — once written, an
 undo cannot resurrect earlier state.
 
+The database enforces this too. A trigger on `orchestration_actionreceipt`
+refuses every `UPDATE`, whether it comes from `save()`, `.update()`,
+`bulk_update()` or raw SQL. The one edit it allows is clearing `room_id` alone,
+which happens when a room is deleted. Deleting rows stays allowed, so deleting an
+account deletes its receipts. Because deletes are allowed, someone with raw SQL
+access can still delete a receipt and insert a new one in its place; showing that
+this happened is the job of the hash chain planned after 1.0. The trigger also does
+not stop someone who controls the database: a table owner can drop or disable it.
+
+On PostgreSQL the trigger compares whole rows, so a new column is covered at once.
+SQLite can't do that, so its trigger compares each column by name
+(`orchestration/migrations/0008_receipts_refuse_updates.py`). It compares values,
+not the columns an `UPDATE` names, so `SET rowid = ...` is refused too. SQLite also
+drops triggers without a warning when a migration rebuilds the table. If you add a
+column to this table or alter one, create the SQLite trigger again in the same
+migration, comparing the new column as well. `orchestration.test_receipt_trigger`
+reads the trigger in the database and fails until you do.
+
 ### Output guardrails
 Secrets and PII are redacted from tool results and replies before they reach
 the user — or re-enter the model. Tool errors are clamped and flattened so raw

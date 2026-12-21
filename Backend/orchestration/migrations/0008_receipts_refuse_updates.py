@@ -2,13 +2,13 @@
 
 The one edit it allows is clearing ``room_id`` alone, which deleting a room does.
 SQLite drops a trigger without a warning when a later migration rebuilds this table:
-such a migration must create both SQLite triggers again.
+such a migration must create the SQLite trigger again, naming any new column.
 """
 from django.db import migrations
 
 TABLE = "orchestration_actionreceipt"
 REFUSED = "action receipts are append-only"
-# SQLite can't compare whole rows, so it names every column except room_id.
+# SQLite can't compare whole rows, so it compares every column except room_id by name.
 COLUMNS = (
     "id", "user_id", "action", "service", "params", "result", "status",
     "reversible", "undo_action", "undo_params", "reason", "created_at",
@@ -27,16 +27,14 @@ POSTGRES_UNDO = f"""
 DROP TRIGGER kazi_receipt_append_only ON {TABLE};
 DROP FUNCTION kazi_receipt_refuse_update();
 """
+# Compare values, not the columns an UPDATE names: SET rowid = ... changes id without naming it.
 SQLITE = (
-    f"CREATE TRIGGER kazi_receipt_append_only BEFORE UPDATE OF {', '.join(COLUMNS)} ON {TABLE} "
-    f"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END",
-    f"CREATE TRIGGER kazi_receipt_room_only_cleared BEFORE UPDATE OF room_id ON {TABLE} "
-    "WHEN NEW.room_id IS NOT NULL "
+    f"CREATE TRIGGER kazi_receipt_append_only BEFORE UPDATE ON {TABLE} FOR EACH ROW "
+    f"WHEN NEW.room_id IS NOT NULL OR {' OR '.join(f'NEW.{c} IS NOT OLD.{c}' for c in COLUMNS)} "
     f"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END",
 )
 SQLITE_UNDO = (
     "DROP TRIGGER kazi_receipt_append_only",
-    "DROP TRIGGER kazi_receipt_room_only_cleared",
 )
 
 

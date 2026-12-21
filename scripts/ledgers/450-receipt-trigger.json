@@ -14,8 +14,8 @@
       "mutation": [
         {
           "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
-          "old": "    f\"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n    f\"CREATE TRIGGER kazi_receipt_room_only_cleared",
-          "new": "    \"BEGIN SELECT 1; END\",\n    f\"CREATE TRIGGER kazi_receipt_room_only_cleared"
+          "old": "    f\"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n)",
+          "new": "    \"BEGIN SELECT 1; END\",\n)"
         },
         {
           "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
@@ -27,7 +27,7 @@
     {
       "id": "R02",
       "since": "r1",
-      "rule": "The SQLite trigger names every column of the table except room_id, so a column left out of the list (or added later without it) is caught.",
+      "rule": "The SQLite trigger in the database compares every column of the table except room_id, so a column left out (or added later without it) is caught.",
       "test": "orchestration.test_receipt_trigger.SqliteColumnListTests.test_the_sqlite_trigger_names_every_column_but_the_room",
       "mutation": {
         "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
@@ -43,8 +43,8 @@
       "mutation": [
         {
           "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
-          "old": "BEFORE UPDATE OF {', '.join(COLUMNS)} ON {TABLE} ",
-          "new": "BEFORE UPDATE ON {TABLE} "
+          "old": "f\"WHEN NEW.room_id IS NOT NULL OR {'",
+          "new": "f\"WHEN 1 OR {'"
         },
         {
           "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
@@ -61,8 +61,8 @@
       "mutation": [
         {
           "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
-          "old": "    \"WHEN NEW.room_id IS NOT NULL \"\n",
-          "new": "    \"WHEN 0 \"\n"
+          "old": "f\"WHEN NEW.room_id IS NOT NULL OR {'",
+          "new": "f\"WHEN {'"
         },
         {
           "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
@@ -97,8 +97,8 @@
       "mutation": [
         {
           "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
-          "old": "kazi_receipt_append_only BEFORE UPDATE OF {', '.join(COLUMNS)} ON {TABLE} ",
-          "new": "kazi_receipt_append_only BEFORE DELETE ON {TABLE} "
+          "old": "    f\"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n)",
+          "new": "    f\"BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n    f\"CREATE TRIGGER kazi_receipt_no_delete BEFORE DELETE ON {TABLE} BEGIN SELECT RAISE(ABORT, '{REFUSED}'); END\",\n)"
         },
         {
           "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
@@ -115,7 +115,7 @@
       "mutation": {
         "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
         "old": "            for statement in sqlite:",
-        "new": "            for statement in sqlite[:1]:"
+        "new": "            for statement in sqlite[:0]:"
       }
     },
     {
@@ -133,11 +133,40 @@
       "id": "R09",
       "since": "r1",
       "rule": "Any database other than PostgreSQL or SQLite stops the migration with a clear message instead of skipping the trigger.",
-      "test": "orchestration.test_receipt_trigger.SqliteColumnListTests.test_another_database_stops_the_migration",
+      "test": "orchestration.test_receipt_trigger.OtherDatabaseTests.test_another_database_stops_the_migration",
       "mutation": {
         "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
         "old": "            raise NotImplementedError(f\"No receipt trigger for {vendor}: Kazi supports PostgreSQL and SQLite\")",
         "new": "            return"
+      }
+    },
+    {
+      "id": "R10",
+      "since": "r2",
+      "rule": "A receipt with no room (its room deleted, or never set) still refuses a change to any other field: the whole row is compared, not only the room.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_a_receipt_with_no_room_refuses_every_field_too",
+      "mutation": [
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "for c in COLUMNS)}",
+          "new": "for c in (\"status\",))}"
+        },
+        {
+          "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+          "old": "to_jsonb(NEW) - 'room_id' IS DISTINCT FROM to_jsonb(OLD) - 'room_id'",
+          "new": "NEW.status IS DISTINCT FROM OLD.status"
+        }
+      ]
+    },
+    {
+      "id": "R11",
+      "since": "r2",
+      "rule": "On SQLite a new id through rowid (or _rowid_, oid) is refused: the trigger compares values, not the column names an UPDATE uses.",
+      "test": "orchestration.test_receipt_trigger.ReceiptTriggerTests.test_sqlite_refuses_a_new_id_through_rowid",
+      "mutation": {
+        "file": "orchestration/migrations/0008_receipts_refuse_updates.py",
+        "old": "f\"CREATE TRIGGER kazi_receipt_append_only BEFORE UPDATE ON {TABLE} FOR EACH ROW \"",
+        "new": "f\"CREATE TRIGGER kazi_receipt_append_only BEFORE UPDATE OF {', '.join(COLUMNS)}, room_id ON {TABLE} FOR EACH ROW \""
       }
     }
   ]

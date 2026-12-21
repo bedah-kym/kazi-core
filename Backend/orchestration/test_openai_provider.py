@@ -331,7 +331,7 @@ class ResponsesContractTests(SimpleTestCase):
             logged = chr(10).join(captured.output)
             self.assertNotIn("org-abc123", logged)
             self.assertNotIn("sk-proj-****abcd", logged)
-            self.assertIn(f"OpenAI Error {fixture['http_status']}", message)
+            self.assertIn(f"OpenAI create_message Error {fixture['http_status']}: ", message)
             self.assertIn(
                 f"{fixture['body']['error']['type']}/{fixture['body']['error']['code']}",
                 message,

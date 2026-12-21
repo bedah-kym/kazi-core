@@ -721,7 +721,7 @@ class ResumeTestCase(StreamV2TestCase):
             [{
                 "v": 2, "type": "turn.resync",
                 "turn_id": turn_id, "state": "running",
-                "final_message_id": None,
+                "final_message_id": None, "active_part": None,
             }],
             resync,
         )
@@ -762,7 +762,7 @@ class ResumeTestCase(StreamV2TestCase):
             [{
                 "v": 2, "type": "turn.resync",
                 "turn_id": turn_id, "state": "running",
-                "final_message_id": None,
+                "final_message_id": None, "active_part": None,
             }],
             resync,
         )
@@ -1002,7 +1002,7 @@ class ResumeTestCase(StreamV2TestCase):
             [{
                 "v": 2, "type": "turn.resync",
                 "turn_id": turn_id, "state": "running",
-                "final_message_id": None,
+                "final_message_id": None, "active_part": None,
             }],
             resync,
         )
@@ -1041,7 +1041,7 @@ class ResumeTestCase(StreamV2TestCase):
             [{
                 "v": 2, "type": "turn.resync",
                 "turn_id": turn_id, "state": "running",
-                "final_message_id": None,
+                "final_message_id": None, "active_part": None,
             }],
             resync,
         )
@@ -1274,7 +1274,7 @@ class ResumeTestCase(StreamV2TestCase):
             [{
                 "v": 2, "type": "turn.resync",
                 "turn_id": turn_id, "state": "ended",
-                "final_message_id": None,
+                "final_message_id": None, "active_part": None,
             }],
             resync,
         )
@@ -1447,7 +1447,7 @@ class ResumeTestCase(StreamV2TestCase):
                         "v": 2, "type": "turn.resync",
                         "turn_id": str(turn.pk),
                         "state": labels[state],
-                        "final_message_id": replies.get(str(turn.pk)),
+                        "final_message_id": replies.get(str(turn.pk)), "active_part": None,
                     }
                     got = [
                         frame for frame in answers[(cause, state)]
@@ -1511,7 +1511,7 @@ class ResumeTestCase(StreamV2TestCase):
                     "v": 2, "type": "turn.resync",
                     "turn_id": str(turn.pk),
                     "state": labels[state],
-                    "final_message_id": reply_ids.get(state),
+                    "final_message_id": reply_ids.get(state), "active_part": None,
                 }
                 got = [
                     frame for frame in answers[state]
@@ -1561,7 +1561,7 @@ class ResumeTestCase(StreamV2TestCase):
                     [{
                         "v": 2, "type": "turn.resync",
                         "turn_id": str(turn.pk), "state": "ended",
-                        "final_message_id": None,
+                        "final_message_id": None, "active_part": None,
                     }],
                     answers[state],
                 )
@@ -1619,7 +1619,7 @@ class ResumeTestCase(StreamV2TestCase):
             ],
             [{
                 "v": 2, "type": "turn.resync", "turn_id": ids[0],
-                "state": "ended", "final_message_id": None,
+                "state": "ended", "final_message_id": None, "active_part": None,
             }],
             frames,
         )
@@ -1687,7 +1687,7 @@ class ResumeTestCase(StreamV2TestCase):
             [{
                 "v": 2, "type": "turn.resync",
                 "turn_id": refused_id, "state": "ended",
-                "final_message_id": None,
+                "final_message_id": None, "active_part": None,
             }],
             frames,
         )
@@ -1782,7 +1782,7 @@ class ResumeTestCase(StreamV2TestCase):
             [{
                 "v": 2, "type": "turn.resync",
                 "turn_id": str(turn.pk), "state": "running",
-                "final_message_id": None,
+                "final_message_id": None, "active_part": None,
             }],
             resync,
         )
@@ -1841,7 +1841,7 @@ class ResumeTestCase(StreamV2TestCase):
                     [{
                         "v": 2, "type": "turn.resync",
                         "turn_id": str(turn.pk), "state": labels[state],
-                        "final_message_id": None,
+                        "final_message_id": None, "active_part": None,
                     }],
                     first_frames,
                 )
@@ -2000,7 +2000,7 @@ class ResumeTestCase(StreamV2TestCase):
             ],
             [{
                 "v": 2, "type": "turn.resync", "turn_id": turn_id,
-                "state": "ended", "final_message_id": None,
+                "state": "ended", "final_message_id": None, "active_part": None,
             }],
             frames,
         )
@@ -2082,7 +2082,7 @@ class ResumeTestCase(StreamV2TestCase):
             ],
             [{
                 "v": 2, "type": "turn.resync", "turn_id": tid,
-                "state": "ended", "final_message_id": None,
+                "state": "ended", "final_message_id": None, "active_part": None,
             }],
             frames,
         )
@@ -2134,7 +2134,7 @@ class ResumeTestCase(StreamV2TestCase):
             ],
             [{
                 "v": 2, "type": "turn.resync", "turn_id": tid,
-                "state": "ended", "final_message_id": None,
+                "state": "ended", "final_message_id": None, "active_part": None,
             }],
             frames,
         )
@@ -2184,7 +2184,7 @@ class ResumeTestCase(StreamV2TestCase):
             ],
             [{
                 "v": 2, "type": "turn.resync", "turn_id": tid,
-                "state": "paused", "final_message_id": None,
+                "state": "paused", "final_message_id": None, "active_part": None,
             }],
             frames,
         )

@@ -348,7 +348,7 @@ class StopCancelsWebsocketTests(TransactionTestCase):
                     text for text in await sync_to_async(self._notice_texts)()
                     if STOP_NOTICE in text
                 )
-                self.assertIn("The step already running will finish", notice)
+                self.assertIn("a step already running may still finish", notice)
                 self.assertNotIn("Stopping before the next step", notice)
                 release.set()
                 self.assertTrue(await self._wait_for(

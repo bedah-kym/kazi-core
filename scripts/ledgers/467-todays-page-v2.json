@@ -1,0 +1,482 @@
+{
+  "pr": 467,
+  "branch": "feat/todays-page-v2",
+  "suites": [
+    "chatbot.test_today_page_v2"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "The chat page loads turn-store.js before turn-view.js and the view before main.js.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_chatbase_loads_turn_store_before_the_view_and_opens_kazi_v2",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'js/turn-store.js'%}\"></script>\n    <script src=\"{% static 'js/turn-view.js'%}\"></script>",
+        "new": "    <script src=\"{% static 'js/turn-view.js'%}\"></script>\n    <script src=\"{% static 'js/turn-store.js'%}\"></script>"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The room socket is opened offering the kazi.v2 subprotocol.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_chatbase_loads_turn_store_before_the_view_and_opens_kazi_v2",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const socket = new ReconnectingWebSocket(socketUrl, ['kazi.v2', 'kazi.v1']);",
+        "new": "    const socket = new ReconnectingWebSocket(socketUrl);"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Narration and the cut-off mark have plain styles on existing tokens.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_chat_ships_narration_and_cut_off_styles_on_existing_tokens",
+      "mutation": {
+        "file": "chatbot/static/css/chatbase.css",
+        "old": ".turn-narration {",
+        "new": ".narration-removed {"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A streamed pending part's text is drawn as it arrives and grows into the answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_streamed_answer_grows_from_pending_text_and_matches_the_saved_reply",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            } else if (part.channel === 'answer' || part.channel === 'pending') {",
+        "new": "            } else if (part.channel === 'answer') {"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Narration is drawn apart from the answer and is absent from the saved answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_narration_is_apart_from_the_answer_and_absent_from_the_saved_answer",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (part.channel === 'narration') {",
+        "new": "            if (false) {"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "Tool steps keep the timeline with their names and running or finished state.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_narration_is_apart_from_the_answer_and_absent_from_the_saved_answer",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "        if (!hasTools(turn)) return;",
+        "new": "        if (true) return;"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "An approval pause draws its approval card and answering it continues the same reply.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_approval_pause_shows_a_card_and_answering_continues_the_same_reply",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (!entry || !entry.open || !entry.card) return;",
+        "new": "            if (true) return;"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A stopped reply keeps what was shown and its stop notice.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_stopped_reply_keeps_what_was_shown_and_its_stop_notice",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                renderNotices(content, turn, renderText);",
+        "new": "                void 0;"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A reply cut off by a provider failure is marked as cut off.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_provider_failure_keeps_the_text_and_is_marked_cut_off",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (terminal.type === 'turn.failed') {\n                return terminal.partial === true || turn.incomplete === true;\n            }",
+        "new": "            if (terminal.type === 'turn.failed') {\n                return false;\n            }"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "After a turn ends the drawn reply matches the saved message.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_a_turn_ends_the_reply_matches_the_saved_message",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (hasFinal) {",
+        "new": "            if (false) {"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "After a reconnect the page resumes a turn with turn.resume and its last seq and applies the replay once.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_reconnect_resumes_from_last_seq_and_applies_a_replay_once_in_order",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                last_seq: turn.last_seq",
+        "new": "                last_seq: 0"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "On turn.resync the page reloads messages and keeps showing the active part's later text.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_turn_resync_reloads_messages_and_keeps_the_active_parts_later_text",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (type === 'turn.resync') {\n                state = store.reduce(state, frame);\n                if (typeof frame.turn_id === 'string') {\n                    delete sentOnSocket[frame.turn_id];\n                }\n                reload();",
+        "new": "            if (type === 'turn.resync') {\n                state = state;\n                if (typeof frame.turn_id === 'string') {\n                    delete sentOnSocket[frame.turn_id];\n                }\n                reload();"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "resume_unavailable reloads the room's messages.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_resume_unavailable_reloads_the_rooms_messages",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                if (frame.code === 'resume_unavailable') {\n                    reload();",
+        "new": "                if (frame.code === 'resume_unavailable') {\n                    void 0;"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "resume_limited waits before resuming that turn again.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_resume_limited_waits_before_resuming_that_turn_again",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                    scheduleRetry(refused);",
+        "new": "                    void 0;"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "Frame text is drawn as text and never written through innerHTML.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_frame_text_is_rendered_as_text_never_through_inner_html",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            renderText(ans, answer.join(''));",
+        "new": "            ans.innerHTML = answer.join('');"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "Opening a room and moving to the newest message scrolls the outer history box, not the inner list.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_socket_offers_kazi_v2_and_the_scroll_uses_the_outer_container",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const scroller = getChatScrollContainer();\n    if (scroller) scroller.scrollTop = scroller.scrollHeight;",
+        "new": "    const list = document.getElementById(`messages-room-${targetRoom}`);\n    if (list) list.scrollTop = list.scrollHeight;"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "A live message follows the bottom only while the reader was near the bottom.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_live_message_follows_near_the_bottom_and_stays_put_when_scrolled_up",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (targetRoomId === currentRid && wasNearBottom) {\n            scrollChatToBottom(targetRoomId);\n        }",
+        "new": "        if (targetRoomId === currentRid && wasNearBottom) {\n            messagesList.scrollTop = messagesList.scrollHeight;\n        }"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "The view stays put when the reader has scrolled up.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_live_message_follows_near_the_bottom_and_stays_put_when_scrolled_up",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const wasNearBottom = isChatNearBottom();",
+        "new": "    const wasNearBottom = true;"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "Loading older messages restores the reader's place on the outer history box.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_restore_the_outer_scroll_position",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (scroller && String(window.currentRoomId) === String(roomId)) {\n            scroller.scrollTop = prevScrollTop + (scroller.scrollHeight - prevScrollHeight);\n        }",
+        "new": "        if (messagesList) {\n            messagesList.scrollTop = messagesList.scrollHeight - prevScrollHeight;\n        }"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r1",
+      "rule": "The assistant reads and scrolls the outer history box.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_ai_assistant_reads_and_scrolls_the_outer_history_box",
+      "mutation": {
+        "file": "chatbot/static/js/ai-assistant.js",
+        "old": "    _getScroller() {\n        return document.getElementById('chat-rooms-container') || this.chatHistory;\n    }",
+        "new": "    _getScroller() {\n        return this.getCurrentMessageList();\n    }"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r1",
+      "rule": "The chat scroll observer follows the outer box only while the reader remains near the bottom.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_chat_scroll_observer_follows_the_outer_box_without_jumping",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "                if (following) {",
+        "new": "                const distance = chatHistory.scrollHeight - chatHistory.scrollTop - chatHistory.clientHeight;\n                if (distance < 140) {"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r1",
+      "rule": "The page draws its turn replies from the turn store state after feeding every v2 frame.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_page_feeds_v2_frames_through_the_store_and_view",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    room.turnState = room.turnSession.getState();\n    if (type === 'session.ready') {",
+        "new": "    if (type === 'session.ready') {"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r1",
+      "rule": "A saved frame for a running turn or a mid-turn notice never replaces the live reply or adds a duplicate message.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_mid_turn_saved_notice_does_not_replace_the_live_reply",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return null;\n    }",
+        "new": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        if (candidates.length) return candidates[candidates.length - 1];\n        var running = ids.filter(function (id) {\n            var turn = turns[id];\n            return turn && turn.started && !turn.ended && !turn.paused &&\n                !turn.resync_state &&\n                (turn.final_text === null || turn.final_text === undefined);\n        });\n        return running.length ? running[running.length - 1] : null;\n    }"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r1",
+      "rule": "Non-turn v2 pass-through frames keep working: message.created, typing, presence, quotas, errors, voice and saved notices.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_non_turn_v2_commands_keep_working",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (type === 'message.created') { handleMessageCreated(data, roomId, wasNear); return; }",
+        "new": "    if (false) { handleMessageCreated(data, roomId, wasNear); return; }"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r1",
+      "rule": "A terminal naming final_message_id without final_text reloads the saved reply.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_terminal_without_final_text_reloads_the_saved_reply",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (awaiting) {\n            room.reloadingTurns[awaiting] = true;",
+        "new": "        if (false) {\n            room.reloadingTurns[awaiting] = true;"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r1",
+      "rule": "Reloading a room keeps the history sentinel and loader so older-message loading still works.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_resync_reload_hides_ended_turns_and_keeps_the_sentinel",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        Array.prototype.slice.call(messagesList.childNodes).forEach(function (node) {\n            if (node.id !== sentinelId && node.id !== loaderId) {\n                messagesList.removeChild(node);\n            }\n        });",
+        "new": "        messagesList.textContent = '';"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r1",
+      "rule": "After a reload, previously ended turns are drawn once from the saved messages rather than recreated as live bubbles.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_resync_reload_hides_ended_turns_and_keeps_the_sentinel",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        room.turnView.hideTurns(Object.keys(turns).filter(function (id) {\n            return turns[id] && turns[id].ended;\n        }));",
+        "new": "        void 0;"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r1",
+      "rule": "A stopped reply is not marked as cut off; only incomplete or failed replies are.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_stopped_reply_keeps_what_was_shown_and_its_stop_notice",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (terminal.type === 'turn.completed') {\n                return Boolean(turn.incomplete);\n            }\n            return false;",
+        "new": "            if (terminal.type === 'turn.completed') {\n                return Boolean(turn.incomplete);\n            }\n            return Boolean(turn.incomplete);"
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r2",
+      "rule": "A fetched saved message for a paused turn binds its id to the live approval row instead of drawing a second row.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_fetched_paused_reply_binds_to_the_live_row_and_is_not_drawn_twice",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "                if (turn && turn.paused && !turn.ended) {\n                    if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);\n                    continue;\n                } else if (turn && turn.resync_state && turn.ended) {",
+        "new": "                if (turn && turn.resync_state && turn.ended) {"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r2",
+      "rule": "An unmatched saved reply is never assigned to an older ended turn or active turn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_an_unmatched_saved_reply_is_not_taken_by_an_older_ended_turn",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }\n            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return null;",
+        "new": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }\n            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return candidates.length ? candidates[candidates.length - 1] : null;"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r2",
+      "rule": "One writing cursor target is active only while the turn writes and is off on end, stop, failure and approval pause.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_one_writing_cursor_is_on_only_while_writing",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            li.classList.toggle('ai-stream-container', writing);",
+        "new": "            li.classList.add('ai-stream-container');"
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r2",
+      "rule": "The live approval card highlights its fenced command like the saved reply does.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_approval_pause_shows_a_card_and_answering_continues_the_same_reply",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                if (host.hljs && typeof host.hljs.highlightElement === 'function') {\n                    prompt.querySelectorAll('pre code').forEach(function (block) {\n                        try {\n                            host.hljs.highlightElement(block);\n                        } catch (err) {\n                            // highlighting is optional\n                        }\n                    });\n                }",
+        "new": "                void 0;"
+      }
+    },
+    {
+      "id": "L33",
+      "since": "r2",
+      "rule": "The live approval card's code block has an explicit light foreground on its dark box.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_chat_approval_prompt_code_has_a_light_foreground",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "        .turn-approval-prompt pre,\n        .turn-approval-prompt pre code {\n            color: #abb2bf;\n        }",
+        "new": "        .turn-approval-prompt pre,\n        .turn-approval-prompt pre code {\n            color: #333333;\n        }"
+      }
+    },
+    {
+      "id": "L34",
+      "since": "r2",
+      "rule": "Assistant automatic-scroll callers keep a scrolled-up reader in place while room opening still scrolls.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_assistant_automatic_scroll_keeps_a_scrolled_up_reader_in_place",
+      "mutation": {
+        "file": "chatbot/static/js/ai-assistant.js",
+        "old": "    _scrollToBottomIfNear(wasNear) {\n        if (wasNear) this._scrollToBottom();\n    }",
+        "new": "    _scrollToBottomIfNear(wasNear) {\n        if (true) this._scrollToBottom();\n    }"
+      }
+    },
+    {
+      "id": "L35",
+      "since": "r2",
+      "rule": "Older-history restoration moves only the current room, not a hidden room's scroller.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_history_for_a_hidden_room_does_not_move_the_current_room",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (scroller && String(window.currentRoomId) === String(roomId)) {",
+        "new": "        if (scroller) {"
+      }
+    },
+    {
+      "id": "L36",
+      "since": "r2",
+      "rule": "Finalizing a live reply with saved text adds the saved message actions once.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_finalized_live_reply_gets_message_actions_once",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        addMessageActionsToTurn(\n            room, turnId, message.id, message.content,\n            message.status === 'failed' || message.error === true,\n        );",
+        "new": "        void 0;"
+      }
+    },
+    {
+      "id": "L37",
+      "since": "r2",
+      "rule": "A tool call closed by a terminal frame is not drawn as still running.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_terminal_closed_tool_is_not_drawn_as_running",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            var running = (tool.status === null || tool.status === undefined) && !closed;",
+        "new": "            var running = tool.status === null || tool.status === undefined;"
+      }
+    },
+    {
+      "id": "L38",
+      "since": "r2",
+      "rule": "The outstanding resume marker clears after recovery catches up so a later gap can resume again.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_recovery_releases_the_resume_marker_for_a_later_gap",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                if (turn && (turn.ended ||\n                    (beforeTurn && turn.last_seq > beforeTurn.last_seq) ||\n                    (turn.resync_state && !turn.resync_running))) {\n                    delete sentOnSocket[frame.turn_id];\n                }",
+        "new": "                if (false) {\n                    delete sentOnSocket[frame.turn_id];\n                }"
+      }
+    },
+    {
+      "id": "L39",
+      "since": "r2",
+      "rule": "The harness stay-put cases scroll away from the top sentinel so loading older history cannot move them.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_harness_scroll_stay_cases_stay_away_from_the_sentinel",
+      "mutation": {
+        "file": "../e2e/harness/scroll.js",
+        "old": "const STAY_SCROLL_TOP = 200;",
+        "new": "const STAY_SCROLL_TOP = 0;"
+      }
+    },
+    {
+      "id": "L40",
+      "since": "r2",
+      "rule": "The harness seed counts all room participants before filtering membership so reruns reuse the room.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_harness_seed_annotates_participants_before_membership_filters",
+      "mutation": {
+        "file": "../e2e/harness/seed.py",
+        "old": "    Chatroom.objects.annotate(participant_count=Count(\"participants\"))\n    .filter(participant_count=2)\n    .filter(participants=demo_m)\n    .filter(participants=mate1_m)",
+        "new": "    Chatroom.objects.filter(participants=demo_m)\n    .filter(participants=mate1_m)\n    .annotate(participant_count=Count(\"participants\"))\n    .filter(participant_count=2)"
+      }
+    },
+    {
+      "id": "L41",
+      "since": "r3",
+      "rule": "A stopped reply with narration whitespace before its notice binds its saved message to the live row with a collapsed-whitespace comparison.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_round3_stopped_turn_with_spaced_notice_binds_to_live_row",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "        return String(text == null ? '' : text).replace(/\\s+/g, ' ').trim();",
+        "new": "        return String(text == null ? '' : text).trim();"
+      }
+    },
+    {
+      "id": "L42",
+      "since": "r3",
+      "rule": "A turn that narrated before its answer binds a saved message holding only the answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_round3_narration_then_answer_binds_saved_answer",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }",
+        "new": "            if (false) {\n                return candidates[j];\n            }"
+      }
+    },
+    {
+      "id": "L43",
+      "since": "r3",
+      "rule": "A saved reply whose text matches no ended turn still binds to none after whitespace and narration matching.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_round3_unmatched_saved_reply_still_binds_to_none",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }",
+        "new": "            if (true) {\n                return candidates[j];\n            }"
+      }
+    }
+  ]
+}

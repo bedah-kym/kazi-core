@@ -11,6 +11,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db.models import Count
 from django.test import Client
 from django.utils import timezone
 
@@ -67,7 +68,7 @@ def add_user_message(room, member, text, at):
 demo = ensure_user("demo", "demo@example.com")
 mate1 = ensure_user("demo-amina", "amina@example.com")
 mate2 = ensure_user("demo-otieno", "otieno@example.com")
-demo_m, kazi_m = member_for(demo), get_kazi_member()
+demo_m, mate1_m, kazi_m = member_for(demo), member_for(mate1), get_kazi_member()
 # The skill library page is staff-only; a self-hosted owner is staff.
 if not demo.is_staff:
     demo.is_staff = True
@@ -104,6 +105,28 @@ if team_room is None:
     add_user_message(team_room, member_for(mate2), "Thanks! I'll review the pricing slide before noon.", base + timedelta(minutes=1))
     add_user_message(team_room, demo_m, "Great, let's sync at 2pm.", base + timedelta(minutes=3))
 
+# A long two-person room for the #459 scroll cases (more than one page).
+scroll_room = (
+    Chatroom.objects.annotate(participant_count=Count("participants"))
+    .filter(participant_count=2)
+    .filter(participants=demo_m)
+    .filter(participants=mate1_m)
+    .order_by("id")
+    .first()
+)
+if scroll_room is None:
+    scroll_room = Chatroom.objects.create()
+    scroll_room.participants.add(demo_m, mate1_m)
+if scroll_room.chats.count() < 30:
+    base = timezone.now() - timedelta(hours=2)
+    for index in range(30):
+        author = demo_m if index % 2 == 0 else mate1_m
+        add_user_message(
+            scroll_room, author,
+            f"Scroll history message {index + 1}: a line of ordinary chat text.",
+            base + timedelta(seconds=index),
+        )
+
 client = Client()
 client.force_login(demo)
 out = {
@@ -113,6 +136,7 @@ out = {
     "session_key": client.cookies[settings.SESSION_COOKIE_NAME].value,
     "ai_room": ai_room.id,
     "team_room": team_room.id,
+    "scroll_room": scroll_room.id,
     "invite_token": invite.token,
 }
 out_path = Path(_db_dir) / "seed.json"

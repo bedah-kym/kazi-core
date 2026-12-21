@@ -318,6 +318,7 @@ class KaziAssistant {
     // ============================================
     showAIThinking() {
         if (this.isThinking || document.querySelector('.kazi-thinking')) return;
+        const wasNear = this._isNearBottom();
         this.isThinking = true;
 
         const thinkingIndicator = document.createElement('li');
@@ -340,7 +341,7 @@ class KaziAssistant {
         const chatList = this.getCurrentMessageList();
         if (chatList) {
             chatList.appendChild(thinkingIndicator);
-            this._scrollToBottom();
+            this._scrollToBottomIfNear(wasNear);
         }
     }
 
@@ -398,6 +399,7 @@ class KaziAssistant {
             if (streamEl) {
                 streamEl.classList.add('morphing');
                 setTimeout(() => {
+                    const wasNear = this._isNearBottom();
                     streamEl.remove();
                     if (typeof createMessage === 'function') {
                         const roomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
@@ -405,14 +407,15 @@ class KaziAssistant {
                         // Add morph-in animation to the new message
                         const newMsg = chatList.lastElementChild;
                         if (newMsg) newMsg.classList.add('morph-in');
-                        this._scrollToBottom();
+                        this._scrollToBottomIfNear(wasNear);
                     }
                 }, 300); // matches morphOut animation duration
             } else {
                 if (typeof createMessage === 'function') {
+                    const wasNear = this._isNearBottom();
                     const roomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
                     createMessage(data.message, roomId);
-                    this._scrollToBottom();
+                    this._scrollToBottomIfNear(wasNear);
                 }
             }
             return;
@@ -490,6 +493,7 @@ class KaziAssistant {
     }
 
     _addTimelineStep(label, status) {
+        const wasNear = this._isNearBottom();
         // If thinking step exists and is still running, complete it first
         if (status !== 'thinking') {
             const timeline = this._getOrCreateTimeline();
@@ -529,7 +533,7 @@ class KaziAssistant {
         if (labelEl) labelEl.textContent = label || 'Processing';
 
         timeline.appendChild(step);
-        this._scrollToBottom();
+        this._scrollToBottomIfNear(wasNear);
     }
 
     _completeLastStep(status, detail) {
@@ -579,6 +583,10 @@ class KaziAssistant {
         const scroller = this._getScroller();
         if (!scroller) return true;
         return (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) < threshold;
+    }
+
+    _scrollToBottomIfNear(wasNear) {
+        if (wasNear) this._scrollToBottom();
     }
 
     _scrollToBottom() {

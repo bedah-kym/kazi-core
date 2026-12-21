@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import unittest
 from pathlib import Path
@@ -24,6 +25,9 @@ STORE = STATIC_JS / "turn-store.js"
 VIEW = STATIC_JS / "turn-view.js"
 MAIN = STATIC_JS / "main.js"
 ASSISTANT = STATIC_JS / "ai-assistant.js"
+ROOT = HERE.parent.parent
+SCROLL_JS = ROOT / "e2e" / "harness" / "scroll.js"
+SEED_PY = ROOT / "e2e" / "harness" / "seed.py"
 
 
 def _ci_is_set(environ):
@@ -373,6 +377,21 @@ function snapshot(env, list) {
         ids: items.map(function (el) { return el.id || ''; }),
         text: items.map(function (el) { return el.textContent; }),
         html: items.map(function (el) { return serializeHtmlNode(el); }),
+        cursorOn: items.map(function (el) {
+            return String(el.className || '').split(/\s+/).indexOf('ai-stream-container') !== -1;
+        }),
+        streamContentCount: items.map(function (el) {
+            return el.querySelectorAll('.stream-content').length;
+        }),
+        toolSteps: list.querySelectorAll('.kazi-step').map(function (el) {
+            const icon = el.querySelector('.kazi-step-icon');
+            return {
+                text: el.textContent,
+                className: el.className,
+                iconClassName: icon ? icon.className : '',
+                iconText: icon ? icon.textContent : '',
+            };
+        }),
         narration: list.querySelectorAll('.turn-narration').map(function (el) {
             return { text: el.textContent, className: el.className };
         }),
@@ -422,9 +441,33 @@ function runViewCases() {
                 if (timers[id - 1]) timers[id - 1].cleared = true;
             },
         });
+        sandbox.__hljsCalls = 0;
+        sandbox.hljs = {
+            highlightElement(el) {
+                sandbox.__hljsCalls += 1;
+                el.className = (el.className ? el.className + ' ' : '') + 'hljs';
+            },
+        };
+        function fakeRenderText(container, text) {
+            const value = text == null ? '' : String(text);
+            if (value.indexOf('```') !== -1) {
+                const pieces = value.split('```');
+                if (pieces[0]) container.appendChild(env.doc.createTextNode(pieces[0]));
+                const pre = env.doc.createElement('pre');
+                const code = env.doc.createElement('code');
+                code.className = 'language-text';
+                code.textContent = String(pieces[1] || '').trim();
+                pre.appendChild(code);
+                container.appendChild(pre);
+                if (pieces[2]) container.appendChild(env.doc.createTextNode(pieces[2]));
+                return;
+            }
+            container.textContent = value;
+        }
         const view = api.createTurnView({
             getList() { return list; },
             getState() { return session.getState(); },
+            renderText: fakeRenderText,
         });
         return {
             env, sandbox, list, api, store, session, view, sent, reloads, timers,
@@ -479,14 +522,15 @@ function runViewCases() {
     {
         const t = setup();
         const tid = 't-pause';
+        const promptText = 'I would like to run command:\n```\nls /etc\n```\n(yes / no)';
         t.feed([
             { v: 2, type: 'turn.started', turn_id: tid, seq: 0,
               request_message_id: 1, model: 'm', user: 'alice', persona: null },
             { v: 2, type: 'notice', turn_id: tid, seq: 1, kind: 'info',
-              text: 'I would like to run command: ls (yes / no)' },
+              text: promptText },
             { v: 2, type: 'approval.requested', turn_id: tid, seq: 2,
               approval_id: 'a1b2c3d4', owner: 'alice',
-              prompt_text: 'I would like to run command: ls (yes / no)',
+              prompt_text: promptText,
               calls: [{ call_id: 'c1', name: 'run_command',
                 input: { command: 'ls' }, effects: null }],
               effects: null, tier: 'bounded', expires_at: null },
@@ -494,6 +538,7 @@ function runViewCases() {
               pause_kind: 'approval', expires_at: null, approval_id: 'a1b2c3d4' },
         ]);
         const paused = t.snap();
+        const hljsCalls = t.sandbox.__hljsCalls;
         t.feed([
             { v: 2, type: 'approval.resolved', turn_id: tid, seq: 4,
               approval_id: 'a1b2c3d4', decision: 'approved', by: 'alice' },
@@ -504,7 +549,7 @@ function runViewCases() {
             { v: 2, type: 'turn.completed', turn_id: tid, seq: 8,
               final_message_id: 12, final_text: 'Done.', end_reason: 'finished' },
         ]);
-        result.pause_then_answer = { paused, resumed: t.snap() };
+        result.pause_then_answer = { paused, hljsCalls, resumed: t.snap() };
     }
 
     // a stopped reply keeps what was shown and its stop notice
@@ -548,7 +593,7 @@ function runViewCases() {
               request_message_id: 1, model: 'm', user: 'alice', persona: null },
             { v: 2, type: 'part.started', turn_id: tid, seq: 1, part_id: 'p0', channel: 'pending' },
             { v: 2, type: 'text.delta', turn_id: tid, seq: 2, part_id: 'p0', text: 'Shown' },
-            { v: 2, type: 'notice', turn_id: tid, seq: 3, kind: 'info', text: 'stopped' },
+            { v: 2, type: 'notice', turn_id: tid, seq: 3, kind: 'info', text: '\n\n[Harness: saved]' },
             { v: 2, type: 'turn.cancelled', turn_id: tid, seq: 4,
               reason: 'user_cancel', partial: true },
         ]);
@@ -671,6 +716,87 @@ function runViewCases() {
             snap: t.snap(),
             writes: t.env.doc._writes.map(function (w) { return w.value; }),
             payload: payload,
+        };
+    }
+
+    // an unmatched saved reply is never assigned to an older ended turn
+    {
+        const t = setup();
+        const oldId = 't-old';
+        t.feed([
+            { v: 2, type: 'turn.started', turn_id: oldId, seq: 0,
+              request_message_id: 1, model: 'm', user: 'alice', persona: null },
+            { v: 2, type: 'part.started', turn_id: oldId, seq: 1,
+              part_id: 'p0', channel: 'answer' },
+            { v: 2, type: 'text.delta', turn_id: oldId, seq: 2,
+              part_id: 'p0', text: 'Old' },
+            { v: 2, type: 'turn.cancelled', turn_id: oldId, seq: 3,
+              reason: 'user_cancel', partial: true },
+        ]);
+        const newId = 't-new';
+        t.feed([
+            { v: 2, type: 'turn.started', turn_id: newId, seq: 0,
+              request_message_id: 2, model: 'm', user: 'alice', persona: null },
+            { v: 2, type: 'part.started', turn_id: newId, seq: 1,
+              part_id: 'p0', channel: 'answer' },
+            { v: 2, type: 'text.delta', turn_id: newId, seq: 2,
+              part_id: 'p0', text: 'New reply' },
+        ]);
+        const saved = {
+            id: 188, member: 'kazi', content: 'New reply',
+            timestamp: '2026-12-21T10:00:00Z',
+        };
+        const beforeMatch = t.api.matchSavedTurn(t.session.getState(), saved);
+        t.feed([{ v: 2, type: 'turn.completed', turn_id: newId, seq: 3,
+            final_message_id: 188, final_text: 'New reply', end_reason: 'finished' }]);
+        result.unmatched_saved = {
+            match: beforeMatch,
+            snap: t.snap(),
+        };
+    }
+
+    // a tool call closed by a terminal is not drawn as still running
+    {
+        const t = setup();
+        const tid = 't-closed-tool';
+        t.feed([
+            { v: 2, type: 'turn.started', turn_id: tid, seq: 0,
+              request_message_id: 1, model: 'm', user: 'alice', persona: null },
+            { v: 2, type: 'tool.started', turn_id: tid, seq: 1, call_id: 'c1',
+              name: 'run_command', kind: 'shell', summary: 'command: ls' },
+            { v: 2, type: 'turn.cancelled', turn_id: tid, seq: 2,
+              reason: 'user_cancel', partial: false },
+        ]);
+        result.closed_tools = t.snap();
+    }
+
+    // recovery clears the outstanding resume marker so a later gap resumes again
+    {
+        const t = setup();
+        const tid = 't-gap';
+        t.feed([{ v: 2, type: 'session.ready', protocol: 2, resumable: true }]);
+        t.feed([
+            { v: 2, type: 'turn.started', turn_id: tid, seq: 0,
+              request_message_id: 1, model: 'm', user: 'alice', persona: null },
+            { v: 2, type: 'part.started', turn_id: tid, seq: 1,
+              part_id: 'p0', channel: 'answer' },
+            { v: 2, type: 'text.delta', turn_id: tid, seq: 2,
+              part_id: 'p0', text: 'a' },
+        ]);
+        t.session.disconnect();
+        t.session.feed({ v: 2, type: 'session.ready', protocol: 2, resumable: true });
+        t.feed([
+            { v: 2, type: 'text.delta', turn_id: tid, seq: 3,
+              part_id: 'p0', text: 'b' },
+        ]);
+        const afterCatchUp = t.sent.slice();
+        t.feed([
+            { v: 2, type: 'text.delta', turn_id: tid, seq: 5,
+              part_id: 'p0', text: 'gap' },
+        ]);
+        result.resume_then_gap = {
+            afterCatchUp,
+            afterGap: t.sent.slice(),
         };
     }
 
@@ -971,6 +1097,140 @@ function runMainExtraCases() {
         };
     }
 
+    // a fetched saved message for a paused turn keeps one row and binds its ID
+    {
+        const p = bootMain();
+        const promptText = 'I would like to run command: ls /etc (yes / no)';
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-paused', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'notice', turn_id: 't-paused', seq: 1,
+            kind: 'info', text: promptText });
+        p.emit({ v: 2, type: 'approval.requested', turn_id: 't-paused', seq: 2,
+            approval_id: 'a1b2c3d4', owner: 'alice', prompt_text: promptText,
+            calls: [{ call_id: 'c1', name: 'run_command',
+                input: { command: 'ls /etc' }, effects: null }],
+            effects: null, tier: 'bounded', expires_at: null });
+        p.emit({ v: 2, type: 'turn.paused', turn_id: 't-paused', seq: 3,
+            pause_kind: 'approval', expires_at: null, approval_id: 'a1b2c3d4' });
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 88, member: 'kazi', content: promptText, turn_id: 't-paused',
+            timestamp: '2026-12-21T10:00:00Z', parent_id: null }],
+            has_more: false, oldest_id: 88 });
+        const live = p.list.querySelector('.turn-item');
+        out.pausedFetch = {
+            idCount: p.list.querySelectorAll('#message-88').length,
+            turnItems: p.list.querySelectorAll('.turn-item').length,
+            savedMessages: p.list.querySelectorAll('li.message-sent').length,
+            liveId: live ? live.id : null,
+            cards: p.list.querySelectorAll('.turn-approval-card').length,
+        };
+    }
+
+    // an older-history response for a hidden room does not move the current room
+    {
+        const p = bootMain();
+        p.run("window.currentRoomId = '2'; activeRooms['1'].isLoadingHistory = true;");
+        p.run("activeRooms['1'].scrollRestoreData = { prevScrollHeight: 1000, prevScrollTop: 400 };");
+        p.scroller.scrollTop = 123;
+        p.scroller.scrollHeight = 1500;
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 601, member: 'bob', content: 'older', turn_id: null,
+            timestamp: '2026-12-20T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 601 });
+        out.olderOtherRoom = {
+            scrollTop: p.scroller.scrollTop,
+            inserted: Boolean(p.doc.getElementById('message-601')),
+        };
+    }
+
+    // finalizing a live reply adds the saved message actions once
+    {
+        const p = bootMain();
+        const calls = [];
+        p.sandbox.messageActions = {
+            addDropdownToMessage(bubble, id, content, isAI, isFailed) {
+                calls.push({ id: id, content: content, isAI: isAI, isFailed: isFailed });
+                const dd = p.doc.createElement('div');
+                dd.className = 'message-actions-dropdown';
+                bubble.appendChild(dd);
+            },
+        };
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-act', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'part.started', turn_id: 't-act', seq: 1,
+            part_id: 'p0', channel: 'answer' });
+        p.emit({ v: 2, type: 'text.delta', turn_id: 't-act', seq: 2,
+            part_id: 'p0', text: 'Answer' });
+        p.emit({ v: 2, type: 'turn.cancelled', turn_id: 't-act', seq: 3,
+            reason: 'user_cancel', partial: true });
+        p.emit({ v: 2, type: 'ai_message_saved', command: 'ai_message_saved',
+            message: { id: 91, member: 'kazi', content: 'Answer',
+                timestamp: '2026-12-21T10:00:01Z' } });
+        const live = p.list.querySelector('.turn-item');
+        out.savedActions = {
+            calls: calls,
+            dropdowns: live ? live.querySelectorAll('.message-actions-dropdown').length : 0,
+        };
+    }
+
+    // automatic scroll callers in the assistant keep a scrolled-up reader in place
+    {
+        const p = bootMain();
+        const stream = p.doc.createElement('li');
+        stream.className = 'clearfix kazi-message-item ai-stream-container';
+        const msg = p.doc.createElement('div');
+        msg.className = 'message other-message kazi-message';
+        const content = p.doc.createElement('div');
+        content.className = 'kazi-content stream-content';
+        msg.appendChild(content);
+        stream.appendChild(msg);
+        p.list.appendChild(stream);
+        p.sandbox.__assistant = p.run(
+            "var a = Object.create(window.KaziAssistant.prototype);" +
+            "a.username = 'alice';" +
+            "a.chatHistory = document.getElementById('chat-rooms-container');" +
+            "a.isThinking = false; a;"
+        );
+        function flushRaf() {
+            p.sandbox.__raf.forEach(function (fn) { fn(); });
+            p.sandbox.__raf.length = 0;
+        }
+        p.scroller.scrollHeight = 1000;
+        p.scroller.clientHeight = 500;
+        p.scroller.scrollTop = 900;
+        p.run("__assistant._addTimelineStep('toolA', 'running')");
+        flushRaf();
+        const nearTimeline = p.scroller.scrollTop;
+        p.scroller.scrollTop = 0;
+        p.run("__assistant._addTimelineStep('toolB', 'running')");
+        flushRaf();
+        const farTimeline = p.scroller.scrollTop;
+        p.run("__assistant.showAIThinking()");
+        flushRaf();
+        const farThinking = p.scroller.scrollTop;
+
+        const q = bootMain();
+        q.scroller.scrollHeight = 1000;
+        q.scroller.clientHeight = 500;
+        q.scroller.scrollTop = 0;
+        q.run(
+            "var b = Object.create(window.KaziAssistant.prototype);" +
+            "b.username = 'alice';" +
+            "b.chatHistory = document.getElementById('chat-rooms-container');" +
+            "b.isThinking = false;" +
+            "b.handleMessage({ command: 'ai_message_saved', message: {" +
+            " id: 700, member: 'kazi', content: 'saved reply'," +
+            " timestamp: '2026-12-21T10:00:00Z' } });"
+        );
+        q.sandbox.__raf.forEach(function (fn) { fn(); });
+        out.assistantScroll = {
+            nearTimeline: nearTimeline,
+            farTimeline: farTimeline,
+            farThinking: farThinking,
+            savedFar: q.scroller.scrollTop,
+        };
+    }
+
     return out;
 }
 
@@ -1014,6 +1274,38 @@ class TodayPageWiringTests(SimpleTestCase):
         self.assertIn("var(--ink-soft)", css)
         self.assertIn(".turn-cutoff", css)
         self.assertIn("var(--danger-hex)", css)
+
+    def test_chat_approval_prompt_code_has_a_light_foreground(self):
+        template = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn(
+            ".turn-approval-prompt pre,\n"
+            "        .turn-approval-prompt pre code {\n"
+            "            color: #abb2bf;\n"
+            "        }",
+            template,
+        )
+
+    def test_harness_scroll_stay_cases_stay_away_from_the_sentinel(self):
+        source = SCROLL_JS.read_text(encoding="utf-8")
+        match = re.search(r"const STAY_SCROLL_TOP = (\d+);", source)
+        self.assertIsNotNone(match)
+        self.assertGreaterEqual(int(match.group(1)), 50)
+        self.assertGreaterEqual(source.count("el.scrollTop = stayTop;"), 2)
+        self.assertGreaterEqual(source.count("STAY_SCROLL_TOP"), 3)
+
+    def test_chat_approval_prompt_code_has_a_light_foreground_in_styles(self):
+        template = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn(".turn-approval-prompt pre,", template)
+        self.assertIn("color: #abb2bf;", template)
+
+    def test_harness_seed_annotates_participants_before_membership_filters(self):
+        source = SEED_PY.read_text(encoding="utf-8")
+        block = source[source.index("scroll_room = ("):source.index("if scroll_room is None:")]
+        annotate = block.index('annotate(participant_count=Count("participants"))')
+        demo_filter = block.index(".filter(participants=demo_m)")
+        mate_filter = block.index(".filter(participants=mate1_m)")
+        self.assertLess(annotate, demo_filter)
+        self.assertLess(annotate, mate_filter)
 
 
 class TodayPageNodeTests(SimpleTestCase):
@@ -1072,6 +1364,7 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertIn("run_command", paused["cards"][0])
         self.assertIn("ls", paused["cards"][0])
         self.assertEqual(paused["notices"], [])
+        self.assertGreaterEqual(result["hljsCalls"], 1)
         resumed = result["resumed"]
         self.assertEqual(resumed["count"], 1)
         self.assertEqual(resumed["cards"], [])
@@ -1131,6 +1424,47 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["afterRetry"][-1], {
             "type": "turn.resume", "turn_id": "t-limited", "last_seq": 0,
         })
+
+    def test_one_writing_cursor_is_on_only_while_writing(self):
+        data = self._view()
+        streamed = data["streamed_answer"]
+        self.assertEqual(streamed["during"]["cursorOn"], [True])
+        self.assertEqual(streamed["during"]["streamContentCount"], [1])
+        self.assertEqual(streamed["after"]["cursorOn"], [False])
+        pause = data["pause_then_answer"]
+        self.assertEqual(pause["paused"]["cursorOn"], [False])
+        self.assertEqual(pause["paused"]["streamContentCount"], [1])
+        self.assertEqual(pause["resumed"]["cursorOn"], [False])
+        self.assertEqual(data["stop"]["cursorOn"], [False])
+        self.assertEqual(data["partial_failure"]["cursorOn"], [False])
+
+    def test_an_unmatched_saved_reply_is_not_taken_by_an_older_ended_turn(self):
+        result = self._view()["unmatched_saved"]
+        self.assertIsNone(result["match"])
+        self.assertEqual(result["snap"]["ids"], ["", "message-188"])
+        self.assertIn("Old", result["snap"]["text"][0])
+        self.assertIn("New reply", result["snap"]["text"][1])
+
+    def test_terminal_closed_tool_is_not_drawn_as_running(self):
+        result = self._view()["closed_tools"]
+        self.assertEqual(len(result["toolSteps"]), 1)
+        step = result["toolSteps"][0]
+        self.assertNotIn("running", step["className"].split())
+        self.assertNotIn("running", step["iconClassName"].split())
+        self.assertNotIn("In progress", step["text"])
+        self.assertNotIn("fa-spinner", step["iconClassName"])
+        self.assertNotIn("success", step["iconClassName"].split())
+        self.assertNotIn("error", step["iconClassName"].split())
+
+    def test_recovery_releases_the_resume_marker_for_a_later_gap(self):
+        result = self._view()["resume_then_gap"]
+        self.assertEqual(result["afterCatchUp"], [{
+            "type": "turn.resume", "turn_id": "t-gap", "last_seq": 2,
+        }])
+        self.assertEqual(result["afterGap"], [
+            {"type": "turn.resume", "turn_id": "t-gap", "last_seq": 2},
+            {"type": "turn.resume", "turn_id": "t-gap", "last_seq": 3},
+        ])
 
     def test_frame_text_is_rendered_as_text_never_through_inner_html(self):
         result = self._view()["safety"]
@@ -1195,6 +1529,32 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertTrue(result["beforeLater"]["sentinel"])
         self.assertIn("Later", result["laterText"])
         self.assertNotIn("Old", result["laterText"])
+
+    def test_fetched_paused_reply_binds_to_the_live_row_and_is_not_drawn_twice(self):
+        result = self._scroll()["extra"]["pausedFetch"]
+        self.assertEqual(result["idCount"], 1)
+        self.assertEqual(result["turnItems"], 1)
+        self.assertEqual(result["liveId"], "message-88")
+        self.assertEqual(result["cards"], 1)
+
+    def test_older_history_for_a_hidden_room_does_not_move_the_current_room(self):
+        result = self._scroll()["extra"]["olderOtherRoom"]
+        self.assertEqual(result["scrollTop"], 123)
+        self.assertTrue(result["inserted"])
+
+    def test_finalized_live_reply_gets_message_actions_once(self):
+        result = self._scroll()["extra"]["savedActions"]
+        self.assertEqual(len(result["calls"]), 1)
+        self.assertEqual(result["calls"][0]["id"], 91)
+        self.assertTrue(result["calls"][0]["isAI"])
+        self.assertEqual(result["dropdowns"], 1)
+
+    def test_assistant_automatic_scroll_keeps_a_scrolled_up_reader_in_place(self):
+        result = self._scroll()["extra"]["assistantScroll"]
+        self.assertEqual(result["nearTimeline"], 1000)
+        self.assertEqual(result["farTimeline"], 0)
+        self.assertEqual(result["farThinking"], 0)
+        self.assertEqual(result["savedFar"], 0)
 
     def test_a_live_message_follows_near_the_bottom_and_stays_put_when_scrolled_up(self):
         result = self._scroll()

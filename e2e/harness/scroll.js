@@ -8,6 +8,7 @@ const { launchBrowser } = require('./browser');
 
 const STILL_CSS = '*, *::before, *::after { animation: none !important; transition: none !important; '
     + 'scroll-behavior: auto !important; }';
+const STAY_SCROLL_TOP = 200;
 
 function parseArgs(argv) {
     const args = { baseUrl: 'http://127.0.0.1:8765', seed: null };
@@ -160,9 +161,9 @@ async function caseFollowAndStay(browser, args, seed, check) {
                 `outer distance from bottom was ${near.distance}px after a live reply`);
         });
 
-        const up = await page.evaluate(async (content) => {
+        const up = await page.evaluate(async ({ content, stayTop }) => {
             const el = document.getElementById('chat-rooms-container');
-            el.scrollTop = 0;
+            el.scrollTop = stayTop;
             el.dispatchEvent(new Event('scroll'));
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             const before = el.scrollTop;
@@ -172,10 +173,10 @@ async function caseFollowAndStay(browser, args, seed, check) {
             }, (window.roomName || window.currentRoomId || '').toString());
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             return { before, scrollTop: el.scrollTop };
-        }, tall);
+        }, { content: tall, stayTop: STAY_SCROLL_TOP });
         await check('scroll: the view stays put when the reader scrolled up', () => {
-            assert.strictEqual(up.before, 0);
-            assert.strictEqual(up.scrollTop, 0,
+            assert.strictEqual(up.before, STAY_SCROLL_TOP);
+            assert.strictEqual(up.scrollTop, STAY_SCROLL_TOP,
                 `outer scrollTop moved to ${up.scrollTop} while the reader was scrolled up`);
         });
         await check('scroll: live replies throw no page error', () => {
@@ -217,10 +218,10 @@ async function caseObserverFollows(browser, args, seed, check) {
             assert.ok(near.distance <= 2,
                 `outer distance from bottom was ${near.distance}px after an appended live reply`);
         });
-        const up = await page.evaluate(async () => {
+        const up = await page.evaluate(async (stayTop) => {
             const el = document.getElementById('chat-rooms-container');
             const list = document.querySelector('#chat-rooms-container ul');
-            el.scrollTop = 0;
+            el.scrollTop = stayTop;
             el.dispatchEvent(new Event('scroll'));
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             const block = document.createElement('div');
@@ -233,9 +234,9 @@ async function caseObserverFollows(browser, args, seed, check) {
             list.appendChild(block);
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             return el.scrollTop;
-        });
+        }, STAY_SCROLL_TOP);
         await check('scroll: the observer stays put when the reader scrolled up', () => {
-            assert.strictEqual(up, 0,
+            assert.strictEqual(up, STAY_SCROLL_TOP,
                 `outer scrollTop moved to ${up} while the reader was scrolled up`);
         });
     } finally {

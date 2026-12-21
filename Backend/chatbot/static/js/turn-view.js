@@ -82,7 +82,8 @@
         var timeline = make('div', 'kazi-tool-timeline');
         Object.keys(turn.tools).forEach(function (callId) {
             var tool = turn.tools[callId] || {};
-            var running = tool.status === null || tool.status === undefined;
+            var closed = tool.closed === true;
+            var running = (tool.status === null || tool.status === undefined) && !closed;
             var ok = tool.status === 'ok';
             var step = make(
                 'div',
@@ -90,18 +91,18 @@
             );
             var iconWrap = make(
                 'div',
-                'kazi-step-icon ' + (running ? 'running' : (ok ? 'success' : 'error')),
+                'kazi-step-icon ' + (running ? 'running' : (closed ? '' : (ok ? 'success' : 'error'))),
             );
             var icon = document.createElement('i');
             icon.className = running
                 ? 'fas fa-spinner'
-                : (ok ? 'fas fa-check' : 'fas fa-times');
+                : (closed ? 'fas fa-circle' : (ok ? 'fas fa-check' : 'fas fa-times'));
             iconWrap.appendChild(icon);
             var body = make('div', 'kazi-step-body');
             body.appendChild(make('div', 'kazi-step-label', tool.name || 'action'));
             var detail = running
                 ? 'In progress…'
-                : (tool.duration_ms != null ? String(tool.duration_ms) + ' ms' : (tool.status || ''));
+                : (closed ? '' : (tool.duration_ms != null ? String(tool.duration_ms) + ' ms' : (tool.status || '')));
             body.appendChild(make('div', 'kazi-step-detail', detail));
             step.appendChild(iconWrap);
             step.appendChild(body);
@@ -132,7 +133,7 @@
             container.appendChild(narr);
         }
         if (answer.length) {
-            var ans = make('div', 'turn-answer stream-content');
+            var ans = make('div', 'turn-answer');
             renderText(ans, answer.join(''));
             container.appendChild(ans);
         }
@@ -181,6 +182,15 @@
             if (typeof card.prompt_text === 'string' && card.prompt_text) {
                 var prompt = make('div', 'turn-approval-prompt');
                 renderText(prompt, card.prompt_text);
+                if (host.hljs && typeof host.hljs.highlightElement === 'function') {
+                    prompt.querySelectorAll('pre code').forEach(function (block) {
+                        try {
+                            host.hljs.highlightElement(block);
+                        } catch (err) {
+                            // highlighting is optional
+                        }
+                    });
+                }
                 box.appendChild(prompt);
             }
             var calls = Array.isArray(card.calls) ? card.calls : [];
@@ -231,7 +241,7 @@
             var list = getList();
             if (!list) return null;
             var li = document.createElement('li');
-            li.className = 'clearfix kazi-message-item turn-item ai-stream-container';
+            li.className = 'clearfix kazi-message-item turn-item';
             li.dataset.turnId = turnId;
             var data = make('div', 'message-data');
             var time = make('div', 'time-label');
@@ -277,6 +287,9 @@
             }
             var li = ensureTurn(turnId);
             if (!li) return;
+            var writing = Boolean(turn.started && !turn.ended && !turn.paused &&
+                !turn.terminal && !turn.resync_ended && !turn.resume_action);
+            li.classList.toggle('ai-stream-container', writing);
             if (turn.final_message_id !== null && turn.final_message_id !== undefined) {
                 li.id = 'message-' + turn.final_message_id;
             } else if (owns(savedIds, turnId)) {
@@ -287,7 +300,7 @@
             content.textContent = '';
             var hasFinal = turn.final_text !== null && turn.final_text !== undefined;
             if (hasFinal) {
-                var answer = make('div', 'turn-answer stream-content');
+                var answer = make('div', 'turn-answer');
                 renderText(answer, turn.final_text);
                 content.appendChild(answer);
             } else {
@@ -359,7 +372,7 @@
             var visible = '';
             (candidate.part_order || []).forEach(function (partId) {
                 var part = candidate.parts && candidate.parts[partId];
-                if (part && part.channel !== 'narration') visible += part.text || '';
+                if (part && part.text) visible += part.text;
             });
             (candidate.notices || []).forEach(function (notice) {
                 if (notice && typeof notice.text === 'string') visible += notice.text;
@@ -367,7 +380,7 @@
             visible = visible.trim();
             if (visible && content.indexOf(visible) === 0) return candidates[j];
         }
-        return candidates.length ? candidates[candidates.length - 1] : null;
+        return null;
     }
 
     function createTurnSession(opts) {
@@ -449,9 +462,13 @@
             }
             if (type === 'turn.resync') {
                 state = store.reduce(state, frame);
+                if (typeof frame.turn_id === 'string') {
+                    delete sentOnSocket[frame.turn_id];
+                }
                 reload();
                 return { resync: true, frame: frame, dropTurn: frame.turn_id };
             }
+            var previousState = state;
             state = store.reduce(state, frame);
             if (type === 'error') {
                 if (frame.code === 'resume_unavailable') {
@@ -466,7 +483,13 @@
                 }
             }
             if (frame && typeof frame.turn_id === 'string' && frame.turn_id) {
+                var beforeTurn = previousState.turns && previousState.turns[frame.turn_id];
                 var turn = state.turns && state.turns[frame.turn_id];
+                if (turn && (turn.ended ||
+                    (beforeTurn && turn.last_seq > beforeTurn.last_seq) ||
+                    (turn.resync_state && !turn.resync_running))) {
+                    delete sentOnSocket[frame.turn_id];
+                }
                 if (turn && turn.ended) {
                     clearRetry(frame.turn_id);
                 } else if (turn && turn.needs_resume && resumable &&

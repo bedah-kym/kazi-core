@@ -250,7 +250,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
         for (let i = 0; i < data.messages.length; i++) {
             createMessage(data.messages[i], roomId, true);
         }
-        if (scroller) {
+        if (scroller && String(window.currentRoomId) === String(roomId)) {
             scroller.scrollTop = prevScrollTop + (scroller.scrollHeight - prevScrollHeight);
         }
     } else {
@@ -258,15 +258,23 @@ function handleMessagesFrame(data, roomId, wasNear) {
             const msg = data.messages[i];
             if (msg && msg.turn_id && room && room.turnState) {
                 const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
-                if (turn && turn.resync_state && turn.ended) {
+                if (turn && turn.paused && !turn.ended) {
+                    if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);
+                    continue;
+                } else if (turn && turn.resync_state && turn.ended) {
                     // Drop the live bubble so the reloaded saved reply is the one drawn.
                     if (room.turnView) room.turnView.removeTurn(msg.turn_id);
                 } else if (turn && turn.ended &&
                     (turn.final_text === null || turn.final_text === undefined)) {
-                    room.turnState = room.turnSession.applySavedText(
-                        msg.turn_id, msg.content,
-                    );
-                    if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);
+                    const namesFinal = turn.final_message_id === null ||
+                        turn.final_message_id === undefined ||
+                        String(turn.final_message_id) === String(msg.id);
+                    if (namesFinal) {
+                        room.turnState = room.turnSession.applySavedText(
+                            msg.turn_id, msg.content,
+                        );
+                        if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);
+                    }
                 }
             }
             const existed = msg && msg.id && document.getElementById(`message-${msg.id}`);
@@ -352,12 +360,30 @@ function handleV2SavedMessage(data, roomId, wasNear) {
             room.turnView.setSavedId(turnId, message.id);
             room.turnView.update();
         }
+        addMessageActionsToTurn(
+            room, turnId, message.id, message.content,
+            message.status === 'failed' || message.error === true,
+        );
         if (wasNear) scrollChatToBottom(roomId);
         return;
     }
     if (message.id && document.getElementById(`message-${message.id}`)) return;
     createMessage(message, roomId);
     if (wasNear) scrollChatToBottom(roomId);
+}
+
+function addMessageActionsToTurn(room, turnId, messageId, content, isFailed) {
+    if (!room || !room.turnView || !window.messageActions ||
+        typeof window.messageActions.addDropdownToMessage !== 'function' ||
+        messageId === null || messageId === undefined) {
+        return;
+    }
+    const live = room.turnView.getTurnElement(turnId);
+    const bubble = live ? live.querySelector('.kazi-message') : null;
+    if (!bubble || bubble.querySelector('.message-actions-dropdown')) return;
+    window.messageActions.addDropdownToMessage(
+        bubble, messageId, content, true, Boolean(isFailed),
+    );
 }
 
 function handleV2Frame(data, roomId) {
@@ -421,6 +447,24 @@ function handleV2Frame(data, roomId) {
         }
     }
     if (room.turnView) room.turnView.update();
+    if (typeof type === 'string' && type.indexOf('turn.') === 0 &&
+        (type === 'turn.completed' || type === 'turn.failed' ||
+         type === 'turn.cancelled' || type === 'turn.superseded' ||
+         type === 'turn.expired')) {
+        const turns = (room.turnState && room.turnState.turns) || {};
+        Object.keys(turns).forEach(function (turnId) {
+            const turn = turns[turnId];
+            if (!turn || !turn.terminal) return;
+            if (turn.terminal.final_message_id !== null &&
+                turn.terminal.final_message_id !== undefined &&
+                typeof turn.final_text === 'string') {
+                addMessageActionsToTurn(
+                    room, turnId, turn.terminal.final_message_id,
+                    turn.final_text, turn.terminal.type === 'turn.failed',
+                );
+            }
+        });
+    }
     if (window.kaziAssistant && typeof type === 'string' &&
         type !== 'turn.queued' && type.indexOf('turn.') === 0) {
         window.kaziAssistant.hideAIThinking();

@@ -107,10 +107,10 @@ if team_room is None:
 
 # A long two-person room for the #459 scroll cases (more than one page).
 scroll_room = (
-    Chatroom.objects.filter(participants=demo_m)
-    .filter(participants=mate1_m)
-    .annotate(participant_count=Count("participants"))
+    Chatroom.objects.annotate(participant_count=Count("participants"))
     .filter(participant_count=2)
+    .filter(participants=demo_m)
+    .filter(participants=mate1_m)
     .order_by("id")
     .first()
 )

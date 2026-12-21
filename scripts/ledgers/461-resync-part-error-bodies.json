@@ -226,6 +226,83 @@
         "old": "        self._max_active = max(MAX_ACTIVE_PARTS, self._max_live * 10)",
         "new": "        self._max_active = max(1, self._max_live)"
       }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "Provider error type/code tokens must match [A-Za-z0-9_.:-]{1,64}; anything else is dropped and falls back to error.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_unsafe_type_or_code_never_reaches_exception_or_log",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "    parts = [\n        value for value in (type_value, code_value)\n        if isinstance(value, str) and _ERROR_TOKEN_RE.fullmatch(value)\n    ]",
+        "new": "    parts = [\n        str(value) for value in (type_value, code_value)\n        if isinstance(value, (str, int)) and not isinstance(value, bool)\n        and str(value)\n    ]"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "The legacy _call_claude error path uses the safe helper message and never response.text.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_legacy_anthropic_create_error_hides_the_planted_body",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "        if response.status_code != 200:\n            raise Exception(_provider_error(\n                \"Anthropic\", \"create_message\", response.status_code,\n                response.text,\n            ))\n\n        data = response.json()\n        return data[\"content\"][0][\"text\"]",
+        "new": "        if response.status_code != 200:\n            raise Exception(f\"Anthropic Error {response.status_code}: {response.text}\")\n\n        data = response.json()\n        return data[\"content\"][0][\"text\"]"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "The legacy _call_claude_stream error path uses the safe helper message and never the raw body.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_legacy_anthropic_stream_error_hides_the_planted_body",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "            if response.status_code != 200:\n                body = await response.aread()\n                raise Exception(_provider_error(\n                    \"Anthropic\", \"stream_message\", response.status_code,\n                    body,\n                ))\n\n            async for line in response.aiter_lines():\n                if not line or not line.startswith(\"data: \"):\n                    continue\n                payload = line[6:]\n                if payload.strip() == \"[DONE]\":\n                    break\n                try:\n                    event = json.loads(payload)\n                    # content_block_delta carries the text diff",
+        "new": "            if response.status_code != 200:\n                body = await response.aread()\n                raise Exception(f\"Anthropic Stream Error {response.status_code}: {body}\")\n\n            async for line in response.aiter_lines():\n                if not line or not line.startswith(\"data: \"):\n                    continue\n                payload = line[6:]\n                if payload.strip() == \"[DONE]\":\n                    break\n                try:\n                    event = json.loads(payload)\n                    # content_block_delta carries the text diff"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "Only batches containing an active-part frame touch the active-part store; a run of text.delta frames makes no store call.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_text_delta_frames_make_no_active_part_store_call",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "    def _has_active_change(\n        turn_id: str, frames: List[Dict[str, Any]],\n    ) -> bool:\n        for frame in frames or []:\n            if (\n                TurnBuffer._is_numbered(frame, turn_id)\n                and frame.get(\"type\") in _ACTIVE_FRAME_TYPES\n            ):\n                return True\n        return False",
+        "new": "    def _has_active_change(\n        turn_id: str, frames: List[Dict[str, Any]],\n    ) -> bool:\n        return True"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "The active-part frame filter ignores frames of another turn or without a numbered seq.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_active_part_update_ignores_another_turns_frames",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        for frame in frames or []:\n            if not TurnBuffer._is_numbered(frame, turn_id):\n                continue\n            frame_type = frame.get(\"type\")",
+        "new": "        for frame in frames or []:\n            if not isinstance(frame, dict):\n                continue\n            frame_type = frame.get(\"type\")"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "A part.ended clears the open active part while the turn keeps running, and a later part starts fresh.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_active_part_clears_on_part_ended_and_tracks_next_part",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            elif frame_type == \"part.ended\":\n                if (\n                    active is not None\n                    and active.get(\"part_id\") == frame.get(\"part_id\")\n                ):\n                    active = None",
+        "new": "            elif False:\n                if (\n                    active is not None\n                    and active.get(\"part_id\") == frame.get(\"part_id\")\n                ):\n                    active = None"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r2",
+      "rule": "The active-part key TTL equals the buffer TTL when part.started sets it.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_text_delta_frames_make_no_active_part_store_call",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                client.setex(key, max(1, int(self._ttl)), json.dumps(active))",
+        "new": "                client.setex(key, max(1, int(self._ttl * 2)), json.dumps(active))"
+      }
     }
   ]
 }

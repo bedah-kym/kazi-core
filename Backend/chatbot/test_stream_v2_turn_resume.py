@@ -2530,6 +2530,158 @@ class ResumeTestCase(StreamV2TestCase):
         self.assertEqual(limited["code"], "resume_limited")
         self.assertEqual(limited.get("turn_id"), refused_id)
 
+    def test_text_delta_frames_make_no_active_part_store_call(self):
+        from orchestration import turn_buffer
+
+        class _CountingRedis(_FakeRedis):
+            def __init__(self):
+                super().__init__()
+                self.active_calls = []
+
+            def get(self, key):
+                self.active_calls.append(("get", key))
+                return super().get(key)
+
+            def setex(self, key, ttl, value):
+                self.active_calls.append(("setex", key))
+                return super().setex(key, ttl, value)
+
+            def delete(self, key):
+                self.active_calls.append(("delete", key))
+                return super().delete(key)
+
+        fake = _CountingRedis()
+        buffer = turn_buffer.TurnBuffer(lite=False)
+        tid = str(self.turn.pk)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await buffer.append(
+                    [_frame(
+                        tid, 0, "part.started",
+                        part_id="p0", channel="answer",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                started_calls = list(fake.active_calls)
+                active_ttl = fake.expires.get(f"turnactive:{tid}")
+                buffer_ttl = fake.expires.get(f"turnbuf:{tid}")
+                fake.active_calls.clear()
+                for seq in range(1, 6):
+                    await buffer.append(
+                        [_frame(
+                            tid, seq, "text.delta",
+                            part_id="p0", text="x",
+                        )],
+                        turn_id=tid, room=self.room,
+                    )
+                return (
+                    started_calls, active_ttl, buffer_ttl,
+                    list(fake.active_calls),
+                )
+
+        started, active_ttl, buffer_ttl, deltas = self._run(scenario())
+        self.assertTrue(started, started)
+        self.assertEqual(active_ttl, turn_buffer.BUFFER_TTL_SECONDS)
+        self.assertEqual(active_ttl, buffer_ttl)
+        self.assertEqual(deltas, [])
+
+    def test_active_part_update_ignores_another_turns_frames(self):
+        from orchestration import turn_buffer
+
+        buffer = turn_buffer.TurnBuffer(lite=True)
+        tid = str(self.turn.pk)
+        other = str(uuid.uuid4())
+
+        async def scenario():
+            await buffer.append(
+                [_frame(
+                    tid, 0, "part.started",
+                    part_id="p0", channel="answer",
+                )],
+                turn_id=tid, room=self.room,
+            )
+            await buffer.append(
+                [
+                    _frame(
+                        other, 0, "part.started",
+                        part_id="px", channel="answer",
+                    ),
+                    _frame(tid, 1, "part.ended", part_id="p0"),
+                ],
+                turn_id=tid, room=self.room,
+            )
+            return (
+                buffer.read_active_part(tid),
+                buffer.read_active_part(other),
+            )
+
+        active_tid, active_other = self._run(scenario())
+        self.assertIsNone(active_tid)
+        self.assertIsNone(active_other)
+
+    def test_turn_resync_active_part_clears_on_part_ended_and_tracks_next_part(self):
+        from django.contrib.auth import get_user_model
+        from orchestration import turn_buffer
+
+        User = get_user_model()
+        cases = (
+            (
+                "ended",
+                (
+                    ("part.started", {"part_id": "p0", "channel": "answer"}),
+                    ("text.delta", {"part_id": "p0", "text": "a"}),
+                    ("part.ended", {"part_id": "p0"}),
+                ),
+                None,
+            ),
+            (
+                "next",
+                (
+                    ("part.started", {"part_id": "p0", "channel": "answer"}),
+                    ("part.ended", {"part_id": "p0"}),
+                    ("part.started", {"part_id": "p1", "channel": "pending"}),
+                ),
+                {"part_id": "p1", "channel": "pending"},
+            ),
+        )
+        for name, specs, expected in cases:
+            with self.subTest(case=name):
+                user = User.objects.create_user(
+                    username=f"part-ended-{name}",
+                    password="pw",  # nosec B106 - fake test credential
+                )
+                turn = self._create_turn(
+                    "running", user=user, stream_seq=2,
+                )
+                tid = str(turn.pk)
+                frames_in = [
+                    _frame(tid, seq, frame_type, **fields)
+                    for seq, (frame_type, fields) in enumerate(specs)
+                ]
+
+                async def scenario(frames_in=frames_in, tid=tid):
+                    buffer = turn_buffer.TurnBuffer(lite=True, max_frames=1)
+                    await buffer.append(
+                        frames_in, turn_id=tid, room=self.room,
+                    )
+                    comm = await self._open()
+                    with patch.object(
+                        turn_buffer, "get_turn_buffer", return_value=buffer,
+                    ):
+                        await self._resume(comm, tid, 0)
+                        return await self._wait_for_resync(comm)
+
+                frames = self._run(scenario())
+                resyncs = [
+                    frame for frame in frames
+                    if frame.get("type") == "turn.resync"
+                ]
+                self.assertEqual(len(resyncs), 1, frames)
+                self.assertEqual(resyncs[0]["active_part"], expected)
+
     def test_a_slow_active_part_store_never_holds_a_live_frame(self):
         import time
         from orchestration import turn_buffer

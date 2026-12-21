@@ -35,6 +35,9 @@ KEY_PREFIX = "turnbuf:"
 ACTIVE_KEY_PREFIX = "turnactive:"
 _BROKEN_ENTRY = {"broken": True}
 _ACTIVE_CHANNELS = frozenset({"narration", "answer", "pending"})
+_ACTIVE_FRAME_TYPES = frozenset({
+    "part.started", "part.ended", "turn.paused",
+}) | TERMINAL_TYPES
 
 
 def _full_profile() -> bool:
@@ -148,6 +151,8 @@ class TurnBuffer:
     async def _update_active_part_async(
         self, turn_id: str, frames: List[Dict[str, Any]],
     ) -> None:
+        if not self._has_active_change(turn_id, frames):
+            return
         try:
             await asyncio.wait_for(
                 asyncio.to_thread(
@@ -168,11 +173,24 @@ class TurnBuffer:
         )
 
     @staticmethod
+    def _has_active_change(
+        turn_id: str, frames: List[Dict[str, Any]],
+    ) -> bool:
+        for frame in frames or []:
+            if (
+                TurnBuffer._is_numbered(frame, turn_id)
+                and frame.get("type") in _ACTIVE_FRAME_TYPES
+            ):
+                return True
+        return False
+
+    @staticmethod
     def _apply_active_frames(
         active: Optional[Dict[str, str]], frames: List[Dict[str, Any]],
+        turn_id: str,
     ) -> Optional[Dict[str, str]]:
         for frame in frames or []:
-            if not isinstance(frame, dict):
+            if not TurnBuffer._is_numbered(frame, turn_id):
                 continue
             frame_type = frame.get("type")
             if frame_type == "part.started":
@@ -225,7 +243,7 @@ class TurnBuffer:
     def _update_active_part(
         self, turn_id: str, frames: List[Dict[str, Any]],
     ) -> None:
-        if not turn_id or not frames:
+        if not turn_id or not self._has_active_change(turn_id, frames):
             return
         try:
             if self._lite:
@@ -234,7 +252,9 @@ class TurnBuffer:
                     self._prune_active_locked(now)
                     current = self._active.get(turn_id)
                     active = current[0] if current is not None else None
-                    active = self._apply_active_frames(active, frames)
+                    active = self._apply_active_frames(
+                        active, frames, turn_id,
+                    )
                     if active is None:
                         self._active.pop(turn_id, None)
                         return
@@ -246,7 +266,7 @@ class TurnBuffer:
             client = self._client()
             key = self._active_key(turn_id)
             active = self._decode_active(client.get(key))
-            active = self._apply_active_frames(active, frames)
+            active = self._apply_active_frames(active, frames, turn_id)
             if active is None:
                 client.delete(key)
             else:

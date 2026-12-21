@@ -6,6 +6,7 @@ with fallback logic. Includes rate limiting and token budget enforcement.
 import os
 import copy
 import json
+import re
 import time
 import asyncio
 import threading
@@ -56,6 +57,9 @@ _PROVIDER_KEY_ATTR = {
 # so having it alone must never make OpenAI a chat fallback (F2, open question 1).
 
 
+_ERROR_TOKEN_RE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+
+
 def _provider_error_label(body: Any) -> str:
     """Only the provider's error type/code from a response body, never text."""
     data: Any = body
@@ -81,9 +85,8 @@ def _provider_error_label(body: Any) -> str:
     if type_value == "error":
         type_value = None
     parts = [
-        str(value) for value in (type_value, code_value)
-        if isinstance(value, (str, int)) and not isinstance(value, bool)
-        and str(value)
+        value for value in (type_value, code_value)
+        if isinstance(value, str) and _ERROR_TOKEN_RE.fullmatch(value)
     ]
     return "/".join(parts) or "error"
 

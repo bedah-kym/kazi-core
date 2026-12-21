@@ -41,20 +41,22 @@ def _client(provider):
     return client
 
 
-def _error_body(provider):
+def _error_body(
+    provider, error_type="invalid_request_error", error_code="bad_request",
+):
     if provider == "anthropic":
         return {
             "type": "error",
             "error": {
-                "type": "invalid_request_error",
-                "code": "bad_request",
+                "type": error_type,
+                "code": error_code,
                 "message": SECRET_BODY,
             },
         }
     return {
         "error": {
-            "type": "invalid_request_error",
-            "code": "bad_request",
+            "type": error_type,
+            "code": error_code,
             "message": SECRET_BODY,
         },
     }
@@ -172,6 +174,103 @@ class ProviderErrorBodyTests(SimpleTestCase):
                     self.assertTrue(capture.lines, "the failure was not logged")
                     self.assertNotIn("sk-ant-fake-planted-0000", logged)
                     self.assertNotIn(SECRET_BODY, logged)
+
+    def test_unsafe_type_or_code_never_reaches_exception_or_log(self):
+        bad_type = "bad\nForge: " + SECRET_BODY
+        bad_code = "sk-ant-fake-planted-0000\n" + SECRET_BODY
+        cases = (
+            (bad_type, bad_code, "error"),
+            (bad_type, "valid_code", "valid_code"),
+            ("valid_type", bad_code, "valid_type"),
+        )
+        for provider in PROVIDERS:
+            for operation in ("create_message", "stream_message"):
+                for error_type, error_code, label in cases:
+                    with self.subTest(
+                        provider=provider, operation=operation,
+                        error_type=error_type[:8],
+                        error_code=error_code[:8],
+                    ):
+                        client = _client(provider)
+                        body = _error_body(
+                            provider,
+                            error_type=error_type,
+                            error_code=error_code,
+                        )
+
+                        def handler(request, body=body):
+                            return httpx.Response(500, json=body)
+
+                        capture = _Capture()
+                        logger = logging.getLogger("orchestration.llm_client")
+                        logger.addHandler(capture)
+                        try:
+                            with patch.object(
+                                LLMClient, "_auto_provider_order",
+                                return_value=[provider],
+                            ):
+                                if operation == "create_message":
+                                    with self.assertRaises(Exception) as raised:
+                                        self._create(client, None, handler)
+                                else:
+                                    with self.assertRaises(Exception) as raised:
+                                        self._stream(client, None, handler)
+                        finally:
+                            logger.removeHandler(capture)
+                        expected = (
+                            f"{LABELS[provider]} {operation} Error 500: "
+                            f"{label}"
+                        )
+                        message = str(raised.exception)
+                        logged = "\n".join(capture.lines)
+                        self.assertEqual(message, expected)
+                        self.assertNotIn("sk-ant-fake-planted-0000", message)
+                        self.assertNotIn("sk-ant-fake-planted-0000", logged)
+                        self.assertNotIn("Forge:", message)
+                        self.assertNotIn("Forge:", logged)
+                        self.assertNotIn("\n", message)
+
+    def test_legacy_anthropic_create_error_hides_the_planted_body(self):
+        client = _client("anthropic")
+        handler = self._handler("anthropic")
+
+        async def call():
+            return await client._call_claude(
+                "sys", "user", 0.3, 100,
+            )
+
+        with self.assertRaises(Exception) as raised:
+            _run(_with_transport(httpx.MockTransport(handler), call))
+        message = str(raised.exception)
+        self.assertEqual(
+            message,
+            "Anthropic create_message Error 500: "
+            "invalid_request_error/bad_request",
+        )
+        self.assertNotIn("sk-ant-fake-planted-0000", message)
+        self.assertNotIn(SECRET_BODY, message)
+
+    def test_legacy_anthropic_stream_error_hides_the_planted_body(self):
+        client = _client("anthropic")
+        handler = self._handler("anthropic")
+
+        async def call():
+            return [
+                chunk async for chunk in client._call_claude_stream(
+                    "sys", "user", 0.3, 100,
+                )
+            ]
+
+        with self.assertRaises(Exception) as raised:
+            _run(_with_transport(httpx.MockTransport(handler), call))
+        message = str(raised.exception)
+        self.assertEqual(
+            message,
+            "Anthropic stream_message Error 500: "
+            "invalid_request_error/bad_request",
+        )
+        self.assertNotIn("sk-ant-fake-planted-0000", message)
+        self.assertNotIn(SECRET_BODY, message)
 
     def test_anthropic_in_stream_error_names_only_the_type(self):
         error_event = {

@@ -121,6 +121,9 @@ class _FakeRedis:
     def exists(self, key):
         return 1 if key in self.store else 0
 
+    def get(self, key):
+        return self.store.get(key)
+
     def setex(self, key, ttl, value):
         self.store[key] = value
         self.expires[key] = ttl
@@ -2283,6 +2286,288 @@ class ResumeTestCase(StreamV2TestCase):
             [frame.get("type") for frame in frames], ["error"], frames,
         )
         self.assertEqual(frames[0].get("code"), "resume_limited")
+
+    def test_turn_resync_carries_the_open_part(self):
+        from django.contrib.auth import get_user_model
+        from orchestration import turn_buffer
+
+        User = get_user_model()
+        for channel in ("pending", "answer"):
+            for buffer_gone in (False, True):
+                with self.subTest(channel=channel, buffer_gone=buffer_gone):
+                    user = User.objects.create_user(
+                        username=f"active-{channel}-{buffer_gone}",
+                        password="pw",  # nosec B106 - fake test credential
+                    )
+                    if buffer_gone:
+                        turn = self._create_turn(
+                            "running", user=user, stream_seq=1,
+                        )
+                    else:
+                        turn = self._create_turn(
+                            "running", user=user, stream_seq=2,
+                        )
+                    tid = str(turn.pk)
+                    other = str(uuid.uuid4())
+
+                    async def scenario(
+                        turn=turn, tid=tid, other=other, channel=channel,
+                        buffer_gone=buffer_gone,
+                    ):
+                        if buffer_gone:
+                            buffer = turn_buffer.TurnBuffer(
+                                lite=True, max_live_buffers=1,
+                            )
+                            await buffer.append(
+                                [_frame(
+                                    tid, 0, "part.started",
+                                    part_id="p0", channel=channel,
+                                )],
+                                turn_id=tid, room=self.room,
+                            )
+                            await buffer.append(
+                                [_frame(
+                                    other, 0, "part.started",
+                                    part_id="other", channel="answer",
+                                )],
+                                turn_id=other, room=self.room,
+                            )
+                            comm = await self._open()
+                            with patch.object(
+                                turn_buffer, "get_turn_buffer",
+                                return_value=buffer,
+                            ):
+                                await self._resume(comm, tid, 0)
+                                return await self._wait_for_resync(comm)
+                        buffer = turn_buffer.TurnBuffer(
+                            lite=True, max_frames=1,
+                        )
+                        await buffer.append(
+                            [
+                                _frame(
+                                    tid, 0, "part.started",
+                                    part_id="p0", channel=channel,
+                                ),
+                                _frame(tid, 1, "text.delta", part_id="p0", text="a"),
+                                _frame(tid, 2, "text.delta", part_id="p0", text="b"),
+                            ],
+                            turn_id=tid, room=self.room,
+                        )
+                        comm = await self._open()
+                        with patch.object(
+                            turn_buffer, "get_turn_buffer",
+                            return_value=buffer,
+                        ):
+                            await self._resume(comm, tid, 0)
+                            return await self._wait_for_resync(comm)
+
+                    frames = self._run(scenario())
+                    resyncs = [
+                        frame for frame in frames
+                        if frame.get("type") == "turn.resync"
+                    ]
+                    self.assertEqual(len(resyncs), 1, frames)
+                    self.assertEqual(
+                        resyncs[0].get("active_part"),
+                        {"part_id": "p0", "channel": channel},
+                        frames,
+                    )
+
+    def test_turn_resync_active_part_is_null_when_no_part_or_not_running(self):
+        from django.contrib.auth import get_user_model
+        from orchestration import turn_buffer
+
+        User = get_user_model()
+        for state, expected_state in (
+            ("running", "running"),
+            ("paused", "paused"),
+            ("completed", "ended"),
+        ):
+            with self.subTest(state=state):
+                user = User.objects.create_user(
+                    username=f"null-part-{state}",
+                    password="pw",  # nosec B106 - fake test credential
+                )
+                stream_seq = 2 if state == "running" else 1
+                turn = self._create_turn(
+                    state, user=user, stream_seq=stream_seq,
+                )
+                tid = str(turn.pk)
+
+                async def scenario(turn=turn, tid=tid, state=state):
+                    buffer = turn_buffer.TurnBuffer(lite=True)
+                    if state == "running":
+                        await buffer.append(
+                            [_frame(tid, 0), _frame(tid, 1)],
+                            turn_id=tid, room=self.room,
+                        )
+                    else:
+                        await buffer.append(
+                            [_frame(
+                                tid, 0, "part.started",
+                                part_id="p0", channel="answer",
+                            )],
+                            turn_id=tid, room=self.room,
+                        )
+                    comm = await self._open()
+                    with patch.object(
+                        turn_buffer, "get_turn_buffer", return_value=buffer,
+                    ):
+                        await self._resume(comm, tid, 0)
+                        return await self._wait_for_resync(comm)
+
+                frames = self._run(scenario())
+                resyncs = [
+                    frame for frame in frames
+                    if frame.get("type") == "turn.resync"
+                ]
+                self.assertEqual(len(resyncs), 1, frames)
+                self.assertEqual(resyncs[0]["state"], expected_state)
+                self.assertIn("active_part", resyncs[0], frames)
+                self.assertIsNone(resyncs[0]["active_part"], frames)
+
+    def test_turn_resync_active_part_store_error_sends_null_not_error(self):
+        from orchestration import turn_buffer
+
+        class _FailingGetRedis(_FakeRedis):
+            def get(self, key):
+                raise RuntimeError("active store read failed")
+
+        fake = _FailingGetRedis()
+        turn = self._create_turn("running", stream_seq=1)
+        tid = str(turn.pk)
+        buffer = turn_buffer.TurnBuffer(lite=False)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await buffer.append(
+                    [_frame(
+                        tid, 0, "part.started",
+                        part_id="p0", channel="answer",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                comm = await self._open()
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=buffer,
+                ):
+                    await self._resume(comm, tid, 0)
+                    return await self._wait_for_resync(comm)
+
+        frames = self._run(scenario())
+        self.assertEqual(
+            [frame.get("type") for frame in frames], ["turn.resync"], frames,
+        )
+        self.assertIn("active_part", frames[0], frames)
+        self.assertIsNone(frames[0]["active_part"], frames)
+
+    def test_turn_resync_active_part_is_shared_between_workers(self):
+        from orchestration import turn_buffer
+
+        fake = _FakeRedis()
+        turn = self._create_turn("running", stream_seq=1)
+        tid = str(turn.pk)
+        worker_a = turn_buffer.TurnBuffer(lite=False)
+        worker_b = turn_buffer.TurnBuffer(lite=False)
+        self.addCleanup(worker_a.reset)
+        self.addCleanup(worker_b.reset)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                await worker_a.append(
+                    [_frame(
+                        tid, 0, "part.started",
+                        part_id="p0", channel="pending",
+                    )],
+                    turn_id=tid, room=self.room,
+                )
+                comm = await self._open()
+                with patch.object(
+                    turn_buffer, "get_turn_buffer", return_value=worker_b,
+                ):
+                    await self._resume(comm, tid, 0)
+                    return await self._wait_for_resync(comm)
+
+        frames = self._run(scenario())
+        resyncs = [
+            frame for frame in frames
+            if frame.get("type") == "turn.resync"
+        ]
+        self.assertEqual(len(resyncs), 1, frames)
+        self.assertEqual(
+            resyncs[0].get("active_part"),
+            {"part_id": "p0", "channel": "pending"},
+            frames,
+        )
+
+    def test_both_resume_limited_errors_carry_the_refused_turn_id(self):
+        turn_id = str(self.turn.pk)
+        rate_turns = [self._create_turn("failed") for _ in range(5)]
+        refused = self._create_turn("failed")
+        refused_id = str(refused.pk)
+
+        async def scenario():
+            same = await self._open()
+            await self._resume(same, turn_id, 0)
+            await self._wait_for_resync(same)
+            await self._resume(same, turn_id, 0)
+            repeat = await self._wait_for_error(same, "resume_limited")
+            rate = await self._open()
+            for turn in rate_turns:
+                await self._resume(rate, turn.pk, 0)
+                await self._wait_for_resync(rate)
+            await self._resume(rate, refused.pk, 0)
+            limited = await self._wait_for_error(rate, "resume_limited")
+            return _error(repeat), _error(limited)
+
+        repeat, limited = self._run(scenario())
+        self.assertEqual(repeat["code"], "resume_limited")
+        self.assertEqual(repeat.get("turn_id"), turn_id)
+        self.assertEqual(limited["code"], "resume_limited")
+        self.assertEqual(limited.get("turn_id"), refused_id)
+
+    def test_a_slow_active_part_store_never_holds_a_live_frame(self):
+        import time
+        from orchestration import turn_buffer
+
+        gate = threading.Event()
+
+        class _SlowGetRedis(_FakeRedis):
+            def get(self, key):
+                gate.wait(timeout=4)
+                return super().get(key)
+
+        fake = _SlowGetRedis()
+        buffer = turn_buffer.TurnBuffer(lite=False)
+        tid = str(self.turn.pk)
+
+        async def scenario():
+            with patch.object(
+                turn_buffer.TurnBuffer, "_client", return_value=fake,
+            ):
+                started = time.monotonic()
+                try:
+                    stored = await asyncio.wait_for(
+                        buffer.append(
+                            [_frame(
+                                tid, 0, "part.started",
+                                part_id="p0", channel="answer",
+                            )],
+                            turn_id=tid, room=self.room,
+                        ),
+                        timeout=8.0,
+                    )
+                finally:
+                    gate.set()
+                return stored, time.monotonic() - started
+
+        stored, elapsed = self._run(scenario())
+        self.assertTrue(stored)
+        self.assertLess(elapsed, 2.0)
 
     def test_a_failing_row_read_after_a_buffer_hit_is_resume_unavailable(
         self,

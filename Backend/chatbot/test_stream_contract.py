@@ -512,12 +512,6 @@ class StreamContractTests(StreamV2TestCase):
                     return
                 intercept["active"] = False
                 if mode == "replay":
-                    replay_seqs.extend(
-                        frame.get("seq")
-                        for frame in sent_frames
-                        if frame.get("turn_id") == str(turn_obj.pk)
-                        and isinstance(frame.get("seq"), int)
-                    )
                     await real_send_v2(consumer_self, sent_frames[:1])
                 order.append("resume_open")
                 resume_open.set()
@@ -576,6 +570,15 @@ class StreamContractTests(StreamV2TestCase):
             full = await self._buffer_frames(turn.pk)
             if full:
                 recorded_parts = self._recorded_parts(full, turn.pk)
+            if mode == "replay":
+                replay_seqs = [
+                    frame.get("seq")
+                    for frame in self._turn_frames(
+                        response, turn_id=turn_obj.pk,
+                    )
+                    if isinstance(frame.get("seq"), int)
+                    and frame.get("seq") <= prefix_last
+                ]
             expected_replay = list(range(1, prefix_last + 1))
             return (
                 state, turn, persisted, recorded_parts, resyncs,

@@ -27,11 +27,14 @@ MAX_FRAMES = 500
 BUFFER_TTL_SECONDS = 600
 MAX_LIVE_BUFFERS = 200
 MAX_BROKEN_TURNS = 256
+MAX_ACTIVE_PARTS = 1000
 BUFFER_APPEND_TIMEOUT_SECONDS = 0.5
 BROKEN_RETRY_SECONDS = 0.05
 BROKEN_RETRY_MAX_SECONDS = 2.0
 KEY_PREFIX = "turnbuf:"
+ACTIVE_KEY_PREFIX = "turnactive:"
 _BROKEN_ENTRY = {"broken": True}
+_ACTIVE_CHANNELS = frozenset({"narration", "answer", "pending"})
 
 
 def _full_profile() -> bool:
@@ -97,7 +100,11 @@ class TurnBuffer:
         self._ttl = float(ttl_seconds)
         self._max_live = int(max_live_buffers)
         self._max_broken = max(1, int(max_broken_turns))
+        self._max_active = max(MAX_ACTIVE_PARTS, self._max_live * 10)
         self._memory: "OrderedDict[str, _LiteTurn]" = OrderedDict()
+        self._active: "OrderedDict[str, Tuple[Dict[str, str], float]]" = (
+            OrderedDict()
+        )
         self._lock = threading.Lock()
         self._broken: "OrderedDict[str, float]" = OrderedDict()
         self._pending_marks: "OrderedDict[str, float]" = OrderedDict()
@@ -111,11 +118,13 @@ class TurnBuffer:
     ) -> bool:
         tid = str(turn_id or "")
         if self._lite:
+            self._update_active_part(tid, frames)
             return self._append(
                 frames, turn_id=turn_id, room=room, room_id=room_id,
             )
         # The Redis client is synchronous; keep it off the event loop, and
         # never make a live frame wait on a slow Redis (G11).
+        await self._update_active_part_async(tid, frames)
         try:
             return await asyncio.wait_for(
                 asyncio.to_thread(
@@ -136,13 +145,139 @@ class TurnBuffer:
                 logger.warning("Turn buffer broken mark timed out")
             return False
 
+    async def _update_active_part_async(
+        self, turn_id: str, frames: List[Dict[str, Any]],
+    ) -> None:
+        try:
+            await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._update_active_part, turn_id, frames,
+                ),
+                BUFFER_APPEND_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            logger.warning("Turn active part update timed out for %s", turn_id)
+
     def append_sync(
         self, frames: List[Dict[str, Any]], *, turn_id: Any,
         room: Any = None, room_id: Any = None,
     ) -> bool:
+        self._update_active_part(str(turn_id or ""), frames)
         return self._append(
             frames, turn_id=turn_id, room=room, room_id=room_id,
         )
+
+    @staticmethod
+    def _apply_active_frames(
+        active: Optional[Dict[str, str]], frames: List[Dict[str, Any]],
+    ) -> Optional[Dict[str, str]]:
+        for frame in frames or []:
+            if not isinstance(frame, dict):
+                continue
+            frame_type = frame.get("type")
+            if frame_type == "part.started":
+                part_id = frame.get("part_id")
+                channel = frame.get("channel")
+                if (
+                    isinstance(part_id, str) and part_id
+                    and channel in _ACTIVE_CHANNELS
+                ):
+                    active = {"part_id": part_id, "channel": channel}
+            elif frame_type == "part.ended":
+                if (
+                    active is not None
+                    and active.get("part_id") == frame.get("part_id")
+                ):
+                    active = None
+            elif frame_type in TERMINAL_TYPES or frame_type == "turn.paused":
+                active = None
+        return active
+
+    @staticmethod
+    def _active_key(turn_id: str) -> str:
+        return f"{ACTIVE_KEY_PREFIX}{turn_id}"
+
+    @staticmethod
+    def _decode_active(raw: Any) -> Optional[Dict[str, str]]:
+        if raw is None:
+            return None
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None
+        part_id = data.get("part_id")
+        channel = data.get("channel")
+        if (
+            isinstance(part_id, str) and part_id
+            and channel in _ACTIVE_CHANNELS
+        ):
+            return {"part_id": part_id, "channel": channel}
+        return None
+
+    def _prune_active_locked(self, now: float) -> None:
+        for key in [
+            k for k, (_value, expires) in self._active.items()
+            if expires <= now
+        ]:
+            self._active.pop(key, None)
+
+    def _update_active_part(
+        self, turn_id: str, frames: List[Dict[str, Any]],
+    ) -> None:
+        if not turn_id or not frames:
+            return
+        try:
+            if self._lite:
+                with self._lock:
+                    now = time.monotonic()
+                    self._prune_active_locked(now)
+                    current = self._active.get(turn_id)
+                    active = current[0] if current is not None else None
+                    active = self._apply_active_frames(active, frames)
+                    if active is None:
+                        self._active.pop(turn_id, None)
+                        return
+                    self._active[turn_id] = (active, now + self._ttl)
+                    self._active.move_to_end(turn_id)
+                    while len(self._active) > self._max_active:
+                        self._active.popitem(last=False)
+                return
+            client = self._client()
+            key = self._active_key(turn_id)
+            active = self._decode_active(client.get(key))
+            active = self._apply_active_frames(active, frames)
+            if active is None:
+                client.delete(key)
+            else:
+                client.setex(key, max(1, int(self._ttl)), json.dumps(active))
+        except Exception as exc:  # noqa: BLE001 - active part is best effort
+            logger.warning(
+                "Turn active part update failed for %s: %s",
+                turn_id, exc.__class__.__name__,
+            )
+
+    def read_active_part(self, turn_id: Any) -> Optional[Dict[str, str]]:
+        tid = str(turn_id or "")
+        if not tid:
+            return None
+        try:
+            if self._lite:
+                with self._lock:
+                    now = time.monotonic()
+                    self._prune_active_locked(now)
+                    current = self._active.get(tid)
+                    if current is None:
+                        return None
+                    return dict(current[0])
+            raw = self._client().get(self._active_key(tid))
+            return self._decode_active(raw)
+        except Exception as exc:  # noqa: BLE001 - a read failure answers null
+            logger.warning(
+                "Turn active part read failed for %s: %s",
+                tid, exc.__class__.__name__,
+            )
+            return None
 
     def _append(
         self, frames: List[Dict[str, Any]], *, turn_id: Any,
@@ -267,6 +402,7 @@ class TurnBuffer:
         """Drop every in-process buffer (tests only; Redis is never cleared)."""
         with self._lock:
             self._memory.clear()
+            self._active.clear()
             self._broken.clear()
             self._pending_marks.clear()
             self._overflow_marks.clear()
@@ -473,6 +609,11 @@ def reset_turn_buffers() -> None:
     if _DEFAULT is not None:
         _DEFAULT.reset()
     _DEFAULT = None
+
+
+def get_active_part(turn_id: Any) -> Optional[Dict[str, str]]:
+    """The part open for ``turn_id`` now, or ``None`` when unknown/unreadable."""
+    return get_turn_buffer().read_active_part(turn_id)
 
 
 def append_out_of_run(

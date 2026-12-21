@@ -111,13 +111,21 @@ def _resync_state(turn_id):
         return None
     state = row["state"]
     stream_seq = int(row["stream_seq"] or 0)
+    active_part = None
+    if state not in TERMINAL_STATES and state != "paused":
+        try:
+            from orchestration.turn_buffer import get_active_part
+
+            active_part = get_active_part(turn_id)
+        except Exception:
+            active_part = None
     if state in TERMINAL_STATES:
         if state in ("cancelled", "superseded", "expired"):
-            return "ended", None, stream_seq
-        return "ended", _saved_reply_message_id(turn_id), stream_seq
+            return "ended", None, stream_seq, None
+        return "ended", _saved_reply_message_id(turn_id), stream_seq, None
     if state == "paused":
-        return "paused", None, stream_seq
-    return "running", None, stream_seq
+        return "paused", None, stream_seq, None
+    return "running", None, stream_seq, active_part
 
 
 def _replay_reaches_tail(frames, last_seq, state, stream_seq):
@@ -1067,7 +1075,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self._send_v2_error("resume_denied")
             return
         if not self._resume_rate_allows():
-            await self._send_v2_error("resume_limited")
+            await self._send_v2_error("resume_limited", turn_id)
             return
         room_id = (
             self._room_row.pk if getattr(self, "_room_row", None) is not None
@@ -1091,7 +1099,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self._close_removed()
             return
         if not self._resume_turn_allows(turn_id):
-            await self._send_v2_error("resume_limited")
+            await self._send_v2_error("resume_limited", turn_id)
             return
         from orchestration.turn_buffer import get_turn_buffer
 
@@ -1107,7 +1115,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             # Both the completeness and resync reads fail closed.
             await self._send_v2_error("resume_unavailable", turn_id)
             return
-        state, final_message_id, stream_seq = resync
+        state, final_message_id, stream_seq, active_part = resync
         if frames is None or not _replay_reaches_tail(
             frames, last_seq, state, stream_seq,
         ):
@@ -1117,6 +1125,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 "turn_id": str(turn_id),
                 "state": state,
                 "final_message_id": final_message_id,
+                "active_part": (
+                    active_part if state == "running" else None
+                ),
             }
             await self._send_v2_frames([resync_frame])
             return

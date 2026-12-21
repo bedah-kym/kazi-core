@@ -14,8 +14,8 @@
       "mutation": [
         {
           "file": "chatbot/stream_reducer.py",
-          "old": "    if seq in turn[\"applied_seqs\"]:\n        return new_state",
-          "new": "    if False:\n        return new_state"
+          "old": "    turn[\"applied_seqs\"].append(seq)",
+          "new": "    pass"
         },
         {
           "file": "chatbot/stream_reducer.py",
@@ -537,8 +537,8 @@
       "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_resume_limited_without_turn_id_sets_socket_action",
       "mutation": {
         "file": "chatbot/stream_reducer.py",
-        "old": "    if code == \"resume_limited\":\n        state[\"resume_error\"] = code\n        state[\"resume_action\"] = action\n        if not has_turn:\n            return",
-        "new": "    if False:\n        state[\"resume_error\"] = code\n        state[\"resume_action\"] = action\n        if not has_turn:\n            return"
+        "old": "    if not has_turn:\n        if code == \"resume_limited\":\n            state[\"resume_error\"] = code\n            state[\"resume_action\"] = action\n        return",
+        "new": "    if not has_turn:\n        if False:\n            state[\"resume_error\"] = code\n            state[\"resume_action\"] = action\n        return"
       }
     },
     {

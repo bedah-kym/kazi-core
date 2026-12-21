@@ -315,6 +315,26 @@ class TokenStreamingTests(StreamV2TestCase):
         self.assertGreater(charged.call_args.args[0], 0)
         self.assertEqual(charged.call_args.args[1], self.user.id)
 
+    def test_a_stop_mid_reply_shows_the_new_stop_notice(self):
+        from chatbot.history import decrypt_stored
+        from chatbot.models import Message
+
+        during, _timing = self._stop_mid_reply()
+        seen = self._run(self._turn(during=during))
+        notices = []
+        for message in Message.objects.filter(
+            member__User__username="kazi",
+        ):
+            content, payload = decrypt_stored(self.room, message)
+            if (payload or {}).get("origin") == "turn_notice":
+                notices.append(content)
+        self.assertIn(
+            "Stopped: nothing after this will start, and a step already "
+            "running may still finish.",
+            notices,
+        )
+        self.assertEqual(seen.turn.state, "cancelled")
+
     def test_a_reply_that_was_stopped_is_not_told_to_the_model_as_its_answer(self):
         during, _timing = self._stop_mid_reply()
 

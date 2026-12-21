@@ -1024,6 +1024,8 @@
 
     <script src="{% static 'js/kazi-render.js'%}"></script>
     <script src="{% static 'js/access-close.js'%}"></script>
+    <script src="{% static 'js/turn-store.js'%}"></script>
+    <script src="{% static 'js/turn-view.js'%}"></script>
     <script src="{% static 'js/main.js'%}"></script>
     <script src="{% static 'js/notifications.js'%}"></script>
     <script src="{% static 'js/message-actions.js'%}"></script>
@@ -1228,21 +1230,22 @@
             }
         }
 
-        // Keep the viewport near the newest messages without breaking history load
+        // Follow live replies near the bottom of the outer history box; stay put when the reader scrolled up.
         document.addEventListener('DOMContentLoaded', () => {
-            const chatHistory = document.querySelector('.chat-history');
+            const chatHistory = document.getElementById('chat-rooms-container')
+                || document.querySelector('.chat-history');
             if (!chatHistory) return;
 
-            const scrollToBottom = () => {
-                chatHistory.scrollTop = chatHistory.scrollHeight;
-            };
-
-            scrollToBottom();
+            const distanceFromBottom = () =>
+                chatHistory.scrollHeight - chatHistory.scrollTop - chatHistory.clientHeight;
+            let following = true;
+            chatHistory.addEventListener('scroll', () => {
+                following = distanceFromBottom() < 140;
+            }, { passive: true });
 
             const observer = new MutationObserver(() => {
-                const distance = chatHistory.scrollHeight - chatHistory.scrollTop - chatHistory.clientHeight;
-                if (distance < 140) {
-                    scrollToBottom();
+                if (following) {
+                    chatHistory.scrollTop = chatHistory.scrollHeight;
                 }
             });
             observer.observe(chatHistory, { childList: true, subtree: true });

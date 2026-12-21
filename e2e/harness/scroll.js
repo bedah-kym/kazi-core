@@ -1,0 +1,283 @@
+'use strict';
+// #459 real-browser checks: the chat history scrolls on #chat-rooms-container.
+// Run through run.sh after the seed writes seed.json.
+const assert = require('assert');
+const fs = require('fs');
+
+const { launchBrowser } = require('./browser');
+
+const STILL_CSS = '*, *::before, *::after { animation: none !important; transition: none !important; '
+    + 'scroll-behavior: auto !important; }';
+
+function parseArgs(argv) {
+    const args = { baseUrl: 'http://127.0.0.1:8765', seed: null };
+    for (let i = 0; i < argv.length; i += 1) {
+        const a = argv[i];
+        const next = () => {
+            const v = argv[++i];
+            if (v === undefined || v === '' || v.startsWith('--')) throw new Error(`${a} needs a value`);
+            return v;
+        };
+        if (a === '--base-url') args.baseUrl = next().replace(/\/$/, '');
+        else if (a === '--seed') args.seed = next();
+        else throw new Error(`unknown argument: ${a}`);
+    }
+    if (!args.seed) throw new Error('--seed is required');
+    return args;
+}
+
+async function openRoom(browser, args, seed) {
+    const base = new URL(args.baseUrl);
+    const context = await browser.newContext({
+        viewport: { width: 1100, height: 820 },
+        reducedMotion: 'reduce',
+        locale: 'en-US',
+        timezoneId: 'Africa/Nairobi',
+    });
+    await context.addCookies([{
+        name: seed.session_cookie, value: seed.session_key, url: args.baseUrl,
+    }]);
+    await context.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.host === base.host || url.protocol === 'data:' || url.protocol === 'blob:') {
+            return route.continue();
+        }
+        return route.abort('blockedbyclient');
+    });
+    if (typeof context.routeWebSocket === 'function') {
+        await context.routeWebSocket((url) => new URL(url).host !== base.host, (ws) => ws.close());
+    }
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(String(err.message).split('\n')[0]));
+    await page.goto(`${args.baseUrl}/chatbot/home/${seed.scroll_room}/`, { waitUntil: 'load' });
+    await page.addStyleTag({ content: STILL_CSS });
+    await page.waitForFunction(() => document.querySelectorAll('.message').length >= 20,
+        null, { timeout: 15000 });
+    return { context, page, errors };
+}
+
+async function scrollState(page) {
+    return page.evaluate(() => {
+        const el = document.getElementById('chat-rooms-container');
+        return {
+            scrollTop: el.scrollTop,
+            scrollHeight: el.scrollHeight,
+            clientHeight: el.clientHeight,
+            distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+            messages: document.querySelectorAll('.message').length,
+        };
+    });
+}
+
+async function caseOpensAtNewest(browser, args, seed, check) {
+    const { context, page, errors } = await openRoom(browser, args, seed);
+    try {
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const state = await scrollState(page);
+        await check('scroll: a room opens at its newest message', () => {
+            assert.ok(state.scrollHeight > state.clientHeight, 'the seeded room must have more than one screen of history');
+            assert.ok(state.scrollTop > 0, `outer #chat-rooms-container stayed at scrollTop 0 (scrollHeight ${state.scrollHeight})`);
+            assert.ok(state.distance <= 2, `outer distance from bottom was ${state.distance}px`);
+        });
+        await check('scroll: opening the long room throws no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+async function caseOlderKeepsPlace(browser, args, seed, check) {
+    const { context, page, errors } = await openRoom(browser, args, seed);
+    try {
+        const before = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            el.scrollTop = 0;
+            el.dispatchEvent(new Event('scroll'));
+            const anchor = document.querySelector('#chat-rooms-container .message');
+            const row = anchor.closest('li');
+            return {
+                anchorId: row ? row.id : '',
+                anchorTop: anchor.getBoundingClientRect().top - el.getBoundingClientRect().top,
+                count: document.querySelectorAll('.message').length,
+                roomId: (window.roomName || window.currentRoomId || '').toString(),
+            };
+        });
+        await page.evaluate((roomId) => {
+            loadOlderMessages(roomId);
+        }, before.roomId);
+        await page.waitForFunction((count) => document.querySelectorAll('.message').length > count,
+            before.count, { timeout: 15000 });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const after = await scrollState(page);
+        const anchorTop = await page.evaluate((anchorId) => {
+            const el = document.getElementById('chat-rooms-container');
+            const row = document.getElementById(anchorId);
+            const anchor = row ? row.querySelector('.message') : null;
+            return anchor ? anchor.getBoundingClientRect().top - el.getBoundingClientRect().top : null;
+        }, before.anchorId);
+        await check('scroll: loading older messages keeps the reader place', () => {
+            assert.ok(after.scrollTop > 40,
+                `outer #chat-rooms-container stayed at scrollTop ${after.scrollTop} after prepending older messages`);
+            assert.ok(anchorTop !== null, 'the reader anchor message is gone');
+            assert.ok(Math.abs(anchorTop - before.anchorTop) <= 3,
+                `the reader's message moved from ${before.anchorTop}px to ${anchorTop}px`);
+        });
+        await check('scroll: loading older messages throws no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+async function caseFollowAndStay(browser, args, seed, check) {
+    const { context, page, errors } = await openRoom(browser, args, seed);
+    try {
+        const tall = 'A long live line.\n\n'.repeat(60);
+        const near = await page.evaluate(async (content) => {
+            const el = document.getElementById('chat-rooms-container');
+            el.scrollTop = el.scrollHeight;
+            el.dispatchEvent(new Event('scroll'));
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const before = el.scrollHeight;
+            createMessage({
+                id: 90001, member: 'demo-amina', content,
+                timestamp: '2026-12-21T10:00:00Z',
+            }, (window.roomName || window.currentRoomId || '').toString());
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return {
+                before,
+                scrollTop: el.scrollTop,
+                scrollHeight: el.scrollHeight,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+            };
+        }, tall);
+        await check('scroll: the view follows a live reply while near the bottom', () => {
+            assert.ok(near.scrollHeight > near.before + 100, 'the tall reply did not grow the history');
+            assert.ok(near.distance <= 2,
+                `outer distance from bottom was ${near.distance}px after a live reply`);
+        });
+
+        const up = await page.evaluate(async (content) => {
+            const el = document.getElementById('chat-rooms-container');
+            el.scrollTop = 0;
+            el.dispatchEvent(new Event('scroll'));
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const before = el.scrollTop;
+            createMessage({
+                id: 90002, member: 'demo-amina', content,
+                timestamp: '2026-12-21T10:01:00Z',
+            }, (window.roomName || window.currentRoomId || '').toString());
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return { before, scrollTop: el.scrollTop };
+        }, tall);
+        await check('scroll: the view stays put when the reader scrolled up', () => {
+            assert.strictEqual(up.before, 0);
+            assert.strictEqual(up.scrollTop, 0,
+                `outer scrollTop moved to ${up.scrollTop} while the reader was scrolled up`);
+        });
+        await check('scroll: live replies throw no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+async function caseObserverFollows(browser, args, seed, check) {
+    const { context, page } = await openRoom(browser, args, seed);
+    try {
+        const near = await page.evaluate(async () => {
+            const el = document.getElementById('chat-rooms-container');
+            const list = document.querySelector('#chat-rooms-container ul');
+            el.scrollTop = el.scrollHeight;
+            el.dispatchEvent(new Event('scroll'));
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const before = el.scrollHeight;
+            const block = document.createElement('div');
+            block.className = 'message other-message';
+            for (let i = 0; i < 80; i += 1) {
+                const p = document.createElement('p');
+                p.textContent = 'A streamed turn paragraph that grows the history.';
+                block.appendChild(p);
+            }
+            list.appendChild(block);
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return {
+                before,
+                scrollTop: el.scrollTop,
+                scrollHeight: el.scrollHeight,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+            };
+        });
+        await check('scroll: the observer follows an appended live reply near the bottom', () => {
+            assert.ok(near.scrollHeight > near.before + 100, 'the appended reply did not grow the history');
+            assert.ok(near.distance <= 2,
+                `outer distance from bottom was ${near.distance}px after an appended live reply`);
+        });
+        const up = await page.evaluate(async () => {
+            const el = document.getElementById('chat-rooms-container');
+            const list = document.querySelector('#chat-rooms-container ul');
+            el.scrollTop = 0;
+            el.dispatchEvent(new Event('scroll'));
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const block = document.createElement('div');
+            block.className = 'message other-message';
+            for (let i = 0; i < 80; i += 1) {
+                const p = document.createElement('p');
+                p.textContent = 'Another streamed paragraph while scrolled up.';
+                block.appendChild(p);
+            }
+            list.appendChild(block);
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return el.scrollTop;
+        });
+        await check('scroll: the observer stays put when the reader scrolled up', () => {
+            assert.strictEqual(up, 0,
+                `outer scrollTop moved to ${up} while the reader was scrolled up`);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+async function main() {
+    const args = parseArgs(process.argv.slice(2));
+    const seed = JSON.parse(fs.readFileSync(args.seed, 'utf8'));
+    const browser = await launchBrowser();
+    const results = [];
+    async function check(name, fn) {
+        try {
+            await fn();
+            results.push([name, null]);
+        } catch (err) {
+            results.push([name, err]);
+        }
+    }
+    try {
+        await caseOpensAtNewest(browser, args, seed, check);
+        await caseOlderKeepsPlace(browser, args, seed, check);
+        await caseFollowAndStay(browser, args, seed, check);
+        await caseObserverFollows(browser, args, seed, check);
+    } finally {
+        await browser.close();
+    }
+    let failed = 0;
+    for (const [name, err] of results) {
+        if (err) {
+            failed += 1;
+            console.log(`FAIL ${name}\n  ${String(err.message).split('\n').join('\n  ')}`);
+        } else {
+            console.log(`ok   ${name}`);
+        }
+    }
+    console.log(`${results.length - failed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+    console.error(err);
+    process.exit(2);
+});

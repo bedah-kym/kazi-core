@@ -340,7 +340,7 @@ class KaziAssistant {
         const chatList = this.getCurrentMessageList();
         if (chatList) {
             chatList.appendChild(thinkingIndicator);
-            chatList.scrollTop = chatList.scrollHeight;
+            this._scrollToBottom();
         }
     }
 
@@ -571,17 +571,21 @@ class KaziAssistant {
         });
     }
 
+    _getScroller() {
+        return document.getElementById('chat-rooms-container') || this.chatHistory;
+    }
+
     _isNearBottom(threshold = 150) {
-        const chatList = this.getCurrentMessageList();
-        if (!chatList) return true;
-        return (chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight) < threshold;
+        const scroller = this._getScroller();
+        if (!scroller) return true;
+        return (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) < threshold;
     }
 
     _scrollToBottom() {
-        const chatList = this.getCurrentMessageList();
-        if (!chatList) return;
+        const scroller = this._getScroller();
+        if (!scroller) return;
         requestAnimationFrame(() => {
-            chatList.scrollTop = chatList.scrollHeight;
+            scroller.scrollTop = scroller.scrollHeight;
         });
     }
     checkForTrigger(data) {

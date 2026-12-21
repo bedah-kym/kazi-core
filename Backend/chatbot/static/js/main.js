@@ -13,6 +13,26 @@ function getCurrentSocket() {
 }
 window.getCurrentSocket = getCurrentSocket;
 
+const CHAT_SCROLL_ID = 'chat-rooms-container';
+const CHAT_NEAR_BOTTOM_PX = 140;
+
+function getChatScrollContainer() {
+    return document.getElementById(CHAT_SCROLL_ID) || document.querySelector('.chat-history');
+}
+
+function isChatNearBottom(threshold = CHAT_NEAR_BOTTOM_PX) {
+    const scroller = getChatScrollContainer();
+    if (!scroller) return true;
+    return (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) < threshold;
+}
+
+function scrollChatToBottom(roomId) {
+    const targetRoom = roomId || window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
+    if (targetRoom && window.currentRoomId && String(targetRoom) !== String(window.currentRoomId)) return;
+    const scroller = getChatScrollContainer();
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+}
+
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
     const initialRoomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
@@ -151,11 +171,8 @@ function activateRoomUI(roomId) {
     const target = getOrCreateRoomUI(roomId);
     if (target) target.style.display = 'block';
 
-    // Scroll to bottom
-    const messagesList = document.getElementById(`messages-room-${roomId}`);
-    if (messagesList) {
-        messagesList.scrollTop = messagesList.scrollHeight;
-    }
+    // A room opens at its newest message; the outer history box is the scroller.
+    scrollChatToBottom(roomId);
 
     // Update Context Panel. Until context-panel.js's DOMContentLoaded handler runs,
     // window.contextPanel is the <div id="contextPanel"> element, not the panel.
@@ -168,6 +185,251 @@ function activateRoomUI(roomId) {
     }
 }
 
+function showTypingIndicator(data, roomId) {
+    if (!data || data.from === usernameGlobal) return;
+    const indicator = document.getElementById(`typing-indicator-${roomId}`);
+    if (!indicator) return;
+    const nameEl = indicator.querySelector('.user-name');
+    if (nameEl) nameEl.textContent = data.from;
+    indicator.style.display = 'flex';
+    setTimeout(() => indicator.style.display = 'none', 3000);
+}
+
+function applyVoiceTranscript(data) {
+    const row = document.getElementById(`message-${data.message_id}`);
+    const msgEl = row ? row.querySelector('.voice-transcript') : null;
+    if (msgEl) {
+        msgEl.textContent = data.transcript;
+        msgEl.style.display = 'block';
+    }
+}
+
+function reloadRoomMessages(roomId) {
+    const room = activeRooms[roomId];
+    const messagesList = document.getElementById(`messages-room-${roomId}`);
+    const sentinelId = `history-sentinel-${roomId}`;
+    const loaderId = `history-loader-${roomId}`;
+    if (messagesList) {
+        Array.prototype.slice.call(messagesList.childNodes).forEach(function (node) {
+            if (node.id !== sentinelId && node.id !== loaderId) {
+                messagesList.removeChild(node);
+            }
+        });
+    }
+    if (room && room.turnView) {
+        room.turnView.clear();
+        const turns = (room.turnState && room.turnState.turns) || {};
+        room.turnView.hideTurns(Object.keys(turns).filter(function (id) {
+            return turns[id] && turns[id].ended;
+        }));
+    }
+    if (room) {
+        room.messagesLoaded = false;
+        room.oldestMsgId = null;
+        room.hasMore = true;
+        room.isLoadingHistory = false;
+        room.scrollRestoreData = null;
+    }
+    FetchMessages(roomId);
+}
+
+function handleMessagesFrame(data, roomId, wasNear) {
+    const room = activeRooms[roomId];
+    const isHistoryLoad = room && room.isLoadingHistory;
+    const messagesList = document.getElementById(`messages-room-${roomId}`);
+    const scroller = getChatScrollContainer();
+    const restore = room && room.scrollRestoreData;
+    const prevScrollHeight = restore ? restore.prevScrollHeight
+        : (scroller ? scroller.scrollHeight : 0);
+    const prevScrollTop = restore ? restore.prevScrollTop
+        : (scroller ? scroller.scrollTop : 0);
+
+    if (isHistoryLoad && messagesList) {
+        const historyLoader = document.getElementById(`history-loader-${roomId}`);
+        if (historyLoader) historyLoader.style.display = 'none';
+        for (let i = 0; i < data.messages.length; i++) {
+            createMessage(data.messages[i], roomId, true);
+        }
+        if (scroller) {
+            scroller.scrollTop = prevScrollTop + (scroller.scrollHeight - prevScrollHeight);
+        }
+    } else {
+        for (let i = data.messages.length - 1; i >= 0; i--) {
+            const msg = data.messages[i];
+            if (msg && msg.turn_id && room && room.turnState) {
+                const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
+                if (turn && turn.resync_state && turn.ended) {
+                    // Drop the live bubble so the reloaded saved reply is the one drawn.
+                    if (room.turnView) room.turnView.removeTurn(msg.turn_id);
+                } else if (turn && turn.ended &&
+                    (turn.final_text === null || turn.final_text === undefined)) {
+                    room.turnState = room.turnSession.applySavedText(
+                        msg.turn_id, msg.content,
+                    );
+                    if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);
+                }
+            }
+            const existed = msg && msg.id && document.getElementById(`message-${msg.id}`);
+            createMessage(msg, roomId);
+            if (!existed && msg && msg.id && room && room.turnView &&
+                msg.turn_id && room.turnState) {
+                const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
+                if (turn && turn.ended && turn.final_text !== null &&
+                    turn.final_text !== undefined) {
+                    const live = room.turnView.getTurnElement(msg.turn_id);
+                    const saved = document.getElementById(`message-${msg.id}`);
+                    if (live && saved && live !== saved && live.parentNode && saved.parentNode) {
+                        saved.parentNode.insertBefore(live, saved);
+                        saved.parentNode.removeChild(saved);
+                        live.id = `message-${msg.id}`;
+                    }
+                }
+            }
+        }
+        if (room && room.turnView) room.turnView.update();
+        const isFirstLoad = !room || !room.messagesLoaded;
+        if (isFirstLoad || wasNear) scrollToLastMessage(roomId);
+    }
+
+    if (room) {
+        room.hasMore = data.has_more !== false;
+        if (data.oldest_id) room.oldestMsgId = data.oldest_id;
+        room.isLoadingHistory = false;
+        room.scrollRestoreData = null;
+        room.messagesLoaded = true;
+    }
+
+    hideRoomLoader(roomId);
+    const historyLoader = document.getElementById(`history-loader-${roomId}`);
+    if (historyLoader) historyLoader.style.display = 'none';
+}
+
+function handleMessageCreated(data, roomId, wasNear) {
+    if (!data || !data.message) return;
+    const owned = data.message.member === (window.usernameGlobal || username);
+    createMessage(data.message, roomId);
+    const member = String(data.message.member || '').toLowerCase();
+    if (!owned && member.indexOf('kazi') !== -1 && window.kaziAssistant) {
+        window.kaziAssistant.hideAIThinking();
+    }
+    if (owned && window.kaziAssistant) {
+        window.kaziAssistant.checkForTrigger({
+            command: 'new_message', message: data.message,
+        });
+    }
+    if (wasNear) scrollChatToBottom(roomId);
+}
+
+function handleV2SavedMessage(data, roomId, wasNear) {
+    const message = data && data.message;
+    if (!message) return;
+    if (message.turn_continues === true) return;
+    const room = activeRooms[roomId];
+    if (!room || !room.turnSession || !window.KaziTurnView) {
+        createMessage(message, roomId);
+        if (wasNear) scrollChatToBottom(roomId);
+        return;
+    }
+    const state = room.turnSession.getState();
+    const turns = state.turns || {};
+    const turnId = window.KaziTurnView.matchSavedTurn(state, message);
+    if (!turnId) {
+        const paused = Object.keys(turns).find(function (id) {
+            return turns[id] && turns[id].paused && !turns[id].ended;
+        });
+        if (paused) {
+            if (room.turnView) room.turnView.setSavedId(paused, message.id);
+            return;
+        }
+        const running = Object.keys(turns).some(function (id) {
+            return turns[id] && !turns[id].ended && turns[id].started;
+        });
+        if (running) return;
+    }
+    if (turnId && turns[turnId]) {
+        room.turnState = room.turnSession.applySavedText(turnId, message.content);
+        if (room.turnView) {
+            room.turnView.setSavedId(turnId, message.id);
+            room.turnView.update();
+        }
+        if (wasNear) scrollChatToBottom(roomId);
+        return;
+    }
+    if (message.id && document.getElementById(`message-${message.id}`)) return;
+    createMessage(message, roomId);
+    if (wasNear) scrollChatToBottom(roomId);
+}
+
+function handleV2Frame(data, roomId) {
+    const room = activeRooms[roomId];
+    if (!room) return;
+    const wasNear = isChatNearBottom();
+    const type = data && data.type;
+    const result = room.turnSession.feed(data);
+    room.turnState = room.turnSession.getState();
+    if (type === 'session.ready') {
+        if (room.awaitingReconnect) {
+            room.awaitingReconnect = false;
+            FetchMessages(roomId);
+        }
+        return;
+    }
+    if (type === 'messages') { handleMessagesFrame(data, roomId, wasNear); return; }
+    if (type === 'message.created') { handleMessageCreated(data, roomId, wasNear); return; }
+    if (type === 'ai_message_saved') { handleV2SavedMessage(data, roomId, wasNear); return; }
+    if (type === 'presence_snapshot' || type === 'presence') {
+        handlePresenceUpdate(Object.assign({ command: type }, data));
+        return;
+    }
+    if (type === 'typing') { showTypingIndicator(data, roomId); return; }
+    if (type === 'user_quotas') {
+        if (typeof updateQuotaUI === 'function') updateQuotaUI(data.quotas);
+        return;
+    }
+    if (type === 'ai_voice_ready') {
+        if (window.kaziAssistant) {
+            window.kaziAssistant.handleMessage(Object.assign({ command: 'ai_voice_ready' }, data));
+        }
+        return;
+    }
+    if (type === 'voice_transcription_ready') { applyVoiceTranscript(data); return; }
+    if (type === 'error') {
+        console.error('Error from server:', data.message || data.code, data.code);
+        if (window.kaziAssistant) window.kaziAssistant.hideAIThinking();
+        if (result && result.dropTurn && room.turnView) {
+            room.turnView.removeTurn(result.dropTurn);
+        }
+        return;
+    }
+    if (type === 'turn.resync') {
+        if (room.turnView) room.turnView.removeTurn(data.turn_id);
+        return;
+    }
+    if (type !== 'turn.queued') {
+        const turns = (room.turnState && room.turnState.turns) || {};
+        const awaiting = Object.keys(turns).find(function (id) {
+            const turn = turns[id];
+            return turn && turn.awaiting_reload &&
+                turn.final_message_id !== null &&
+                turn.final_message_id !== undefined &&
+                !room.reloadingTurns[id];
+        });
+        if (awaiting) {
+            room.reloadingTurns[awaiting] = true;
+            reloadRoomMessages(roomId);
+            return;
+        }
+    }
+    if (room.turnView) room.turnView.update();
+    if (window.kaziAssistant && typeof type === 'string' &&
+        type !== 'turn.queued' && type.indexOf('turn.') === 0) {
+        window.kaziAssistant.hideAIThinking();
+    }
+    if (wasNear && !(result && result.action === 'reload')) {
+        scrollChatToBottom(roomId);
+    }
+}
+
 function connectToChat(roomId) {
     if (activeRooms[roomId] && activeRooms[roomId].socket) {
         console.log(`Checking connection for ${roomId}: ${activeRooms[roomId].socket.readyState}`);
@@ -177,29 +439,53 @@ function connectToChat(roomId) {
     console.log(`🔌 Connecting socket for room ${roomId}...`);
     const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
     const socketUrl = protocol + window.location.host + '/ws/chat/' + roomId + '/';
-    const socket = new ReconnectingWebSocket(socketUrl);
-
-    activeRooms[roomId] = {
+    const socket = new ReconnectingWebSocket(socketUrl, ['kazi.v2', 'kazi.v1']);
+    const roomRecord = {
         socket: socket,
         initialized: false,
+        awaitingReconnect: false,
         oldestMsgId: null,
         hasMore: true,
-        isLoadingHistory: false
+        isLoadingHistory: false,
+        messagesLoaded: false,
+        turnState: null,
+        turnView: null,
+        turnSession: null,
+        reloadingTurns: {},
     };
+    activeRooms[roomId] = roomRecord;
+    if (window.KaziTurns && window.KaziTurnView) {
+        roomRecord.turnState = window.KaziTurns.emptyState();
+        roomRecord.turnView = window.KaziTurnView.createTurnView({
+            getList: () => document.getElementById(`messages-room-${roomId}`),
+            getState: () => roomRecord.turnState,
+        });
+        roomRecord.turnSession = window.KaziTurnView.createTurnSession({
+            store: window.KaziTurns,
+            send: (payload) => {
+                if (socket.readyState === WebSocket.OPEN) {
+                    socket.send(JSON.stringify(payload));
+                }
+            },
+            reload: () => reloadRoomMessages(roomId),
+        });
+    }
 
     // Initialize chat connection
-    socket.onopen = function (e) {
+    socket.onopen = function () {
         console.log('✅ WebSocket connection established for room ' + roomId);
-        // Clear existing messages on reconnect to prevent duplicates
-        const messagesList = document.getElementById(`messages-room-${roomId}`);
-        if (messagesList && messagesList.children.length > 0) {
-            messagesList.innerHTML = '';
+        if (!roomRecord.initialized) {
+            roomRecord.initialized = true;
+            FetchMessages(roomId);
+        } else {
+            roomRecord.awaitingReconnect = true;
         }
-        // Always fetch messages on open to ensure sync and hide loader
-        FetchMessages(roomId);
     };
 
     socket.onclose = function (e) {
+        if (roomRecord.turnSession) {
+            roomRecord.turnState = roomRecord.turnSession.disconnect();
+        }
         if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {
             socket: socket,
             container: document.getElementById(`messages-room-${roomId}`),
@@ -214,14 +500,14 @@ function connectToChat(roomId) {
     socket.onmessage = function (e) {
         const data = JSON.parse(e.data);
         const rId = roomId;
+        const room = activeRooms[rId];
+        if (data && data.v === 2 && room && room.turnSession) {
+            handleV2Frame(data, rId);
+            return;
+        }
 
         if (data.command === 'typing' && data.from !== usernameGlobal) {
-            const indicator = document.getElementById(`typing-indicator-${rId}`);
-            if (indicator) {
-                indicator.querySelector('.user-name').textContent = data.from;
-                indicator.style.display = 'flex';
-                setTimeout(() => indicator.style.display = 'none', 3000);
-            }
+            showTypingIndicator(data, rId);
             return;
         }
         if (data.command === 'presence_snapshot' || data.command === 'presence') {
@@ -229,54 +515,11 @@ function connectToChat(roomId) {
             return;
         }
         if (data.command === 'messages') {
-            const room = activeRooms[rId];
-            const isHistoryLoad = room && room.isLoadingHistory;
-            const messagesList = document.getElementById(`messages-room-${rId}`);
-
-            // Record scroll position before prepending (for history loads)
-            const prevScrollHeight = messagesList ? messagesList.scrollHeight : 0;
-
-            // For history loads, prepend messages at the TOP
-            if (isHistoryLoad && messagesList) {
-                // Create messages in correct order (oldest first for prepending)
-                for (let i = 0; i < data.messages.length; i++) {
-                    createMessage(data.messages[i], rId, true); // true = prepend
-                }
-
-                // Restore scroll position so view doesn't jump
-                if (messagesList && room.scrollRestoreData) {
-                    const newScrollHeight = messagesList.scrollHeight;
-                    messagesList.scrollTop = newScrollHeight - room.scrollRestoreData.prevScrollHeight;
-                }
-            } else {
-                // Initial load - append normally (newest at bottom)
-                for (let i = data.messages.length - 1; i >= 0; i--) {
-                    createMessage(data.messages[i], rId);
-                }
-                scrollToLastMessage(rId);
-            }
-
-            // Update pagination state from response
-            if (room) {
-                room.hasMore = data.has_more !== false;
-                if (data.oldest_id) room.oldestMsgId = data.oldest_id;
-                room.isLoadingHistory = false;
-                room.scrollRestoreData = null;
-            }
-
-            // Hide loaders
-            hideRoomLoader(rId);
-            const historyLoader = document.getElementById(`history-loader-${rId}`);
-            if (historyLoader) historyLoader.style.display = 'none';
-
+            handleMessagesFrame(data, rId, isChatNearBottom());
             return;
         }
         if (data.command === 'new_message') {
-            createMessage(data.message, rId);
-            scrollToLastMessage(rId);
-            if (window.kaziAssistant) {
-                window.kaziAssistant.checkForTrigger(data);
-            }
+            handleMessageCreated({ message: data.message }, rId, isChatNearBottom());
             return;
         }
         // AI Integration
@@ -406,6 +649,7 @@ function createMessage(data, roomId, prepend = false) {
         console.error(`Messages list not found for room ${targetRoomId}`);
         return;
     }
+    const wasNearBottom = isChatNearBottom();
 
     const formattedTime = new Date(data.timestamp).toLocaleTimeString();
     const time = `<span class="time-label">${formattedTime}</span>`;
@@ -724,11 +968,11 @@ function createMessage(data, roomId, prepend = false) {
         }
     }
 
-    // Auto-scroll only if strictly necessary (not prepending)
+    // Follow a live message only when the reader was already near the bottom.
     if (!prepend) {
         const currentRid = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
-        if (targetRoomId === currentRid) {
-            messagesList.scrollTop = messagesList.scrollHeight;
+        if (targetRoomId === currentRid && wasNearBottom) {
+            scrollChatToBottom(targetRoomId);
         }
     }
 }
@@ -834,13 +1078,14 @@ function loadOlderMessages(roomId) {
 
     room.isLoadingHistory = true;
 
+    // Record the outer history box's place before loading older messages.
+    const scroller = getChatScrollContainer();
+    const prevScrollHeight = scroller ? scroller.scrollHeight : 0;
+    const prevScrollTop = scroller ? scroller.scrollTop : 0;
+
     // Show history loader
     const loader = document.getElementById(`history-loader-${roomId}`);
     if (loader) loader.style.display = 'flex';
-
-    // Record scroll position before loading
-    const messagesList = document.getElementById(`messages-room-${roomId}`);
-    const prevScrollHeight = messagesList ? messagesList.scrollHeight : 0;
 
     console.log(`📜 Loading older messages for room ${roomId}, before_id: ${room.oldestMsgId}`);
 
@@ -852,7 +1097,7 @@ function loadOlderMessages(roomId) {
     }));
 
     // Store scroll restoration data for message handler
-    room.scrollRestoreData = { prevScrollHeight, messagesList };
+    room.scrollRestoreData = { prevScrollHeight, prevScrollTop };
 }
 
 // FIX: FetchMessages now uses room-specific socket
@@ -884,12 +1129,9 @@ function getCurrentMessageList() {
 function scrollToLastMessage(roomId) {
     const targetRoom = roomId || window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
     if (!targetRoom) return;
-    const messagesList = document.getElementById(`messages-room-${targetRoom}`);
-    if (messagesList) {
-        requestAnimationFrame(() => {
-            messagesList.scrollTop = messagesList.scrollHeight;
-        });
-    }
+    const currentRid = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
+    if (currentRid && String(targetRoom) !== String(currentRid)) return;
+    scrollChatToBottom(targetRoom);
 }
 
 function getCookie(name) {
@@ -1194,8 +1436,9 @@ function applyAgentPresence(entry) {
 
 function handlePresenceUpdate(data) {
     console.log('📡 handlePresenceUpdate called with:', data);
+    const kind = data.command || data.type;
 
-    if (data.command === 'presence_snapshot') {
+    if (kind === 'presence_snapshot') {
         const presenceList = data.presence || [];
         userPresenceMap.clear();
         presenceList.forEach(entry => {
@@ -1203,7 +1446,7 @@ function handlePresenceUpdate(data) {
             applyAgentPresence(entry);
         });
         updateGroupChatHeader();
-    } else if (data.command === 'presence') {
+    } else if (kind === 'presence') {
         updateUserPresence(data.user, data.status, data.last_seen);
         applyAgentPresence(data);
         updateGroupChatHeader();

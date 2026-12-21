@@ -2174,3 +2174,17 @@ body[data-message-density="compact"] .message {
 [data-theme="dark"] .chat-message {
     background-image: url('../img/brick-wall-dark.svg') !important;
 }
+
+/* v2 live replies: narration apart from the answer, and the cut-off mark */
+.turn-narration {
+    color: var(--ink-soft);
+    font-size: 0.85em;
+    margin-bottom: 0.35rem;
+}
+
+.turn-cutoff {
+    color: var(--danger-hex);
+    font-size: 0.8em;
+    font-style: italic;
+    margin-top: 0.35rem;
+}

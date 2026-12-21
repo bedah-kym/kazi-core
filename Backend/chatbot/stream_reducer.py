@@ -196,17 +196,17 @@ def _apply_error(state, frame):
         return
     turn_id = frame.get("turn_id")
     has_turn = isinstance(turn_id, str) and bool(turn_id)
-    if code == "resume_limited":
-        state["resume_error"] = code
-        state["resume_action"] = action
-        if not has_turn:
-            return
-    elif not has_turn:
+    if not has_turn:
+        if code == "resume_limited":
+            state["resume_error"] = code
+            state["resume_action"] = action
         return
     turn = state["turns"].get(turn_id)
     if turn is None:
         turn = _new_turn(turn_id)
         state["turns"][turn_id] = turn
+    if turn["ended"]:
+        return
     turn["resume_error"] = code
     turn["resume_action"] = action
 
@@ -262,8 +262,6 @@ def reduce(state, frame):
         turn["last_seq"] = max(turn["last_seq"], seq)
         _apply_terminal(turn, frame, gap=gap)
         new_state.update(resume_action=None, resume_error=None)
-        return new_state
-    if seq in turn["applied_seqs"]:
         return new_state
     if seq <= turn["last_seq"]:
         return new_state
@@ -323,6 +321,19 @@ def apply_resync(state, frame, persisted_text=None):
         awaiting_reload=False, resume_action=None, resume_error=None,
         final_message_id=frame.get("final_message_id"),
     )
+    if resync_state == "running" and "active_part" in frame:
+        active = frame.get("active_part")
+        part_id = active.get("part_id") if isinstance(active, dict) else None
+        channel = active.get("channel") if isinstance(active, dict) else None
+        if (
+            isinstance(part_id, str) and part_id
+            and channel in CHANNELS
+        ):
+            turn["part_channels"] = {part_id: channel}
+        else:
+            turn["part_channels"] = {}
+    elif resync_state != "running" and "active_part" in frame:
+        turn["part_channels"] = {}
     new_state.update(resume_action=None, resume_error=None)
     if resync_state == "ended":
         turn.update(ended=True, resync_ended=True, resync_running=False)

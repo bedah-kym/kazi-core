@@ -247,11 +247,11 @@
         if (action === null) return;
         var turnId = field(frame, 'turn_id');
         var hasTurn = typeof turnId === 'string' && Boolean(turnId);
-        if (code === 'resume_limited') {
-            state.resume_error = code;
-            state.resume_action = action;
-            if (!hasTurn) return;
-        } else if (!hasTurn) {
+        if (!hasTurn) {
+            if (code === 'resume_limited') {
+                state.resume_error = code;
+                state.resume_action = action;
+            }
             return;
         }
         var turn = owns(state.turns, turnId) ? state.turns[turnId] : null;
@@ -259,6 +259,7 @@
             turn = newTurn(turnId);
             setOwn(state.turns, turnId, turn);
         }
+        if (turn.ended) return;
         turn.resume_error = code;
         turn.resume_action = action;
     }
@@ -316,7 +317,6 @@
             newState.resume_error = null;
             return newState;
         }
-        if (turn.applied_seqs.includes(seq)) return newState;
         if (seq <= turn.last_seq) return newState;
         if (turn.resync_running) {
             turn.resync_running = false;
@@ -382,6 +382,18 @@
         turn.resume_action = null;
         turn.resume_error = null;
         turn.final_message_id = field(frame, 'final_message_id');
+        if (resyncState === 'running' && owns(frame, 'active_part')) {
+            var active = field(frame, 'active_part');
+            var activeId = isObject(active) ? active.part_id : null;
+            var activeChannel = isObject(active) ? active.channel : null;
+            turn.part_channels = {};
+            if (typeof activeId === 'string' && activeId &&
+                CHANNELS.has(activeChannel)) {
+                setOwn(turn.part_channels, activeId, activeChannel);
+            }
+        } else if (resyncState !== 'running' && owns(frame, 'active_part')) {
+            turn.part_channels = {};
+        }
         newState.resume_action = null;
         newState.resume_error = null;
         if (resyncState === 'ended') {

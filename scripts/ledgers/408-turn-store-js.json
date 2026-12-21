@@ -58,8 +58,8 @@
       "mutation": [
         {
           "file": "chatbot/static/js/turn-store.js",
-          "old": "        if (turn.applied_seqs.includes(seq)) return newState;",
-          "new": "        if (false) return newState;"
+          "old": "        turn.applied_seqs.push(seq);",
+          "new": "        void 0;"
         },
         {
           "file": "chatbot/static/js/turn-store.js",

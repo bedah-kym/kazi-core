@@ -15,6 +15,16 @@ _INT = {"type": "integer"}
 _SEQ = {"type": "integer", "minimum": 0}
 _NINT = {"type": ["integer", "null"]}
 _EFFECTS = {"type": ["array", "null"], "items": _STR}
+_ACTIVE_PART = {
+    "type": ["object", "null"],
+    "required": ["part_id", "channel"],
+    "properties": {
+        "part_id": _STR,
+        "channel": {
+            "type": "string", "enum": ["narration", "answer", "pending"],
+        },
+    },
+}
 _MSG_PROPS = {
     "id": _INT, "member": _STR, "content": _STR, "timestamp": _STR,
     "parent_id": _NINT,
@@ -132,13 +142,26 @@ SCHEMAS = {
     }),
     "turn.superseded": _frame("turn.superseded", ["by_turn_id"], {"by_turn_id": _STR}),
     "turn.expired": _frame("turn.expired", ["reason"], {"reason": _STR}),
-    "error": _frame("error", ["code", "message"], {
-        "code": _STR, "message": _STR, "turn_id": _STR,
-    }, header=()),
-    "turn.resync": _frame("turn.resync", ["state", "final_message_id"], {
-        "state": {"type": "string", "enum": ["running", "paused", "ended"]},
-        "final_message_id": _NINT,
-    }, header=("turn_id",)),
+    "error": {
+        **_frame("error", ["code", "message"], {
+            "code": _STR, "message": _STR, "turn_id": _STR,
+        }, header=()),
+        "not": {
+            "required": ["seq"],
+        },
+    },
+    "turn.resync": {
+        **_frame("turn.resync", [
+            "state", "final_message_id", "active_part",
+        ], {
+            "state": {"type": "string", "enum": ["running", "paused", "ended"]},
+            "final_message_id": _NINT,
+            "active_part": _ACTIVE_PART,
+        }, header=("turn_id",)),
+        "not": {
+            "required": ["seq"],
+        },
+    },
     "presence_snapshot": _frame("presence_snapshot", ["presence"], {
         "presence": _items(["user", "status", "kind"], {
             "user": _STR, "status": _STR, "kind": _STR, "last_seen": _NSTR,

@@ -120,6 +120,22 @@ def _resync_state(turn_id):
     return "running", None, stream_seq
 
 
+async def _read_active_part(turn_id):
+    """Read the open part off the ORM thread within the buffer append bound."""
+    from orchestration.turn_buffer import (
+        BUFFER_APPEND_TIMEOUT_SECONDS,
+        get_active_part,
+    )
+
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(get_active_part, turn_id),
+            timeout=BUFFER_APPEND_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        return None
+
+
 def _replay_reaches_tail(frames, last_seq, state, stream_seq):
     from orchestration.stream_seq import TERMINAL_TYPES
 
@@ -1067,7 +1083,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self._send_v2_error("resume_denied")
             return
         if not self._resume_rate_allows():
-            await self._send_v2_error("resume_limited")
+            await self._send_v2_error("resume_limited", turn_id)
             return
         room_id = (
             self._room_row.pk if getattr(self, "_room_row", None) is not None
@@ -1091,7 +1107,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self._close_removed()
             return
         if not self._resume_turn_allows(turn_id):
-            await self._send_v2_error("resume_limited")
+            await self._send_v2_error("resume_limited", turn_id)
             return
         from orchestration.turn_buffer import get_turn_buffer
 
@@ -1111,12 +1127,16 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if frames is None or not _replay_reaches_tail(
             frames, last_seq, state, stream_seq,
         ):
+            active_part = None
+            if state == "running":
+                active_part = await _read_active_part(turn_id)
             resync_frame = {
                 "v": 2,
                 "type": "turn.resync",
                 "turn_id": str(turn_id),
                 "state": state,
                 "final_message_id": final_message_id,
+                "active_part": active_part,
             }
             await self._send_v2_frames([resync_frame])
             return

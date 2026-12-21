@@ -1114,7 +1114,7 @@ class AnthropicErrorTests(SimpleTestCase):
         with self.assertRaises(Exception) as raised:
             _run(_with_transport(httpx.MockTransport(handler), collect))
         self.assertIs(type(raised.exception), type(create_exc))
-        self.assertEqual(str(raised.exception), "Anthropic Error overloaded_error: Overloaded")
+        self.assertEqual(str(raised.exception), "Anthropic stream_message Error 200: overloaded_error")
         self.assertNotIn("message_done", [event["type"] for event in emitted])
 
     def test_stream_cut_before_message_stop_raises(self):

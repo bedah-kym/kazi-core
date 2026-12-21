@@ -6,6 +6,7 @@ with fallback logic. Includes rate limiting and token budget enforcement.
 import os
 import copy
 import json
+import re
 import time
 import asyncio
 import threading
@@ -24,8 +25,8 @@ from orchestration.llm_openai import (
     OPENAI_CONNECT_TIMEOUT_SECONDS,
     OPENAI_READ_TIMEOUT_SECONDS,
     OpenAITimeoutError,
+    OpenAIAPIError,
     build_responses_request,
-    error_from_body,
     iter_responses_stream,
     parse_responses_body,
     strip_provider_state_blocks,
@@ -54,6 +55,50 @@ _PROVIDER_KEY_ATTR = {
 # OpenAI answers only when named: a room model choice or
 # LLM_DEFAULT_PROVIDER=openai. The same key also turns on voice transcription,
 # so having it alone must never make OpenAI a chat fallback (F2, open question 1).
+
+
+_ERROR_TOKEN_RE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+
+
+def _provider_error_label(body: Any) -> str:
+    """Only the provider's error type/code from a response body, never text."""
+    data: Any = body
+    if isinstance(body, bytes):
+        try:
+            data = json.loads(body.decode("utf-8", errors="replace"))
+        except (json.JSONDecodeError, TypeError):
+            data = {}
+    elif not isinstance(body, dict):
+        try:
+            data = json.loads(str(body or ""))
+        except (json.JSONDecodeError, TypeError):
+            data = {}
+    if not isinstance(data, dict):
+        return "error"
+    nested = data.get("error")
+    if isinstance(nested, dict):
+        type_value = nested.get("type")
+        code_value = nested.get("code") or data.get("code")
+    else:
+        type_value = data.get("type")
+        code_value = data.get("code")
+    if type_value == "error":
+        type_value = None
+    parts = [
+        value for value in (type_value, code_value)
+        if isinstance(value, str) and _ERROR_TOKEN_RE.fullmatch(value)
+    ]
+    return "/".join(parts) or "error"
+
+
+def _provider_error(
+    provider: str, operation: str, status: Any, body: Any,
+) -> str:
+    """One safe provider error message: no response body ever reaches it."""
+    return (
+        f"{provider} {operation} Error {status}: "
+        f"{_provider_error_label(body)}"
+    )
 
 
 def _inject_current_datetime(system_prompt: str, now=None) -> str:
@@ -736,7 +781,10 @@ class LLMClient:
             timeout=120.0,
         )
         if response.status_code != 200:
-            raise Exception(f"{provider} create_message Error {response.status_code}: {response.text}")
+            raise Exception(_provider_error(
+                provider, "create_message", response.status_code,
+                response.text,
+            ))
         data = response.json()
 
         result = self._openai_response_to_anthropic(data)
@@ -781,7 +829,14 @@ class LLMClient:
         except httpx.TimeoutException:
             raise OpenAITimeoutError() from None
         if response.status_code != 200:
-            raise error_from_body(response.status_code, response.text)
+            raise OpenAIAPIError(
+                response.status_code,
+                _provider_error_label(response.text),
+                message=_provider_error(
+                    "OpenAI", "create_message", response.status_code,
+                    response.text,
+                ),
+            )
         data = response.json()
         if capture is not None:
             capture["body"] = data
@@ -823,8 +878,18 @@ class LLMClient:
                 timeout=_OPENAI_TIMEOUT,
             ) as response:
                 if response.status_code != 200:
-                    error_body = await response.aread()
-                    raise error_from_body(response.status_code, error_body)
+                    try:
+                        error_body = await response.aread()
+                    except Exception:
+                        error_body = None
+                    raise OpenAIAPIError(
+                        response.status_code,
+                        _provider_error_label(error_body),
+                        message=_provider_error(
+                            "OpenAI", "stream_message",
+                            response.status_code, error_body,
+                        ),
+                    )
                 async with contextlib.aclosing(
                     iter_responses_stream(response.aiter_lines(), body["model"])
                 ) as events:
@@ -1320,7 +1385,10 @@ class LLMClient:
             timeout=120.0,
         )
         if response.status_code != 200:
-            raise Exception(f"Anthropic Error {response.status_code}: {response.text}")
+            raise Exception(_provider_error(
+                "Anthropic", "create_message", response.status_code,
+                response.text,
+            ))
 
         data = response.json()
 
@@ -1776,10 +1844,14 @@ class LLMClient:
             timeout=120.0,
         ) as response:
             if response.status_code != 200:
-                error_body = await response.aread()
-                raise Exception(
-                    f"Anthropic Stream Error {response.status_code}: {error_body}"
-                )
+                try:
+                    error_body = await response.aread()
+                except Exception:
+                    error_body = None
+                raise Exception(_provider_error(
+                    "Anthropic", "stream_message", response.status_code,
+                    error_body,
+                ))
 
             blocks: Dict[int, Dict[str, Any]] = {}
             accumulated_json: Dict[int, str] = {}
@@ -1916,12 +1988,10 @@ class LLMClient:
                     yield done
 
                 elif event_type == "error":
-                    error = event.get("error") or {}
-                    if not isinstance(error, dict):
-                        error = {}
-                    error_type = error.get("type") or "error"
-                    error_message = error.get("message") or ""
-                    raise Exception(f"Anthropic Error {error_type}: {error_message}")
+                    raise Exception(_provider_error(
+                        "Anthropic", "stream_message",
+                        response.status_code, event,
+                    ))
 
     # ------------------------------------------------------------------ #
     #  Original methods (kept for backward compatibility)                 #
@@ -1950,7 +2020,10 @@ class LLMClient:
         )
 
         if response.status_code != 200:
-            raise Exception(f"Anthropic Error {response.status_code}: {response.text}")
+            raise Exception(_provider_error(
+                "Anthropic", "create_message", response.status_code,
+                response.text,
+            ))
 
         data = response.json()
         return data["content"][0]["text"]
@@ -1982,8 +2055,14 @@ class LLMClient:
             timeout=40.0,
         ) as response:
             if response.status_code != 200:
-                body = await response.aread()
-                raise Exception(f"Anthropic Stream Error {response.status_code}: {body}")
+                try:
+                    body = await response.aread()
+                except Exception:
+                    body = None
+                raise Exception(_provider_error(
+                    "Anthropic", "stream_message", response.status_code,
+                    body,
+                ))
 
             async for line in response.aiter_lines():
                 if not line or not line.startswith("data: "):
@@ -2045,7 +2124,10 @@ class LLMClient:
         )
 
         if response.status_code != 200:
-            raise Exception(f"{provider} Error {response.status_code}: {response.text}")
+            raise Exception(_provider_error(
+                provider, "create_message", response.status_code,
+                response.text,
+            ))
 
         data = response.json()
 
@@ -2116,7 +2198,13 @@ class LLMClient:
             timeout=60.0,
         ) as response:
             if response.status_code != 200:
-                raise Exception(f"{provider} Stream Error {response.status_code}")
+                try:
+                    body = await response.aread()
+                except Exception:
+                    body = None
+                raise Exception(_provider_error(
+                    provider, "stream_message", response.status_code, body,
+                ))
             saw_done = False
             finish_reason = None
             response_id = None

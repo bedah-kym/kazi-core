@@ -181,8 +181,8 @@
    "test": "orchestration.test_stream_compat.StreamEndingTests.test_stream_http_error_names_provider_and_status_without_body",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "            if response.status_code != 200:\n                raise Exception(f\"{provider} Stream Error {response.status_code}\")",
-    "new": "            if response.status_code != 200:\n                raise Exception(\n                    f\"{provider} Stream Error {response.status_code}: {await response.aread()}\"\n                )"
+    "old": "            if response.status_code != 200:\n                try:\n                    body = await response.aread()\n                except Exception:\n                    body = None\n                raise Exception(_provider_error(\n                    provider, \"stream_message\", response.status_code, body,\n                ))\n            saw_done = False",
+    "new": "            if response.status_code != 200:\n                body = await response.aread()\n                raise Exception(\n                    f\"{provider} Stream Error {response.status_code}: {body}\"\n                )\n            saw_done = False"
    }
   },
   {

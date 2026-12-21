@@ -1,0 +1,393 @@
+{
+  "pr": 461,
+  "branch": "fix/394-404-resync-part-error-bodies",
+  "suites": [
+    "chatbot.test_stream_v2_turn_resume",
+    "chatbot.test_stream_adversarial",
+    "chatbot.test_stream_contract",
+    "chatbot.test_stream_v2_token_streaming",
+    "chatbot.test_turn_store_js",
+    "orchestration.test_provider_error_bodies",
+    "orchestration.test_stream_parity",
+    "orchestration.test_stream_compat",
+    "orchestration.test_openai_provider"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "turn.resync carries the open part's id and channel, including pending, even when the replay buffer is gone.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_carries_the_open_part",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                \"active_part\": active_part,",
+        "new": "                \"active_part\": None,"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The open part is read from the shared store, so another worker answers with it too.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_active_part_is_shared_between_workers",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                client.setex(key, max(1, int(self._ttl)), json.dumps(active))",
+        "new": "                pass"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "turn.resync.active_part is null when no part is open and always null for paused and ended turns (2 sites).",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_active_part_is_null_when_no_part_or_not_running",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "            active_part = None\n            if state == \"running\":\n                active_part = await _read_active_part(turn_id)",
+        "new": "            active_part = None\n            if True:\n                active_part = await _read_active_part(turn_id)"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "If the active-part store cannot be read, turn.resync sends null instead of failing.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_active_part_store_error_sends_null_not_error",
+      "mutation": [
+        {
+          "file": "chatbot/consumers.py",
+          "old": "            timeout=BUFFER_APPEND_TIMEOUT_SECONDS,\n        )\n    except Exception:\n        return None",
+          "new": "            timeout=BUFFER_APPEND_TIMEOUT_SECONDS,\n        )\n    except Exception:\n        raise"
+        },
+        {
+          "file": "orchestration/turn_buffer.py",
+          "old": "        except Exception as exc:  # noqa: BLE001 - a read failure answers null\n            logger.warning(\n                \"Turn active part read failed for %s: %s\",\n                tid, exc.__class__.__name__,\n            )\n            return None",
+          "new": "        except Exception as exc:  # noqa: BLE001 - a read failure answers null\n            logger.warning(\n                \"Turn active part read failed for %s: %s\",\n                tid, exc.__class__.__name__,\n            )\n            raise"
+        }
+      ]
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Both resume_limited refusals carry the refused turn's id: per socket and per turn (2 sites).",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_both_resume_limited_errors_carry_the_refused_turn_id",
+      "mutation": [
+        {
+          "file": "chatbot/consumers.py",
+          "old": "        if not self._resume_rate_allows():\n            await self._send_v2_error(\"resume_limited\", turn_id)\n            return",
+          "new": "        if not self._resume_rate_allows():\n            await self._send_v2_error(\"resume_limited\")\n            return"
+        },
+        {
+          "file": "chatbot/consumers.py",
+          "old": "        if not self._resume_turn_allows(turn_id):\n            await self._send_v2_error(\"resume_limited\", turn_id)\n            return",
+          "new": "        if not self._resume_turn_allows(turn_id):\n            await self._send_v2_error(\"resume_limited\")\n            return"
+        }
+      ]
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A running resync anchors on active_part so later deltas of that part show in its channel.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_a_running_resync_anchors_on_the_active_part",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    if resync_state == \"running\" and \"active_part\" in frame:",
+        "new": "    if False and resync_state == \"running\" and \"active_part\" in frame:"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "resume_limited with a turn_id is tied to that turn instead of the whole socket.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_resume_limited_is_tied_to_its_turn_id",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "    if not has_turn:\n        if code == \"resume_limited\":\n            state[\"resume_error\"] = code\n            state[\"resume_action\"] = action\n        return",
+        "new": "    if code == \"resume_limited\":\n        state[\"resume_error\"] = code\n        state[\"resume_action\"] = action\n    if not has_turn:\n        return"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A turn-scoped error arriving after the turn ended changes nothing.",
+      "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_an_error_after_the_turn_ended_changes_nothing",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "        state[\"turns\"][turn_id] = turn\n    if turn[\"ended\"]:\n        return",
+        "new": "        state[\"turns\"][turn_id] = turn\n    if False:\n        return"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "The error and turn.resync schemas forbid seq (2 sites).",
+      "test": "chatbot.test_stream_adversarial.SchemaTests.test_seq_is_forbidden_on_error_and_turn_resync",
+      "mutation": [
+        {
+          "file": "chatbot/stream_schema.py",
+          "old": "        \"not\": {\n            \"required\": [\"seq\"],\n        },\n    },\n    \"turn.resync\": {",
+          "new": "    },\n    \"turn.resync\": {"
+        },
+        {
+          "file": "chatbot/stream_schema.py",
+          "old": "        \"not\": {\n            \"required\": [\"seq\"],\n        },\n    },\n    \"presence_snapshot\": _frame(\"presence_snapshot\", [\"presence\"], {",
+          "new": "    },\n    \"presence_snapshot\": _frame(\"presence_snapshot\", [\"presence\"], {"
+        }
+      ]
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A turn.queued frame with a seq field is rejected, and the mutation fails on the numbered frame not its valid control.",
+      "test": "chatbot.test_stream_adversarial.SchemaTests.test_a_turn_queued_frame_with_seq_is_rejected",
+      "mutation": {
+        "file": "chatbot/stream_schema.py",
+        "old": "        \"not\": {\"required\": [\"seq\"]},\n    },\n    \"turn.resumed\": _frame(\"turn.resumed\", [], {\"request_message_id\": _NINT}),",
+        "new": "    },\n    \"turn.resumed\": _frame(\"turn.resumed\", [], {\"request_message_id\": _NINT}),"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "Provider HTTP errors for every provider and both create and stream use the helper message with only type/code and no planted body.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_each_provider_create_and_stream_hide_the_planted_body",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "    return (\n        f\"{provider} {operation} Error {status}: \"\n        f\"{_provider_error_label(body)}\"\n    )",
+        "new": "    return (\n        f\"{provider} {operation} Error {status}: {body}\"\n    )"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A failed provider call logged on the auto route never carries the planted response body.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_auto_route_logs_hide_the_planted_body_for_each_provider",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "    return (\n        f\"{provider} {operation} Error {status}: \"\n        f\"{_provider_error_label(body)}\"\n    )",
+        "new": "    return (\n        f\"{provider} {operation} Error {status}: {body}\"\n    )"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "An Anthropic in-stream error event names only its error type, never the message from the body.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_anthropic_in_stream_error_names_only_the_type",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "                elif event_type == \"error\":\n                    raise Exception(_provider_error(\n                        \"Anthropic\", \"stream_message\",\n                        response.status_code, event,\n                    ))",
+        "new": "                elif event_type == \"error\":\n                    error = event.get(\"error\") or {}\n                    if not isinstance(error, dict):\n                        error = {}\n                    error_type = error.get(\"type\") or \"error\"\n                    error_message = error.get(\"message\") or \"\"\n                    raise Exception(f\"Anthropic Error {error_type}: {error_message}\")"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "The stop notice says nothing after this will start and a step already running may still finish.",
+      "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_stop_mid_reply_shows_the_new_stop_notice",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "STOP_NOTICE = (\n    \"Stopped: nothing after this will start, and a step already running \"\n    \"may still finish.\"\n)",
+        "new": "STOP_NOTICE = (\n    \"The step already running will finish; nothing after it will start.\"\n)"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "A slow active-part store never holds a live frame beyond the buffer append timeout.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_slow_active_part_store_never_holds_a_live_frame",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            await self._update_active_part_async(\n                tid, frames, active_timeout,\n            )",
+        "new": "            self._update_active_part(tid, frames)"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "The lite active-part store is not evicted by the live frame buffer cap.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_carries_the_open_part",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        self._max_active = max(MAX_ACTIVE_PARTS, self._max_live * 10)",
+        "new": "        self._max_active = max(1, self._max_live)"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "Provider error type/code tokens must match [A-Za-z0-9_.:-]{1,64}; anything else is dropped and falls back to error.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_unsafe_type_or_code_never_reaches_exception_or_log",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "    parts = [\n        value for value in (type_value, code_value)\n        if isinstance(value, str) and _ERROR_TOKEN_RE.fullmatch(value)\n    ]",
+        "new": "    parts = [\n        str(value) for value in (type_value, code_value)\n        if isinstance(value, (str, int)) and not isinstance(value, bool)\n        and str(value)\n    ]"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "The legacy _call_claude error path uses the safe helper message and never response.text.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_legacy_anthropic_create_error_hides_the_planted_body",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "        if response.status_code != 200:\n            raise Exception(_provider_error(\n                \"Anthropic\", \"create_message\", response.status_code,\n                response.text,\n            ))\n\n        data = response.json()\n        return data[\"content\"][0][\"text\"]",
+        "new": "        if response.status_code != 200:\n            raise Exception(f\"Anthropic Error {response.status_code}: {response.text}\")\n\n        data = response.json()\n        return data[\"content\"][0][\"text\"]"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "The legacy _call_claude_stream error path uses the safe helper message and never the raw body.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_legacy_anthropic_stream_error_hides_the_planted_body",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "            if response.status_code != 200:\n                try:\n                    body = await response.aread()\n                except Exception:\n                    body = None\n                raise Exception(_provider_error(\n                    \"Anthropic\", \"stream_message\", response.status_code,\n                    body,\n                ))\n\n            async for line in response.aiter_lines():\n                if not line or not line.startswith(\"data: \"):\n                    continue\n                payload = line[6:]\n                if payload.strip() == \"[DONE]\":\n                    break\n                try:\n                    event = json.loads(payload)\n                    # content_block_delta carries the text diff",
+        "new": "            if response.status_code != 200:\n                body = await response.aread()\n                raise Exception(f\"Anthropic Stream Error {response.status_code}: {body}\")\n\n            async for line in response.aiter_lines():\n                if not line or not line.startswith(\"data: \"):\n                    continue\n                payload = line[6:]\n                if payload.strip() == \"[DONE]\":\n                    break\n                try:\n                    event = json.loads(payload)\n                    # content_block_delta carries the text diff"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "Only batches containing an active-part frame touch the active-part store; a run of text.delta frames makes no store call.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_text_delta_frames_make_no_active_part_store_call",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "    def _has_active_change(\n        turn_id: str, frames: List[Dict[str, Any]],\n    ) -> bool:\n        for frame in frames or []:\n            if (\n                TurnBuffer._is_numbered(frame, turn_id)\n                and frame.get(\"type\") in _ACTIVE_FRAME_TYPES\n            ):\n                return True\n        return False",
+        "new": "    def _has_active_change(\n        turn_id: str, frames: List[Dict[str, Any]],\n    ) -> bool:\n        return True"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "The active-part frame filter ignores frames of another turn or without a numbered seq.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_active_part_update_ignores_another_turns_frames",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        for frame in frames or []:\n            if not TurnBuffer._is_numbered(frame, turn_id):\n                continue\n            frame_type = frame.get(\"type\")",
+        "new": "        for frame in frames or []:\n            if not isinstance(frame, dict):\n                continue\n            frame_type = frame.get(\"type\")"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "A part.ended clears the open active part while the turn keeps running, and a later part starts fresh.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_active_part_clears_on_part_ended_and_tracks_next_part",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "            elif frame_type == \"part.ended\":\n                if (\n                    active is not None\n                    and active.get(\"part_id\") == frame.get(\"part_id\")\n                ):\n                    active = None",
+        "new": "            elif False:\n                if (\n                    active is not None\n                    and active.get(\"part_id\") == frame.get(\"part_id\")\n                ):\n                    active = None"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r2",
+      "rule": "The active-part key TTL equals the buffer TTL when part.started sets it.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_text_delta_frames_make_no_active_part_store_call",
+      "mutation": [
+        {
+          "file": "orchestration/turn_buffer.py",
+          "old": "                client.setex(key, max(1, int(self._ttl)), json.dumps(active))",
+          "new": "                client.setex(key, max(1, int(self._ttl * 2)), json.dumps(active))"
+        },
+        {
+          "file": "orchestration/turn_buffer.py",
+          "old": "        pipe.expire(self._active_key(turn_id), int(self._ttl))",
+          "new": "        pipe.expire(self._active_key(turn_id), int(self._ttl * 2))"
+        }
+      ]
+    },
+    {
+      "id": "L24",
+      "since": "r3",
+      "rule": "Active_part is read only when turn.resync is actually sent, not on a resume whose replay reaches the tail.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_tail_replay_makes_no_active_part_read",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        state, final_message_id, stream_seq = resync\n        if frames is None or not _replay_reaches_tail(\n            frames, last_seq, state, stream_seq,\n        ):",
+        "new": "        state, final_message_id, stream_seq = resync\n        if state == \"running\":\n            await _read_active_part(turn_id)\n        if frames is None or not _replay_reaches_tail(\n            frames, last_seq, state, stream_seq,\n        ):"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r3",
+      "rule": "The active-part read is bounded, so a hanging store still answers turn.resync with null.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_hanging_active_part_read_resyncs_null_within_the_bound",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        return await asyncio.wait_for(\n            asyncio.to_thread(get_active_part, turn_id),\n            timeout=BUFFER_APPEND_TIMEOUT_SECONDS,\n        )",
+        "new": "        return await asyncio.to_thread(get_active_part, turn_id)"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r3",
+      "rule": "The OpenAI stream error body read is guarded so a failing aread yields the status-only helper message.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_stream_aread_error_openai_hides_secret",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "                if response.status_code != 200:\n                    try:\n                        error_body = await response.aread()\n                    except Exception:\n                        error_body = None\n                    raise OpenAIAPIError(",
+        "new": "                if response.status_code != 200:\n                    error_body = await response.aread()\n                    raise OpenAIAPIError("
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r3",
+      "rule": "The Anthropic stream error body read is guarded so a failing aread yields the status-only helper message.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_stream_aread_error_anthropic_hides_secret",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "            if response.status_code != 200:\n                try:\n                    error_body = await response.aread()\n                except Exception:\n                    error_body = None\n                raise Exception(_provider_error(\n                    \"Anthropic\", \"stream_message\", response.status_code,\n                    error_body,\n                ))\n\n            blocks: Dict[int, Dict[str, Any]] = {}",
+        "new": "            if response.status_code != 200:\n                error_body = await response.aread()\n                raise Exception(_provider_error(\n                    \"Anthropic\", \"stream_message\", response.status_code,\n                    error_body,\n                ))\n\n            blocks: Dict[int, Dict[str, Any]] = {}"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r3",
+      "rule": "The legacy Anthropic stream error body read is guarded so a failing aread yields the status-only helper message.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_stream_aread_error_legacy_anthropic_hides_secret",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "            if response.status_code != 200:\n                try:\n                    body = await response.aread()\n                except Exception:\n                    body = None\n                raise Exception(_provider_error(\n                    \"Anthropic\", \"stream_message\", response.status_code,\n                    body,\n                ))\n\n            async for line in response.aiter_lines():\n                if not line or not line.startswith(\"data: \"):\n                    continue\n                payload = line[6:]\n                if payload.strip() == \"[DONE]\":\n                    break\n                try:\n                    event = json.loads(payload)\n                    # content_block_delta carries the text diff",
+        "new": "            if response.status_code != 200:\n                body = await response.aread()\n                raise Exception(f\"Anthropic Stream Error {response.status_code}: {body}\")\n\n            async for line in response.aiter_lines():\n                if not line or not line.startswith(\"data: \"):\n                    continue\n                payload = line[6:]\n                if payload.strip() == \"[DONE]\":\n                    break\n                try:\n                    event = json.loads(payload)\n                    # content_block_delta carries the text diff"
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r3",
+      "rule": "The OpenAI-shaped stream error body read is guarded so a failing aread yields the status-only helper message.",
+      "test": "orchestration.test_provider_error_bodies.ProviderErrorBodyTests.test_stream_aread_error_openai_shaped_hides_secret",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "            if response.status_code != 200:\n                try:\n                    body = await response.aread()\n                except Exception:\n                    body = None\n                raise Exception(_provider_error(\n                    provider, \"stream_message\", response.status_code, body,\n                ))\n            saw_done = False",
+        "new": "            if response.status_code != 200:\n                body = await response.aread()\n                raise Exception(_provider_error(\n                    provider, \"stream_message\", response.status_code, body,\n                ))\n            saw_done = False"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r3",
+      "rule": "The active-part update and buffer append share one deadline within the buffer append timeout.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_active_and_buffer_updates_share_one_deadline",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "        loop = asyncio.get_running_loop()\n        deadline = loop.time() + BUFFER_APPEND_TIMEOUT_SECONDS\n        if self._has_active_change(tid, frames):\n            remaining = max(0.0, deadline - loop.time())\n            active_timeout = min(\n                remaining, BUFFER_APPEND_TIMEOUT_SECONDS / 2,\n            )\n            await self._update_active_part_async(\n                tid, frames, active_timeout,\n            )\n        remaining = max(0.0, deadline - loop.time())\n        try:\n            return await asyncio.wait_for(\n                asyncio.to_thread(\n                    self._append, frames, turn_id=turn_id, room=room,\n                    room_id=room_id,\n                ),\n                timeout=remaining,\n            )",
+        "new": "        deadline = asyncio.get_running_loop().time() + (\n            BUFFER_APPEND_TIMEOUT_SECONDS\n        )\n        if self._has_active_change(tid, frames):\n            await self._update_active_part_async(\n                tid, frames, BUFFER_APPEND_TIMEOUT_SECONDS,\n            )\n        try:\n            return await asyncio.wait_for(\n                asyncio.to_thread(\n                    self._append, frames, turn_id=turn_id, room=room,\n                    room_id=room_id,\n                ),\n                timeout=BUFFER_APPEND_TIMEOUT_SECONDS,\n            )"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r3",
+      "rule": "The active-part key expiry renews with the buffer expiry in the same pipeline (full) and in memory (lite).",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_active_part_outlives_its_original_ttl_and_renews_with_buffer",
+      "mutation": [
+        {
+          "file": "orchestration/turn_buffer.py",
+          "old": "                state.expires_at = time.monotonic() + self._ttl\n                active = self._active.get(turn_id)\n                if active is not None:\n                    self._active[turn_id] = (\n                        active[0], state.expires_at,\n                    )\n                    self._active.move_to_end(turn_id)",
+          "new": "                state.expires_at = time.monotonic() + self._ttl"
+        },
+        {
+          "file": "orchestration/turn_buffer.py",
+          "old": "        pipe.expire(key, int(self._ttl))\n        pipe.expire(self._active_key(turn_id), int(self._ttl))\n        pipe.execute()",
+          "new": "        pipe.expire(key, int(self._ttl))\n        pipe.execute()"
+        }
+      ]
+    }
+  ]
+}

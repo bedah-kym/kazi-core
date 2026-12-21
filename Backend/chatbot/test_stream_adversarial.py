@@ -452,7 +452,23 @@ def _check_invariants(state, ctx):
                 raise AssertionError(
                     f"invariant 2: narration {true_part['text']!r} in answer",
                 )
-        model = ctx["model"][tid]
+        if truth["persisted_text"] is not None and tid in ctx["ended"]:
+            if answer != truth["persisted_text"]:
+                raise AssertionError(
+                    "invariant 4: answer "
+                    f"{answer!r} != persisted {truth['persisted_text']!r}",
+                )
+    for tid, model in ctx["model"].items():
+        turn = state["turns"].get(tid)
+        if turn is None:
+            if model.get("expected_terminal") is not None:
+                raise AssertionError(
+                    "invariant 5: expected terminal record "
+                    f"{model['expected_terminal']!r} is missing",
+                )
+            if model["expected_resync_ended"]:
+                raise AssertionError("invariant 5: ended resync record missing")
+            continue
         terminal = turn["terminal"]
         if model["expected_terminal"] is not None:
             if terminal is None:
@@ -482,12 +498,6 @@ def _check_invariants(state, ctx):
             raise AssertionError("invariant 5: unexpected terminal record")
         if terminal is not None and turn.get("resync_ended"):
             raise AssertionError("invariant 5: two terminal states for one turn")
-        if truth["persisted_text"] is not None and tid in ctx["ended"]:
-            if answer != truth["persisted_text"]:
-                raise AssertionError(
-                    "invariant 4: answer "
-                    f"{answer!r} != persisted {truth['persisted_text']!r}",
-                )
 
 
 def _deliver(state, frame, ctx, reduce_fn, persisted_fn):
@@ -1249,6 +1259,71 @@ class ReducerRuleTests(unittest.TestCase):
         state4 = reducer.reduce(state, self._started())
         self.assertIsNone(state4["resume_action"])
 
+    def test_a_running_resync_anchors_on_the_active_part(self):
+        for channel, text_of in (
+            ("answer", reducer.answer_text),
+            ("narration", reducer.narration_text),
+            ("pending", reducer.pending_text),
+        ):
+            with self.subTest(channel=channel):
+                state = reducer.reduce(
+                    reducer.empty_state(), self._started(),
+                )
+                state = reducer.reduce(
+                    state, self._part("t1", 1, "p0", "answer"),
+                )
+                state = reducer.reduce(
+                    state, self._delta("t1", 2, "p0", "old"),
+                )
+                state = reducer.apply_resync(state, {
+                    "v": 2, "type": "turn.resync", "turn_id": "t1",
+                    "state": "running", "final_message_id": None,
+                    "active_part": {
+                        "part_id": "p2", "channel": channel,
+                    },
+                })
+                state = reducer.reduce(
+                    state, self._delta("t1", 8, "p2", "shown"),
+                )
+                self.assertEqual(text_of(state, "t1"), "shown")
+                self.assertNotIn("p0", reducer.rendered_parts(state, "t1"))
+
+    def test_resume_limited_is_tied_to_its_turn_id(self):
+        state = reducer.reduce(reducer.empty_state(), self._started("t1"))
+        state = reducer.reduce(state, self._started("t2"))
+        state = reducer.reduce(state, {
+            "v": 2, "type": "error", "code": "resume_limited",
+            "message": "Too many resume requests.", "turn_id": "t1",
+        })
+        self.assertIsNone(state["resume_action"])
+        self.assertIsNone(state["resume_error"])
+        self.assertEqual(
+            state["turns"]["t1"]["resume_action"], "wait_and_retry",
+        )
+        self.assertEqual(
+            state["turns"]["t1"]["resume_error"], "resume_limited",
+        )
+        self.assertIsNone(state["turns"]["t2"]["resume_action"])
+        self.assertIsNone(state["turns"]["t2"]["resume_error"])
+
+    def test_an_error_after_the_turn_ended_changes_nothing(self):
+        state = reducer.reduce(reducer.empty_state(), self._started())
+        state = reducer.reduce(state, {
+            "v": 2, "type": "turn.completed", "turn_id": "t1", "seq": 1,
+            "final_message_id": 4, "final_text": "done",
+            "end_reason": "finished",
+        })
+        after = reducer.reduce(state, {
+            "v": 2, "type": "error", "code": "resume_unavailable",
+            "message": "That turn can't be replayed. Reload the messages.",
+            "turn_id": "t1",
+        })
+        turn = after["turns"]["t1"]
+        self.assertIsNone(turn["resume_action"])
+        self.assertIsNone(turn["resume_error"])
+        self.assertIsNone(after["resume_action"])
+        self.assertEqual(reducer.answer_text(after, "t1"), "done")
+
     def test_stale_frame_does_not_consume_resync_anchor(self):
         state = reducer.empty_state()
         state = reducer.reduce(state, self._started())
@@ -1358,6 +1433,30 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(validate_frame(card), [])
         self.assertTrue(validate_frame({**card, "owner": None}))
 
+    def test_seq_is_forbidden_on_error_and_turn_resync(self):
+        error = {
+            "v": 2, "type": "error", "code": "resume_denied",
+            "message": "That turn cannot be resumed.",
+        }
+        self.assertEqual(validate_frame(error), [])
+        self.assertTrue(validate_frame({**error, "seq": 0}))
+        resync = {
+            "v": 2, "type": "turn.resync", "turn_id": "t1",
+            "state": "running", "final_message_id": None,
+            "active_part": {"part_id": "p0", "channel": "answer"},
+        }
+        self.assertEqual(validate_frame(resync), [])
+        self.assertTrue(validate_frame({**resync, "seq": 0}))
+        self.assertEqual(validate_frame({**resync, "active_part": None}), [])
+
+    def test_a_turn_queued_frame_with_seq_is_rejected(self):
+        queued = {
+            "v": 2, "type": "turn.queued", "turn_id": "t1", "position": 1,
+            "depth": 0, "request_message_id": 9, "user": "alice",
+        }
+        self.assertEqual(validate_frame(queued), [])
+        self.assertTrue(validate_frame({**queued, "seq": 0}))
+
     def test_validator_rejects_non_string_type_and_negative_seq(self):
         errors = validate_frame({"v": 2, "type": []})
         self.assertTrue(errors)
@@ -1440,6 +1539,7 @@ class FuzzerTests(unittest.TestCase):
         self.assertIn("invariant 1", message)
         self.assertIn("seed=", message)
         self.assertIn("shortest failing step list", message)
+        self.assertIn("reduced trace", message)
 
     def test_fuzzer_bites_ignored_terminal_final_text(self):
         def broken(state, frame):

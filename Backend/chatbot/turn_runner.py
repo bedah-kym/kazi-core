@@ -72,11 +72,11 @@ DISARM_FAILED_NOTICE = (
 RECORD_FAILED_NOTICE = (
     "I couldn't record this message, so nothing was run. Please try again."
 )
-# The exact-stop notice (#216b-3). It is true whatever step was running: the
-# one in flight finishes and nothing after it starts. A committing or ended
-# turn says that instead.
+# The exact-stop notice (#216b-3). A step already running may still finish,
+# and nothing after it starts. A committing or ended turn says that instead.
 STOP_NOTICE = (
-    "The step already running will finish; nothing after it will start."
+    "Stopped: nothing after this will start, and a step already running "
+    "may still finish."
 )
 STOP_COMMITTING_NOTICE = (
     "That reply is already being saved, so it will finish."

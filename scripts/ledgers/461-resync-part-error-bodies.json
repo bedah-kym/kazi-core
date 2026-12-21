@@ -68,11 +68,18 @@
       "since": "r1",
       "rule": "If the active-part store cannot be read, turn.resync sends null instead of failing.",
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_turn_resync_active_part_store_error_sends_null_not_error",
-      "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "        except Exception:\n            active_part = None",
-        "new": "        except Exception:\n            raise"
-      }
+      "mutation": [
+        {
+          "file": "chatbot/consumers.py",
+          "old": "        except Exception:\n            active_part = None",
+          "new": "        except Exception:\n            raise"
+        },
+        {
+          "file": "orchestration/turn_buffer.py",
+          "old": "        except Exception as exc:  # noqa: BLE001 - a read failure answers null\n            logger.warning(\n                \"Turn active part read failed for %s: %s\",\n                tid, exc.__class__.__name__,\n            )\n            return None",
+          "new": "        except Exception as exc:  # noqa: BLE001 - a read failure answers null\n            logger.warning(\n                \"Turn active part read failed for %s: %s\",\n                tid, exc.__class__.__name__,\n            )\n            raise"
+        }
+      ]
     },
     {
       "id": "L05",

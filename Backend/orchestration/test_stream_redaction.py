@@ -178,6 +178,8 @@ class StreamRedactorTests(SimpleTestCase):
             ("The password:", "The "),
             ("The password: opensesame.", "The "),
             ("Call 0712 345", "Call "),
+            # Letters and a full stop, yet a key: never shown, and marked once.
+            ("Use AIza" + "A" * 35 + ".", "Use "),
         ):
             with self.subTest(text=text):
                 redactor = StreamRedactor()

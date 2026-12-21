@@ -3355,9 +3355,9 @@ async def run_agent_loop(
             )
         ) else "answer"
         text_streamed = step is not None and step.sent_text
-        if text_streamed:
-            yield AgentEvent("text_end", {"channel": text_channel})
 
+        # Settle the step before the first yield: a shutdown at a yield must
+        # not skip the charge, the search count or the taint of text on screen.
         # Count only work: generated tokens plus the input newly read since the
         # previous call. The resent prefix is not charged (T-F3).
         iter_work, state.prev_input_tokens = _work_tokens(response, state.prev_input_tokens)
@@ -3365,6 +3365,11 @@ async def run_agent_loop(
         # Charge the same work to the rolling-hour quota, so a long conversation
         # does not spend the hour's limit just by being resent (T-F3b).
         llm.record_work_tokens(iter_work, user_id)
+        search_count = _count_search_uses(response)
+        search_event = _note_provider_searches(search_count) if search_count > 0 else None
+
+        if text_streamed:
+            yield AgentEvent("text_end", {"channel": text_channel})
 
         if (
             not state.budget_warning_sent
@@ -3375,10 +3380,8 @@ async def run_agent_loop(
                 "text": "\n\n*(Running low on this request's budget.)*\n\n",
             })
 
-        # Track web search usage
-        search_count = _count_search_uses(response)
-        if search_count > 0:
-            yield _note_provider_searches(search_count)
+        if search_event is not None:
+            yield search_event
 
         # Append the assistant message to the conversation
         state.messages.append({"role": "assistant", "content": content_blocks})

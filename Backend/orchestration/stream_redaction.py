@@ -109,7 +109,9 @@ class StreamRedactor:
         held = self._held
         self._look_again_at = 0
         last = _word_start(held, len(held))
-        if held != self._shown and _PLAIN_WORD_RE.match(held, last) and _settled(held) == len(held):
+        # Letters can still be a key: show the word only if redaction keeps it.
+        plain = redact_sensitive_text(held[last:]) == held[last:]
+        if plain and held != self._shown and _PLAIN_WORD_RE.match(held, last) and _settled(held) == len(held):
             piece = self._release(len(held))
             self._held = self._shown = held[last:]
             return piece

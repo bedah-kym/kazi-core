@@ -565,6 +565,43 @@ class TokenStreamingTests(StreamV2TestCase):
         charged.assert_called_once()
         self.assertGreater(charged.call_args.args[0], 0)
 
+    def test_a_shutdown_while_the_step_ending_is_sent_still_counts_it(self):
+        # The whole response is in and its text is on screen; the server stops
+        # while the loop hands over the ending of that text.
+        searched = self._search_reply()
+        searched["usage"] = {
+            "input_tokens": 10, "output_tokens": 5,
+            "server_tool_use": {"web_search_requests": 1},
+        }
+        self.llm.queue(searched)
+        ending = asyncio.Event()
+        real_emit = TurnEventSink.emit
+
+        async def emit(sink, event):
+            if event.kind == "part_end":
+                ending.set()
+                await asyncio.sleep(30)
+            return await real_emit(sink, event)
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            with patch.object(TurnEventSink, "emit", new=emit):
+                await self._send(comm, "@kazi hello")
+                await asyncio.wait_for(ending.wait(), timeout=5)
+                await self._wait_until_shown(comm, "Paris is warm")
+                await self.runner.shutdown(grace_seconds=0)
+            return self._turn_frames(await self._drain(comm))
+
+        with patch.object(self.llm, "record_work_tokens") as charged:
+            v2 = self._run(scenario())
+        self.assertEqual(v2[-1]["type"], "turn.failed")
+        self.assertTrue(cache.get(AGENT_TAINT_KEY.format(room_id=self.room.id)))
+        self.assertEqual(
+            get_remaining_searches(self.user.id), DAILY_SEARCH_LIMIT - 1,
+        )
+        charged.assert_called_once()
+        self.assertGreater(charged.call_args.args[0], 0)
+
     def _paused_by(self, *responses):
         async def start(comm):
             self.llm.queue(*responses)

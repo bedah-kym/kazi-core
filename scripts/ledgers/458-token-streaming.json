@@ -593,6 +593,35 @@
     "old": "            if step is not None:\n                _settle_cut_step(step)\n            raise",
     "new": "            raise"
    }
+  },
+  {
+   "id": "L54",
+   "since": "r3",
+   "rule": "A shutdown while a finished streamed step's ending is sent still charges the work, uses up the search and taints the room: the loop settles the step before its first yield.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_while_the_step_ending_is_sent_still_counts_it",
+   "mutation": [
+    {
+     "file": "orchestration/agent_loop.py",
+     "old": "        text_streamed = step is not None and step.sent_text\n\n",
+     "new": "        text_streamed = step is not None and step.sent_text\n        if text_streamed:\n            yield AgentEvent(\"text_end\", {\"channel\": text_channel})\n\n"
+    },
+    {
+     "file": "orchestration/agent_loop.py",
+     "old": "        if text_streamed:\n            yield AgentEvent(\"text_end\", {\"channel\": text_channel})\n\n        if (\n",
+     "new": "        if (\n"
+    }
+   ]
+  },
+  {
+   "id": "L55",
+   "since": "r3",
+   "rule": "A pause shows the last word early only when redaction leaves it unchanged: a key made of letters and a full stop is never shown and is marked once.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_a_pause_shows_a_plain_last_word_and_holds_any_other",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "        if plain and held != self._shown",
+    "new": "        if held != self._shown"
+   }
   }
  ]
 }

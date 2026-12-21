@@ -92,7 +92,7 @@ pydantic==2.13.4
 pydantic-core==2.46.4
 pydub==0.25.1
 pyjwt==2.15.1
-pyopenssl==26.4.0
+pyopenssl==26.5.1
 pypdf==6.21.2
 python-crontab==3.3.0
 python-dateutil==2.9.0.post0

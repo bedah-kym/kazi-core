@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `scripts/check_vendored_libs.py` reports published advisories (exit 1) and newer releases for the vendored chat libraries, and fails closed (exit 2) when a lookup cannot be completed.
 
+### Security — the database refuses edits to receipts
+
+- A database trigger refuses every edit of a saved action receipt, including
+  bulk updates and raw SQL. Deleting a room only clears the receipt's room, and
+  deleting an account still deletes its receipts. Migration
+  `orchestration 0008` adds it, and running the migration backwards removes it.
+
 ### Fixed — undo never edits a receipt
 
 - Undoing a reminder only adds a `cancel_reminder` receipt. The original keeps

@@ -346,6 +346,10 @@
         };
     }
 
+    function normalizeText(text) {
+        return String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+    }
+
     function matchSavedTurn(state, message) {
         if (!state || !state.turns || !message) return null;
         var turns = state.turns;
@@ -361,7 +365,8 @@
                 }
             }
         }
-        var content = message.content == null ? '' : String(message.content);
+        var content = normalizeText(message.content);
+        if (!content) return null;
         var candidates = ids.filter(function (id) {
             var turn = turns[id];
             return turn && turn.ended && !turn.paused &&
@@ -369,16 +374,28 @@
         });
         for (var j = candidates.length - 1; j >= 0; j -= 1) {
             var candidate = turns[candidates[j]];
-            var visible = '';
+            var visibleAll = '';
+            var visibleAnswer = '';
             (candidate.part_order || []).forEach(function (partId) {
                 var part = candidate.parts && candidate.parts[partId];
-                if (part && part.text) visible += part.text;
+                if (!part || !part.text) return;
+                visibleAll += part.text;
+                if (part.channel !== 'narration') visibleAnswer += part.text;
             });
             (candidate.notices || []).forEach(function (notice) {
-                if (notice && typeof notice.text === 'string') visible += notice.text;
+                if (notice && typeof notice.text === 'string') {
+                    visibleAll += notice.text;
+                    visibleAnswer += notice.text;
+                }
             });
-            visible = visible.trim();
-            if (visible && content.indexOf(visible) === 0) return candidates[j];
+            var normalizedAll = normalizeText(visibleAll);
+            var normalizedAnswer = normalizeText(visibleAnswer);
+            if (normalizedAll && content.indexOf(normalizedAll) === 0) {
+                return candidates[j];
+            }
+            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {
+                return candidates[j];
+            }
         }
         return null;
     }

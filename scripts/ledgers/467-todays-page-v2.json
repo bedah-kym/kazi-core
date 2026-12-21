@@ -254,8 +254,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_mid_turn_saved_notice_does_not_replace_the_live_reply",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "            if (visible && content.indexOf(visible) === 0) return candidates[j];\n        }\n        return null;",
-        "new": "            if (visible && content.indexOf(visible) === 0) return candidates[j];\n        }\n        if (candidates.length) return candidates[candidates.length - 1];\n        var running = ids.filter(function (id) {\n            var turn = turns[id];\n            return turn && turn.started && !turn.ended && !turn.paused &&\n                !turn.resync_state &&\n                (turn.final_text === null || turn.final_text === undefined);\n        });\n        return running.length ? running[running.length - 1] : null;"
+        "old": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return null;\n    }",
+        "new": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        if (candidates.length) return candidates[candidates.length - 1];\n        var running = ids.filter(function (id) {\n            var turn = turns[id];\n            return turn && turn.started && !turn.ended && !turn.paused &&\n                !turn.resync_state &&\n                (turn.final_text === null || turn.final_text === undefined);\n        });\n        return running.length ? running[running.length - 1] : null;\n    }"
       }
     },
     {
@@ -331,8 +331,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_an_unmatched_saved_reply_is_not_taken_by_an_older_ended_turn",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "            if (visible && content.indexOf(visible) === 0) return candidates[j];\n        }\n        return null;",
-        "new": "            if (visible && content.indexOf(visible) === 0) return candidates[j];\n        }\n        return candidates.length ? candidates[candidates.length - 1] : null;"
+        "old": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }\n            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return null;",
+        "new": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }\n            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return candidates.length ? candidates[candidates.length - 1] : null;"
       }
     },
     {
@@ -443,6 +443,39 @@
         "file": "../e2e/harness/seed.py",
         "old": "    Chatroom.objects.annotate(participant_count=Count(\"participants\"))\n    .filter(participant_count=2)\n    .filter(participants=demo_m)\n    .filter(participants=mate1_m)",
         "new": "    Chatroom.objects.filter(participants=demo_m)\n    .filter(participants=mate1_m)\n    .annotate(participant_count=Count(\"participants\"))\n    .filter(participant_count=2)"
+      }
+    },
+    {
+      "id": "L41",
+      "since": "r3",
+      "rule": "A stopped reply with narration whitespace before its notice binds its saved message to the live row with a collapsed-whitespace comparison.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_round3_stopped_turn_with_spaced_notice_binds_to_live_row",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "        return String(text == null ? '' : text).replace(/\\s+/g, ' ').trim();",
+        "new": "        return String(text == null ? '' : text).trim();"
+      }
+    },
+    {
+      "id": "L42",
+      "since": "r3",
+      "rule": "A turn that narrated before its answer binds a saved message holding only the answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_round3_narration_then_answer_binds_saved_answer",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }",
+        "new": "            if (false) {\n                return candidates[j];\n            }"
+      }
+    },
+    {
+      "id": "L43",
+      "since": "r3",
+      "rule": "A saved reply whose text matches no ended turn still binds to none after whitespace and narration matching.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_round3_unmatched_saved_reply_still_binds_to_none",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }",
+        "new": "            if (true) {\n                return candidates[j];\n            }"
       }
     }
   ]

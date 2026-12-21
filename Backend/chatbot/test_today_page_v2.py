@@ -755,6 +755,74 @@ function runViewCases() {
         };
     }
 
+    // a stopped reply with narration whitespace before the notice binds to one row
+    {
+        const t = setup();
+        const tid = 't-stopped-spaced';
+        const story = 'The baker of Eldoret kneaded the dough.\n\n';
+        const stopLine = '\n\n[Harness: you stopped this turn while the reply was being written. Nothing after that ran.]';
+        t.feed([
+            { v: 2, type: 'turn.started', turn_id: tid, seq: 0,
+              request_message_id: 1, model: 'm', user: 'alice', persona: null },
+            { v: 2, type: 'part.started', turn_id: tid, seq: 1,
+              part_id: 'p0', channel: 'pending' },
+            { v: 2, type: 'text.delta', turn_id: tid, seq: 2,
+              part_id: 'p0', text: story },
+            { v: 2, type: 'notice', turn_id: tid, seq: 3, kind: 'info',
+              text: stopLine },
+            { v: 2, type: 'turn.cancelled', turn_id: tid, seq: 4,
+              reason: 'user_cancel', partial: true },
+        ]);
+        const saved = {
+            id: 214, member: 'kazi', content: story + stopLine.trim(),
+            timestamp: '2026-12-21T10:00:00Z',
+        };
+        const match = t.api.matchSavedTurn(t.session.getState(), saved);
+        if (match) {
+            t.session.applySavedText(match, saved.content);
+            t.view.setSavedId(match, saved.id);
+            t.view.update();
+        }
+        result.stopped_spaced = { match: match, snap: t.snap(), saved: saved };
+    }
+
+    // narration then answer binds to a saved message holding only the answer
+    {
+        const t = setup();
+        const tid = 't-narr-answer';
+        t.feed([
+            { v: 2, type: 'turn.started', turn_id: tid, seq: 0,
+              request_message_id: 1, model: 'm', user: 'alice', persona: null },
+            { v: 2, type: 'part.started', turn_id: tid, seq: 1,
+              part_id: 'p0', channel: 'narration' },
+            { v: 2, type: 'text.delta', turn_id: tid, seq: 2,
+              part_id: 'p0', text: 'Let me check the oven.' },
+            { v: 2, type: 'part.ended', turn_id: tid, seq: 3,
+              part_id: 'p0', channel: 'narration' },
+            { v: 2, type: 'part.started', turn_id: tid, seq: 4,
+              part_id: 'p1', channel: 'answer' },
+            { v: 2, type: 'text.delta', turn_id: tid, seq: 5,
+              part_id: 'p1', text: 'The bread is ready.' },
+            { v: 2, type: 'part.ended', turn_id: tid, seq: 6,
+              part_id: 'p1', channel: 'answer' },
+            { v: 2, type: 'turn.cancelled', turn_id: tid, seq: 7,
+              reason: 'user_cancel', partial: true },
+        ]);
+        const saved = {
+            id: 215, member: 'kazi', content: 'The bread is ready.',
+            timestamp: '2026-12-21T10:00:01Z',
+        };
+        const match = t.api.matchSavedTurn(t.session.getState(), saved);
+        if (match) {
+            t.session.applySavedText(match, saved.content);
+            t.view.setSavedId(match, saved.id);
+            t.view.update();
+        }
+        result.narration_then_answer = {
+            match: match, snap: t.snap(), saved: saved,
+        };
+    }
+
     // a tool call closed by a terminal is not drawn as still running
     {
         const t = setup();
@@ -1444,6 +1512,24 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["snap"]["ids"], ["", "message-188"])
         self.assertIn("Old", result["snap"]["text"][0])
         self.assertIn("New reply", result["snap"]["text"][1])
+
+    def test_round3_stopped_turn_with_spaced_notice_binds_to_live_row(self):
+        result = self._view()["stopped_spaced"]
+        self.assertEqual(result["match"], "t-stopped-spaced")
+        self.assertEqual(result["snap"]["count"], 1)
+        self.assertEqual(result["snap"]["ids"], ["message-214"])
+        self.assertEqual(result["snap"]["answers"], [result["saved"]["content"]])
+
+    def test_round3_narration_then_answer_binds_saved_answer(self):
+        result = self._view()["narration_then_answer"]
+        self.assertEqual(result["match"], "t-narr-answer")
+        self.assertEqual(result["snap"]["count"], 1)
+        self.assertEqual(result["snap"]["ids"], ["message-215"])
+        self.assertEqual(result["snap"]["answers"], ["The bread is ready."])
+
+    def test_round3_unmatched_saved_reply_still_binds_to_none(self):
+        result = self._view()["unmatched_saved"]
+        self.assertIsNone(result["match"])
 
     def test_terminal_closed_tool_is_not_drawn_as_running(self):
         result = self._view()["closed_tools"]

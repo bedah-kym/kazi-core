@@ -47,6 +47,8 @@ SendSaved = Callable[["TurnEvent"], Awaitable[None]]
 TEXT_CHANNEL_ANSWER = "answer"
 TEXT_CHANNEL_NARRATION = "narration"
 TEXT_CHANNEL_HARNESS = "harness"
+# Streamed text whose step has not ended: only the ending says which it was.
+TEXT_CHANNEL_PENDING = "pending"
 
 # v2 sends at most one text.delta per part per this window (217a delta cadence).
 # v1 keeps its own chunk timing; only v2 text is paced.
@@ -550,6 +552,11 @@ class V1Adapter:
         if kind == "saved":
             sent = await self._send_saved(event)
             return sent is not False
+        if kind == "part_end":
+            # v1 has no parts, but the next text needs to know what this was.
+            if self._last_text_channel == TEXT_CHANNEL_PENDING:
+                self._last_text_channel = event.channel
+            return None
         # tool_dispatch, confirmation, done and anything newer are facts the
         # v1 stream does not render. Dropping them here is what keeps the v1
         # frames in their old order.
@@ -682,13 +689,18 @@ class V2Adapter:
 
     def _close_part(
         self, state: Dict[str, Any], turn_id: Optional[str] = None,
+        channel: str = "",
     ) -> List[Dict]:
         part = state["part"]
         if part is None:
             return []
         state["part"] = None
+        fields = {"part_id": part["id"]}
+        if part["channel"] == TEXT_CHANNEL_PENDING:
+            # Cut off before its step ended: never the answer.
+            fields["channel"] = channel or TEXT_CHANNEL_NARRATION
         return [self._frame_for(
-            state, turn_id or self._current, "part.ended", part_id=part["id"],
+            state, turn_id or self._current, "part.ended", **fields,
         )]
 
     @staticmethod
@@ -804,6 +816,8 @@ class V2Adapter:
             frames = self._ensure_started(state)
             frames.extend(self._text_frames(state, event))
             return frames
+        if kind == "part_end":
+            return self._close_part(state, channel=event.channel)
         if kind == "paused":
             frames = self._ensure_started(state)
             frames.extend(self._close_part(state))

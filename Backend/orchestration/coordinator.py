@@ -8,6 +8,7 @@ consumer through a small set of injected async callbacks so it has no Channels
 dependency of its own.
 """
 import asyncio
+import contextlib
 import logging
 import time
 import uuid
@@ -53,6 +54,7 @@ from chatbot.stream_protocol import (
     TEXT_CHANNEL_ANSWER,
     TEXT_CHANNEL_HARNESS,
     TEXT_CHANNEL_NARRATION,
+    TEXT_CHANNEL_PENDING,
     TextSegment,
     TurnEvent,
     TurnEventSink,
@@ -296,6 +298,11 @@ STOPPED_TURN_NOTE = (
 STOP_ENDED_REPLY_LINE = (
     "\n\n[Harness: you stopped this turn. The step that was already running "
     "finished, and nothing after it ran.]"
+)
+# The stop landed while the model was writing, so that step did not finish.
+STOP_CUT_REPLY_LINE = (
+    "\n\n[Harness: you stopped this turn while the reply was being written. "
+    "Nothing after that ran.]"
 )
 
 
@@ -1081,6 +1088,9 @@ class OrchestrationCoordinator:
             "buffer": [], "last_send": 0, "first_token_sent": False,
             "full_response": [], "model": [], "harness": [], "tools": [],
             "answers": [], "narrations": [],
+            # Streamed text of the step still being written, and whether a step
+            # was cut off: that text is shown, but never saved as the answer.
+            "open_part": [], "cut": False, "after_cut": False,
             "chunks": 0, "chars": 0, "tool_calls_recorded": False,
             "tool_seq_first": None, "tool_seq_last": None,
             "done_message": "Request complete.", "ended": False,
@@ -1619,7 +1629,11 @@ class OrchestrationCoordinator:
             if turn_box.get("stopped_reply_added"):
                 return
             turn_box["stopped_reply_added"] = True
-            await emit_text(STOP_ENDED_REPLY_LINE, harness=True)
+            await emit_text(
+                STOP_CUT_REPLY_LINE if stream_state["cut"]
+                else STOP_ENDED_REPLY_LINE,
+                harness=True,
+            )
 
         async def _stop_pause_edge() -> bool:
             """End a flagged Turn at a pause edge instead of showing a prompt."""
@@ -1999,6 +2013,29 @@ class OrchestrationCoordinator:
                     ),
                 )
 
+        def file_open_part(channel, *, cut=False):
+            """File the streamed step's text now that its channel is known."""
+            stream_state["cut"] = stream_state["cut"] or cut
+            text = "".join(stream_state["open_part"])
+            stream_state["open_part"] = []
+            if not text:
+                return
+            if channel == TEXT_CHANNEL_NARRATION:
+                stream_state["narrations"].append(text)
+            else:
+                stream_state["answers"].append(text)
+            if cut:
+                # What the person already read stays in the saved message, on
+                # its own paragraph before the line that says why it stopped.
+                text = text.rstrip() + "\n\n"
+                stream_state["after_cut"] = True
+            if cut or channel != TEXT_CHANNEL_NARRATION:
+                stream_state["full_response"].append(text)
+
+        async def end_text_part(channel, *, cut=False):
+            file_open_part(channel, cut=cut)
+            await sink.emit(TurnEvent(kind="part_end", channel=channel))
+
         async def emit_text(chunk_text, is_final=False, harness=False, channel=""):
             text_kind = "harness" if harness else "text"
             text_channel = (
@@ -2011,7 +2048,16 @@ class OrchestrationCoordinator:
             if chunk_text:
                 stream_state["harness" if harness else "model"].append(chunk_text)
                 if harness:
-                    stream_state["full_response"].append(chunk_text)
+                    if stream_state["open_part"]:
+                        # The step died without an ending of its own.
+                        file_open_part(TEXT_CHANNEL_NARRATION, cut=True)
+                    stream_state["full_response"].append(
+                        chunk_text.lstrip("\n") if stream_state["after_cut"]
+                        else chunk_text
+                    )
+                    stream_state["after_cut"] = False
+                elif text_channel == TEXT_CHANNEL_PENDING:
+                    stream_state["open_part"].append(chunk_text)
                 elif text_channel == TEXT_CHANNEL_NARRATION:
                     stream_state["narrations"].append(chunk_text)
                 else:
@@ -2035,7 +2081,13 @@ class OrchestrationCoordinator:
             joined_text = "".join(segment.text for segment in segments)
 
             # Send if buffer > 6 chars OR > 0.08s passed OR is_final
-            if len(joined_text) > 6 or (current_time - stream_state["last_send"]) > 0.08 or is_final:
+            # Streamed text is already paced where it is read.
+            if (
+                len(joined_text) > 6
+                or (current_time - stream_state["last_send"]) > 0.08
+                or is_final
+                or text_channel == TEXT_CHANNEL_PENDING
+            ):
                 if joined_text or is_final:
                     # The flush keeps every fragment's own kind and channel;
                     # the event-level values are the first fragment's (or this
@@ -2623,6 +2675,15 @@ class OrchestrationCoordinator:
             )
 
         async def _relay_agent_events(events):
+            """Relay a run's events, and end the run if the relay is cancelled.
+
+            Without the close, a turn cancelled in the middle of a send leaves
+            the model's stream open with nobody reading it.
+            """
+            async with contextlib.aclosing(events):
+                await _relay_events(events)
+
+        async def _relay_events(events):
             """Map AgentEvents to typed stream events, shared by every agent run."""
             async for event in events:
                 if event.kind == "text":
@@ -2634,6 +2695,11 @@ class OrchestrationCoordinator:
                     await emit_text(
                         event.data.get("text", ""),
                         channel=event.data.get("channel") or TEXT_CHANNEL_ANSWER,
+                    )
+                elif event.kind == "text_end":
+                    await end_text_part(
+                        event.data.get("channel") or TEXT_CHANNEL_NARRATION,
+                        cut=bool(event.data.get("cut")),
                     )
                 elif event.kind == "harness":
                     text = event.data.get("text", "")
@@ -3971,6 +4037,8 @@ class OrchestrationCoordinator:
 
         await _finish_turn(turn_box.get("end_reason") or ("error" if turn_box["agent_ran"] else "finished"))
 
+        if stream_state["open_part"]:
+            file_open_part(TEXT_CHANNEL_NARRATION, cut=True)
         answers_text = "".join(stream_state["answers"])
         harness_text = "".join(stream_state["harness"])
         narration_text = "".join(stream_state["narrations"])
@@ -3979,6 +4047,7 @@ class OrchestrationCoordinator:
             not answers_text.strip()
             and not harness_text.strip()
             and stream_state["narrations"]
+            and not stream_state["cut"]
         ):
             # Nothing else would be saved, so the last narration part becomes
             # the answer. An approval pause already has its harness prompt.

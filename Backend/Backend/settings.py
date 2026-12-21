@@ -537,6 +537,10 @@ CONSENT_SKEW_SECONDS = int(os.environ.get('CONSENT_SKEW_SECONDS', 2))
 KAZI_STREAM_V2 = os.environ.get('KAZI_STREAM_V2', 'True').lower() in (
     '1', 'true', 'yes', 'on',
 )
+# Show a reply while the model writes it. Off, each step's text arrives whole.
+KAZI_TOKEN_STREAMING = os.environ.get('KAZI_TOKEN_STREAMING', 'True').lower() in (
+    '1', 'true', 'yes', 'on',
+)
 PROMOTION_MIN_OCCURRENCES = int(os.environ.get('PROMOTION_MIN_OCCURRENCES', 3))
 PROMOTION_MIN_SUCCESS_RATE = float(os.environ.get('PROMOTION_MIN_SUCCESS_RATE', 0.8))
 ROUTINE_ABSENCE_IDLE_DAYS = int(os.environ.get('ROUTINE_ABSENCE_IDLE_DAYS', 14))
@@ -1108,3 +1112,5 @@ if sys.argv[1:2] == ['test']:
     CELERY_BROKER_URL = 'memory://'
     CELERY_BROKER_WRITE_URL = 'memory://'
     CELERY_TASK_ALWAYS_EAGER = False
+    # Most suites' fake models only answer whole. The streaming suites turn this on.
+    KAZI_TOKEN_STREAMING = False

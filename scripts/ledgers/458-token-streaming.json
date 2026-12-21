@@ -1,0 +1,627 @@
+{
+ "pr": 458,
+ "branch": "feat/217b-token-streaming",
+ "suites": [
+  "chatbot.test_stream_v2_token_streaming",
+  "orchestration.test_token_stream",
+  "orchestration.test_stream_redaction",
+  "chatbot.test_stream_adversarial",
+  "chatbot.test_turn_store_js",
+  "orchestration.test_agent_loop_facts",
+  "orchestration.test_eval_loop"
+ ],
+ "entries": [
+  {
+   "id": "L01",
+   "since": "r1",
+   "rule": "The loop streams each step when KAZI_TOKEN_STREAMING is on, and the reply's text goes out before its channel is known, as a pending part.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_text_arrives_unlabelled_and_is_named_before_the_tool_starts",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "\"text\": piece, \"channel\": \"pending\",",
+    "new": "\"text\": piece, \"channel\": \"answer\","
+   }
+  },
+  {
+   "id": "L02",
+   "since": "r1",
+   "rule": "KAZI_TOKEN_STREAMING is on unless it is turned off.",
+   "test": "orchestration.test_token_stream.TokenStreamingSettingTests.test_streaming_is_on_unless_it_is_turned_off",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "\"KAZI_TOKEN_STREAMING\", True))",
+    "new": "\"KAZI_TOKEN_STREAMING\", False))"
+   }
+  },
+  {
+   "id": "L03",
+   "since": "r1",
+   "rule": "A streamed step's text is named narration or answer by the step's ending, with the same rule as a whole step, including a step that asks for more budget with other calls.",
+   "test": "orchestration.test_agent_loop_facts.LoopFactsTests.test_a_streamed_step_that_asks_for_more_budget_is_the_answer",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "yield AgentEvent(\"text_end\", {\"channel\": text_channel})",
+    "new": "yield AgentEvent(\"text_end\", {\"channel\": \"narration\" if stop_reason in NARRATION_STOP_REASONS else \"answer\"})"
+   }
+  },
+  {
+   "id": "L04",
+   "since": "r1",
+   "rule": "Text that streamed is not sent a second time as one block.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_the_same_turn_ends_the_same_with_streaming_off",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "if text and not text_streamed:",
+    "new": "if text:"
+   }
+  },
+  {
+   "id": "L05",
+   "since": "r1",
+   "rule": "Only the answer is saved; a streamed step's narration is shown and kept aside.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_text_arrives_unlabelled_and_is_named_before_the_tool_starts",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "            if cut or channel != TEXT_CHANNEL_NARRATION:",
+    "new": "            if True:"
+   }
+  },
+  {
+   "id": "L06",
+   "since": "r1",
+   "rule": "When nothing else would be saved, the reply is the whole last narration part, not its last piece.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_reply_with_only_narration_still_saves_the_last_of_it",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "            text = \"\".join(stream_state[\"open_part\"])\n            stream_state[\"open_part\"] = []",
+    "new": "            text = \"\".join(stream_state[\"open_part\"][-1:])\n            stream_state[\"open_part\"] = []"
+   }
+  },
+  {
+   "id": "L07",
+   "since": "r1",
+   "rule": "The v2 ending of a pending part says which channel its text was.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_text_arrives_unlabelled_and_is_named_before_the_tool_starts",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "fields[\"channel\"] = channel or TEXT_CHANNEL_NARRATION",
+    "new": "fields[\"channel\"] = TEXT_CHANNEL_NARRATION"
+   }
+  },
+  {
+   "id": "L08",
+   "since": "r1",
+   "rule": "A pending part that no ending named is sent as narration, never as the answer.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_mid_reply_never_calls_the_half_reply_an_answer",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "fields[\"channel\"] = channel or TEXT_CHANNEL_NARRATION",
+    "new": "fields[\"channel\"] = channel or TEXT_CHANNEL_ANSWER"
+   }
+  },
+  {
+   "id": "L09",
+   "since": "r1",
+   "rule": "Today's page gets one blank line between streamed narration and the text after it.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_todays_page_gets_a_blank_line_after_the_narration",
+   "mutation": {
+    "file": "chatbot/stream_protocol.py",
+    "old": "                self._last_text_channel = event.channel\n            return None",
+    "new": "                pass\n            return None"
+   }
+  },
+  {
+   "id": "L10",
+   "since": "r1",
+   "rule": "Redaction holds across pieces: nothing is released that redacting the whole reply would hide, at any split.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_a_split_at_every_offset_shows_nothing_the_whole_reply_hides",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "        if start < cut and (cut < stop or stop == end):",
+    "new": "        if False:"
+   }
+  },
+  {
+   "id": "L11",
+   "since": "r1",
+   "rule": "Only complete words are judged, so half a secret is held back.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_secret_written_in_pieces_never_leaves_the_server",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "    words = text[:_word_start(text, len(text))]",
+    "new": "    words = text"
+   }
+  },
+  {
+   "id": "L12",
+   "since": "r1",
+   "rule": "A match that could still grow with a space in it is held until it cannot.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_an_open_private_key_is_held_until_it_ends",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "(cut < stop or stop == end)",
+    "new": "(cut < stop)"
+   }
+  },
+  {
+   "id": "L13",
+   "since": "r1",
+   "rule": "Plain text is held back by at most its last word.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_plain_text_is_held_by_at_most_one_word",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "    cut = end = len(words)",
+    "new": "    end = len(words)\n    cut = len(words) if len(words) > 40 else 0"
+   }
+  },
+  {
+   "id": "L14",
+   "since": "r1",
+   "rule": "A phone number is not given away by a later word that only looks like an email address for now.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_half_a_word_that_looks_like_an_email_releases_no_phone_digits",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "    rf\"0\\d{{2,3}}(?:{_GAP}\\d{{3}})?\\s\\Z\",\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L15",
+   "since": "r1",
+   "rule": "Streamed text goes out at most once per 80 ms, to both kinds of page.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_both_pages_get_at_most_one_piece_per_window",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                elif unread and time.monotonic() >= next_release:",
+    "new": "                elif unread:"
+   }
+  },
+  {
+   "id": "L16",
+   "since": "r1",
+   "rule": "The first text of a step goes out at once.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_two_seconds_of_text_go_out_at_most_once_per_window",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "        next_release = 0.0",
+    "new": "        next_release = time.monotonic() + 0.5"
+   }
+  },
+  {
+   "id": "L17",
+   "since": "r1",
+   "rule": "Text held for the window goes out when the provider goes quiet.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_text_the_window_held_goes_out_when_the_provider_goes_quiet",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                if unread:\n                    timeout = min(timeout, max(0.0, next_release - time.monotonic()))",
+    "new": "                if unread:\n                    timeout = 10.0"
+   }
+  },
+  {
+   "id": "L18",
+   "since": "r1",
+   "rule": "The last word before a tool call shows before the tool's input is written.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_the_last_word_shows_before_the_tool_input_is_written",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                if kind == \"tool_use_start\":",
+    "new": "                if kind == \"never\":"
+   }
+  },
+  {
+   "id": "L19",
+   "since": "r1",
+   "rule": "A stop ends a step even while the provider is silent, and closes its connection.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_stop_ends_a_step_whose_provider_is_silent",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                if not self._still_live():",
+    "new": "                if event and not self._still_live():"
+   }
+  },
+  {
+   "id": "L20",
+   "since": "r1",
+   "rule": "A stop while the reply is written ends the turn within about a second as cancelled, and says the reply was cut.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_stop_while_the_reply_is_written_ends_the_turn_in_a_second",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                STOP_CUT_REPLY_LINE if stream_state[\"cut\"]",
+    "new": "                STOP_CUT_REPLY_LINE if False"
+   }
+  },
+  {
+   "id": "L21",
+   "since": "r1",
+   "rule": "Text still held back when a step is stopped is dropped, never shown.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_stop_never_shows_the_text_still_held_back",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                    self.stopped = True\n                    return",
+    "new": "                    self.stopped = True\n                    yield redactor.finish()\n                    return"
+   }
+  },
+  {
+   "id": "L22",
+   "since": "r1",
+   "rule": "A step that is cut is charged to the hourly quota by the length of what it wrote.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_stop_while_the_reply_is_written_ends_the_turn_in_a_second",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "            for event in _settle_cut_step(step):\n                yield event\n            state.end_reason",
+    "new": "            yield AgentEvent(\"text_end\", {\"channel\": \"narration\", \"cut\": True})\n            state.end_reason"
+   }
+  },
+  {
+   "id": "L23",
+   "since": "r1",
+   "rule": "A step that fails is charged to the hourly quota by the length of what it wrote.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_an_error_mid_reply_fails_the_turn_and_keeps_what_was_shown",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "        if step.estimated_tokens:",
+    "new": "        if step.estimated_tokens and step.stopped:"
+   }
+  },
+  {
+   "id": "L24",
+   "since": "r1",
+   "rule": "A reply that was cut is not given to the model as its own answer in the next turn.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_reply_that_was_stopped_is_not_told_to_the_model_as_its_answer",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "AgentEvent(\"text_end\", {\"channel\": \"narration\", \"cut\": True})",
+    "new": "AgentEvent(\"text_end\", {\"channel\": \"answer\", \"cut\": True})"
+   }
+  },
+  {
+   "id": "L25",
+   "since": "r1",
+   "rule": "What the person already read of a cut reply stays in the saved message.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_an_error_mid_reply_fails_the_turn_and_keeps_what_was_shown",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "            if cut or channel != TEXT_CHANNEL_NARRATION:",
+    "new": "            if channel != TEXT_CHANNEL_NARRATION:"
+   }
+  },
+  {
+   "id": "L26",
+   "since": "r1",
+   "rule": "A provider failure never shows the provider's own words, only the status.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_an_error_mid_reply_fails_the_turn_and_keeps_what_was_shown",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "{\"message\": model_failure_note(exc)}",
+    "new": "{\"message\": f\"LLM error: {exc}\"}"
+   }
+  },
+  {
+   "id": "L27",
+   "since": "r1",
+   "rule": "A stream that ends without its result is an error, not an empty answer.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_stream_with_no_result_is_an_error",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                    raise ModelStreamEnded(\"The model stream ended without a result.\")",
+    "new": "                    return"
+   }
+  },
+  {
+   "id": "L28",
+   "since": "r1",
+   "rule": "A sub-agent still answers whole.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_sub_agent_still_answers_whole",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "            response = await llm.create_message(\n                messages=sub_messages,\n                system=sub_system,\n                tools=tools_this_call if tools_this_call else None,\n                temperature=0.3,\n                max_tokens=4096,\n                user_id=context.get(\"user_id\"),\n                use_prompt_cache=True,\n            )\n",
+    "new": "            response = [e async for e in llm.stream_message(\n                messages=sub_messages,\n                system=sub_system,\n                tools=tools_this_call if tools_this_call else None,\n                temperature=0.3,\n                max_tokens=4096,\n                user_id=context.get(\"user_id\"),\n                use_prompt_cache=True,\n            )][-1]\n"
+   }
+  },
+  {
+   "id": "L29",
+   "since": "r1",
+   "rule": "The Python reducer gives a pending part the channel its ending names.",
+   "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_streamed_text_is_neither_region_until_its_part_ends",
+   "mutation": {
+    "file": "chatbot/stream_reducer.py",
+    "old": "            _close_part(part, frame.get(\"channel\"))",
+    "new": "            _close_part(part)"
+   }
+  },
+  {
+   "id": "L30",
+   "since": "r1",
+   "rule": "A pending part whose ending is missing or unknown counts as narration.",
+   "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_streamed_text_nobody_named_is_never_the_answer",
+   "mutation": {
+    "file": "chatbot/stream_reducer.py",
+    "old": "channel if channel in FINAL_CHANNELS else \"narration\"",
+    "new": "channel if channel in FINAL_CHANNELS else \"answer\""
+   }
+  },
+  {
+   "id": "L31",
+   "since": "r1",
+   "rule": "An ending never renames a part that already had a channel.",
+   "test": "chatbot.test_stream_adversarial.ReducerRuleTests.test_an_ending_never_renames_a_part_that_had_a_channel",
+   "mutation": {
+    "file": "chatbot/stream_reducer.py",
+    "old": "    if part[\"channel\"] == \"pending\":\n        part",
+    "new": "    if channel:\n        part"
+   }
+  },
+  {
+   "id": "L32",
+   "since": "r1",
+   "rule": "The browser's turn store treats pending parts exactly as the Python reducer does.",
+   "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_reducer_rule_sequences_match_python",
+   "mutation": {
+    "file": "chatbot/static/js/turn-store.js",
+    "old": "FINAL_CHANNELS.has(channel) ? channel : 'narration'",
+    "new": "FINAL_CHANNELS.has(channel) ? channel : 'answer'"
+   }
+  },
+  {
+   "id": "L33",
+   "since": "r1",
+   "rule": "The golden eval runs the same with streaming on and off.",
+   "test": "orchestration.test_eval_loop.LoopRunnerTests.test_a_scenario_runs_the_same_with_streaming_on_and_off",
+   "mutation": {
+    "file": "orchestration/eval/loop_runner.py",
+    "old": "    mock_llm.stream_message = _scripted_stream(mock_llm.create_message)\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L34",
+   "since": "r1",
+   "rule": "A step cut after the provider's own web search still taints the room, uses up a search and is on the Turn record.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_search_counts_when_the_reply_after_it_is_stopped",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "        if step.provider_tool_calls:",
+    "new": "        if step.provider_tool_calls and not step.stopped:"
+   }
+  },
+  {
+   "id": "L35",
+   "since": "r1",
+   "rule": "A step that fails after the provider's own web search still taints the room, uses up a search and is on the Turn record.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_search_counts_when_the_provider_breaks_after_it",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "        if step.provider_tool_calls:",
+    "new": "        if step.provider_tool_calls and step.stopped:"
+   }
+  },
+  {
+   "id": "L36",
+   "since": "r1",
+   "rule": "A tool that Kazi runs is never counted as the provider's, also when its input carries no id.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_tool_kazi_runs_is_not_counted_as_the_providers",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "if \"id\" in event and event[\"id\"] not in self._our_calls:",
+    "new": "if event.get(\"id\") not in self._our_calls:"
+   }
+  },
+  {
+   "id": "L37",
+   "since": "r1",
+   "rule": "A cancel that lands together with an event still ends the step.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_cancel_is_never_lost_to_an_event_that_lands_with_it",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "contextlib.suppress(TimeoutError)",
+    "new": "contextlib.suppress(TimeoutError, asyncio.CancelledError)"
+   }
+  },
+  {
+   "id": "L38",
+   "since": "r1",
+   "rule": "A turn cancelled while a piece is being sent closes the provider's stream.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_mid_send_closes_the_provider_and_names_the_text_narration",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "            async with contextlib.aclosing(events):\n                await _relay_events(events)",
+    "new": "            await _relay_events(events)"
+   }
+  },
+  {
+   "id": "L39",
+   "since": "r1",
+   "rule": "The provider's stream closes too when the cancelled turn was resumed by an approval.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_mid_send_closes_the_provider_after_an_approval",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "async with contextlib.aclosing(run_agent_loop(\n        user_message=\"\",  # Not used on resume\n        context=context,\n        preferences=preferences,\n        context_prompt=context_prompt,\n        memory_summary=memory_summary,\n        environment_block=environment_block,\n        resumed_state=state,\n        confirmed_tool=True,\n    )) as events:",
+    "new": "async with contextlib.nullcontext(run_agent_loop(\n        user_message=\"\",  # Not used on resume\n        context=context,\n        preferences=preferences,\n        context_prompt=context_prompt,\n        memory_summary=memory_summary,\n        environment_block=environment_block,\n        resumed_state=state,\n        confirmed_tool=True,\n    )) as events:"
+   }
+  },
+  {
+   "id": "L40",
+   "since": "r1",
+   "rule": "The run that answers an expired pause closes when its reader does.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_the_run_that_answers_an_expired_pause_closes_with_its_reader",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "async with contextlib.aclosing(run_agent_loop(\n            user_message=\"\",\n            context=context,\n            preferences=preferences,\n            context_prompt=context_prompt,\n            memory_summary=memory_summary,\n            environment_block=environment_block,\n            resumed_state=state,\n            expired_pending=True,\n        )) as events:",
+    "new": "async with contextlib.nullcontext(run_agent_loop(\n            user_message=\"\",\n            context=context,\n            preferences=preferences,\n            context_prompt=context_prompt,\n            memory_summary=memory_summary,\n            environment_block=environment_block,\n            resumed_state=state,\n            expired_pending=True,\n        )) as events:"
+   }
+  },
+  {
+   "id": "L41",
+   "since": "r1",
+   "rule": "The provider's stream closes too when the cancelled turn was resumed after the hourly limit.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_mid_send_closes_the_provider_after_the_hourly_limit",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "async with contextlib.aclosing(run_agent_loop(\n        user_message=\"\",  # Not used on resume\n        context=context,\n        preferences=preferences,\n        context_prompt=context_prompt,\n        memory_summary=memory_summary,\n        environment_block=environment_block,\n        resumed_state=state,\n        quota_resumed=True,\n    )) as events:",
+    "new": "async with contextlib.nullcontext(run_agent_loop(\n        user_message=\"\",  # Not used on resume\n        context=context,\n        preferences=preferences,\n        context_prompt=context_prompt,\n        memory_summary=memory_summary,\n        environment_block=environment_block,\n        resumed_state=state,\n        quota_resumed=True,\n    )) as events:"
+   }
+  },
+  {
+   "id": "L42",
+   "since": "r1",
+   "rule": "The provider's stream closes too when the cancelled turn was resumed with more budget.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_mid_send_closes_the_provider_after_more_budget",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "async with contextlib.aclosing(run_agent_loop(\n        user_message=\"\",  # Not used on resume\n        context=context,\n        preferences=preferences,\n        context_prompt=context_prompt,\n        memory_summary=memory_summary,\n        environment_block=environment_block,\n        resumed_state=state,\n        budget_extended=True,\n    )) as events:",
+    "new": "async with contextlib.nullcontext(run_agent_loop(\n        user_message=\"\",  # Not used on resume\n        context=context,\n        preferences=preferences,\n        context_prompt=context_prompt,\n        memory_summary=memory_summary,\n        environment_block=environment_block,\n        resumed_state=state,\n        budget_extended=True,\n    )) as events:"
+   }
+  },
+  {
+   "id": "L43",
+   "since": "r1",
+   "rule": "Text that stays open for a whole reply is not scanned again for every piece.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_a_reply_that_keeps_everything_open_costs_little",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "left * 11 // 10 if left > _LONG_HOLD else 0",
+    "new": "0"
+   }
+  },
+  {
+   "id": "L44",
+   "since": "r1",
+   "rule": "Only the first notice after a cut reply loses its leading blank lines.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_notice_after_a_cut_reply_keeps_its_own_paragraph",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "                    stream_state[\"after_cut\"] = False\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L45",
+   "since": "r1",
+   "rule": "A missing provider key is named, not reported as an outage to try again.",
+   "test": "orchestration.test_token_stream.ModelFailureNoteTests.test_a_missing_key_says_so_instead_of_try_again",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "    if _NO_KEY_RE.search(str(exc)):",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "L46",
+   "since": "r1",
+   "rule": "Every kind of ending is the same with streaming on and off.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_every_kind_of_ending_is_the_same_with_streaming_off",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "yield AgentEvent(\"text_end\", {\"channel\": text_channel})",
+    "new": "yield AgentEvent(\"text_end\", {\"channel\": \"narration\"})"
+   }
+  },
+  {
+   "id": "L47",
+   "since": "r2",
+   "rule": "A secret split around a tool call in one step is never shown.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_secret_split_around_a_tool_call_is_never_shown",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                    piece = redactor.pause()",
+    "new": "                    piece = redactor.finish()"
+   }
+  },
+  {
+   "id": "L48",
+   "since": "r2",
+   "rule": "A stop also wins over the last event of the stream: no more text, and the step counts as cut.",
+   "test": "orchestration.test_token_stream.ModelStepTests.test_a_stop_wins_over_the_last_event_of_the_stream",
+   "mutation": {
+    "file": "orchestration/token_stream.py",
+    "old": "                if not self._still_live():\n                    self.stopped = True",
+    "new": "                if (event or {}).get(\"type\") != \"message_done\" and not self._still_live():\n                    self.stopped = True"
+   }
+  },
+  {
+   "id": "L49",
+   "since": "r2",
+   "rule": "A tool call shows the last word before it only when that word is a plain one.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_a_pause_at_every_offset_shows_no_part_of_a_secret",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "held != self._shown and _PLAIN_WORD_RE.match(held, last) and",
+    "new": "held != self._shown and"
+   }
+  },
+  {
+   "id": "L50",
+   "since": "r2",
+   "rule": "A plain last word stays hidden while it may be part of a secret that began before it.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_a_pause_shows_a_plain_last_word_and_holds_any_other",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": " and _settled(held) == len(held):",
+    "new": ":"
+   }
+  },
+  {
+   "id": "L51",
+   "since": "r2",
+   "rule": "A word shown before a tool call still counts when the text after it is redacted.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_only_a_plain_word_can_be_shown_before_it_turns_out_to_be_private",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "            self._held = self._shown = held[last:]\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L52",
+   "since": "r2",
+   "rule": "Text after a long hold is looked at again once a tool call or the end of the text came between.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_text_after_a_long_hold_is_looked_at_again_after_a_pause",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "        piece = self.take()\n        self._look_again_at = 0\n",
+    "new": "        piece = self.take()\n"
+   }
+  },
+  {
+   "id": "L53",
+   "since": "r2",
+   "rule": "A step cut by a shutdown still taints the room after a web search, uses up the search and is charged to the hourly quota.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_mid_reply_still_counts_the_search_and_the_work",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "            if step is not None:\n                _settle_cut_step(step)\n            raise",
+    "new": "            raise"
+   }
+  },
+  {
+   "id": "L54",
+   "since": "r3",
+   "rule": "A shutdown while a finished streamed step's ending is sent still charges the work, uses up the search and taints the room: the loop settles the step before its first yield.",
+   "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_shutdown_while_the_step_ending_is_sent_still_counts_it",
+   "mutation": [
+    {
+     "file": "orchestration/agent_loop.py",
+     "old": "        text_streamed = step is not None and step.sent_text\n\n",
+     "new": "        text_streamed = step is not None and step.sent_text\n        if text_streamed:\n            yield AgentEvent(\"text_end\", {\"channel\": text_channel})\n\n"
+    },
+    {
+     "file": "orchestration/agent_loop.py",
+     "old": "        if text_streamed:\n            yield AgentEvent(\"text_end\", {\"channel\": text_channel})\n\n        if (\n",
+     "new": "        if (\n"
+    }
+   ]
+  },
+  {
+   "id": "L55",
+   "since": "r3",
+   "rule": "A pause shows the last word early only when redaction leaves it unchanged: a key made of letters and a full stop is never shown and is marked once.",
+   "test": "orchestration.test_stream_redaction.StreamRedactorTests.test_a_pause_shows_a_plain_last_word_and_holds_any_other",
+   "mutation": {
+    "file": "orchestration/stream_redaction.py",
+    "old": "        if plain and held != self._shown",
+    "new": "        if held != self._shown"
+   }
+  }
+ ]
+}

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from orchestration.eval.loop_runner import evaluate_loop_scenario
 
@@ -42,6 +42,25 @@ class LoopRunnerTests(SimpleTestCase):
         self.assertEqual(details, [])
         self.assertEqual(result.executed, ["get_weather"])
         self.assertIsNone(result.paused_on)
+
+    def test_a_scenario_runs_the_same_with_streaming_on_and_off(self):
+        # The command runs outside the test runner, where streaming is on.
+        outcomes = []
+        for streaming in (True, False):
+            with override_settings(KAZI_TOKEN_STREAMING=streaming):
+                passed, details, result = evaluate_loop_scenario(_auto_tool_scenario())
+            self.assertTrue(passed, msg=details)
+            kinds = [event["kind"] for event in result.events]
+            self.assertEqual("text_end" in kinds, streaming, kinds)
+            text = "".join(
+                event["data"]["text"] for event in result.events
+                if event["kind"] == "text_delta"
+            )
+            self.assertEqual(text, "It is sunny.")
+            outcomes.append((
+                result.executed, [k for k in kinds if not k.startswith("text_")],
+            ))
+        self.assertEqual(outcomes[0], outcomes[1])
 
     def test_loop_scenario_touches_no_real_memory_cache_or_db(self):
         with (

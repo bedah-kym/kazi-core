@@ -34,6 +34,7 @@ try {
         renderedParts: mod.renderedParts || mod.rendered_parts,
         answerText: mod.answerText || mod.answer_text,
         narrationText: mod.narrationText || mod.narration_text,
+        pendingText: mod.pendingText || mod.pending_text,
     };
     function applyOp(state, op) {
         if (op.op === 'empty') return api.emptyState();
@@ -61,6 +62,7 @@ try {
                 parts: api.renderedParts(state, tid),
                 answer: api.answerText(state, tid),
                 narration: api.narrationText(state, tid),
+                pending: api.pendingText(state, tid),
             };
         });
         return views;
@@ -165,6 +167,7 @@ def _expected_views(state):
             "parts": reducer.rendered_parts(state, tid),
             "answer": reducer.answer_text(state, tid),
             "narration": reducer.narration_text(state, tid),
+            "pending": reducer.pending_text(state, tid),
         }
         for tid in turns
     }

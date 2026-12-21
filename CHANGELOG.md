@@ -30,6 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Version 0.7.0 loaded 3.0.6 from a CDN. No published advisory affected 3.5.1 on
   20 December 2026.
 
+### Changed — replies appear as they are written
+
+- The chat shows a reply while the model writes it, with every provider.
+  `KAZI_TOKEN_STREAMING=false` goes back to one block per step.
+- Stop works in the middle of a reply: the turn ends within about a second, and
+  what was already shown stays, marked as cut off.
+- Secrets and personal data are still hidden, also when they arrive in pieces:
+  the last word is held back until it is complete.
+- When a model provider fails, the chat says so with the HTTP status only. It
+  no longer repeats the provider's own error text.
+
 ### Changed — the Redis channel layer is encrypted (upgrade step)
 
 - Every message on the Redis channel layer is now encrypted with

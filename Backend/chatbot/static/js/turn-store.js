@@ -19,7 +19,8 @@
         'turn.completed', 'turn.failed', 'turn.cancelled',
         'turn.superseded', 'turn.expired'
     ]);
-    var CHANNELS = new Set(['narration', 'answer']);
+    var FINAL_CHANNELS = new Set(['narration', 'answer']);
+    var CHANNELS = new Set(['narration', 'answer', 'pending']);
     // Same table as stream_reducer.py: only fields the type defines, so an
     // unknown field never drops a frame. applyError checks an error's code.
     var IDENTITY_FIELDS = {
@@ -95,9 +96,17 @@
         };
     }
 
+    // A pending part takes the channel its ending names, or counts as narration.
+    function closePart(part, channel) {
+        part.ended = true;
+        if (part.channel === 'pending') {
+            part.channel = FINAL_CHANNELS.has(channel) ? channel : 'narration';
+        }
+    }
+
     function closeParts(turn) {
         Object.keys(turn.parts).forEach(function (partId) {
-            turn.parts[partId].ended = true;
+            closePart(turn.parts[partId], null);
         });
     }
 
@@ -154,7 +163,7 @@
             partId = field(frame, 'part_id');
             part = typeof partId === 'string' && owns(turn.parts, partId)
                 ? turn.parts[partId] : null;
-            if (part !== null) part.ended = true;
+            if (part !== null) closePart(part, field(frame, 'channel'));
         } else if (kind === 'notice') {
             turn.notices.push(clone(frame));
         } else if (kind === 'tool.started') {
@@ -446,6 +455,19 @@
         return out;
     }
 
+    function pendingText(state, turnId) {
+        var turns = isObject(state) && isObject(state.turns) ? state.turns : {};
+        var key = String(turnId);
+        var turn = owns(turns, key) ? turns[key] : null;
+        if (turn === null || turn === undefined) return '';
+        var out = '';
+        for (var i = 0; i < turn.part_order.length; i += 1) {
+            var part = turn.parts[turn.part_order[i]];
+            if (part.channel === 'pending') out += part.text;
+        }
+        return out;
+    }
+
     function narrationText(state, turnId) {
         var turns = isObject(state) && isObject(state.turns) ? state.turns : {};
         var key = String(turnId);
@@ -467,6 +489,7 @@
         onDisconnect: onDisconnect, on_disconnect: onDisconnect,
         renderedParts: renderedParts, rendered_parts: renderedParts,
         answerText: answerText, answer_text: answerText,
+        pendingText: pendingText, pending_text: pendingText,
         narrationText: narrationText, narration_text: narrationText
     };
 

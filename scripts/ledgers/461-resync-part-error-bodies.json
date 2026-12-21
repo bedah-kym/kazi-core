@@ -281,11 +281,18 @@
       "since": "r2",
       "rule": "The active-part key TTL equals the buffer TTL when part.started sets it.",
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_text_delta_frames_make_no_active_part_store_call",
-      "mutation": {
-        "file": "orchestration/turn_buffer.py",
-        "old": "                client.setex(key, max(1, int(self._ttl)), json.dumps(active))",
-        "new": "                client.setex(key, max(1, int(self._ttl * 2)), json.dumps(active))"
-      }
+      "mutation": [
+        {
+          "file": "orchestration/turn_buffer.py",
+          "old": "                client.setex(key, max(1, int(self._ttl)), json.dumps(active))",
+          "new": "                client.setex(key, max(1, int(self._ttl * 2)), json.dumps(active))"
+        },
+        {
+          "file": "orchestration/turn_buffer.py",
+          "old": "        pipe.expire(self._active_key(turn_id), int(self._ttl))",
+          "new": "        pipe.expire(self._active_key(turn_id), int(self._ttl * 2))"
+        }
+      ]
     },
     {
       "id": "L24",

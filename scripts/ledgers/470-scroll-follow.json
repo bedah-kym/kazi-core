@@ -254,11 +254,18 @@
       "since": "r3",
       "rule": "A fetch_failed for an older request already cleared by reload does not leave the history loader visible.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_fetch_failed_after_reload_does_not_leave_history_loader_visible",
-      "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "        const historyLoader = document.getElementById(loaderId);\n        if (historyLoader) historyLoader.style.display = 'none';\n        room.messagesLoaded = false;",
-        "new": "        room.messagesLoaded = false;"
-      }
+      "mutation": [
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "        const historyLoader = document.getElementById(loaderId);\n        if (historyLoader) historyLoader.style.display = 'none';\n        room.messagesLoaded = false;",
+          "new": "        room.messagesLoaded = false;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    } else if (!restore && !room.isLoadingHistory) {\n        const loader = document.getElementById(`history-loader-${roomId}`);\n        if (loader) loader.style.display = 'none';\n    }",
+          "new": "    } else if (false) {\n        const loader = document.getElementById(`history-loader-${roomId}`);\n        if (loader) loader.style.display = 'none';\n    }"
+        }
+      ]
     }
   ]
 }

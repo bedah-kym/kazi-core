@@ -43,7 +43,7 @@
       "id": "L04",
       "since": "r1",
       "rule": "A variable read by a computed name must be declared in the test.",
-      "test": "tests.test_configuration_page.ConfigurationPageTests.test_no_variable_is_read_by_a_name_the_scan_cannot_see",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_no_variable_is_read_in_a_way_the_scan_cannot_follow",
       "mutation": {
         "file": "Backend/settings.py",
         "old": "os.environ.get('TURN_QUEUE_MAX', 3)",
@@ -58,6 +58,17 @@
       "mutation": {
         "file": "orchestration/connectors/tts_connector.py",
         "old": "    if value:\n        return value\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The OpenAI key is never sent to another speech server.",
+      "test": "orchestration.test_tts_connector.TTSConnectorTests.test_the_openai_key_never_goes_to_another_address",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": " and url == spec[\"url\"]",
         "new": ""
       }
     }

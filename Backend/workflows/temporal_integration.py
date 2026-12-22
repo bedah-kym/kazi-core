@@ -258,6 +258,7 @@ async def notify_workflow_event(
             event_type=event_type,
             title=title,
             body=body,
+            email_body="Open Kazi to see the details.",
             severity="warning" if event_type != "workflow.approval" else "info",
             metadata=metadata or {},
         )

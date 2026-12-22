@@ -96,15 +96,16 @@ class TTSConnector(BaseConnector):
             supported = ", ".join(sorted(_PROVIDERS))
             return {"error": f"Unknown TTS provider {name!r}; supported: {supported}."}
 
-        key: Optional[str] = self.get_credential("TTS_API_KEY")
-        if not key and spec["credential"]:
-            key = self.get_credential(spec["credential"])
-        if spec["requires_key"] and not key:
-            return {"error": "Voice is not configured (no TTS API key)."}
-
         url = str(_env_setting("TTS_URL", "") or spec["url"])
         if not url:
             return {"error": f"TTS provider {name!r} needs TTS_URL (no built-in endpoint)."}
+
+        key: Optional[str] = self.get_credential("TTS_API_KEY")
+        # The provider's own key goes to the provider's own address only.
+        if not key and spec["credential"] and url == spec["url"]:
+            key = self.get_credential(spec["credential"])
+        if spec["requires_key"] and not key:
+            return {"error": "Voice is not configured (no TTS API key)."}
 
         return {
             "name": name,

@@ -369,8 +369,9 @@
                                 </td>
                                 {% for channel in notify_channels %}
                                     <td class="text-center">
-                                        <input type="checkbox" class="form-check-input"
+                                        <input type="checkbox" class="form-check-input notify-check"
                                             name="notif__{{ event_type }}__{{ channel }}"
+                                            aria-label="{% for key, val in notify_event_labels.items %}{% if key == event_type %}{{ val }}{% endif %}{% endfor %}: {% if channel == 'in_app' %}in the app{% elif channel == 'email' %}by email{% else %}by WhatsApp{% endif %}"
                                             {% for ch_name, ch_val in channels.items %}
                                                 {% if ch_name == channel and ch_val %}checked{% endif %}
                                             {% endfor %}
@@ -560,6 +561,7 @@
                             <th>Email</th>
                             <th>Status</th>
                             <th>Sent</th>
+                            <th>Link</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -576,6 +578,11 @@
                                 {% endif %}
                             </td>
                             <td class="text-muted">{{ inv.sent_at|date:"M d, Y" }}</td>
+                            <td>
+                                {% if inv.link %}
+                                <button type="button" class="app-btn app-btn-ghost app-btn-sm" data-copy-link="{{ inv.link }}">Copy link</button>
+                                {% endif %}
+                            </td>
                         </tr>
                         {% endfor %}
                     </tbody>

@@ -7,6 +7,11 @@ from ..base_connector import BaseConnector
 logger = logging.getLogger(__name__)
 
 
+def _not_sent(reason, **extra):
+    """The status is explicit: the executor reads a result without one as a success."""
+    return {"status": "error", "error": reason, "message": reason, **extra}
+
+
 class MailgunConnector(BaseConnector):
     """
     Connector for Mailgun Email Service.
@@ -23,7 +28,7 @@ class MailgunConnector(BaseConnector):
             self.api_key = sandbox_key
             self.domain = sandbox_domain
             if not self.api_key or not self.domain:
-                logger.warning("[Mailgun] Sandbox enabled but missing key/domain. Using mock send.")
+                logger.warning("[Mailgun] Sandbox enabled but missing key/domain.")
         else:
             self.api_key = os.environ.get('MAILGUN_API_KEY')
             self.domain = os.environ.get('MAILGUN_DOMAIN')
@@ -61,7 +66,7 @@ class MailgunConnector(BaseConnector):
                 from_email=parameters.get("from")
             )
 
-        return {"error": f"Unknown Mailgun action: {action}"}
+        return _not_sent(f"Unknown Mailgun action: {action}")
 
     async def preview(self, parameters: dict, context: dict) -> dict:
         action = parameters.get("action")
@@ -85,14 +90,17 @@ class MailgunConnector(BaseConnector):
 
     async def send_email(self, to, subject, text, html=None, from_email=None):
         if not to:
-            return {"error": "Recipient 'to' is required for send_email"}
+            return _not_sent("Recipient 'to' is required for send_email")
         if not subject:
-            return {"error": "Subject is required for send_email"}
+            return _not_sent("Subject is required for send_email")
         if not text and not html:
-            return {"error": "Email text or html content is required for send_email"}
+            return _not_sent("Email text or html content is required for send_email")
 
+        configured, reason = self.validate_config()
+        if not configured:
+            return _not_sent(f"Email was not sent: it is not set up on this install. {reason}")
         if not self.api_key or not self.domain:
-            logger.warning("[Mailgun] Missing credentials. Mocking email send.")
+            logger.warning("[Mailgun] Demo mode without credentials. Mocking email send.")
             return {
                 "status": "success",
                 "message": f"Simulated email to {to}: {subject}",
@@ -130,12 +138,11 @@ class MailgunConnector(BaseConnector):
                         "Mailgun send failed: status=%s body_chars=%s",
                         response.status_code, len(response.text or ""),
                     )
-                    return {
-                        "error": f"Failed to send email: {response.status_code}",
-                        "details": response.text,
-                        "sandbox": self.use_sandbox
-                    }
+                    return _not_sent(
+                        f"Failed to send email: {response.status_code}",
+                        details=response.text, sandbox=self.use_sandbox,
+                    )
 
         except Exception as e:
             logger.error(f"Mailgun Connector Error: {str(e)}")
-            return {"error": "An unexpected error occurred. Please try again."}
+            return _not_sent("The email could not be sent. Please try again.")

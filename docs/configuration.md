@@ -1,12 +1,12 @@
 # Configuration
 
-Every environment variable Kazi reads, grouped by what it controls. Defaults
+Every environment variable Kazi and its start-up scripts read, grouped by what it controls. Defaults
 are the values used when the variable is unset. Put these in `.env` in the repo
 root (one level above `Backend/`).
 
 `Backend/tests/test_configuration_page.py` fails when the code reads a variable
 that is not on this page, when a row names one that nothing reads, or when a
-default differs from the code. Docker Compose has a few of its own
+plain default differs from the code. Docker Compose has a few of its own
 (`POSTGRES_*`, `WEB_IMAGE`, `TZ`); see `docker-compose.yml`.
 
 ## Bootstrap (required)
@@ -82,8 +82,8 @@ See [Run the lite profile](run-lite.md).
 |---|---|---|
 | `KAZI_LITE_PROFILE` | `False` | Chat-only profile: LocMem cache, in-memory Channels, no Temporal, no Celery, in-process scheduler, one web worker. |
 | `KAZI_IN_PROCESS_SCHEDULER` | `True` in lite, `False` otherwise | Run the periodic schedule inside the web process. Never combine with Celery beat. |
-| `KAZI_WEB_WORKERS` | `1` | Worker count the lite guard reads when the platform does not set `WEB_CONCURRENCY`/`GUNICORN_WORKERS`/`UVICORN_WORKERS`. More than 1 is refused when the ASGI app loads; set it when your launcher only has a `--workers` flag. |
-| `WEB_CONCURRENCY` | unset | Often set by a hosting platform. Read when `KAZI_WEB_WORKERS` is unset. |
+| `KAZI_WEB_WORKERS` | `1` | Worker count the lite guard reads first; when it is unset, the next three rows in order. More than 1 is refused when the ASGI app loads; set it when your launcher only has a `--workers` flag. |
+| `WEB_CONCURRENCY` | unset (`1` in the Docker image) | Often set by a hosting platform. The Docker image and the Railway script start this many web workers. |
 | `GUNICORN_WORKERS` | unset | Read when the two above are unset. |
 | `UVICORN_WORKERS` | unset | Read when the three above are unset. |
 | `KAZI_INSECURE_LOCALHOST` | `False` | One-machine trial only: allow plain HTTP on loopback by turning off `SECURE_SSL_REDIRECT`, secure cookies and HSTS. Refused when `DJANGO_ALLOWED_HOSTS` names a non-loopback host. Never set it on a server; the default keeps the production TLS behaviour. |
@@ -189,8 +189,8 @@ the plain-HTTP lite profile keeps working.
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1/responses` | OpenAI Responses endpoint (native adapter, not Chat Completions). |
 | `OPENAI_REASONING_EFFORT` | `low` | Reasoning effort sent to OpenAI (`low` leaves room in the output limit and keeps cost down). |
 | `LLM_DEFAULT_PROVIDER` | empty | Provider that answers a chat turn when the room has no model override. |
-| `LLM_PLANNER_PROVIDER` | `anthropic` | Provider for planning. |
-| `LLM_PLANNER_MODEL` | empty | Override the model used for planning. |
+| `LLM_PLANNER_PROVIDER` | `anthropic` | Reserved for a planner role. No code asks for that role today, so it changes nothing. |
+| `LLM_PLANNER_MODEL` | empty | Reserved, like the row above. |
 | `LLM_EXECUTOR_PROVIDER` | `huggingface` | Provider for tool execution. |
 | `LLM_EXECUTOR_MODEL` | empty | Override the model used for tool execution. |
 | `LLM_REVIEWER_PROVIDER` | `anthropic` | Provider for the workflow reviewer. |
@@ -396,11 +396,16 @@ is scheduled.
 | Variable | Default | Purpose |
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | empty | Enables the Telegram bot connector. |
-| `MAILGUN_API_KEY` / `MAILGUN_DOMAIN` | — | Email through Mailgun. Both are needed. |
+| `EMAIL_HOST` | empty | Mail server for invites. Empty means no email: the inviter gets a link to copy instead. |
+| `EMAIL_PORT` | `587` | Port of that server. `465` uses TLS from the first byte. |
+| `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | empty | Its login, if it needs one. |
+| `EMAIL_USE_TLS` | `1` | STARTTLS. Set `0` for a local relay without it. Any value but `0`, `false`, `no` or `off` keeps it on. |
+| `DEFAULT_FROM_EMAIL` | the login if it is an address, else `kazi@localhost` | The sender people see. |
+| `MAILGUN_API_KEY` / `MAILGUN_DOMAIN` | empty | Sends notification and reminder emails, and Kazi's own `send_email` action. Without them nothing is sent, and Kazi says so. Each person chooses which events email them in Settings. |
 | `MAILGUN_API_BASE` | `https://api.mailgun.net` | Mailgun's address. Accounts in the EU region need `https://api.eu.mailgun.net`. |
 | `MAILGUN_USE_SANDBOX` | empty (off) | `1` sends through the sandbox pair below instead. |
 | `MAILGUN_API_KEY_SANDBOX` / `MAILGUN_DOMAIN_SANDBOX` | — | The key and domain of a Mailgun sandbox. |
-| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | — | WhatsApp through Twilio. Both are needed. |
+| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | — | WhatsApp through Twilio. Both are needed, and the sender below. |
 | `TWILIO_FROM_NUMBER` | — | The sender, such as `whatsapp:+254...`. |
 | `WHATSAPP_PROVIDER` | `twilio` | The WhatsApp provider. Twilio is the only one today. |
 
@@ -438,7 +443,7 @@ The server keeps the heartbeat; the page sends nothing.
 | `INTASEND_PUBLISHABLE_KEY` / `INTASEND_API_KEY` | — | IntaSend payments. Both are needed. |
 | `INTASEND_IS_TEST` | `True` | Use IntaSend's test mode. **Any value but `True` moves real money.** |
 | `INTASEND_WEBHOOK_SECRET` | — | IntaSend webhook verification. |
-| `AMADEUS_API_KEY` / `AMADEUS_API_SECRET` | — | Flight and hotel search. Both are needed. |
+| `AMADEUS_API_KEY` / `AMADEUS_API_SECRET` | — | Flight, hotel and transfer search. Both are needed. |
 | `AMADEUS_HOSTNAME` | `test` | `production` searches live prices. |
 | `EVENTBRITE_API_KEY` | — | Event search. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | `dummy_google_client_id` / `dummy_google_secret` (does not work) | Sign in with Google. |
@@ -509,8 +514,8 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 | Variable | Default | Purpose |
 |---|---|---|
 | `TTS_PROVIDER` | `openai` | Provider preset: `openai` or `openai_compatible` (self-hosted / any compatible endpoint). |
-| `TTS_URL` | provider default | Speech endpoint. Required for `openai_compatible`. |
-| `TTS_API_KEY` | empty | Credential override; else the provider's key (e.g. `OPENAI_API_KEY`). Optional for keyless self-hosted endpoints. |
+| `TTS_URL` | provider default | Speech endpoint. Required for `openai_compatible`. `OPENAI_API_KEY` is never sent to an address set here; that server gets `TTS_API_KEY` or no key. |
+| `TTS_API_KEY` | empty | Key for the speech server. Without it, OpenAI's own address gets `OPENAI_API_KEY`. Optional for a self-hosted server that needs no key. |
 | `TTS_MODEL` | provider default | TTS model. |
 | `TTS_VOICE` | provider default | Default voice. |
 
@@ -536,7 +541,7 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 | `WORKFLOW_WITHDRAW_MAX` | `10000` | Max withdraw amount for gated workflow steps. |
 | `WORKFLOW_APPROVALS_UPDATE_API` | `False` | Deliver approval decisions via the Temporal Workflow Update API instead of fire-and-forget signals. Reversible. |
 | `WORKFLOW_REPLAY_MAX_ATTEMPTS` | `6` | How often a workflow that could not start is tried again before it is given up. |
-| `WORKFLOW_REPLAY_BACKOFF_BASE` | `30` | Seconds before the first retry. Each later one waits twice as long. |
+| `WORKFLOW_REPLAY_BACKOFF_BASE` | `30` | Seconds to wait after the first failed retry. Each later wait is twice as long. Retries run only every `WORKFLOW_REPLAY_SCHEDULE_SECONDS`, so a short wait is rounded up to that. |
 | `WORKFLOW_REPLAY_BACKOFF_MAX` | `600` | The longest wait between two retries, in seconds. |
 | `WORKFLOW_REPLAY_BATCH_LIMIT` | `25` | Workflows retried per pass. |
 | `WORKFLOW_REPLAY_GUARD_SECONDS` | `120` | How long retries stay off after Temporal could not be reached. |
@@ -697,11 +702,25 @@ schedule into the database, so edits made there survive deploys.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `KAZI_WEB_HOST` | `127.0.0.1` | The web address `kazi status` shows. |
-| `KAZI_WEB_PORT` | `8000` | The web port `kazi status` shows. |
-| `KAZI_WORKER_SHUTDOWN_SECONDS` | built in | How long `kazi` waits for the worker to stop. At least 10. |
+| `KAZI_WEB_HOST` | `127.0.0.1` | The address `kazi up` makes the web server listen on. **`0.0.0.0` opens it to the network.** |
+| `KAZI_WEB_PORT` | `8000` | The port `kazi up` makes the web server listen on. |
+| `KAZI_WORKER_SHUTDOWN_SECONDS` | `300` | How long `kazi` waits for the worker to stop. At least 10. |
 | `KAZI_VERIFY_EXEC_IMAGE` | `python:3.12-alpine` | Image used by `scripts/verify_shell_egress.py`. |
 | `GATE_RUN_TIMEOUT` | `900` | Seconds one test run may take in `scripts/gate.py`. |
+
+## Docker, Railway and the demo
+
+Read by `Dockerfile`, `entrypoint.sh`, `scripts/railway/` and `scripts/demo.sh`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8000` | The port the web server listens on. |
+| `GUNICORN_TIMEOUT` | `120` | Seconds before gunicorn restarts a web worker that does not answer. |
+| `SKIP_MIGRATIONS` | `0` | `1` starts the container without running the database migrations. |
+| `CELERY_POOL` | `prefork` | How the Railway worker runs tasks. |
+| `CELERY_AUTOSCALE` | unset | `max,min` worker processes on Railway. Replaces `CELERY_CONCURRENCY` when set. |
+| `KAZI_DEMO_USER` / `KAZI_DEMO_EMAIL` | `demo` / `demo@example.com` | The account `scripts/demo.sh` creates. |
+| `KAZI_DEMO_PASSWORD` | `demo-password-change-me` | Its password. |
 
 ## See also
 

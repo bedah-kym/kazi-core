@@ -24,42 +24,27 @@ def _mark_delivered(notification_id: Optional[int], field: str) -> None:
 
 @shared_task(bind=True, max_retries=2, default_retry_delay=30, ignore_result=True)
 def deliver_notification_email(self, notification_id, user_id, event_type, title, body):
-    """
-    Send notification via email, reusing the existing connector stack.
-    Tries GmailConnector (if user has Gmail integration), falls back to Mailgun.
-    """
+    """Send notification via email through MailgunConnector."""
     try:
         from django.contrib.auth import get_user_model
 
         User = get_user_model()
         user = User.objects.select_related("profile").filter(id=user_id).first()
-        if not user or not user.email:
-            logger.info("No email address for user %s — skipping email notification", user_id)
+        if not user or not user.is_active or not user.email:
+            logger.info("User %s is inactive or has no email address: no email notification", user_id)
             return
 
-        subject = f"[Kazi] {title}"
-        text_body = body or title
+        from orchestration.connectors.mailgun_connector import MailgunConnector
 
-        sent = False
-
-        # Try Mailgun first (system-level, always available)
-        try:
-            from orchestration.connectors.mailgun_connector import MailgunConnector
-
-            connector = MailgunConnector()
-            result = connector.execute({
-                "action": "send_email",
-                "to": user.email,
-                "subject": subject,
-                "body": text_body,
-            })
-            if result.get("status") in ("success", "sent"):
-                sent = True
-        except Exception as exc:
-            logger.debug("Mailgun send failed: %s", exc)
-
-        if not sent:
-            logger.info("Email notification for user %s could not be sent", user_id)
+        result = async_to_sync(MailgunConnector().execute)({
+            "action": "send_email",
+            "to": user.email,
+            "subject": f"[Kazi] {title}",
+            "text": body or title,
+        }, {})
+        # The demo's simulated send is not a delivery.
+        if result.get("status") != "success" or result.get("mock"):
+            logger.info("Email notification for user %s not sent: %s", user_id, result.get("error") or "simulated")
             return
 
         _mark_delivered(notification_id, "delivered_email")

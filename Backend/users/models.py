@@ -424,6 +424,14 @@ class TrialInvite(models.Model):
         return f"TrialInvite({self.email}, {self.status})"
 
 
+class PlatformInviteQuerySet(models.QuerySet):
+    def holding_a_place(self):
+        """Used invites and ones that can still be used; an expired link holds nothing."""
+        return self.filter(
+            models.Q(status='activated') | models.Q(status='sent', expires_at__gt=timezone.now()),
+        )
+
+
 class PlatformInvite(models.Model):
     STATUS_CHOICES = [
         ('sent', 'Sent'),
@@ -440,6 +448,8 @@ class PlatformInvite(models.Model):
     activated_at = models.DateTimeField(null=True, blank=True)
     sent_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
+
+    objects = PlatformInviteQuerySet.as_manager()
 
     class Meta:
         ordering = ['-sent_at']

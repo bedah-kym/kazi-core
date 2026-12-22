@@ -1633,9 +1633,8 @@ low- and medium-risk actions from your phone.
   (`chatbot/tasks.py:264`, removed 2027-02-26) and `tts-1` / `gpt-4o-mini-tts`
   (`chatbot/tasks.py:334-340`, `tts_connector.py`, removed 2027-01-06). The web voice
   features break on those dates even without the bridge.
-- **TTS settings can't be set from the environment.** `tts_connector.py` reads
-  `TTS_PROVIDER`/`TTS_URL`/`TTS_MODEL`/`TTS_VOICE` only from Django settings, and
-  `settings.py` defines none of them.
+- **TTS settings come from the environment** since #517: `TTS_PROVIDER`, `TTS_URL`,
+  `TTS_MODEL` and `TTS_VOICE`.
 
 ---
 

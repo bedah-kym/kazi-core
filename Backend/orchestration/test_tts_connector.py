@@ -18,6 +18,10 @@ def _run(coro):
 class TTSConnectorTests(SimpleTestCase):
     def setUp(self):
         self.connector = TTSConnector()
+        names = ("TTS_PROVIDER", "TTS_URL", "TTS_MODEL", "TTS_VOICE", "TTS_API_KEY", "OPENAI_API_KEY")
+        environment = patch.dict("os.environ", dict.fromkeys(names, ""))
+        environment.start()
+        self.addCleanup(environment.stop)
 
     @override_settings(OPENAI_API_KEY=_KEY)
     def test_generates_audio(self):
@@ -81,6 +85,25 @@ class TTSConnectorTests(SimpleTestCase):
         self.assertEqual(result["status"], "success")
         self.assertEqual(captured["url"], "http://localhost:8000/v1/audio/speech")
         self.assertNotIn("authorization", captured["headers"])
+
+    @override_settings(OPENAI_API_KEY=_KEY)
+    def test_the_openai_key_never_goes_to_another_address(self):
+        sent = []
+
+        async def fake_post(self, url, headers=None, json=None):
+            sent.append((url, headers))
+            return httpx.Response(200, content=b"AUDIO")
+
+        for provider in ("", "openai", "openai_compatible"):
+            for own_key in ("", "voice-key"):
+                with self.subTest(provider=provider, own_key=own_key), patch.dict("os.environ", {
+                    "TTS_PROVIDER": provider, "TTS_URL": "http://voice.lan:8000/v1/audio/speech", "TTS_API_KEY": own_key,
+                }), patch.object(httpx.AsyncClient, "post", new=fake_post):
+                    sent.clear()
+                    result = _run(self.connector.execute({"action": "generate_speech", "text": "hi"}, {}))
+                    self.assertNotIn(_KEY, str(sent))
+                    works = bool(own_key) or provider == "openai_compatible"
+                    self.assertEqual((result["status"], len(sent)), ("success", 1) if works else ("error", 0))
 
     @override_settings(OPENAI_API_KEY="")
     def test_the_environment_alone_sets_up_a_self_hosted_server(self):

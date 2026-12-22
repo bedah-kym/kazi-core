@@ -8,9 +8,9 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from datetime import timedelta
 from django.core.mail import send_mail
-from django.urls import reverse
 import logging
 from .forms import CustomAuthenticationForm, TrialApplicationForm
+from .invites import invite_link, mail_is_configured
 from .models import TrialApplication, TrialInvite, PlatformInvite, Workspace
 
 logger = logging.getLogger(__name__)
@@ -78,9 +78,7 @@ def trial_applications(request):
 
     # Build invite URLs for display/copy
     for inv in invites:
-        inv.register_url = request.build_absolute_uri(
-            reverse('users:register') + f'?invite={inv.token}'
-        )
+        inv.register_url = invite_link(request, inv)
 
     return render(request, 'users/trial_applications_admin.html', {
         'applications': apps,
@@ -98,9 +96,7 @@ def send_trial_invite(request, pk):
     # Prevent duplicate invites for same application
     existing = TrialInvite.objects.filter(application=app, status='sent', used=False).first()
     if existing:
-        register_url = request.build_absolute_uri(
-            reverse('users:register') + f'?invite={existing.token}'
-        )
+        register_url = invite_link(request, existing)
         messages.warning(request, f"An active invite already exists for {app.email}.")
         messages.info(request, f"Link: {register_url}")
         return redirect('users:trial_applications')
@@ -113,9 +109,7 @@ def send_trial_invite(request, pk):
     )
 
     # Point to register (not activate) — registration is invite-gated now
-    register_url = request.build_absolute_uri(
-        reverse('users:register') + f'?invite={invite.token}'
-    )
+    register_url = invite_link(request, invite)
     email_body = (
         "You're invited to join Kazi.\n\n"
         f"Name: {app.name}\nCompany: {app.company}\nUse case: {app.primary_use_case}\n\n"
@@ -123,16 +117,19 @@ def send_trial_invite(request, pk):
         "This link is unique to you and valid for one activation.\n"
         "After registering, your 30-day trial will be activated automatically."
     )
-    try:
-        send_mail(
-            subject="Your Kazi invite",
-            message=email_body,
-            from_email=None,
-            recipient_list=[app.email],
-        )
-        messages.success(request, f"Invite emailed to {app.email}")
-    except Exception:
-        messages.warning(request, "Email delivery failed — copy the link manually.")
+    if not mail_is_configured():
+        messages.warning(request, "Email is not set up on this install. Copy the link and send it yourself.")
+    else:
+        try:
+            send_mail(
+                subject="Your Kazi invite",
+                message=email_body,
+                from_email=None,
+                recipient_list=[app.email],
+            )
+            messages.success(request, f"Invite emailed to {app.email}")
+        except Exception:
+            messages.warning(request, "Email delivery failed — copy the link manually.")
 
     app.status = 'approved'
     app.save()
@@ -245,15 +242,12 @@ def send_platform_invite(request):
         return JsonResponse({'error': 'Invalid email address.'}, status=400)
 
     # Check quota: 3 max (sent + activated count)
-    used = PlatformInvite.objects.filter(
-        invited_by=request.user,
-        status__in=['sent', 'activated']
-    ).count()
+    used = PlatformInvite.objects.holding_a_place().filter(invited_by=request.user).count()
     if used >= 3:
         return JsonResponse({'error': 'You have used all 3 invites.'}, status=400)
 
     # Check if already invited
-    if PlatformInvite.objects.filter(email=email, status__in=['sent', 'activated']).exists():
+    if PlatformInvite.objects.holding_a_place().filter(email=email).exists():
         return JsonResponse({'error': 'This email has already been invited.'}, status=400)
 
     from django.contrib.auth.models import User as AuthUser
@@ -267,31 +261,35 @@ def send_platform_invite(request):
         expires_at=timezone.now() + timedelta(days=7),
     )
 
-    invite_url = request.build_absolute_uri(
-        reverse('users:register') + f'?invite={invite.token}'
-    )
-    try:
-        send_mail(
-            subject=f"{request.user.get_full_name() or request.user.username} invited you to Kazi",
-            message=(
-                f"You've been invited to join Kazi by {request.user.get_full_name() or request.user.username}.\n\n"
-                f"Create your account: {invite_url}\n\n"
-                "This link expires in 7 days."
-            ),
-            from_email=None,
-            recipient_list=[email],
-        )
-    except Exception as exc:
-        logger.error("Platform invite email send failed for %s: %s", email, exc, exc_info=True)
-        # Roll back invite creation so quota/dedup are not consumed on delivery failure.
-        invite.delete()
-        return JsonResponse(
-            {'error': 'Invite could not be sent right now. Please try again.'},
-            status=502,
-        )
+    invite_url = invite_link(request, invite)
+    emailed = mail_is_configured()
+    if emailed:
+        try:
+            send_mail(
+                subject=f"{request.user.get_full_name() or request.user.username} invited you to Kazi",
+                message=(
+                    f"You've been invited to join Kazi by {request.user.get_full_name() or request.user.username}.\n\n"
+                    f"Create your account: {invite_url}\n\n"
+                    "This link expires in 7 days."
+                ),
+                from_email=None,
+                recipient_list=[email],
+            )
+        except Exception as exc:
+            # A mail server's refusal quotes the address, so only the kind of error is logged.
+            logger.error("Platform invite email failed: %s", type(exc).__name__)
+            # Roll back invite creation so quota/dedup are not consumed on delivery failure.
+            invite.delete()
+            return JsonResponse(
+                {'error': 'The mail server did not accept the invite, so it was not saved. '
+                          'Try again, or check the email settings of this install.'},
+                status=502,
+            )
 
     return JsonResponse({
         'ok': True,
+        'emailed': emailed,
+        'link': None if emailed else invite_url,
         'remaining': 3 - (used + 1),
         'invite': {
             'email': invite.email,

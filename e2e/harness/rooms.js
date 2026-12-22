@@ -303,6 +303,7 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
         if (!process.env.HARNESS_SHOTS) return;
         const out = require('path').join(__dirname, 'out', 'shots');
         fs.mkdirSync(out, { recursive: true });
+        await page.waitForTimeout(600); // a picture of the page at rest: the phone's sidebar slides away first
         await page.screenshot({ path: `${out}/${name}.png` });
     };
     await shot('unsent-laptop');

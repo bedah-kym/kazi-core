@@ -23,11 +23,14 @@ Read-only: the server reads the session and closes a socket.
 4. Ended: leave the groups, close with **4001**. Signing out is noticed within 30 s, expiry and a password change within 90 s.
 5. The check itself fails: close with 1011. The socket is shut, so it fails closed, but the browser may reconnect, and the handshake checks the login again. A database hiccup must not tell everyone they are signed out.
 6. The page stops reconnecting on 4001 and shows "You are signed out. Sign in to keep chatting.", with a link back to the same room.
+7. Added while building: a socket opened without a login is accepted, then closed 4001. Refused before accept, a browser sees 1006,
+   so a tab that was asleep when its login ended would reconnect for ever and never say why.
+8. A scope with no session counts as live: nothing signed in there. Channels' `AuthMiddleware` raises for such a scope, so no
+   production socket has one; the existing tests that set only a user do.
 
 ## Contract text to add (protected, needs "Apply")
-> When the login behind a socket ends (signed out, expired, password changed, or account deactivated), the server closes that socket with **4001**, on the next presence beat. 4001 is final like 4003: the client stops reconnecting and offers to sign in. If the login check errors, the socket is closed with 1011 and the client may reconnect.
-
-"Any other close" in the 4003 bullet then means any code but these two.
+A new section, "Losing the login": 4001 closes on a presence beat and is final like 4003, a failed check closes 1011, and a connection
+without a login is accepted and closed 4001. In the 4003 bullet, "any other close" becomes "any other close but 4001".
 
 ## Verification (executable)
 - `chatbot.test_socket_login`, with real sign-ins through the production auth stack. On main all three fail: both sockets stay open, and a signed-out chat socket still receives a room frame.

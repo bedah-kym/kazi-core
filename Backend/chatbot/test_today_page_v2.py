@@ -1217,6 +1217,64 @@ function runFollowCases() {
 
     {
         const p = openRoom();
+        p.run("reloadRoomMessages('1')");
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.scroller.scrollTop = 200;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        p.run("loadOlderMessages('1')");
+        p.scroller.scrollHeight = 3500;
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 1100, member: 'bob', content: 'newest page', turn_id: null,
+            timestamp: '2026-12-21T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 1100 });
+        out.nullBefore = {
+            scrollTop: p.scroller.scrollTop,
+            inserted: Boolean(p.doc.getElementById('message-1100')),
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+            snapshot: Boolean(p.run("activeRooms['1'].scrollRestoreData")),
+        };
+    }
+
+    {
+        const p = openRoom();
+        p.run("activeRooms['1'].oldestMsgId = 1000; activeRooms['1'].hasMore = true;");
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.scroller.scrollTop = 200;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        p.run("loadOlderMessages('1')");
+        p.run("reloadRoomMessages('1')");
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 1100, member: 'bob', content: 'fresh newest', turn_id: null,
+            timestamp: '2026-12-21T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 1100 });
+        p.run("loadOlderMessages('1')");
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 701, member: 'bob', content: 'stale old', turn_id: null,
+            timestamp: '2026-12-20T09:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 701 });
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 601, member: 'bob', content: 'valid older', turn_id: null,
+            timestamp: '2026-12-20T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 601 });
+        const order = p.list.children.filter(function (el) {
+            return el.id && el.id.indexOf('message-') === 0;
+        }).map(function (el) { return el.id; });
+        let pendingAfterClose = null;
+        if (p.run("Array.isArray(activeRooms['1'].pendingFetches)")) {
+            p.run("activeRooms['1'].pendingFetches.push({ kind: 'latest' });" +
+                "activeRooms['1'].socket.onclose({ code: 1000 });");
+            pendingAfterClose = p.run("activeRooms['1'].pendingFetches.length");
+        }
+        out.newerOlder = {
+            staleInserted: Boolean(p.doc.getElementById('message-701')),
+            validInserted: Boolean(p.doc.getElementById('message-601')),
+            order: order,
+            pendingAfterClose: pendingAfterClose,
+        };
+    }
+
+    {
+        const p = openRoom();
         const nearBefore = p.run(
             "var sharedA = Object.create(window.KaziAssistant.prototype);" +
             "sharedA.username = 'alice';" +
@@ -1957,6 +2015,19 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertTrue(reloaded["fresh"]["inserted"])
         self.assertFalse(reloaded["insertedStale"])
         self.assertEqual(reloaded["scrollTop"], 3000)
+
+    def test_newest_page_response_is_not_taken_for_a_null_cursor_older_request(self):
+        result = self._follow()["nullBefore"]
+        self.assertEqual(result["scrollTop"], 3500)
+        self.assertTrue(result["inserted"])
+        self.assertTrue(result["loading"])
+        self.assertTrue(result["snapshot"])
+
+    def test_stale_older_response_does_not_clear_a_newer_older_request(self):
+        result = self._follow()["newerOlder"]
+        self.assertFalse(result["staleInserted"])
+        self.assertTrue(result["validInserted"])
+        self.assertEqual(result["pendingAfterClose"], 0)
 
     def test_ai_assistant_uses_the_shared_following_state(self):
         result = self._follow()["sharedFollow"]

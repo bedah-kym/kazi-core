@@ -358,9 +358,9 @@ function reloadRoomMessages(roomId) {
 
 function matchesOlderHistoryRequest(request, data) {
     if (!request || request.kind !== 'older') return false;
-    if (request.beforeId === null || request.beforeId === undefined) return true;
+    if (request.beforeId === null || request.beforeId === undefined) return false;
     const messages = (data && data.messages) || [];
-    if (!messages.length) return true;
+    if (!messages.length) return false;
     return messages.every(function (msg) {
         return msg && msg.id !== null && msg.id !== undefined &&
             Number(msg.id) < Number(request.beforeId);
@@ -372,13 +372,21 @@ function consumeMessagesRequest(room, data) {
         return null;
     }
     const queue = room.pendingFetches;
-    let index = queue.findIndex(function (item) {
-        return matchesOlderHistoryRequest(item, data);
-    });
-    if (index === -1) {
-        index = queue.findIndex(function (item) { return item && item.kind === 'latest'; });
+    let index = 0;
+    const front = queue[0];
+    if (front && front.kind === 'older' && front.beforeId !== null && front.beforeId !== undefined) {
+        const strictIndex = queue.findIndex(function (item) {
+            return matchesOlderHistoryRequest(item, data);
+        });
+        if (strictIndex !== -1) {
+            index = strictIndex;
+        } else {
+            const latestIndex = queue.findIndex(function (item) {
+                return item && item.kind === 'latest';
+            });
+            if (latestIndex !== -1) index = latestIndex;
+        }
     }
-    if (index === -1) index = 0;
     return queue.splice(index, 1)[0];
 }
 
@@ -400,10 +408,13 @@ function handleMessagesFrame(data, roomId, wasNear) {
         isHistoryLoad = false;
     }
     if (staleOlder && room) {
-        room.isLoadingHistory = false;
-        room.scrollRestoreData = null;
-        const staleLoader = document.getElementById(`history-loader-${roomId}`);
-        if (staleLoader) staleLoader.style.display = 'none';
+        const ownsState = !request || (restore && restore.token === request.token);
+        if (ownsState) {
+            room.isLoadingHistory = false;
+            room.scrollRestoreData = null;
+            const staleLoader = document.getElementById(`history-loader-${roomId}`);
+            if (staleLoader) staleLoader.style.display = 'none';
+        }
         return;
     }
     const messagesList = document.getElementById(`messages-room-${roomId}`);
@@ -471,8 +482,10 @@ function handleMessagesFrame(data, roomId, wasNear) {
     if (room) {
         room.hasMore = data.has_more !== false;
         if (data.oldest_id) room.oldestMsgId = data.oldest_id;
-        room.isLoadingHistory = false;
-        room.scrollRestoreData = null;
+        if (!request || request.kind === 'older') {
+            room.isLoadingHistory = false;
+            room.scrollRestoreData = null;
+        }
         room.messagesLoaded = true;
     }
 
@@ -699,6 +712,7 @@ function connectToChat(roomId) {
     // Initialize chat connection
     socket.onopen = function () {
         console.log('✅ WebSocket connection established for room ' + roomId);
+        roomRecord.pendingFetches = [];
         if (!roomRecord.initialized) {
             roomRecord.initialized = true;
             FetchMessages(roomId);
@@ -708,6 +722,9 @@ function connectToChat(roomId) {
     };
 
     socket.onclose = function (e) {
+        roomRecord.pendingFetches = [];
+        roomRecord.isLoadingHistory = false;
+        roomRecord.scrollRestoreData = null;
         if (roomRecord.turnSession) {
             roomRecord.turnState = roomRecord.turnSession.disconnect();
         }

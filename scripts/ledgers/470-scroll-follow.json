@@ -92,6 +92,50 @@
         "old": "    const wasNearBottom = isChatNearBottom();",
         "new": "    const wasNearBottom = true;"
       }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "Every outgoing new_message send, including context-panel quick messages, restarts following.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_sending_a_message_turns_following_back_on",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "            if (sent && sent.command === 'new_message') followChatAfterSend();",
+        "new": "            if (false) followChatAfterSend();"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A stale older-history response after a reload is dropped instead of appended as a fresh page.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (staleOlder && room) {",
+        "new": "    if (false && room) {"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A newest-page response is matched to its latest request, not a null-cursor older request.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_newest_page_response_is_not_taken_for_a_null_cursor_older_request",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const queue = room.pendingFetches;\n    let index = 0;",
+        "new": "    const queue = room.pendingFetches;\n    let index = queue.findIndex(function (item) { return item && item.kind === 'older'; });"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "Dropping a stale older response does not clear a newer in-flight older request's state, and pending fetches are pruned on close.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_response_does_not_clear_a_newer_older_request",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        const ownsState = !request || (restore && restore.token === request.token);",
+        "new": "        const ownsState = true;"
+      }
     }
   ]
 }

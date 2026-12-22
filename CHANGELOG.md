@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bootstrap takes its colours from our tokens in `css/bootstrap-theme.css`.
 - The browser's own controls and its top bar follow the theme too.
 - Status badges and grey text are easier to read in light mode as well.
-- CI opens every app page in both themes and fails on unreadable text or a light box in dark
+- CI opens every page that has a theme, light and dark, and fails on unreadable text or a light box in dark
   (`e2e/harness/contrast.js`).
 - Sign in, sign up, setup and chat export are rebuilt with one look and follow the theme.
   A wrong password now says so, a refused sign up keeps what was typed, and setup works

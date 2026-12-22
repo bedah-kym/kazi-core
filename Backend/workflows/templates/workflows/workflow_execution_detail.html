@@ -84,7 +84,7 @@
         </form>
         <form method="post" action="{% url 'workflows:reject_execution' execution.id %}">
             {% csrf_token %}
-            <button class="app-btn app-btn-danger" type="submit">
+            <button class="app-btn app-btn-danger-outline" type="submit">
                 <i class="fas fa-xmark"></i> Reject
             </button>
         </form>

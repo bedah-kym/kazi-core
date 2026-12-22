@@ -1120,6 +1120,23 @@ function runFollowCases() {
             scrollHeight: 3000,
             afterFrame: p.scroller.scrollTop,
         };
+
+        const q = openRoom(true);
+        q.scroller.scrollTop = 100;
+        dispatchFake(q.scroller, 'scroll', { type: 'scroll', target: q.scroller });
+        const beforeDirect = q.socket.sent.length;
+        q.socket.send(JSON.stringify({
+            command: 'new_message', message: 'quick reply', from: 'alice', chatid: '1',
+        }));
+        const directScrollTop = q.scroller.scrollTop;
+        q.scroller.scrollHeight = 3010;
+        q.emit({ v: 2, type: 'turn.started', turn_id: 't-direct', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        out.directSend = {
+            sent: q.socket.sent.slice(beforeDirect).map(function (m) { return m.command; }),
+            scrollTop: directScrollTop,
+            afterFrame: q.scroller.scrollTop,
+        };
     }
 
     {
@@ -1167,6 +1184,34 @@ function runFollowCases() {
             } : null,
             scrollTop: p.scroller.scrollTop,
             inserted: Boolean(p.doc.getElementById('message-601')),
+        };
+    }
+
+    {
+        const p = openRoom();
+        p.run("activeRooms['1'].oldestMsgId = 1000; activeRooms['1'].hasMore = true;");
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.scroller.scrollTop = 200;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        p.run("loadOlderMessages('1')");
+        p.run("reloadRoomMessages('1')");
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 1100, member: 'bob', content: 'fresh newest', turn_id: null,
+            timestamp: '2026-12-21T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 1100 });
+        const fresh = {
+            inserted: Boolean(p.doc.getElementById('message-1100')),
+            scrollTop: p.scroller.scrollTop,
+        };
+        p.scroller.scrollHeight = 3600;
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 601, member: 'bob', content: 'stale older', turn_id: null,
+            timestamp: '2026-12-20T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 601 });
+        out.staleReload = {
+            fresh: fresh,
+            insertedStale: Boolean(p.doc.getElementById('message-601')),
+            scrollTop: p.scroller.scrollTop,
         };
     }
 
@@ -1553,7 +1598,10 @@ class TodayPageWiringTests(SimpleTestCase):
         self.assertIn("scroll-behavior: auto;", block)
         self.assertNotIn("scroll-behavior: smooth", block)
         main = MAIN.read_text(encoding="utf-8")
-        self.assertIn("setChatFollowing(true);\n\n    // A room opens at its newest message", main)
+        start = main.index("function activateRoomUI(roomId) {")
+        activate = main[start:main.index("function showTypingIndicator", start)]
+        self.assertIn("setChatFollowing(true);", activate)
+        self.assertIn("scrollChatToBottom(roomId);", activate)
 
     def test_chat_scroll_observer_uses_the_shared_following_state(self):
         template = TEMPLATE.read_text(encoding="utf-8")
@@ -1878,11 +1926,16 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["resumed"], 3020)
 
     def test_sending_a_message_turns_following_back_on(self):
-        result = self._follow()["send"]
-        self.assertIn("new_message", result["sent"])
-        self.assertEqual(result["scrollTop"], result["scrollHeight"])
-        self.assertEqual(result["scrollTop"], 3000)
-        self.assertEqual(result["afterFrame"], 3010)
+        result = self._follow()
+        send = result["send"]
+        self.assertIn("new_message", send["sent"])
+        self.assertEqual(send["scrollTop"], send["scrollHeight"])
+        self.assertEqual(send["scrollTop"], 3000)
+        self.assertEqual(send["afterFrame"], 3010)
+        direct = result["directSend"]
+        self.assertIn("new_message", direct["sent"])
+        self.assertEqual(direct["scrollTop"], 3000)
+        self.assertEqual(direct["afterFrame"], 3010)
 
     def test_opening_a_room_does_not_load_older_messages_until_the_reader_scrolls_up(self):
         result = self._follow()["olderUntilScrollUp"]
@@ -1893,12 +1946,17 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertTrue(result["fetchBeforeId"])
 
     def test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning(self):
-        result = self._follow()["staleOlder"]
-        self.assertIsNotNone(result["snapshot"])
-        self.assertEqual(result["snapshot"]["prevScrollTop"], 200)
-        self.assertEqual(result["snapshot"]["prevScrollHeight"], 3000)
-        self.assertEqual(result["scrollTop"], 3000)
-        self.assertFalse(result["inserted"])
+        result = self._follow()
+        stale = result["staleOlder"]
+        self.assertIsNotNone(stale["snapshot"])
+        self.assertEqual(stale["snapshot"]["prevScrollTop"], 200)
+        self.assertEqual(stale["snapshot"]["prevScrollHeight"], 3000)
+        self.assertEqual(stale["scrollTop"], 3000)
+        self.assertFalse(stale["inserted"])
+        reloaded = result["staleReload"]
+        self.assertTrue(reloaded["fresh"]["inserted"])
+        self.assertFalse(reloaded["insertedStale"])
+        self.assertEqual(reloaded["scrollTop"], 3000)
 
     def test_ai_assistant_uses_the_shared_following_state(self):
         result = self._follow()["sharedFollow"]

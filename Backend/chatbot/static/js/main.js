@@ -356,19 +356,56 @@ function reloadRoomMessages(roomId) {
     FetchMessages(roomId);
 }
 
+function matchesOlderHistoryRequest(request, data) {
+    if (!request || request.kind !== 'older') return false;
+    if (request.beforeId === null || request.beforeId === undefined) return true;
+    const messages = (data && data.messages) || [];
+    if (!messages.length) return true;
+    return messages.every(function (msg) {
+        return msg && msg.id !== null && msg.id !== undefined &&
+            Number(msg.id) < Number(request.beforeId);
+    });
+}
+
+function consumeMessagesRequest(room, data) {
+    if (!room || !Array.isArray(room.pendingFetches) || !room.pendingFetches.length) {
+        return null;
+    }
+    const queue = room.pendingFetches;
+    let index = queue.findIndex(function (item) {
+        return matchesOlderHistoryRequest(item, data);
+    });
+    if (index === -1) {
+        index = queue.findIndex(function (item) { return item && item.kind === 'latest'; });
+    }
+    if (index === -1) index = 0;
+    return queue.splice(index, 1)[0];
+}
+
 function handleMessagesFrame(data, roomId, wasNear) {
     const room = activeRooms[roomId];
     const restore = room && room.scrollRestoreData;
-    const staleRestore = Boolean(restore && restore.token !== undefined &&
-        restore.token !== (room.scrollGeneration || 0));
-    if (room && room.isLoadingHistory && staleRestore) {
+    const request = consumeMessagesRequest(room, data);
+    let isHistoryLoad = Boolean(room && room.isLoadingHistory);
+    let staleOlder = false;
+    if (request && request.kind === 'older') {
+        staleOlder = request.token !== (room.scrollGeneration || 0) ||
+            !restore || restore.token !== request.token;
+        isHistoryLoad = !staleOlder;
+    } else if (request && request.kind === 'latest') {
+        isHistoryLoad = false;
+    } else if (isHistoryLoad && restore && restore.token !== undefined &&
+        restore.token !== (room.scrollGeneration || 0)) {
+        staleOlder = true;
+        isHistoryLoad = false;
+    }
+    if (staleOlder && room) {
         room.isLoadingHistory = false;
         room.scrollRestoreData = null;
         const staleLoader = document.getElementById(`history-loader-${roomId}`);
         if (staleLoader) staleLoader.style.display = 'none';
         return;
     }
-    const isHistoryLoad = room && room.isLoadingHistory;
     const messagesList = document.getElementById(`messages-room-${roomId}`);
     const scroller = getChatScrollContainer();
     const prevScrollHeight = restore ? restore.prevScrollHeight
@@ -616,6 +653,17 @@ function connectToChat(roomId) {
     const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
     const socketUrl = protocol + window.location.host + '/ws/chat/' + roomId + '/';
     const socket = new ReconnectingWebSocket(socketUrl, ['kazi.v2', 'kazi.v1']);
+    const originalSend = socket.send.bind(socket);
+    socket.send = function (payload) {
+        const result = originalSend(payload);
+        try {
+            const sent = JSON.parse(payload);
+            if (sent && sent.command === 'new_message') followChatAfterSend();
+        } catch (err) {
+            // non-JSON payloads still go through unchanged
+        }
+        return result;
+    };
     const roomRecord = {
         socket: socket,
         initialized: false,
@@ -624,6 +672,7 @@ function connectToChat(roomId) {
         hasMore: true,
         isLoadingHistory: false,
         messagesLoaded: false,
+        pendingFetches: [],
         turnState: null,
         turnView: null,
         turnSession: null,
@@ -1267,6 +1316,13 @@ function loadOlderMessages(roomId) {
     console.log(`📜 Loading older messages for room ${roomId}, before_id: ${room.oldestMsgId}`);
 
     // Request older messages via WebSocket
+    const request = {
+        kind: 'older',
+        token: room.scrollGeneration || 0,
+        beforeId: room.oldestMsgId,
+    };
+    if (!Array.isArray(room.pendingFetches)) room.pendingFetches = [];
+    room.pendingFetches.push(request);
     room.socket.send(JSON.stringify({
         command: 'fetch_messages',
         chatid: roomId,
@@ -1277,7 +1333,7 @@ function loadOlderMessages(roomId) {
     room.scrollRestoreData = {
         prevScrollHeight,
         prevScrollTop,
-        token: room.scrollGeneration || 0,
+        token: request.token,
     };
 }
 
@@ -1292,6 +1348,8 @@ function FetchMessages(roomId) {
         return;
     }
 
+    if (!Array.isArray(room.pendingFetches)) room.pendingFetches = [];
+    room.pendingFetches.push({ kind: 'latest' });
     room.socket.send(JSON.stringify({
         "command": "fetch_messages",
         "chatid": targetRoom
@@ -1427,7 +1485,6 @@ if (chatSubmit) {
                     "chatid": window.currentRoomId,
                     "reply_to": window.replyToMessageId || null
                 }));
-                followChatAfterSend();
                 if (messageInputDom) {
                     messageInputDom.value = '';
                     messageInputDom.style.height = 'auto';
@@ -1516,7 +1573,6 @@ function initFileHandlers() {
                         chatid: currentRid,
                         reply_to: window.replyToMessageId || null
                     }));
-                    followChatAfterSend();
                     window.replyToMessageId = null;
                 }
             })

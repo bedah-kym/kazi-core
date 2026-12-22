@@ -78,14 +78,14 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "    const staleRestore = Boolean(restore && restore.token !== undefined &&\n        restore.token !== (room.scrollGeneration || 0));",
-        "new": "    const staleRestore = false;"
+        "old": "        staleOlder = request.token !== (room.scrollGeneration || 0) ||\n            !restore || restore.token !== request.token;",
+        "new": "        staleOlder = false;"
       }
     },
     {
       "id": "L08",
       "since": "r1",
-      "rule": "The #467 outer scroll promises still hold after the shared follow state change.",
+      "rule": "A live message follows near the bottom and stays put when the reader scrolled up (#467 live-message scroll).",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_live_message_follows_near_the_bottom_and_stays_put_when_scrolled_up",
       "mutation": {
         "file": "chatbot/static/js/main.js",

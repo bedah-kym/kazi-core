@@ -176,6 +176,11 @@ async function main() {
                 assert.strictEqual(result.count, result.initial, '4003 must not reconnect');
                 assert.strictEqual(result.message, 'You no longer have access to this room.');
             });
+            await check(`${path.basename(template)}: 4001 says signed out and opens no socket`, async () => {
+                const result = await runClientPage(browser, template, 4001);
+                assert.strictEqual(result.count, result.initial, '4001 must not reconnect');
+                assert.strictEqual(result.message, 'You are signed out. Sign in to keep chatting.');
+            });
             await check(`${path.basename(template)}: 1006 reconnects`, async () => {
                 const result = await runClientPage(browser, template, 1006);
                 assert.ok(result.count > result.initial, '1006 must reconnect');

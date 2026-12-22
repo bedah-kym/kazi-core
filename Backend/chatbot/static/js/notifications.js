@@ -259,9 +259,11 @@
                 }
             };
 
-            notifSocket.onclose = () => {
-                usePolling = true;
+            notifSocket.onclose = (event) => {
                 notifSocket = null;
+                // 4001: signed out. Neither a new socket nor polling can work until the next sign-in.
+                usePolling = event.code !== 4001;
+                if (!usePolling) return;
                 reconnectTimer = setTimeout(connectNotifSocket, 5000);
             };
 

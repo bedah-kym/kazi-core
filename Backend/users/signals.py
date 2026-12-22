@@ -4,7 +4,9 @@ Django signals to auto-create related models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.contrib.auth import get_user_model
+from django.contrib.auth.signals import user_logged_out
 from .models import UserProfile
+from .socket_login import mark_ended
 
 User = get_user_model()
 
@@ -63,3 +65,9 @@ def save_user_profile(sender, instance, **kwargs):
     """Save UserProfile when User is saved"""
     if hasattr(instance, 'profile'):
         instance.profile.save()
+
+
+@receiver(user_logged_out)
+def end_sockets_of_login(sender, request, **kwargs):
+    """Django sends this just before it deletes the session, while the key is still known."""
+    mark_ended(getattr(getattr(request, "session", None), "session_key", None))

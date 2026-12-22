@@ -677,6 +677,7 @@
 }
 
 #chatApp .message-data {
+    position: relative; /* keeps the names for screen readers inside the scroll box */
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -897,6 +898,11 @@
     padding: 0;
     background: none;
     font-size: inherit;
+}
+
+/* highlight.js draws comments at 2.3:1 on our code background. */
+#chatApp .message pre :is(.hljs-comment, .hljs-quote) {
+    color: var(--code-dim);
 }
 
 #chatApp .copy-btn {

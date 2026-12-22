@@ -123,14 +123,20 @@ check('copy: the button copies the code and not its own label', async (browser) 
         'kazi export --month 2026-11\nplain words with no language');
 });
 
-check('icons: every drawn icon has a shape', async (browser) => {
+check('icons: every icon on the page is in the sprite we serve', async (browser) => {
     const page = await open(browser, AI);
-    await page.click('#moreMenuButton');
-    await page.waitForFunction(() => document.querySelector('.chat-header .icon use').getBBox().width > 0);
-    const empty = await page.evaluate(() => [...document.querySelectorAll('#chatApp .icon')]
-        .filter((el) => el.getClientRects().length && !el.querySelector('use').getBBox().width)
-        .map((el) => el.querySelector('use').getAttribute('href')));
-    assert.deepStrictEqual(empty, []);
+    const seen = await page.evaluate(async () => {
+        const wanted = [...document.querySelectorAll('.icon use')].map((el) => new URL(el.getAttribute('href'), location.href));
+        const files = [...new Set(wanted.map((url) => url.origin + url.pathname))];
+        const sprite = new DOMParser().parseFromString(await (await fetch(files[0])).text(), 'image/svg+xml');
+        return {
+            enough: wanted.length > 20,
+            files: files.length,
+            ours: new URL(files[0]).origin === location.origin,
+            missing: wanted.map((url) => url.hash.slice(1)).filter((id) => !sprite.querySelector(`symbol[id="${id}"] > *`)),
+        };
+    });
+    assert.deepStrictEqual(seen, { enough: true, files: 1, ours: true, missing: [] });
 });
 
 check('phone: the room list opens over the chat, closes, and takes no focus while closed', async (browser) => {

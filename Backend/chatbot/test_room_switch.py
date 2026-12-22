@@ -268,7 +268,7 @@ class RoomSwitchTests(TestCase):
 
     def test_a_voice_note_is_played_from_the_uploads_address(self):
         seen = self._run("""page.run(`played = []; WaveSurfer = { create: (o) => { played.push(o.url); return { on() {} }; } };
-                getComputedStyle = () => ({ getPropertyValue: () => '' }); KAZI_MEDIA_URL = '/uploads/';`);
+                getComputedStyle = () => ({ getPropertyValue: () => '' }); KAZI_MEDIA_URL = 'https://files.example/';`);
             for (const url of ['/uploads/voice/2/a.webm', 'https://files.example/a.webm', 'ai_speech/2/a.mp3']) {
                 page.run(`renderVoiceBubble(document.createElement('li'), { id: 5, audio_url: '${url}' })`); page.timers.pop()();
             }

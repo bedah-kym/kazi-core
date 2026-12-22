@@ -14,11 +14,12 @@ from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from chatbot.consumers import ChatConsumer
 from chatbot.kazi_messages import encrypt_for_room
-from chatbot.models import Chatroom, Member, Message
+from chatbot.models import Chatroom, DocumentUpload, Member, Message
 from chatbot.tasks import _get_room_cipher
 from workflows.models import Persona
 
@@ -100,6 +101,7 @@ class OpenUploadTests(TestCase):
         self._keep("other/secret.txt")
         self._keep("loose.txt")
         mine, eves = self.room.id, self.eves_room.id
+        self.assertEqual(self._status(f"/uploads/documents/{mine}/mine.txt"), 200)
         (self.root.parent / "outside-kazi.txt").write_bytes(b"outside")
         self.addCleanup((self.root.parent / "outside-kazi.txt").unlink)
         for name in (
@@ -107,6 +109,7 @@ class OpenUploadTests(TestCase):
             f"documents/{mine}/%2e%2e/{eves}/secret.txt", f"documents/{mine}//mine.txt", f"documents/{mine}/x/mine.txt",
             "../outside-kazi.txt", "%2e%2e/outside-kazi.txt", "documents/../../outside-kazi.txt",
             f"documents/{mine}/mine.txt%00.png", "other/secret.txt", "loose.txt", f"documents/{mine}", "documents/",
+            f"documents/{mine}/{'x' * 300}",
         ):
             with self.subTest(name):
                 self.assertEqual(self._status(f"/uploads/{name}"), 404)
@@ -180,6 +183,13 @@ class OpenUploadTests(TestCase):
             with self.subTest(odd):
                 self.assertEqual(self._open(url, range=odd)[1], BODY)
 
+    def test_an_empty_file_and_a_question_without_a_body(self):
+        response, body = self._open(self._keep(f"documents/{self.room.id}/empty.txt", b""))
+        self.assertEqual((response.status_code, response["Content-Length"], body), (200, "0", b""))
+        self.client.force_login(self.ann)
+        url = self._keep(f"documents/{self.room.id}/a.txt")
+        self.assertEqual((self.client.head(url)["Content-Length"], self.client.post(url).status_code), ("10", 405))
+
     def test_a_file_longer_than_one_read_arrives_whole(self):
         body = os.urandom(600_001)
         response, got = self._open(self._keep(f"documents/{self.room.id}/big.pdf", body))
@@ -204,6 +214,31 @@ class OpenUploadTests(TestCase):
         self.assertRegex(url, rf"^/uploads/documents/{self.room.id}/[0-9a-f-]{{36}}\.png$")
         self.assertEqual((self._open(url)[1], self._status(url, self.eve)), (BODY, 404))
 
+    def test_the_storage_is_not_told_the_type_the_browser_claimed(self):
+        """A bucket serves a file as the type it was given: a "note.txt" must not become a web page there."""
+        self.client.force_login(self.ann)
+        note = SimpleUploadedFile("note.txt", b"<script>", content_type="text/html")
+        kept = []
+        with patch("chatbot.views.default_storage") as bucket:
+            bucket.save.side_effect = lambda name, file: kept.append((name, file.read(), getattr(file, "content_type", None)))
+            bucket.url.return_value = "https://files.example/note.txt"
+            answer = self.client.post("/uploads/", {"file": note, "room_id": self.room.id})
+        self.assertEqual(answer.json()["fileUrl"], "https://files.example/note.txt")
+        [(name, body, told)] = kept
+        self.assertRegex(name, rf"^documents/{self.room.id}/[0-9a-f-]{{36}}\.txt$")
+        self.assertEqual((body, told), (b"<script>", None))
+
+    def test_a_document_for_the_assistant_gets_a_name_nobody_can_guess(self):
+        self.client.force_login(self.ann)
+        with patch("chatbot.tasks.process_document_task.delay"):
+            answer = self.client.post(
+                reverse("chatbot:upload-document", args=[self.room.id]), {"file": SimpleUploadedFile("Payslip.PDF", BODY)},
+            )
+        self.assertEqual((answer.status_code, answer.json()["file_name"]), (201, "Payslip.PDF"))
+        stored = DocumentUpload.objects.get(user=self.ann).file_path
+        self.assertRegex(stored, rf"^documents/{self.room.id}/[0-9a-f-]{{36}}\.pdf$")
+        self.assertEqual((self._open(f"/uploads/{stored}")[1], self._status(f"/uploads/{stored}", self.eve)), (BODY, 404))
+
     def test_nobody_can_upload_into_a_room_they_are_not_in(self):
         for room_id in (self.eves_room.id, 999_999, "../1", "x"):
             with self.subTest(room_id):
@@ -224,6 +259,7 @@ class OpenUploadTests(TestCase):
                     "from": "ann", "chatid": str(self.room.id), "file_name": name,
                     "file_data": base64.b64encode(BODY).decode(),
                 })
-                [path] = (self.root / folder / str(self.room.id)).iterdir()
+                [path] = (self.root / folder).rglob("*.*")
+                self.assertEqual(path.parent.name, str(self.room.id))
                 url = f"/uploads/{folder}/{self.room.id}/{path.name}"
                 self.assertEqual((self._open(url)[1], self._status(url, self.eve)), (BODY, 404))

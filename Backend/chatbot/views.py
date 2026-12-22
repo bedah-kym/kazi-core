@@ -10,6 +10,7 @@ from django.http import JsonResponse, StreamingHttpResponse
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.core.cache import cache
+from django.core.files import File
 from django.core.files.storage import default_storage
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -239,7 +240,8 @@ def upload_file(request):
             if room_id is None:
                 return JsonResponse({'error': 'You are not in this room'}, status=403)
             folder = f'documents/{room_id}'
-        stored = default_storage.save(f'{folder}/{uuid.uuid4()}{safe_ext}', uploaded_file)
+        # File() drops the type the browser claimed: a bucket would serve the file as that.
+        stored = default_storage.save(f'{folder}/{uuid.uuid4()}{safe_ext}', File(uploaded_file.file))
 
         # Log successful upload
         logger.info(f"File uploaded successfully: user={request.user.id}, size={uploaded_file.size}, type={ext}")

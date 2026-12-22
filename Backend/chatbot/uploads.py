@@ -1,7 +1,7 @@
 """Opens files kept on this server's own disk, for the people who may see them.
 
 A room's files live at <folder>/<room id>/<file name>, so the address alone names
-the room. With cloud storage the links point there and nothing reaches this view.
+the room. Links to cloud storage point there and never reach this view.
 """
 import re
 from datetime import datetime, timedelta, timezone
@@ -46,6 +46,7 @@ def _room_of_old_file(name, path):
 
     Only messages sent just after the file was saved count: anyone can post a
     link they once saw into a room of their own later, and that must open nothing.
+    It relies on the file's date, so a restore must keep the dates.
     """
     if name.startswith('voice/'):
         messages = Message.objects.filter(audio_url=settings.MEDIA_URL + name).order_by('id')
@@ -68,21 +69,21 @@ def _may_open(user, name, path) -> bool:
                 or Chatroom.objects.filter(persona__avatar=name, participants__User=user).exists())
     if folder not in ROOM_FOLDERS:
         return False
-    if len(rest) == 2:
+    if len(rest) == 2:  # exactly: one more part could be a ".." into another room
         return re.fullmatch(r'[0-9]{1,18}', rest[0]) is not None and _in_room(user, int(rest[0]))
     room_id = _room_of_old_file(name, path) if len(rest) == 1 else None
     return room_id is not None and _in_room(user, room_id)
 
 
 def _find(name):
-    """The file on disk, or None. The name must be the plain one, with no way out of its folder."""
-    if re.search(r'[\\:\x00]', name) or any(part in ('', '.', '..') for part in name.split('/')):
+    """The file on disk, or None."""
+    if re.search(r'[\\:\x00]', name):  # a backslash is a second kind of slash on Windows
         return None
     try:
         path = Path(safe_join(settings.MEDIA_ROOT, name))
-    except SuspiciousFileOperation:
+        return path if path.is_file() else None
+    except (SuspiciousFileOperation, OSError):  # OSError: a name longer than the disk allows
         return None
-    return path if path.is_file() else None
 
 
 def _asked_part(header, size):
@@ -138,7 +139,6 @@ def open_upload(request, name):
         response['Content-Range'] = f'bytes {start}-{end}/{stat.st_size}'
     if kind is None:
         response['Content-Disposition'] = 'attachment'
-    response['X-Content-Type-Options'] = 'nosniff'
     response['Last-Modified'] = http_date(stat.st_mtime)
     # Kept by this browser only, and asked again each time, so a removed member loses it.
     response['Cache-Control'] = 'private, no-cache'

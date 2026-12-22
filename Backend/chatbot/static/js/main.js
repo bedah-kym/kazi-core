@@ -1339,7 +1339,7 @@ function renderVoiceBubble(container, data) {
             barRadius: 3,
             responsive: true,
             height: 25,
-            url: /^(\/|https?:)/.test(audioUrl) ? audioUrl : window.KAZI_MEDIA_URL + audioUrl,
+            url: /^(\/|https?:)/.test(audioUrl) ? audioUrl : `/uploads/${audioUrl}`, // short ones are on Kazi's own disk
         });
 
         const playBtn = document.getElementById(`play-${data.id}`);

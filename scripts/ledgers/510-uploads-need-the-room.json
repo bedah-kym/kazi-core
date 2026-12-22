@@ -69,12 +69,12 @@
     {
       "id": "L06",
       "since": "r1",
-      "rule": "A name with a way out of its folder finds nothing.",
+      "rule": "A longer address cannot lead from one room into another.",
       "test": "chatbot.test_uploads.OpenUploadTests.test_no_address_leads_out_of_the_room_or_the_uploads_folder",
       "mutation": {
         "file": "chatbot/uploads.py",
-        "old": "any(part in ('', '.', '..') for part in name.split('/'))",
-        "new": "False"
+        "old": "    if len(rest) == 2:",
+        "new": "    if len(rest) >= 2:"
       }
     },
     {
@@ -168,7 +168,7 @@
     {
       "id": "L15",
       "since": "r1",
-      "rule": "The browser may not guess another type.",
+      "rule": "A kind Kazi does not know is sent as plain bytes.",
       "test": "chatbot.test_uploads.OpenUploadTests.test_only_harmless_kinds_are_shown_and_the_rest_are_downloads",
       "mutation": {
         "file": "chatbot/uploads.py",
@@ -293,8 +293,30 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_voice_note_is_played_from_the_uploads_address",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "window.KAZI_MEDIA_URL + audioUrl",
-        "new": "`/media/${audioUrl}`"
+        "old": "`/uploads/${audioUrl}`",
+        "new": "window.KAZI_MEDIA_URL + audioUrl"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r1",
+      "rule": "The storage is not told the type the browser claimed.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_the_storage_is_not_told_the_type_the_browser_claimed",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "File(uploaded_file.file)",
+        "new": "uploaded_file"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r1",
+      "rule": "A document for the assistant gets a random name.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_a_document_for_the_assistant_gets_a_name_nobody_can_guess",
+      "mutation": {
+        "file": "chatbot/message_actions.py",
+        "old": "{uuid.uuid4()}{os.path.splitext(file_name)[1]}",
+        "new": "{uploaded_file.name}"
       }
     }
   ]

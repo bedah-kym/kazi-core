@@ -754,9 +754,10 @@ function connectToChat(roomId) {
     const originalSend = socket.send.bind(socket);
     socket.send = function (payload) {
         const result = originalSend(payload);
+        if (roomId !== window.currentRoomId) return result; // a late upload must not scroll another room
         try {
             const sent = JSON.parse(payload);
-            if (sent && sent.command === 'new_message' && roomId === window.currentRoomId) followChatAfterSend();
+            if (sent && sent.command === 'new_message') followChatAfterSend();
         } catch (err) {
             // non-JSON payloads still go through unchanged
         }

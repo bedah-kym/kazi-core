@@ -182,6 +182,50 @@
         "old": "        [this.overlay, this.recordBtn].forEach((el) => el.classList.toggle('unsent', this.note.unsent));\n",
         "new": ""
       }
+    },
+    {
+      "id": "L17",
+      "since": "r5",
+      "rule": "A note sent while the connection is closing is kept, not dropped by the browser.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_connection_that_is_closing_does_not_swallow_the_note",
+      "mutation": {
+        "file": "chatbot/static/js/reconnecting-websocket.js",
+        "old": "                return open;\n",
+        "new": "                return true;\n"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r5",
+      "rule": "The button is named Send while a note is unsent.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_button_is_named_send_only_while_a_note_is_unsent",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        this.recordBtn.setAttribute('aria-label', 'Send voice message');\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r5",
+      "rule": "The button gets its own name back when the unsent note is sent or cancelled.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_button_is_named_send_only_while_a_note_is_unsent",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        this.recordBtn.setAttribute('aria-label', 'Record or stop voice message');\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r5",
+      "rule": "A cancelled note leaves no audio in the page.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_cancelled_note_leaves_no_audio_in_the_page",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        this.note = null; // with the recorder, all that holds the audio\n",
+        "new": ""
+      }
     }
   ]
 }

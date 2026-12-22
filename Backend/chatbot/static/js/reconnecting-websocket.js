@@ -307,13 +307,16 @@
          * Transmits data to the server over the WebSocket connection.
          *
          * @param data a text string, ArrayBuffer or Blob to send to the server.
+         * @returns false when the connection was closing: the browser then drops the data without an error.
          */
         this.send = function(data) {
             if (ws) {
                 if (self.debug || ReconnectingWebSocket.debugAll) {
                     console.debug('ReconnectingWebSocket', 'send', self.url, data);
                 }
-                return ws.send(data);
+                var open = ws.readyState === WebSocket.OPEN;
+                ws.send(data);
+                return open;
             } else {
                 throw 'INVALID_STATE_ERR : Pausing to reconnect websocket';
             }

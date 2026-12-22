@@ -104,7 +104,10 @@ class VoiceAssistant {
     }
 
     cancelRecording() {
-        if (this.isRecording) this.endRecording();
+        if (!this.isRecording) return;
+        this.endRecording();
+        this.note = null; // with the recorder, all that holds the audio
+        this.mediaRecorder = null;
     }
 
     endRecording() {
@@ -116,6 +119,7 @@ class VoiceAssistant {
         this.stopWaveform();
 
         this.recordBtn.classList.remove('recording');
+        this.recordBtn.setAttribute('aria-label', 'Record or stop voice message');
     }
 
     showOverlay() {
@@ -266,6 +270,7 @@ class VoiceAssistant {
         note.unsent = true;
         this.isRecording = true;
         this.recordBtn.classList.add('recording');
+        this.recordBtn.setAttribute('aria-label', 'Send voice message');
         this.showOverlay();
         this.showStatus();
     }
@@ -285,14 +290,14 @@ class VoiceAssistant {
         // Route through the WebSocket voice_message path (the working one):
         // it validates, encrypts, persists and echoes the new voice message
         // back so it appears in the chat instantly.
-        socket.send(JSON.stringify({
+        const handedOver = socket.send(JSON.stringify({
             command: 'voice_message',
             from: window.usernameGlobal,
             chatid: roomId,
             file_data: base64,
             file_name: 'voice_' + Date.now() + '.webm'
         }));
-        return true;
+        return handedOver !== false;
     }
 
     arrayBufferToBase64(buffer) {

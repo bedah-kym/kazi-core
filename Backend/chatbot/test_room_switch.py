@@ -350,6 +350,34 @@ class RoomSwitchTests(TestCase):
             await stop(); page.run('notes').push(label());"""
         self.assertEqual(self._record(steps), [[], "Not sent, try again"])
 
+    def test_a_connection_that_is_closing_does_not_swallow_the_note(self):
+        # The browser drops what is sent on a closing connection without an error, and the page's socket still says open.
+        wrapper = (JS / "reconnecting-websocket.js").read_text(encoding="utf-8")
+        steps = """page.El.prototype.removeEventListener = () => {};
+            page.run(`window.native = [];
+                WebSocket = class { constructor() { this.readyState = 1; native.push(this); }
+                    send(frame) { if (this.readyState === 1) frames.push(['901', String(JSON.parse(frame).chatid)]); } };
+                Object.assign(WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+                document.createEvent = () => ({ initCustomEvent(type) { this.type = type; } });`);
+            page.run(%s);
+            page.run(`activeRooms['901'].socket = new ReconnectingWebSocket('ws://test'); native[0].onopen({});`);
+            const said = () => page.run('notes').push([page.run("activeRooms['901'].socket.readyState"), page.run('frames').length, label(), page.id('voice-recording-overlay').style.display]);
+            await record(); page.run('native[0].readyState = 2'); await stop(); said();
+            page.run('native[0].readyState = 1'); await stop(); said();""" % json.dumps(wrapper)
+        self.assertEqual(self._record(steps), [[["901", "901"]], [1, 0, "Not sent, try again", "flex"], [1, 1, "Not sent, try again", "none"]])
+
+    def test_the_button_is_named_send_only_while_a_note_is_unsent(self):
+        name = re.search(r'id="voice-record-btn"[^>]*aria-label="([^"]*)"', self.html).group(1)
+        steps = """const button = page.id('voice-record-btn'), named = () => page.run('notes').push(button.getAttribute('aria-label'));
+            button.setAttribute('aria-label', %s); await record(); named(); online('901', false); await stop(); named(); await cancel(); named();
+            await record(); await stop(); named(); online('901', true); await stop(); named();""" % json.dumps(name)
+        self.assertEqual(self._record(steps), [[["901", "901"]], name, "Send voice message", name, "Send voice message", name])
+
+    def test_a_cancelled_note_leaves_no_audio_in_the_page(self):
+        held = "page.run('notes').push(page.run('[voiceAssistant.note, voiceAssistant.mediaRecorder]'));"
+        self.assertEqual(self._record(f"await record(); await cancel(); {held}"), [[], [None, None]])
+        self.assertEqual(self._record(f"await record(); online('901', false); await stop(); await cancel(); {held}"), [[], [None, None]])
+
     def test_record_pressed_while_a_note_is_leaving_starts_nothing_and_loses_nothing(self):
         steps = """await record(); online('901', false);
             page.run(`const read = Blob.prototype.arrayBuffer; window.reads = [];

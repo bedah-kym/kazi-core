@@ -124,8 +124,8 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_unsent_note_can_be_cancelled_and_the_next_one_starts_clean",
       "mutation": {
         "file": "chatbot/static/js/voice-assistant.js",
-        "old": "        note.wanted = false;\n        note.unsent = true;\n        this.asking = null; // a new recording that is only being asked for must not take this note's place\n        this.note = note;\n        this.isRecording = true;\n",
-        "new": "        note.wanted = false;\n        note.unsent = true;\n        this.asking = null;\n        this.note = note;\n"
+        "old": "        note.unsent = true;\n        this.isRecording = true;\n",
+        "new": "        note.unsent = true;\n"
       }
     },
     {
@@ -148,6 +148,28 @@
         "file": "chatbot/templates/chatbot/chatbase.html",
         "old": "<span class=\"recording-state\" role=\"status\"></span>",
         "new": "<span class=\"recording-state\"></span>"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r4",
+      "rule": "No recording starts while the last note is still leaving, so a note that fails cannot replace another.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_record_pressed_while_a_note_is_leaving_starts_nothing_and_loses_nothing",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        } else if (!this.delivering) {",
+        "new": "        } else if (true) {"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r4",
+      "rule": "A note whose audio cannot be read is kept.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_note_whose_audio_cannot_be_read_is_kept",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "            console.error('Voice note not sent:', err);\n",
+        "new": "            sent = true;\n"
       }
     }
   ]

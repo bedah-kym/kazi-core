@@ -333,16 +333,31 @@ class RoomSwitchTests(TestCase):
             [[["901", "901"]], [0, "For Room one. Not sent, try again", "flex"]])
 
     def test_an_unsent_note_can_be_cancelled_and_the_next_one_starts_clean(self):
-        steps = """await record(); online('901', false); await stop(); await cancel();
-            page.run('notes').push(page.id('voice-recording-overlay').style.display); online('901', true); await record();
+        steps = """const bar = () => page.run('notes').push([label(), page.id('voice-recording-overlay').style.display]);
+            await record(); online('901', false); await stop(); bar(); await cancel(); bar(); online('901', true); await record();
             page.run('notes').push(label()); await stop();"""
-        self.assertEqual(self._record(steps), [[["901", "901"]], "none", ""])
+        self.assertEqual(self._record(steps), [[["901", "901"]], ["Not sent, try again", "flex"], ["Not sent, try again", "none"], ""])
 
     def test_a_connection_lost_while_the_audio_is_read_keeps_the_note(self):
         steps = """await record(); page.run(`const read = Blob.prototype.arrayBuffer;
                 Blob.prototype.arrayBuffer = async function () { activeRooms['901'].socket.readyState = 3; return read.call(this); };`);
             await stop(); page.run('notes').push(label());"""
         self.assertEqual(self._record(steps), [[], "Not sent, try again"])
+
+    def test_record_pressed_while_a_note_is_leaving_starts_nothing_and_loses_nothing(self):
+        steps = """await record(); online('901', false);
+            page.run(`const read = Blob.prototype.arrayBuffer; window.reads = [];
+                Blob.prototype.arrayBuffer = function () { return new Promise((yes) => reads.push(() => yes(read.call(this)))); };`);
+            const finish = async () => { page.run('reads.splice(0).forEach((go) => go())'); await page.settle(); };
+            await stop(); await record(); page.run('notes.push(recorders)'); await finish(); page.run('notes').push(label());
+            online('901', true); await stop(); await finish(); await record(); page.run('notes.push(recorders)');"""
+        self.assertEqual(self._record(steps), [[["901", "901"]], 1, "Not sent, try again", 2])
+
+    def test_a_note_whose_audio_cannot_be_read_is_kept(self):
+        steps = """await record(); page.run(`const read = Blob.prototype.arrayBuffer;
+                Blob.prototype.arrayBuffer = async function () { Blob.prototype.arrayBuffer = read; throw new Error('unreadable'); };`);
+            await stop(); page.run('notes').push([page.run('frames').length, label()]); await stop();"""
+        self.assertEqual(self._record(steps), [[["901", "901"]], [0, "Not sent, try again"]])
 
     def test_a_late_upload_leaves_the_reader_where_they_are(self):
         scenario = """page.run("connectToChat('901'); initFileHandlers();");

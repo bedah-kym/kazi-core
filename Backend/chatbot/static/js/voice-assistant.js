@@ -9,6 +9,7 @@ class VoiceAssistant {
         this.note = null; // the latest recording: its room, its audio, whether Stop was pressed
         this.asking = null; // the note the microphone was last asked for
         this.isRecording = false;
+        this.delivering = false; // Stop was pressed and the note is on its way out
         this.recordingTimer = null;
         this.startTime = 0;
         this.audioContext = null;
@@ -44,7 +45,7 @@ class VoiceAssistant {
     async toggleRecording() {
         if (this.isRecording) {
             this.stopRecording();
-        } else {
+        } else if (!this.delivering) { // the bar may be needed again for the note that is leaving
             await this.startRecording();
         }
     }
@@ -95,6 +96,7 @@ class VoiceAssistant {
         if (!this.isRecording) return;
         const note = this.note;
         note.wanted = true;
+        this.delivering = true;
         this.endRecording();
         if (note.ended) this.sendNote(note); // the microphone had stopped before
     }
@@ -245,10 +247,14 @@ class VoiceAssistant {
     }
 
     async sendNote(note) {
-        if (note.chunks.length === 0) return;
-
         const audioBlob = new Blob(note.chunks, { type: 'audio/webm' });
-        const sent = await this.uploadVoiceNote(audioBlob, note.roomId);
+        let sent = note.chunks.length === 0; // nothing was recorded, so there is nothing to keep
+        try {
+            if (!sent) sent = await this.uploadVoiceNote(audioBlob, note.roomId);
+        } catch (err) {
+            console.error('Voice note not sent:', err);
+        }
+        this.delivering = false;
         if (!sent) this.keepUnsent(note);
     }
 
@@ -256,8 +262,6 @@ class VoiceAssistant {
     keepUnsent(note) {
         note.wanted = false;
         note.unsent = true;
-        this.asking = null; // a new recording that is only being asked for must not take this note's place
-        this.note = note;
         this.isRecording = true;
         this.recordBtn.classList.add('recording');
         this.showOverlay();

@@ -827,9 +827,10 @@ class StopNoticeOrderTests(StreamV2TestCase):
                 ).exists(),
             ))
             self.assertTrue(await self._wait_for(
+                # Not the stopped turn: it ends the same way a moment later.
                 lambda: Turn.objects.filter(
                     state="cancelled", end_reason=USER_CANCEL,
-                ).count() == 2,
+                ).exclude(pk=turn.pk).count() == 2,
                 timeout=5,
             ))
             if path == "typed":

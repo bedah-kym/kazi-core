@@ -3,7 +3,8 @@
  "branch": "feat/dark-mode-standalone-pages",
  "suites": [
   "users.test_entry_pages",
-  "tests.test_css_tokens"
+  "tests.test_css_tokens",
+  "tests.test_theme_js"
  ],
  "entries": [
   {
@@ -312,6 +313,17 @@
     "file": "chatbot/static/css/page.css",
     "old": "    padding: 8px 12px;\n    border: 1px solid var(--line-strong);\n",
     "new": "    padding: 8px 12px;\n"
+   }
+  },
+  {
+   "id": "L29",
+   "since": "r3",
+   "rule": "The browser's top bar takes the page's colour even when the stylesheet arrives late.",
+   "test": "tests.test_theme_js.ThemeScriptTests.test_the_browsers_bar_is_coloured_when_the_stylesheet_arrives_after_the_page_is_ready",
+   "mutation": {
+    "file": "chatbot/static/js/theme.js",
+    "old": "    window.addEventListener('load', syncControls); // a page can be ready before its stylesheet is\n",
+    "new": ""
    }
   }
  ]

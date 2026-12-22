@@ -17,7 +17,8 @@ const store = {...input.stored};
 const attrs = {};
 const on = {};
 const bar = {setAttribute: (k, v) => { bar[k] = v; }};
-const surfaces = {light: ' #fcfbf8', dark: ' #30302d'};
+const colours = {light: ' #fcfbf8', dark: ' #30302d'};
+let surfaces = input.stylesLate ? {light: '', dark: ''} : colours;
 global.getComputedStyle = () => ({getPropertyValue: (name) => (name === '--surface' ? surfaces[attrs['data-theme']] : '')});
 const picker = {setAttribute: (k, v) => { picker[k] = v; }};
 const choice = (theme) => ({
@@ -41,6 +42,8 @@ const seen = [attrs['data-theme']];
 const steps = {
     toggle: () => on.click({target: {closest: (s) => s === '#darkModeToggle'}}),
     systemDark: () => { media.matches = true; on.system(); },
+    ready: () => on.DOMContentLoaded(),
+    loaded: () => { surfaces = colours; on.load(); },
     otherTabLight: () => { store['kazi-theme'] = 'light'; on.storage({key: 'kazi-theme'}); },
 };
 input.steps.forEach((name) => { steps[name](); seen.push(attrs['data-theme']); });
@@ -49,14 +52,14 @@ process.stdout.write(JSON.stringify({seen, store, picker: picker.theme, choices,
 
 
 class ThemeScriptTests(unittest.TestCase):
-    def _run(self, *steps, system_dark=False, storage_broken=False, **stored):
+    def _run(self, *steps, system_dark=False, storage_broken=False, styles_late=False, **stored):
         node = shutil.which("node")
         if node is None:
             if os.environ.get("CI"):
                 self.fail("node is required in CI")
             self.skipTest("node is not installed")
         done = run_node([node, "-e", RUNNER], json.dumps({
-            "file": str(THEME_JS), "steps": steps, "systemDark": system_dark, "storageBroken": storage_broken,
+            "file": str(THEME_JS), "steps": steps, "systemDark": system_dark, "storageBroken": storage_broken, "stylesLate": styles_late,
             "stored": {key.replace("_", "-"): value for key, value in stored.items()},
         }), 20)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -90,6 +93,12 @@ class ThemeScriptTests(unittest.TestCase):
         self.assertEqual((self.out["bootstrap"], self.out["bar"]), ("light", "#fcfbf8"))
         self._run("toggle")
         self.assertEqual((self.out["bootstrap"], self.out["bar"]), ("dark", "#30302d"))
+
+    def test_the_browsers_bar_is_coloured_when_the_stylesheet_arrives_after_the_page_is_ready(self):
+        self._run("ready", system_dark=True, styles_late=True)
+        self.assertNotIn("bar", self.out)
+        self._run("ready", "loaded", system_dark=True, styles_late=True)
+        self.assertEqual(self.out["bar"], "#30302d")
 
     def test_a_choice_in_another_tab_shows_here(self):
         self.assertEqual(self._run("otherTabLight", system_dark=True)[0], ["dark", "light"])

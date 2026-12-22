@@ -168,6 +168,15 @@ async function main() {
             });
             assert.deepStrictEqual(names, [[true, false], [true, true]]);
         });
+        await check('theme, sign in: the browser bar is right when the stylesheet is slow', '/accounts/login/', { system: 'dark', signedOut: true }, async (page) => {
+            await page.route(/\/css\/tokens[^/]*\.css/, async (route) => {
+                await new Promise((done) => { setTimeout(done, 500); });
+                await route.continue();
+            });
+            await page.reload({ waitUntil: 'load' });
+            assert.strictEqual(...await page.evaluate(() => [document.querySelector('meta[name="theme-color"]').content,
+                getComputedStyle(document.documentElement).getPropertyValue('--surface').trim()]));
+        });
         await check('theme, sign in: the button works before anyone signs in', '/accounts/login/', { system: 'light', signedOut: true }, async (page) => {
             await page.click('#darkModeToggle');
             assertTheme(await look(page), 'dark');

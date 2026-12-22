@@ -48,6 +48,13 @@ const worstContrast = (selector) => {
 
 const CHECKS = [];
 const check = (name, fn) => CHECKS.push([name, fn]);
+// The clipboard belongs to the machine: two checks that run side by side would read each other's text.
+let clipboardTurn = Promise.resolve();
+const copied = (page, button) => (clipboardTurn = clipboardTurn.catch(() => {}).then(async () => {
+    await page.click(button);
+    await page.waitForFunction((at) => /Copied/.test(document.querySelector(at).textContent), button);
+    return (await page.evaluate(() => navigator.clipboard.readText())).trim();
+}));
 
 for (const [name, path, signedOut] of [['chat', AI], ['dashboard', '/accounts/dashboard/'], ['sign-in', '/accounts/login/', true]]) {
     check(`font, ${name}: Inter comes from our own server`, async (browser) => {
@@ -118,9 +125,7 @@ for (const theme of ['light', 'dark']) {
 check('copy: the button copies the code and not its own label', async (browser) => {
     const page = await open(browser, AI);
     await say(page, 'kazi', CODE);
-    await page.click('.kazi-message .copy-btn');
-    await page.waitForFunction(() => /Copied/.test(document.querySelector('.kazi-message .copy-btn').textContent));
-    assert.strictEqual((await page.evaluate(() => navigator.clipboard.readText())).trim(),
+    assert.strictEqual(await copied(page, '.kazi-message .copy-btn'),
         'kazi export --month 2026-11\nplain words with no language');
 });
 
@@ -138,9 +143,7 @@ check('live reply: dots until the first word, then code with colours and a Copy 
     ]);
     assert.strictEqual(await page.locator('.turn-item .thinking-dots').count(), 0);
     assert.ok(await page.locator('.turn-item pre .hljs-keyword').count() >= 2);
-    await page.click('.turn-item .copy-btn');
-    await page.waitForFunction(() => /Copied/.test(document.querySelector('.turn-item .copy-btn').textContent));
-    assert.strictEqual((await page.evaluate(() => navigator.clipboard.readText())).trim(), 'def add(a, b):\n    return a + b');
+    assert.strictEqual(await copied(page, '.turn-item .copy-btn'), 'def add(a, b):\n    return a + b');
 });
 
 const KINDS = [

@@ -40,14 +40,14 @@ KAZI_DEMO_MODE=true docker compose up --build -d $COMPOSE_SERVICES
 ok "Stack started."
 
 step "Waiting for the web service to be reachable on http://localhost:8000"
-for i in {1..30}; do
+for i in {1..45}; do
   if curl --silent --fail --max-time 2 http://localhost:8000/health/ >/dev/null 2>&1 \
      || curl --silent --fail --max-time 2 http://localhost:8000/ >/dev/null 2>&1; then
     ok "Web service is up."
     break
   fi
-  if [[ $i -eq 30 ]]; then
-    warn "Web service did not respond in 60s. Check 'docker compose logs web' and retry."
+  if [[ $i -eq 45 ]]; then
+    warn "Web service did not respond in 90s. Check 'docker compose logs web' and retry."
     exit 1
   fi
   sleep 2

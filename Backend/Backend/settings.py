@@ -782,6 +782,9 @@ STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
     'staticfiles': {'BACKEND': 'Backend.static_storage.StaticStorage'},
 }
+# Only a name with the content's hash may be kept for years. WhiteNoise's own test asks the
+# storage for names that do not exist, which would read as files that were not collected.
+WHITENOISE_IMMUTABLE_FILE_TEST = r'\.[0-9a-f]{12}\.[^/]+$'
 
 R2_ENABLED = os.environ.get('R2_ENABLED', 'False').lower() in ('1', 'true', 'yes')
 if R2_ENABLED:

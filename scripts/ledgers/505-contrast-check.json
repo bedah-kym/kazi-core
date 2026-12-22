@@ -1,0 +1,43 @@
+{
+ "pr": 505,
+ "branch": "feat/contrast-check",
+ "suites": [
+  "tests.test_css_tokens",
+  "tests.test_ui_harness"
+ ],
+ "entries": [
+  {
+   "id": "L01",
+   "since": "r1",
+   "rule": "The dark tokens hang on data-theme on the root and on nothing else.",
+   "test": "tests.test_css_tokens.CssTokenGuardTests.test_tokens_css_has_one_light_block_and_one_dark_block",
+   "mutation": {
+    "file": "chatbot/static/css/tokens.css",
+    "old": "[data-theme=\"dark\"] {\n    color-scheme: dark;",
+    "new": "[data-theme=\"dark\"],\n.theme-dark {\n    color-scheme: dark;"
+   }
+  },
+  {
+   "id": "L02",
+   "since": "r1",
+   "rule": "The old .dark-mode class styles nothing, tokens.css included.",
+   "test": "tests.test_css_tokens.CssTokenGuardTests.test_dark_styles_hang_on_the_root_attribute_only",
+   "mutation": {
+    "file": "chatbot/static/css/tokens.css",
+    "old": "[data-theme=\"dark\"] {\n    color-scheme: dark;",
+    "new": "[data-theme=\"dark\"],\n.dark-mode {\n    color-scheme: dark;"
+   }
+  },
+  {
+   "id": "L03",
+   "since": "r1",
+   "rule": "CI runs every browser check, the contrast check included.",
+   "test": "tests.test_ui_harness.UiHarnessTests.test_run_sh_runs_every_browser_check_by_default",
+   "mutation": {
+    "file": "../e2e/harness/run.sh",
+    "old": "rooms run contrast}",
+    "new": "rooms run}"
+   }
+  }
+ ]
+}

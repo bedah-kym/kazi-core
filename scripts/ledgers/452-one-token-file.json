@@ -84,6 +84,10 @@
         "file": "chatbot/static/css/tokens.css",
         "old": "[data-theme=\"dark\"],\n.dark-mode,\nbody.dark-mode {",
         "new": "[data-theme=\"dark\"],\n.dark-mode {"
+      },
+      "retired": {
+        "pr": 505,
+        "ok": "Bedan, 2026-12-22: \"Yeah go ahead\" (to: ledger 452 L07 makes us keep .dark-mode and body.dark-mode, which nothing needs; I recommend retiring the rule and removing them. Should I retire it or keep it?)"
       }
     },
     {

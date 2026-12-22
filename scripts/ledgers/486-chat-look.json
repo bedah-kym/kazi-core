@@ -1,5 +1,5 @@
 {
-  "pr": 485,
+  "pr": 486,
   "branch": "fe/f11-type-scale",
   "suites": [
     "tests.test_chat_look",

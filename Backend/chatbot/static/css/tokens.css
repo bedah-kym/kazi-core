@@ -33,11 +33,14 @@
     --clay-line: rgba(var(--clay-rgb), 0.25);
     --clay-on-clay: #f6c9b6;
     --bubble-own: linear-gradient(135deg, #4a463c, #57513f);
+    --bubble-own-inset: rgba(255, 255, 255, 0.14);
     --bubble-own-text: #f6f3ec;
     --bubble-own-line: transparent;
     --code-bg: #2f2d28;
     --code-fg: #edeae2;
     --code-dim: #b9b3a6;
+    --code-add: #98c379;
+    --code-del: #f3a08c;
 
     --shadow-card: 0 2px 8px rgba(61, 57, 41, 0.06);
     --shadow-composer: 0 6px 20px rgba(61, 57, 41, 0.10);
@@ -53,6 +56,13 @@
     --warning-soft: rgba(217, 150, 60, 0.14);
     --danger-hex: #c85c3f;
     --danger-text: #ae3f24;
+    /* Callouts in a message: solid, so they read the same on any bubble. */
+    --note-bg: #e6eef4;
+    --note-text: #2b5b84;
+    --tip-bg: #e5efe6;
+    --warn-bg: #f7ecd6;
+    --warn-text: #7f500e;
+    --danger-bg: #f9e7e1;
     --danger-soft: rgba(200, 92, 63, 0.14);
 
     /* shadcn-style HSL tokens (warm) — consumed by component
@@ -128,9 +138,12 @@ body.dark-mode {
 
     --clay-line: rgba(239, 132, 96, 0.35);
     --bubble-own: linear-gradient(135deg, #57513f, #665f4a);
+    --bubble-own-inset: rgba(0, 0, 0, 0.22);
     --bubble-own-line: rgba(255, 255, 255, 0.08);
     --code-bg: #1e1e1c;
     --code-dim: #a5a098;
+    --code-add: #a3cf85;
+    --code-del: #f5a793;
 
     --shadow-card: none;
     --shadow-composer: none;
@@ -168,5 +181,11 @@ body.dark-mode {
     --warning-soft: rgba(217, 150, 60, 0.20);
     --danger-hex: #e5664f;
     --danger-text: #f3907c;
+    --note-bg: #2a3640;
+    --note-text: #9cc4e6;
+    --tip-bg: #29382e;
+    --warn-bg: #3e3423;
+    --warn-text: #e8bd74;
+    --danger-bg: #43302a;
     --danger-soft: rgba(200, 92, 63, 0.22);
 }

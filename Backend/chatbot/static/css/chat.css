@@ -814,6 +814,65 @@
     list-style: disc;
 }
 
+#chatApp .message li::marker {
+    color: var(--clay-fg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+#chatApp .my-message li::marker {
+    color: inherit;
+}
+
+#chatApp .message li.task {
+    position: relative;
+    margin-left: -20px;
+    padding-left: 28px;
+    list-style: none;
+}
+
+#chatApp .task-box {
+    position: absolute;
+    top: 0.15em;
+    left: 0;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid currentColor;
+    border-radius: 5px;
+}
+
+#chatApp .task.is-done > .task-box,
+#chatApp .task.is-done > p > .task-box {
+    border-color: var(--success-text);
+    background: var(--success-text);
+    color: var(--surface);
+}
+
+#chatApp .task-mark {
+    position: absolute;
+    opacity: 0;
+}
+
+#chatApp .task-box .icon {
+    width: 14px;
+    height: 14px;
+}
+
+#chatApp .message hr {
+    margin: 14px 0;
+    border: 0;
+    border-top: 1px solid currentColor;
+    opacity: 0.2;
+}
+
+/* Not while a reply is being written: it may only start with an emoji. */
+#chatApp :not(.ai-stream-container) > .message .only-emoji {
+    font-size: var(--text-hero);
+    line-height: 1.3;
+}
+
 #chatApp .message li {
     margin-bottom: 4px;
 }
@@ -828,6 +887,19 @@
     font-size: var(--text-title);
     font-weight: 600;
     line-height: 1.35;
+}
+
+#chatApp .message h1 {
+    font-size: var(--text-heading);
+}
+
+#chatApp .message :is(h3, h4, h5, h6) {
+    color: var(--ink-2);
+    font-size: var(--text-control);
+}
+
+#chatApp .my-message :is(h3, h4, h5, h6) {
+    color: inherit;
 }
 
 #chatApp .message .kazi-badge + h1,
@@ -855,29 +927,141 @@
 }
 
 #chatApp .message blockquote {
-    padding-left: 12px;
-    border-left: 2px solid var(--line-strong);
+    padding: 2px 0 2px 14px;
+    border-left: 3px solid var(--clay-fg);
     color: var(--ink-2);
+    font-size: inherit;
+}
+
+#chatApp .my-message blockquote {
+    border-color: currentColor;
+    color: inherit;
+}
+
+/* Notes, tips, warnings and errors */
+#chatApp .callout {
+    display: flex;
+    gap: 10px;
+    margin: 0 0 10px;
+    padding: 10px 14px 10px 12px;
+    border-left: 3px solid currentColor;
+    border-radius: 10px;
+    background: var(--note-bg);
+    color: var(--note-text); /* the bar, icon and title; the body goes back to ink */
+}
+
+#chatApp .callout-tip {
+    background: var(--tip-bg);
+    color: var(--success-text);
+}
+
+#chatApp .callout-warn {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+}
+
+#chatApp .callout-danger {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+#chatApp .callout > .icon {
+    width: 18px;
+    height: 18px;
+    margin-top: 0.15em;
+}
+
+#chatApp .callout-body {
+    flex: 1;
+    min-width: 0;
+}
+
+#chatApp .callout-body > :not(.callout-title, pre) {
+    color: var(--ink);
+}
+
+#chatApp .callout-title {
+    font-size: var(--text-secondary);
+    font-weight: 600;
+}
+
+#chatApp .callout-body > :last-child,
+#chatApp .message blockquote > :last-child {
+    margin-bottom: 0;
+}
+
+/* A file someone sent, and where a link on its own goes */
+#chatApp .message .file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 6px 14px 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-control);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+#chatApp .file-chip .icon {
+    color: var(--clay-fg);
+}
+
+#chatApp .message a[data-host]::after {
+    content: attr(data-host);
+    display: inline-block;
+    margin-left: 8px;
+    font-size: var(--text-meta);
+    opacity: 0.85;
 }
 
 #chatApp .message table {
     display: block;
     max-width: 100%;
     overflow-x: auto;
-    border-collapse: collapse;
+    width: fit-content;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    border-spacing: 0;
     font-size: var(--text-control);
 }
 
 #chatApp .message th,
 #chatApp .message td {
-    padding: 6px 12px;
-    border: 1px solid var(--line);
+    min-width: 64px;
+    padding: 7px 14px;
+    border: 0;
     text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+}
+
+#chatApp .message td {
+    border-top: 1px solid var(--line);
 }
 
 #chatApp .message th {
     background: var(--fill-1);
     font-weight: 600;
+    white-space: nowrap;
+}
+
+#chatApp .my-message table,
+#chatApp .my-message td {
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+#chatApp .my-message th {
+    background: var(--bubble-own-inset);
+}
+
+#chatApp .message .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
 }
 
 #chatApp .message code {
@@ -890,7 +1074,11 @@
 }
 
 #chatApp .my-message code {
-    background: rgba(255, 255, 255, 0.14);
+    background: var(--bubble-own-inset);
+}
+
+#chatApp .message .callout :not(pre) > code {
+    background: var(--surface);
 }
 
 #chatApp .message pre {
@@ -914,6 +1102,69 @@
     padding: 0;
     background: none;
     font-size: inherit;
+}
+
+/* A block that names its language gets a header that stays put while the code scrolls. */
+#chatApp .message pre[data-label] {
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+}
+
+#chatApp .message pre[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    padding: 0 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    color: var(--code-dim);
+    font-family: var(--font-sans);
+    font-size: var(--text-meta);
+    font-weight: 600;
+    line-height: 38px;
+}
+
+#chatApp .message pre[data-label] .copy-btn {
+    top: 3px;
+    background: none;
+}
+
+#chatApp .message pre[data-label] code {
+    display: block;
+    max-height: 24em;
+    padding: 12px 14px;
+    overflow: auto;
+}
+
+#chatApp .message pre[data-kind="shell"]::before {
+    content: ">_  " attr(data-label);
+}
+
+/* What a command printed is paper, not ink: you read it, you don't run it. */
+#chatApp .message pre[data-kind="output"] {
+    border: 1px solid var(--line);
+    background: var(--fill-1);
+    color: var(--ink);
+}
+
+#chatApp .message pre[data-kind="output"]::before {
+    border-color: var(--line);
+    color: var(--ink-2);
+}
+
+#chatApp .message pre[data-kind="output"] .copy-btn {
+    color: var(--ink-2);
+}
+
+#chatApp .message pre[data-kind="diff"] .hljs-addition,
+#chatApp .message pre[data-kind="diff"] .hljs-deletion {
+    display: inline-block;
+    width: 100%;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: var(--code-add);
+}
+
+#chatApp .message pre[data-kind="diff"] .hljs-deletion {
+    color: var(--code-del);
 }
 
 /* highlight.js draws comments at 2.3:1 on our code background. */

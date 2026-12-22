@@ -131,10 +131,39 @@
       "since": "r1",
       "rule": "Dropping a stale older response does not clear a newer in-flight older request's state, and pending fetches are pruned on close.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_response_does_not_clear_a_newer_older_request",
+      "mutation": [
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "        const ownsState = !request || (restore && restore.token === request.token);",
+          "new": "        const ownsState = true;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    socket.onclose = function (e) {\n        roomRecord.pendingFetches = [];",
+          "new": "    socket.onclose = function (e) {"
+        }
+      ]
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "No older-history fetch is sent before the first page has loaded (oldestMsgId null).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_no_older_fetch_before_the_first_page_has_loaded",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        const ownsState = !request || (restore && restore.token === request.token);",
-        "new": "        const ownsState = true;"
+        "old": "    if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return;",
+        "new": "    if (false) return;"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "An empty older-history response is matched to its older request, not a queued latest request.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const messages = (data && data.messages) || [];\n    return messages.every(function (msg) {",
+        "new": "    const messages = (data && data.messages) || [];\n    if (!messages.length) return false;\n    return messages.every(function (msg) {"
       }
     }
   ]

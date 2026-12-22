@@ -1141,6 +1141,7 @@ function runFollowCases() {
 
     {
         const p = openRoom();
+        p.run("activeRooms['1'].messagesLoaded = true; activeRooms['1'].oldestMsgId = 900;");
         p.scroller.scrollTop = 2500;
         dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
         const before = p.socket.sent.length;
@@ -1165,6 +1166,7 @@ function runFollowCases() {
 
     {
         const p = openRoom();
+        p.run("activeRooms['1'].messagesLoaded = true; activeRooms['1'].oldestMsgId = 900;");
         dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
         p.scroller.scrollTop = 200;
         dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
@@ -1189,7 +1191,8 @@ function runFollowCases() {
 
     {
         const p = openRoom();
-        p.run("activeRooms['1'].oldestMsgId = 1000; activeRooms['1'].hasMore = true;");
+        p.run("activeRooms['1'].oldestMsgId = 1000;" +
+            "activeRooms['1'].messagesLoaded = true; activeRooms['1'].hasMore = true;");
         dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
         p.scroller.scrollTop = 200;
         dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
@@ -1217,27 +1220,62 @@ function runFollowCases() {
 
     {
         const p = openRoom();
-        p.run("reloadRoomMessages('1')");
+        p.run("activeRooms['1'].oldestMsgId = 1000;" +
+            "activeRooms['1'].messagesLoaded = true; activeRooms['1'].hasMore = true;");
         dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
         p.scroller.scrollTop = 200;
         dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
         p.run("loadOlderMessages('1')");
+        p.run("reloadRoomMessages('1')");
+        p.scroller.scrollHeight = 3500;
+        p.emit({ v: 2, type: 'messages', messages: [], has_more: true, oldest_id: null });
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 1100, member: 'bob', content: 'newest after empty', turn_id: null,
+            timestamp: '2026-12-21T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 1100 });
+        out.emptyOlder = {
+            inserted: Boolean(p.doc.getElementById('message-1100')),
+            scrollTop: p.scroller.scrollTop,
+        };
+    }
+
+    {
+        const p = openRoom();
+        p.run("reloadRoomMessages('1')");
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.scroller.scrollTop = 200;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        const before = p.socket.sent.length;
+        p.run("loadOlderMessages('1')");
+        const blocked = {
+            sent: p.socket.sent.length - before,
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+            snapshot: Boolean(p.run("activeRooms['1'].scrollRestoreData")),
+        };
         p.scroller.scrollHeight = 3500;
         p.emit({ v: 2, type: 'messages', messages: [{
             id: 1100, member: 'bob', content: 'newest page', turn_id: null,
             timestamp: '2026-12-21T10:00:00Z', parent_id: null }],
             has_more: true, oldest_id: 1100 });
         out.nullBefore = {
+            blocked: blocked,
             scrollTop: p.scroller.scrollTop,
             inserted: Boolean(p.doc.getElementById('message-1100')),
             loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
             snapshot: Boolean(p.run("activeRooms['1'].scrollRestoreData")),
+            consumedKind: p.run(
+                "typeof consumeMessagesRequest === 'function' ? " +
+                "consumeMessagesRequest({ pendingFetches: [{ kind: 'latest' }, " +
+                "{ kind: 'older', token: 1, beforeId: null }] }, " +
+                "{ messages: [{ id: 1100 }] }).kind : null"
+            ),
         };
     }
 
     {
         const p = openRoom();
-        p.run("activeRooms['1'].oldestMsgId = 1000; activeRooms['1'].hasMore = true;");
+        p.run("activeRooms['1'].oldestMsgId = 1000;" +
+            "activeRooms['1'].messagesLoaded = true; activeRooms['1'].hasMore = true;");
         dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
         p.scroller.scrollTop = 200;
         dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
@@ -2015,13 +2053,23 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertTrue(reloaded["fresh"]["inserted"])
         self.assertFalse(reloaded["insertedStale"])
         self.assertEqual(reloaded["scrollTop"], 3000)
+        empty = result["emptyOlder"]
+        self.assertTrue(empty["inserted"])
+        self.assertEqual(empty["scrollTop"], 3500)
 
     def test_newest_page_response_is_not_taken_for_a_null_cursor_older_request(self):
         result = self._follow()["nullBefore"]
         self.assertEqual(result["scrollTop"], 3500)
         self.assertTrue(result["inserted"])
-        self.assertTrue(result["loading"])
-        self.assertTrue(result["snapshot"])
+        self.assertFalse(result["loading"])
+        self.assertFalse(result["snapshot"])
+        self.assertEqual(result["consumedKind"], "latest")
+
+    def test_no_older_fetch_before_the_first_page_has_loaded(self):
+        result = self._follow()["nullBefore"]["blocked"]
+        self.assertEqual(result["sent"], 0)
+        self.assertFalse(result["loading"])
+        self.assertFalse(result["snapshot"])
 
     def test_stale_older_response_does_not_clear_a_newer_older_request(self):
         result = self._follow()["newerOlder"]

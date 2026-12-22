@@ -360,7 +360,6 @@ function matchesOlderHistoryRequest(request, data) {
     if (!request || request.kind !== 'older') return false;
     if (request.beforeId === null || request.beforeId === undefined) return false;
     const messages = (data && data.messages) || [];
-    if (!messages.length) return false;
     return messages.every(function (msg) {
         return msg && msg.id !== null && msg.id !== undefined &&
             Number(msg.id) < Number(request.beforeId);
@@ -1317,6 +1316,7 @@ function setupHistoryObserver(roomId) {
 function loadOlderMessages(roomId) {
     const room = activeRooms[roomId];
     if (!room || !room.hasMore || room.isLoadingHistory) return;
+    if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return;
     if (isChatFollowing()) return;
 
     room.isLoadingHistory = true;

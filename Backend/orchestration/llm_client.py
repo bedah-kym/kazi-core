@@ -787,20 +787,39 @@ class LLMClient:
             ))
         data = response.json()
 
-        result = self._openai_response_to_anthropic(data)
-        self._estimate_missing_usage(result["usage"], body, data)
+        usage = self._real_token_counts(data.get("usage"))
+        if len(usage) < 2:
+            message = (data.get("choices") or [{}])[0].get("message") or {}
+            usage = self._estimate_missing_usage(usage, body, message)
+        result = self._openai_response_to_anthropic({**data, "usage": usage})
+        if usage.get("estimated"):
+            result["usage"]["estimated"] = True
         return result
 
-    def _estimate_missing_usage(self, usage: Dict[str, Any], body: Dict[str, Any], data: Dict[str, Any]) -> None:
-        """Without a count from the provider the reply would be free: the quota would never see it."""
-        message = (data.get("choices") or [{}])[0].get("message") or {}
-        reply = message.get("content") or ""
+    @staticmethod
+    def _real_token_counts(usage: Any) -> Dict[str, Any]:
+        """The provider's counts. A 0, or anything that is no number of tokens, is a missing count."""
+        counts = usage if isinstance(usage, dict) else {}
+        return {
+            name: counts[name] for name in ("prompt_tokens", "completion_tokens")
+            if type(counts.get(name)) is int and counts[name] > 0
+        }
+
+    def _estimate_missing_usage(
+        self, usage: Dict[str, Any], body: Dict[str, Any], message: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Without a count the reply would be free: the hourly limit would never see it."""
+        # The tools are part of what a provider counts. Left out, the next real count would bill them as new work.
+        asked = [body.get("messages") or [], *([body["tools"]] if body.get("tools") else [])]
+        replied = [message.get("content")]
         for call in message.get("tool_calls") or []:
-            reply += (call.get("function") or {}).get("arguments") or ""
-        for name, text in (("input_tokens", json.dumps(body["messages"], default=str)), ("output_tokens", reply)):
-            if not usage[name]:
-                usage[name] = self._estimate_tokens(text)
-                usage["estimated"] = True
+            function = call.get("function") or {}
+            replied += [function.get("name"), function.get("arguments")]
+        for name, parts in (("prompt_tokens", asked), ("completion_tokens", replied)):
+            if name not in usage:
+                text = "".join(part if isinstance(part, str) else json.dumps(part, default=str) for part in parts if part)
+                usage = {**usage, name: self._estimate_tokens(text), "estimated": True}
+        return usage
 
     async def _create_openai_responses(
         self,
@@ -2378,21 +2397,11 @@ class LLMClient:
             }
             if raw_tool_calls:
                 message["tool_calls"] = raw_tool_calls
-            usage = {name: count for name, count in usage.items() if count}  # a 0 is a missing count too
+            usage = self._real_token_counts(usage)
             prompt_tokens = usage.get("prompt_tokens")
             completion_tokens = usage.get("completion_tokens")
             if prompt_tokens is None or completion_tokens is None:
-                request_text = json.dumps(body.get("messages") or [], default=str)
-                reply_text = "".join(text_parts)
-                for state in tool_states.values():
-                    reply_text += state["arguments"]
-                usage = dict(usage)
-                if prompt_tokens is None:
-                    usage["prompt_tokens"] = self._estimate_tokens(request_text)
-                    usage["estimated"] = True
-                if completion_tokens is None:
-                    usage["completion_tokens"] = self._estimate_tokens(reply_text)
-                    usage["estimated"] = True
+                usage = self._estimate_missing_usage(usage, body, message)
             synthetic: Dict[str, Any] = {
                 "choices": [{
                     "message": message,

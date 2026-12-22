@@ -1847,11 +1847,12 @@ class DeepSeekParityTests(SimpleTestCase):
     def test_a_reply_without_a_token_count_is_never_free(self):
         """#402: the whole reply and the stream charge the same, whatever part of the count is missing."""
         call = {"id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": '{"city": "Nairobi"}'}}
-        reply = "Hello world" + call["function"]["arguments"]
+        reply = "Hello world" + "get_weather" + call["function"]["arguments"]
         for name, sent, real in (
             ("none", None, {}),
             ("empty", {}, {}),
             ("zeros", {"prompt_tokens": 0, "completion_tokens": 0}, {}),
+            ("not a count", {"prompt_tokens": "0", "completion_tokens": -1}, {}),
             ("prompt only", {"prompt_tokens": 12}, {"input_tokens": 12}),
             ("reply only", {"prompt_tokens": None, "completion_tokens": 9}, {"output_tokens": 9}),
         ):
@@ -1860,7 +1861,7 @@ class DeepSeekParityTests(SimpleTestCase):
 
                 def handler(request, sent=sent, asked=asked):
                     body = json.loads(request.content)
-                    asked.append(body["messages"])
+                    asked.append(json.dumps(body["messages"]) + json.dumps(body["tools"]))
                     message = {"content": "Hello world", "tool_calls": [call]}
                     if not body.get("stream"):
                         choice = {"message": message, "finish_reason": "tool_calls"}
@@ -1880,13 +1881,36 @@ class DeepSeekParityTests(SimpleTestCase):
 
                 whole, events = _run(_with_transport(httpx.MockTransport(handler), scenario))
                 expected = {
-                    "input_tokens": client._estimate_tokens(json.dumps(asked[0])),
+                    "input_tokens": client._estimate_tokens(asked[0]),
                     "output_tokens": client._estimate_tokens(reply),
                     "estimated": True,
                     **real,
                 }
                 self.assertEqual(whole["usage"], expected)
                 self.assertEqual(events[-1]["usage"], expected)
+
+    def test_a_reply_in_an_unusual_shape_is_still_answered_and_charged(self):
+        """Some compatible servers send the arguments as an object, or the content as a list."""
+        arguments, content = {"city": "Nairobi"}, [{"type": "text", "text": "x" * 400}]
+        call = {"id": "call_1", "function": {"name": "get_weather", "arguments": arguments}}
+        for usage, output in (
+            ({"prompt_tokens": 12, "completion_tokens": 3}, 3),
+            (None, len(json.dumps(content) + "get_weather" + json.dumps(arguments)) // 4),
+        ):
+            with self.subTest(usage=usage):
+                def handler(request, usage=usage):
+                    return httpx.Response(200, json={
+                        "choices": [{"message": {"content": content, "tool_calls": [call]}, "finish_reason": "tool_calls"}],
+                        "usage": usage,
+                    })
+
+                client = _client(deepseek="fake-deepseek-key")  # nosec B106 - test fixture
+                result = _run(_with_transport(
+                    httpx.MockTransport(handler),
+                    lambda: client.create_message(messages=MESSAGES, system="sys", tools=[TOOL], provider="deepseek"),
+                ))
+                self.assertEqual(result["stop_reason"], "tool_use")
+                self.assertEqual(result["usage"]["output_tokens"], output)
 
     def test_a_full_token_count_is_kept_as_it_is(self):
         def handler(request):

@@ -11,34 +11,34 @@
     {
       "id": "L01",
       "since": "r1",
-      "rule": "A reply without a token count is charged an estimate.",
+      "rule": "A whole reply from an OpenAI-compatible provider without a token count is charged an estimate.",
       "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_without_a_token_count_is_never_free",
       "mutation": {
         "file": "orchestration/llm_client.py",
-        "old": "        self._estimate_missing_usage(result[\"usage\"], body, data)\n",
-        "new": ""
+        "old": "        if len(usage) < 2:\n",
+        "new": "        if False:\n"
       }
     },
     {
       "id": "L02",
       "since": "r1",
-      "rule": "A count of 0 is a missing count for a whole reply.",
+      "rule": "A 0, or anything that is no number of tokens, counts as missing, for a whole reply and a stream.",
       "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_without_a_token_count_is_never_free",
       "mutation": {
         "file": "orchestration/llm_client.py",
-        "old": "            if not usage[name]:",
-        "new": "            if usage[name] is None:"
+        "old": "if type(counts.get(name)) is int and counts[name] > 0",
+        "new": "if counts.get(name) is not None"
       }
     },
     {
       "id": "L03",
       "since": "r1",
-      "rule": "A count of 0 is a missing count for a streamed reply.",
+      "rule": "The tools sent with a request are part of the estimate, as they are of a real count.",
       "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_without_a_token_count_is_never_free",
       "mutation": {
         "file": "orchestration/llm_client.py",
-        "old": "for name, count in usage.items() if count}",
-        "new": "for name, count in usage.items()}"
+        "old": " *([body[\"tools\"]] if body.get(\"tools\") else [])]",
+        "new": "]"
       }
     },
     {
@@ -48,8 +48,8 @@
       "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_without_a_token_count_is_never_free",
       "mutation": {
         "file": "orchestration/llm_client.py",
-        "old": "            reply += (call.get(\"function\") or {}).get(\"arguments\") or \"\"\n",
-        "new": "            pass\n"
+        "old": "replied += [function.get(\"name\"), function.get(\"arguments\")]",
+        "new": "replied += [function.get(\"name\")]"
       }
     },
     {
@@ -59,12 +59,23 @@
       "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_full_token_count_is_kept_as_it_is",
       "mutation": {
         "file": "orchestration/llm_client.py",
-        "old": "            if not usage[name]:",
+        "old": "            if name not in usage:",
         "new": "            if True:"
       }
     },
     {
       "id": "L06",
+      "since": "r1",
+      "rule": "A reply whose arguments or content are not text is still answered, and charged by its length.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_in_an_unusual_shape_is_still_answered_and_charged",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "part if isinstance(part, str) else json.dumps(part, default=str) for part in parts if part",
+        "new": "part for part in parts if part"
+      }
+    },
+    {
+      "id": "L07",
       "since": "r1",
       "rule": "The scheduler test tells threads apart without Python's thread table.",
       "test": "tests.test_process_weight.SchedulerThreadPathTests.test_a_leftover_thread_that_exits_during_the_tick_does_not_split_the_jobs_thread",

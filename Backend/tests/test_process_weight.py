@@ -586,7 +586,7 @@ class SchedulerThreadPathTests(SimpleTestCase):
         # CI saw ['close', 'close', 'job', 'close']: a thread that called
         # close_old_connections and exited left its ident to the job thread.
         # Every ident collides here, so the stray call can only be told apart
-        # by its thread object.
+        # by a mark of its own thread.
         import channels.db
 
         def stray_call_then_exit():

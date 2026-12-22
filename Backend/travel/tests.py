@@ -536,7 +536,7 @@ class BookedLinkTests(TestCase):
     def setUp(self):
         cache.clear()
         self.addCleanup(cache.clear)
-        self.user = get_user_model().objects.create_user(username="booker", password="pass")
+        self.user = get_user_model().objects.create_user(username="booker")
         self.connector = ItineraryConnector()
 
     def _do(self, action, **parameters):

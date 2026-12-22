@@ -77,6 +77,72 @@
     {
       "id": "L07",
       "since": "r1",
+      "rule": "A whole Anthropic reply without a token count is charged an estimate.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_anthropic_and_openai_replies_without_a_token_count_are_never_free",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "        return self._charge_missing_counts(response.json(), body)\n",
+        "new": "        return response.json()\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A streamed Anthropic reply without a token count is charged an estimate.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_anthropic_and_openai_replies_without_a_token_count_are_never_free",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "yield self._charge_missing_counts(done, body)",
+        "new": "yield done"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A whole OpenAI reply without a token count is charged an estimate.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_anthropic_and_openai_replies_without_a_token_count_are_never_free",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "return self._charge_missing_counts(parse_responses_body(data, body[\"model\"]), body)",
+        "new": "return parse_responses_body(data, body[\"model\"])"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A streamed OpenAI reply without a token count is charged an estimate.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_anthropic_and_openai_replies_without_a_token_count_are_never_free",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "                            self._charge_missing_counts(event, body)\n",
+        "new": "                            pass\n"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A prompt read from the provider's cache counts as a real count.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_anthropic_and_openai_replies_without_a_token_count_are_never_free",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "for kind in (\"\", \"cache_read_\", \"cache_creation_\")",
+        "new": "for kind in (\"\",)"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A streamed reply that holds only thinking is charged for it.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_that_is_only_thinking_is_charged",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "\"reasoning_content\": \"\".join(thought_parts),",
+        "new": "\"reasoning_content\": \"\","
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
       "rule": "The scheduler test tells threads apart without Python's thread table.",
       "test": "tests.test_process_weight.SchedulerThreadPathTests.test_a_leftover_thread_that_exits_during_the_tick_does_not_split_the_jobs_thread",
       "mutation": {

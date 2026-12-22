@@ -811,15 +811,34 @@ class LLMClient:
         """Without a count the reply would be free: the hourly limit would never see it."""
         # The tools are part of what a provider counts. Left out, the next real count would bill them as new work.
         asked = [body.get("messages") or [], *([body["tools"]] if body.get("tools") else [])]
-        replied = [message.get("content")]
+        replied = [message.get("content"), message.get("reasoning_content")]
         for call in message.get("tool_calls") or []:
             function = call.get("function") or {}
             replied += [function.get("name"), function.get("arguments")]
         for name, parts in (("prompt_tokens", asked), ("completion_tokens", replied)):
             if name not in usage:
-                text = "".join(part if isinstance(part, str) else json.dumps(part, default=str) for part in parts if part)
-                usage = {**usage, name: self._estimate_tokens(text), "estimated": True}
+                usage = {**usage, name: self._estimate_parts(parts), "estimated": True}
         return usage
+
+    def _estimate_parts(self, parts: List[Any]) -> int:
+        return self._estimate_tokens(
+            "".join(part if isinstance(part, str) else json.dumps(part, default=str) for part in parts if part)
+        )
+
+    def _charge_missing_counts(self, reply: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+        """``_estimate_missing_usage`` for a reply in Anthropic's shape: Anthropic's own and OpenAI Responses."""
+        usage = reply["usage"] if isinstance(reply.get("usage"), dict) else {}
+        missing = {}
+        if not any(usage.get(f"{kind}input_tokens") for kind in ("", "cache_read_", "cache_creation_")):
+            asked = ("system", "instructions", "messages", "input", "tools")
+            missing["input_tokens"] = self._estimate_parts([body.get(part) for part in asked])
+        if not usage.get("output_tokens"):
+            missing["output_tokens"] = self._estimate_parts([
+                block.get(part) for block in reply.get("content") or [] for part in ("text", "thinking", "name", "input")
+            ])
+        if any(missing.values()):
+            reply["usage"] = {**usage, **missing, "estimated": True}
+        return reply
 
     async def _create_openai_responses(
         self,
@@ -871,7 +890,7 @@ class LLMClient:
         data = response.json()
         if capture is not None:
             capture["body"] = data
-        return parse_responses_body(data, body["model"])
+        return self._charge_missing_counts(parse_responses_body(data, body["model"]), body)
 
     async def _stream_openai_responses(
         self,
@@ -925,6 +944,8 @@ class LLMClient:
                     iter_responses_stream(response.aiter_lines(), body["model"])
                 ) as events:
                     async for event in events:
+                        if event["type"] == "message_done":
+                            self._charge_missing_counts(event, body)
                         yield event
         except httpx.TimeoutException:
             raise OpenAITimeoutError() from None
@@ -1421,9 +1442,7 @@ class LLMClient:
                 response.text,
             ))
 
-        data = response.json()
-
-        return data
+        return self._charge_missing_counts(response.json(), body)
 
     async def create_message(
         self,
@@ -2016,7 +2035,7 @@ class LLMClient:
                     }
                     if stop_sequence is not None:
                         done["stop_sequence"] = stop_sequence
-                    yield done
+                    yield self._charge_missing_counts(done, body)
 
                 elif event_type == "error":
                     raise Exception(_provider_error(
@@ -2241,6 +2260,7 @@ class LLMClient:
             response_id = None
             usage: Dict[str, Any] = {}
             text_parts: List[str] = []
+            thought_parts: List[str] = []
             tool_states: Dict[Any, Dict[str, Any]] = {}
             started_tools = set()
 
@@ -2309,6 +2329,8 @@ class LLMClient:
                         delta = choice.get("delta") or {}
                         if not isinstance(delta, dict):
                             continue
+                        if isinstance(delta.get("reasoning_content"), str):
+                            thought_parts.append(delta["reasoning_content"])
                         content = delta.get("content")
                         if isinstance(content, str) and content:
                             text_parts.append(content)
@@ -2394,6 +2416,7 @@ class LLMClient:
                 })
             message: Dict[str, Any] = {
                 "content": "".join(text_parts) if text_parts else None,
+                "reasoning_content": "".join(thought_parts),
             }
             if raw_tool_calls:
                 message["tool_calls"] = raw_tool_calls

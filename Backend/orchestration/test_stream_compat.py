@@ -1889,6 +1889,98 @@ class DeepSeekParityTests(SimpleTestCase):
                 self.assertEqual(whole["usage"], expected)
                 self.assertEqual(events[-1]["usage"], expected)
 
+    def test_anthropic_and_openai_replies_without_a_token_count_are_never_free(self):
+        """#516: a missing or zero count is charged an estimate; a real one, also a cached one, is kept."""
+        blocks = [
+            {"type": "thinking", "thinking": "Where?", "signature": "s" * 400},
+            {"type": "text", "text": "Hello world"},
+            {"type": "tool_use", "id": "t1", "name": "get_weather", "input": {"city": "Nairobi"}},
+        ]
+        call = json.dumps({"city": "Nairobi"})
+        items = [
+            {"type": "reasoning", "id": "r1", "encrypted_content": "e" * 4000},
+            {"type": "message", "content": [{"type": "output_text", "text": "Hello world"}]},
+            {"type": "function_call", "call_id": "t1", "name": "get_weather", "arguments": call},
+        ]
+
+        def anthropic(body, usage):
+            if not body.get("stream"):
+                return httpx.Response(200, json={"content": blocks, "stop_reason": "tool_use", "usage": usage})
+            return _sse_response([
+                {"type": "message_start", "message": {"id": "m", "usage": usage}},
+                *({"type": "content_block_start", "index": n, "content_block": block} for n, block in enumerate(blocks[:2])),
+                {"type": "content_block_start", "index": 2, "content_block": dict(blocks[2], input={})},
+                {"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": call}},
+                {"type": "content_block_stop", "index": 2},
+                {"type": "message_delta", "delta": {"stop_reason": "tool_use"}},
+                {"type": "message_stop"},
+            ])
+
+        def openai(body, usage):
+            reply = {"id": "r", "status": "completed", "output": items, "usage": usage}
+            return _sse_response([{"type": "response.completed", "response": reply}]) if body.get("stream") else (
+                httpx.Response(200, json=reply)
+            )
+
+        cached = {"anthropic": {"cache_read_input_tokens": 7}, "openai": {"input_tokens_details": {"cached_tokens": 7}}}
+        for provider, answer, asked, replied in (
+            ("anthropic", anthropic, ("system", "messages", "tools"), "Where?Hello world" + "get_weather" + call),
+            ("openai", openai, ("instructions", "input", "tools"), "Hello world" + "get_weather" + call),
+        ):
+            for name, usage, real in (
+                ("none", None, {}),
+                ("zeros", {"input_tokens": 0, "output_tokens": 0}, {}),
+                ("reply only", {"output_tokens": 9}, {"output_tokens": 9}),
+                ("cached prompt only", {"input_tokens": 0, **cached[provider]}, {"input_tokens": 0, "cache_read_input_tokens": 7}),
+                ("both", {"input_tokens": 12, "output_tokens": 3}, {"input_tokens": 12, "output_tokens": 3}),
+            ):
+                with self.subTest(provider=provider, usage=name):
+                    sent = []
+
+                    def handler(request, usage=usage, answer=answer, sent=sent):
+                        sent.append(json.loads(request.content))
+                        return answer(sent[-1], usage)
+
+                    client = _client(**{provider: "fake-key"})  # nosec B106 - test fixture
+                    request = dict(messages=MESSAGES, system="sys", tools=[TOOL], provider=provider)
+
+                    async def scenario():
+                        whole = await client.create_message(**request)
+                        return whole, [event async for event in client.stream_message(**request)][-1]
+
+                    replies = _run(_with_transport(httpx.MockTransport(handler), scenario))
+                    for body, reply in zip(sent, replies):
+                        prompt = "".join(
+                            body[part] if isinstance(body[part], str) else json.dumps(body[part]) for part in asked
+                        )
+                        expected = {
+                            "input_tokens": client._estimate_tokens(prompt),
+                            "output_tokens": client._estimate_tokens(replied), **real,
+                        }
+                        got = {key: value for key, value in reply["usage"].items() if value or key in expected}
+                        self.assertEqual(got.pop("estimated", False), name != "both")
+                        self.assertEqual(got, expected)
+
+    def test_a_reply_that_is_only_thinking_is_charged(self):
+        message = {"content": None, "reasoning_content": "t" * 400}
+
+        def handler(request):
+            if not json.loads(request.content).get("stream"):
+                return httpx.Response(200, json={"choices": [{"message": message, "finish_reason": "stop"}]})
+            return _sse_response([
+                {"choices": [{"index": 0, "delta": {"reasoning_content": "t" * 200}}]},
+                {"choices": [{"index": 0, "delta": {"reasoning_content": "t" * 200}, "finish_reason": "stop"}]},
+            ])
+
+        client = _client(deepseek="fake-deepseek-key")  # nosec B106 - test fixture
+        request = dict(messages=MESSAGES, system="sys", provider="deepseek")
+
+        async def scenario():
+            return await client.create_message(**request), [event async for event in client.stream_message(**request)][-1]
+
+        whole, done = _run(_with_transport(httpx.MockTransport(handler), scenario))
+        self.assertEqual((whole["usage"]["output_tokens"], done["usage"]["output_tokens"]), (100, 100))
+
     def test_a_reply_in_an_unusual_shape_is_still_answered_and_charged(self):
         """Some compatible servers send the arguments as an object, or the content as a list."""
         arguments, content = {"city": "Nairobi"}, [{"type": "text", "text": "x" * 400}]

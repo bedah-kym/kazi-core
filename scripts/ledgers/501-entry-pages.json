@@ -159,6 +159,160 @@
     "old": "    background: var(--paper);\n",
     "new": "    background: #f5f1e8;\n"
    }
+  },
+  {
+   "id": "L15",
+   "since": "r2",
+   "rule": "Setup never starts on a paid plan.",
+   "test": "users.test_entry_pages.EntryPageTests.test_setup_offers_every_choice_as_a_real_field_and_saves_it",
+   "mutation": {
+    "file": "users/templates/users/onboarding.html",
+    "old": "name=\"plan\" value=\"pro\">",
+    "new": "name=\"plan\" value=\"pro\" checked>"
+   }
+  },
+  {
+   "id": "L16",
+   "since": "r2",
+   "rule": "Setup can send a photo.",
+   "test": "users.test_entry_pages.EntryPageTests.test_setup_offers_every_choice_as_a_real_field_and_saves_it",
+   "mutation": {
+    "file": "users/templates/users/onboarding.html",
+    "old": " enctype=\"multipart/form-data\"",
+    "new": ""
+   }
+  },
+  {
+   "id": "L17",
+   "since": "r2",
+   "rule": "Setup saves what a person told about themself.",
+   "test": "users.test_entry_pages.EntryPageTests.test_setup_offers_every_choice_as_a_real_field_and_saves_it",
+   "mutation": {
+    "file": "users/auth_views.py",
+    "old": "                profile.industry = industry\n",
+    "new": "                pass\n"
+   }
+  },
+  {
+   "id": "L18",
+   "since": "r2",
+   "rule": "The photo starts as the first letter of the person's first name.",
+   "test": "users.test_entry_pages.EntryPageTests.test_the_photo_starts_as_the_first_letter_of_the_name",
+   "mutation": {
+    "file": "users/templates/users/onboarding.html",
+    "old": "{% firstof user.first_name|slice:':1'|upper user.username|slice:':1'|upper %}",
+    "new": "{{ user.username|slice:':1'|upper }}"
+   }
+  },
+  {
+   "id": "L19",
+   "since": "r2",
+   "rule": "Sign in's form carries its CSRF token.",
+   "test": "users.test_entry_pages.EntryPageTests.test_every_entry_page_follows_the_theme_without_bootstrap",
+   "mutation": {
+    "file": "users/templates/users/login.html",
+    "old": "                {% csrf_token %}\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L20",
+   "since": "r2",
+   "rule": "Sign up's form carries its CSRF token.",
+   "test": "users.test_entry_pages.EntryPageTests.test_every_entry_page_follows_the_theme_without_bootstrap",
+   "mutation": {
+    "file": "users/templates/users/register.html",
+    "old": "        {% csrf_token %}\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L21",
+   "since": "r2",
+   "rule": "Chat export's form carries its CSRF token.",
+   "test": "users.test_entry_pages.EntryPageTests.test_every_entry_page_follows_the_theme_without_bootstrap",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chat_export.html",
+    "old": "        {% csrf_token %}\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L22",
+   "since": "r2",
+   "rule": "Chat export says why it refused the dates.",
+   "test": "users.test_entry_pages.EntryPageTests.test_export_names_the_chat_and_keeps_the_chosen_dates",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chat_export.html",
+    "old": "{% if error %}<p class=\"notice is-error\" role=\"alert\">{{ error }}</p>{% endif %}",
+    "new": ""
+   }
+  },
+  {
+   "id": "L23",
+   "since": "r2",
+   "rule": "A typed username is shown as text, never as markup.",
+   "test": "users.test_entry_pages.EntryPageTests.test_a_typed_username_is_shown_as_text",
+   "mutation": {
+    "file": "users/templates/users/login.html",
+    "old": "{{ form.username.value|default:'' }}",
+    "new": "{{ form.username.value|default:''|safe }}"
+   }
+  },
+  {
+   "id": "L24",
+   "since": "r2",
+   "rule": "An error on one sign-in field is shown.",
+   "test": "users.test_entry_pages.EntryPageTests.test_a_wrong_password_says_so_and_keeps_the_username",
+   "mutation": {
+    "file": "users/templates/users/login.html",
+    "old": "            <p class=\"notice is-error\" role=\"alert\">{{ field.label }}: {{ error }}</p>\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L25",
+   "since": "r2",
+   "rule": "Every username that sign up accepts can sign in.",
+   "test": "users.test_entry_pages.EntryPageTests.test_a_short_username_can_sign_in",
+   "mutation": {
+    "file": "users/forms.py",
+    "old": "    def clean(self):\n        try:\n            return super().clean()\n",
+    "new": "    def clean_username(self):\n        if len(self.cleaned_data['username']) < 3:\n            raise ValidationError('too short')\n        return self.cleaned_data['username']\n\n    def clean(self):\n        try:\n            return super().clean()\n"
+   }
+  },
+  {
+   "id": "L26",
+   "since": "r2",
+   "rule": "Sign in links to each social provider.",
+   "test": "users.test_entry_pages.EntryPageTests.test_sign_in_links_to_each_social_provider",
+   "mutation": {
+    "file": "users/templates/users/login.html",
+    "old": "{% provider_login_url 'google' %}",
+    "new": "/x"
+   }
+  },
+  {
+   "id": "L27",
+   "since": "r2",
+   "rule": "A field with no class of its own never loses its outline.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_the_outline_of_a_control_is_visible_in_dark",
+   "mutation": {
+    "file": "chatbot/static/css/kazi-theme.css",
+    "old": "    padding: 8px 12px;\n    border: 1px solid var(--line-strong);\n",
+    "new": "    padding: 8px 12px;\n"
+   }
+  },
+  {
+   "id": "L28",
+   "since": "r2",
+   "rule": "A field on the pages outside the app never loses its outline.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_the_outline_of_a_control_is_visible_in_dark",
+   "mutation": {
+    "file": "chatbot/static/css/page.css",
+    "old": "    padding: 8px 12px;\n    border: 1px solid var(--line-strong);\n",
+    "new": "    padding: 8px 12px;\n"
+   }
   }
  ]
 }

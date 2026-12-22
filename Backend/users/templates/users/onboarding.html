@@ -47,7 +47,7 @@
             <p class="lead">Kazi uses this to write and plan the way you work. All of it is optional.</p>
         </div>
         <div class="photo-field">
-            <span class="photo" id="photo" data-initial="{{ user.username|slice:':1'|upper }}"></span>
+            <span class="photo" id="photo" data-initial="{% firstof user.first_name|slice:':1'|upper user.username|slice:':1'|upper %}"></span>
             <input type="file" id="avatar" name="avatar" accept="image/*" class="visually-hidden">
             <label for="avatar" class="btn">{% include "brand/icon.html" with name="upload" only %} Add a photo</label>
         </div>
@@ -111,11 +111,11 @@
         {% elif step == 5 %}
         <div>
             <h1>Your tools</h1>
-            <p class="lead">You can connect these once setup is done, in Settings under Integrations.</p>
+            <p class="lead">You can connect these once setup is done.</p>
         </div>
         <ul class="tool-list">
-            <li>{% include "brand/icon.html" with name="calendar-days" only %} <span><strong>Calendly</strong> Schedule meetings with clients</span></li>
-            <li>{% include "brand/icon.html" with name="send" only %} <span><strong>WhatsApp</strong> Send invoices as messages</span></li>
+            <li>{% include "brand/icon.html" with name="calendar-days" only %} <span><strong>Calendly</strong> Schedule meetings with clients. Connect it from the calendar button in a chat.</span></li>
+            <li>{% include "brand/icon.html" with name="send" only %} <span><strong>WhatsApp</strong> Send invoices as messages. Connect it in Settings, under Integrations.</span></li>
         </ul>
         {% endif %}
 

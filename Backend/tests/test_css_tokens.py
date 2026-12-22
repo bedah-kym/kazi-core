@@ -280,8 +280,10 @@ class CssThemeColourTests(SimpleTestCase):
                     outlined.add(selector)
                     if not re.search(r"var\(--line-strong\)|^(?:0|none|0 !important)$", borders[-1]):
                         faint.append(f"{path.name}: {selector}: {borders[-1]}")
-        self.assertLessEqual({".form-control", ".form-check-input", ".form-input", ".comment-input", ".contact-search",
-                              ".linked-room-select", ".run-payload textarea"}, outlined)
+        self.assertLessEqual({".form-control", ".form-select", ".input-group-text", ".form-check-input", ".form-input", ".comment-input",
+                              ".contact-search", ".linked-room-select", ".run-payload textarea", ".page .field input", ".page .field select",
+                              ':where(.app-main) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], '
+                              '[type="hidden"]), select, textarea)'}, outlined)
         self.assertEqual(faint, [])
 
     def test_the_browser_draws_its_own_controls_in_the_theme(self):

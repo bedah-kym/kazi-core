@@ -32,9 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bootstrap takes its colours from our tokens in `css/bootstrap-theme.css`.
 - The browser's own controls and its top bar follow the theme too.
 - Status badges and grey text are easier to read in light mode as well.
-- Sign in, sign up, setup and chat export are rebuilt on one frame and follow the theme.
+- Sign in, sign up, setup and chat export are rebuilt with one look and follow the theme.
   A wrong password now says so, a refused sign up keeps what was typed, and setup works
-  with the keyboard and no longer sends names to an avatar service.
+  with the keyboard and no longer sends names to an avatar service. Usernames of one or
+  two letters can sign in.
 
 ### Added — each kind of content in a message has its own look
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -27,8 +28,13 @@ def _form_fields(html: str) -> dict[str, list[str]]:
 
 class EntryPageTests(TestCase):
     def setUp(self):
+        cache.clear()  # sign in counts wrong passwords there
+        self.addCleanup(cache.clear)
         self.password = "Str0ng!Pass99"  # nosec B105 — test fixture — fake credential
         self.user = User.objects.create_user("entry-user", "entry@example.com", self.password)
+
+    def _sign_in(self, username, password):
+        return self.client.post(reverse("users:login"), {"username": username, "password": password})
 
     def _invite(self):
         return PlatformInvite.objects.create(invited_by=self.user, email="new@example.com", invite_depth=1)
@@ -57,14 +63,33 @@ class EntryPageTests(TestCase):
                 self.assertNotContains(response, "bootstrap")
                 self.assertNotContains(response, "<style")
                 self.assertNotContains(response, 'href="#"')
+                self.assertEqual(len(_form_fields(response.content.decode())["csrfmiddlewaretoken"]), 1)
 
     @override_settings(AXES_ENABLED=False)
     def test_a_wrong_password_says_so_and_keeps_the_username(self):
-        response = self.client.post(reverse("users:login"), {"username": "entry-user", "password": "wrong"})
+        response = self._sign_in("entry-user", "not-it")
         self.assertContains(response, 'class="notice is-error" role="alert"', count=1)
         self.assertContains(response, "Please enter a correct username and password")
         self.assertEqual(_form_fields(response.content.decode())["username"], ["entry-user"])
-        self.assertNotContains(response, "wrong")
+        self.assertNotContains(response, "not-it")
+        self.assertContains(self._sign_in("  ", "not-it"), "Username: This field is required")
+
+    @override_settings(AXES_ENABLED=False)
+    def test_a_typed_username_is_shown_as_text(self):
+        response = self._sign_in('"><b>x', "not-it")
+        self.assertEqual(_form_fields(response.content.decode())["username"], ["&quot;&gt;&lt;b&gt;x"])
+        self.assertNotContains(response, "<b>x")
+
+    @override_settings(AXES_ENABLED=False)
+    def test_a_short_username_can_sign_in(self):
+        """Sign up accepts it, so sign in must too."""
+        User.objects.create_user("ab", "ab@example.com", self.password)
+        self.assertEqual(self._sign_in("ab", self.password).status_code, 302)
+
+    def test_sign_in_links_to_each_social_provider(self):
+        html = self.client.get(reverse("users:login")).content.decode()
+        links = [re.search(r'href="([^"?]*)', tag).group(1) for tag in re.findall(r'<a [^>]*class="btn">', html)]
+        self.assertEqual(links, [reverse(f"{name}_login") for name in ("google", "github", "linkedin_oauth2", "twitter")])
 
     def test_a_refused_sign_up_keeps_what_was_typed_but_no_password(self):
         invite = self._invite()
@@ -98,6 +123,9 @@ class EntryPageTests(TestCase):
             self.assertEqual(set(fields), set(answer), f"step {step}")
             for name in set(offered) & set(fields):
                 self.assertEqual(fields[name], offered[name])
+                self.assertEqual(re.findall(r'value="(\w+)" checked', html), offered[name][:1], "the default is the first, never a paid plan")
+            self.assertIn('enctype="multipart/form-data"', html)  # without it a photo is dropped in silence
+            self.assertEqual("js/setup" in html, step == 2)
             for field_id in re.findall(r'<(?:input|select)\b[^>]*\bid="([^"]+)"', html):
                 self.assertIn(f'for="{field_id}"', html, f"step {step}: {field_id} has no label")
             self.assertEqual(re.findall(r'<li class="([\w-]*)"', html)[:5], ["is-done"] * (step - 1) + ["is-now"] + [""] * (5 - step))
@@ -108,6 +136,16 @@ class EntryPageTests(TestCase):
         workspace = Workspace.objects.get(owner=self.user)
         self.assertEqual((workspace.name, workspace.account_type, workspace.plan, workspace.onboarding_completed),
                          ("Entry works", "team", "pro", True))
+        person = User.objects.select_related("profile").get(pk=self.user.pk)
+        self.assertEqual((person.first_name, person.last_name, person.profile.role, person.profile.industry),
+                         ("Entry", "User", "Founder", "Design"))
+
+    def test_the_photo_starts_as_the_first_letter_of_the_name(self):
+        self.client.force_login(self.user)
+        url = reverse("users:onboarding")
+        self.assertContains(self.client.get(url, {"step": 2}), 'data-initial="E"')
+        User.objects.filter(pk=self.user.pk).update(first_name="amina")
+        self.assertContains(self.client.get(url, {"step": 2}), 'data-initial="A"')
 
     def test_export_names_the_chat_and_keeps_the_chosen_dates(self):
         self.client.force_login(self.user)
@@ -117,3 +155,6 @@ class EntryPageTests(TestCase):
         self.assertContains(response, 'value="custom" checked')
         fields = _form_fields(response.content.decode())
         self.assertEqual((fields["start_date"], fields["end_date"]), (["2026-12-01"], ["2026-12-02"]))
+        refused = self.client.post(response.request["PATH_INFO"], {"range": "custom", "start_date": "2026-12-03", "end_date": "2026-12-02"})
+        self.assertContains(refused, "End date must be on or after the start date.")
+        self.assertEqual(_form_fields(refused.content.decode())["start_date"], ["2026-12-03"])

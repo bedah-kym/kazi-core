@@ -99,19 +99,7 @@ class CustomAuthenticationForm(AuthenticationForm):
             'inactive': 'This account is inactive. Please contact support.',
             'invalid_username': 'Please enter a valid username.',
             'required': 'This field is required.',
-            'too_short': 'This field must be at least %(min_length)d characters long.',
         }
-
-    def clean_username(self):
-        username = self.cleaned_data.get('username')
-        if username:
-            if len(username) < 3:
-                raise ValidationError(
-                    self.error_messages['too_short'],
-                    code='too_short',
-                    params={'min_length': 3},
-                )
-        return username
 
     def clean(self):
         try:

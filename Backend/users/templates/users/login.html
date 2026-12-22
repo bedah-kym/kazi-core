@@ -20,13 +20,13 @@
             <h1>Welcome back</h1>
             <p class="lead">Sign in to pick up where your workflows left off.</p>
 
-            {% if messages %}
             {% include "users/page_notices.html" %}
-            {% else %}
             {% for error in form.non_field_errors %}
             <p class="notice is-error" role="alert">{{ error }}</p>
             {% endfor %}
-            {% endif %}
+            {% for field in form %}{% for error in field.errors %}
+            <p class="notice is-error" role="alert">{{ field.label }}: {{ error }}</p>
+            {% endfor %}{% endfor %}
 
             <form method="post" class="stack">
                 {% csrf_token %}

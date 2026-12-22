@@ -149,6 +149,25 @@ async function main() {
                 });
             }
         }
+        await check('theme, chat export: a long chat name stays inside a phone screen', `/chatbot/rooms/${seed.ai_room}/export/`, { system: 'dark' }, async (page) => {
+            await page.setViewportSize({ width: 320, height: 640 });
+            const [content, screen] = await page.evaluate(() => {
+                document.querySelector('.lead strong').textContent = 'a'.repeat(150);
+                return [document.documentElement.scrollWidth, document.documentElement.clientWidth];
+            });
+            assert.ok(content <= screen, `the page is ${content} wide on a ${screen} screen`);
+        });
+        await check('theme, setup: a phone still reads out every step', '/accounts/login/', { system: 'dark', signedOut: true }, async (page) => {
+            await page.setViewportSize({ width: 320, height: 640 });
+            const names = await page.evaluate(() => {
+                const steps = document.createElement('ol');
+                steps.className = 'steps';
+                steps.innerHTML = '<li class="is-done"><span class="step-name">One</span></li><li class="is-now"><span class="step-name">Two</span></li>';
+                document.querySelector('main').append(steps);
+                return [...steps.querySelectorAll('.step-name')].map((el) => [getComputedStyle(el).display !== 'none', el.offsetWidth > 1]);
+            });
+            assert.deepStrictEqual(names, [[true, false], [true, true]]);
+        });
         await check('theme, sign in: the button works before anyone signs in', '/accounts/login/', { system: 'light', signedOut: true }, async (page) => {
             await page.click('#darkModeToggle');
             assertTheme(await look(page), 'dark');

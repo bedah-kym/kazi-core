@@ -125,6 +125,7 @@
     border-radius: 16px;
     background: var(--surface);
     box-shadow: var(--shadow-composer);
+    overflow-wrap: anywhere; /* a chat can have a long name */
 }
 
 .page .lead,
@@ -439,7 +440,17 @@
         padding: 24px 18px;
     }
 
+    /* Out of sight, but still read out. */
+    .page .steps li {
+        position: relative;
+    }
+
     .page .steps li:not(.is-now) .step-name {
-        display: none;
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 }

@@ -567,6 +567,9 @@ class InboundDoorTests(_PauseHarness):
 
 
 class InboundDoorWebsocketTests(StreamV2TestCase):
+    # The first presence beat re-checks membership and would close the socket if it
+    # landed between setup and "hi" (#480), so it is held off.
+    @patch("chatbot.consumers.random.uniform", new=lambda *_: 3600)
     async def _refusal_codes(self, setup=None, ctx=None, timeout=2.0):
         comm, _chosen = await self._connect(hello=True)
         if setup is not None:

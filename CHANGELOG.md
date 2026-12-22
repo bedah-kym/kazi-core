@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `turn.resync` now names the open part, `resume_limited` names the refused turn, provider error logs never include a response body, and the stop notice reflects live replies.
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.
 
+### Changed — the theme is right from the first paint
+
+- Dark mode no longer flashes light while a page loads, and one script
+  (`theme.js`) owns the theme on every page that has a dark mode.
+- With no choice made, pages follow the device's light or dark setting. Older
+  versions saved "light" for everyone, so if you chose light and your device is
+  set to dark, pick light once more. Dark chosen with the moon button is kept.
+
 ### Added — vendored library check
 
 - `scripts/check_vendored_libs.py` reports published advisories (exit 1) and newer releases for the vendored chat libraries, and fails closed (exit 2) when a lookup cannot be completed.

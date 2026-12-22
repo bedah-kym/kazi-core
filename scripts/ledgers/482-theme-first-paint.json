@@ -1,0 +1,131 @@
+{
+  "pr": 482,
+  "branch": "fe/f10-theme-first-paint",
+  "suites": [
+    "tests.test_theme_js",
+    "tests.test_css_tokens"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "The theme script loads before any stylesheet on chat and app pages.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_the_theme_script_runs_before_any_stylesheet_and_owns_the_theme",
+      "mutation": {
+        "file": "users/templates/users/base_app.html",
+        "old": "    <script src=\"{% static 'js/theme.js' %}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "No other script sets the theme.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_the_theme_script_runs_before_any_stylesheet_and_owns_the_theme",
+      "mutation": {
+        "file": "chatbot/static/js/app-shell.js",
+        "old": "    function init() {\n",
+        "new": "    function init() {\n        document.body.setAttribute('data-theme', 'light');\n"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Dark rules hang on data-theme on the root, not on a body class.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_dark_styles_hang_on_the_root_attribute_only",
+      "mutation": {
+        "file": "chatbot/static/css/kazi-theme.css",
+        "old": "[data-theme=\"dark\"] body .ctool-btn-primary i {",
+        "new": "body.dark-mode .ctool-btn-primary i {"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A saved choice beats the system setting.",
+      "test": "tests.test_theme_js.ThemeScriptTests.test_a_saved_choice_beats_the_system",
+      "mutation": {
+        "file": "chatbot/static/js/theme.js",
+        "old": "chosen || (system && system.matches ? 'dark' : 'light')",
+        "new": "(system && system.matches ? 'dark' : 'light')"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "With no choice the page follows the system, also while open, and saves nothing.",
+      "test": "tests.test_theme_js.ThemeScriptTests.test_with_no_choice_the_page_follows_the_system_and_saves_nothing",
+      "mutation": {
+        "file": "chatbot/static/js/theme.js",
+        "old": "system && system.matches ? 'dark' : 'light'",
+        "new": "false ? 'dark' : 'light'"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "An old saved light is not a choice; an old saved dark is.",
+      "test": "tests.test_theme_js.ThemeScriptTests.test_only_an_old_saved_dark_counts_as_a_choice",
+      "mutation": {
+        "file": "chatbot/static/js/theme.js",
+        "old": "(localStorage.getItem(OLD_KEY) === 'dark' ? 'dark' : null)",
+        "new": "valid(localStorage.getItem(OLD_KEY))"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "The button saves the choice.",
+      "test": "tests.test_theme_js.ThemeScriptTests.test_the_button_saves_the_choice_and_the_system_no_longer_decides",
+      "mutation": {
+        "file": "chatbot/static/js/theme.js",
+        "old": "            localStorage.setItem(KEY, theme);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "Blocked storage never breaks the theme or the button.",
+      "test": "tests.test_theme_js.ThemeScriptTests.test_blocked_storage_still_themes_the_page_and_the_button_works",
+      "mutation": {
+        "file": "chatbot/static/js/theme.js",
+        "old": "        } catch (e) {\n            return null;\n        }",
+        "new": "        } catch (e) {\n            throw e;\n        }"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r2 (reviewer)",
+      "rule": "A standalone page with the theme button or the shared scripts loads the theme script too.",
+      "test": "tests.test_css_tokens.CssTokenGuardTests.test_the_theme_script_runs_before_any_stylesheet_and_owns_the_theme",
+      "mutation": {
+        "file": "users/templates/users/trial_applications_admin.html",
+        "old": "    <script src=\"{% static 'js/theme.js' %}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r2 (reviewer)",
+      "rule": "The emoji picker and the quick settings buttons show the theme in use.",
+      "test": "tests.test_theme_js.ThemeScriptTests.test_the_emoji_picker_and_quick_settings_show_the_theme_in_use",
+      "mutation": {
+        "file": "chatbot/static/js/theme.js",
+        "old": "        show();\n    }\n\n    show();",
+        "new": "        root.setAttribute('data-theme', theme);\n    }\n\n    show();"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r3 (CI)",
+      "rule": "The emoji picker opens in the theme in use.",
+      "test": "tests.test_vendored_libs.EmojiPickerDataOptionTests.test_emoji_picker_data_option_fetches_the_static_url_and_parses_the_json",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "theme: window.KaziTheme.get()",
+        "new": "theme: 'light'"
+      }
+    }
+  ]
+}

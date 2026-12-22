@@ -321,6 +321,35 @@ class CssTokenGuardTests(SimpleTestCase):
             [":root", '[data-theme="dark"], .dark-mode, body.dark-mode'],
         )
 
+    def test_dark_styles_hang_on_the_root_attribute_only(self):
+        """The body class does not exist at the first paint, so no rule may wait for it."""
+        paths = [path for path in _first_party(".css") if path != TOKENS] + TEMPLATES
+        self.assertTrue(any('[data-theme="dark"]' in _source(path) for path in paths))
+        offenders = [
+            _rel(path) for path in paths if re.search(r"\.dark-mode(?![\w-])", _source(path))
+        ]
+        self.assertEqual(offenders, [], f"use [data-theme=\"dark\"], not .dark-mode: {offenders}")
+
+    def test_the_theme_script_runs_before_any_stylesheet_and_owns_the_theme(self):
+        # Found from the files, so a standalone page that needs the theme is not missed.
+        needs = re.compile(r"""js/(?:main|search|app-shell)\.js|id=["']darkModeToggle["']""")
+        pages = [path for path in TEMPLATES if needs.search(_source(path))]
+        self.assertGreaterEqual({_rel(path) for path in pages}, {
+            "Backend/chatbot/templates/chatbot/chatbase.html",
+            "Backend/users/templates/users/base_app.html",
+            "Backend/users/templates/users/trial_applications_admin.html",
+        })
+        for path in pages:
+            text = _source(path)
+            tag = "<script src=\"{% static 'js/theme.js' %}\"></script>"
+            self.assertEqual(text.count(tag), 1, _rel(path))
+            self.assertLess(text.index(tag), text.index('rel="stylesheet"'), _rel(path))
+        setters = [
+            _rel(path) for path in _first_party(".js")
+            if re.search(r"""setAttribute\(\s*['"]data-theme['"]|classList\.\w+\(\s*['"]dark-mode""", _source(path))
+        ]
+        self.assertEqual(setters, ["Backend/chatbot/static/js/theme.js"])
+
     def test_chat_font_size_token_is_in_tokens_and_read_by_search(self):
         tokens_text = TOKENS.read_text(encoding="utf-8") if TOKENS.is_file() else ""
         self.assertRegex(

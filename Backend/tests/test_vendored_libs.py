@@ -55,6 +55,7 @@ VENDORED_ASSETS = (
 )
 EMOJI_DATA_FILE = "vendor/emoji-mart-data-1.2.1/native.json"
 MAIN_JS = BACKEND / "chatbot" / "static" / "js" / "main.js"
+THEME_JS = BACKEND / "chatbot" / "static" / "js" / "theme.js"
 LICENSE_BASENAMES = {"license", "licence", "copying"}
 LICENSE_SUFFIXES = ("", ".md", ".txt")
 PICKER_OPTIONS_NODE_RUNNER = r"""
@@ -62,6 +63,7 @@ const fs = require('fs');
 const vm = require('vm');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const source = fs.readFileSync(input.main_js, 'utf8');
+const themeSource = fs.readFileSync(input.theme_js, 'utf8');
 const out = {fetches: []};
 function makeElement() {
     const el = {
@@ -125,7 +127,10 @@ const documentStub = {
     cookie: '',
     readyState: 'complete',
 };
-const storage = {};
+const rootAttrs = {};
+documentStub.documentElement.setAttribute = (key, value) => { rootAttrs[key] = value; };
+documentStub.documentElement.getAttribute = (key) => rootAttrs[key] || null;
+const storage = {'kazi-theme': 'dark'};
 let capturedOptions = null;
 const sandbox = {
     console: {log() {}, warn() {}, error() {}, debug() {}, info() {}},
@@ -179,6 +184,7 @@ sandbox.window.removeEventListener = function () {};
 sandbox.window.KAZI_EMOJI_DATA_URL = input.data_url;
 try {
     vm.createContext(sandbox);
+    vm.runInContext(themeSource, sandbox, {filename: input.theme_js});
     vm.runInContext(source, sandbox, {filename: input.main_js});
     vm.runInContext('initEmojiPicker()', sandbox);
     if (!capturedOptions) {
@@ -188,6 +194,7 @@ try {
         out.error = 'pickerOptions.data is not a function';
         process.stdout.write(JSON.stringify(out));
     } else {
+        out.theme = capturedOptions.theme;
         Promise.resolve(capturedOptions.data()).then(function (value) {
             out.result = value;
             process.stdout.write(JSON.stringify(out));
@@ -480,6 +487,7 @@ class EmojiPickerDataOptionTests(SimpleTestCase):
             json.dumps(
                 {
                     "main_js": str(MAIN_JS),
+                    "theme_js": str(THEME_JS),
                     "data_url": data_url,
                     "payload": payload,
                 }
@@ -493,6 +501,7 @@ class EmojiPickerDataOptionTests(SimpleTestCase):
         self.assertNotIn("error", result, result.get("error"))
         self.assertEqual(result["fetches"], [data_url])
         self.assertEqual(result["result"], payload)
+        self.assertEqual(result["theme"], "dark")
 
 
 class VendoredCSPTests(SimpleTestCase):

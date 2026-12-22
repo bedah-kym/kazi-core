@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- A dark page for selftest.js. Ids that start with "bad" must be found, and nothing else. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+    body { margin: 20px; background: #262624; color: #f5f1e8; font: 15px/1.5 sans-serif; }
+    p, div { margin: 0 0 8px; }
+    .faint { color: #8a867c; }
+    .light { background: #ffffff; color: #262624; width: 200px; height: 40px; }
+    #ok-placeholder::placeholder { color: #c9c4b8; opacity: 1; }
+    #bad-placeholder::placeholder { color: #c9c4b8; opacity: 0.4; }
+    input { background: #30302d; color: #f5f1e8; }
+</style>
+</head>
+<body>
+    <p id="ok-text">Readable text</p>
+    <p id="bad-text" class="faint">4.05:1, too faint at this size</p>
+    <p id="ok-large" class="faint" style="font-size: 24px">4.05:1 is enough for large text</p>
+    <p id="ok-hidden" class="faint" style="display: none">Not shown</p>
+    <p id="ok-see-through" class="faint" style="opacity: 0">Not shown either</p>
+    <p id="ok-switched-off"><button disabled class="faint" style="background: none">Switched off</button></p>
+    <div style="opacity: 0.4"><p id="bad-faded">Faded by the box around it</p></div>
+    <p id="bad-tint" style="background: rgba(255, 255, 255, 0.45)">Readable on the page, not on this tint</p>
+    <p id="bad-gradient" style="background: linear-gradient(to right, #262624, #c9c4b8)">Readable at one end only</p>
+    <p id="ok-gradient" style="background: linear-gradient(to right, #262624, #30302d)">Readable at both ends</p>
+    <div id="bad-box" class="light">A light box, though its text is readable</div>
+    <span id="ok-dot" style="display: inline-block; width: 10px; height: 10px; background: #ffffff"></span>
+    <i id="bad-icon" class="fa-solid" style="display: inline-block; width: 16px; height: 16px; color: #5c5a54"></i>
+    <input id="ok-placeholder" placeholder="A readable hint">
+    <input id="bad-placeholder" placeholder="A faint hint">
+</body>
+</html>

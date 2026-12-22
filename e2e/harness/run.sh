@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # F-01 harness, end to end: throwaway SQLite DB -> migrate -> seed -> dev server
 # -> node run.js (args passed through, e.g. --check, --update, --strict).
+# HARNESS_STEPS picks the checks to run, e.g. HARNESS_STEPS="theme contrast".
 # Run from a checkout with no repo-root env file (settings load it with
 # override=True, which would point migrate and the seed at a real database),
 # in a Python 3.11/3.12 env with requirements.lock installed and Playwright
@@ -60,8 +61,10 @@ if [ -z "$ready" ]; then
     exit 1
 fi
 
-node e2e/harness/scroll.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
-node e2e/harness/theme.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
-node e2e/harness/look.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
-node e2e/harness/rooms.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
-node e2e/harness/run.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json" "$@"
+for step in ${HARNESS_STEPS:-scroll theme look rooms run contrast}; do
+    extra=()
+    if [ "$step" = run ]; then extra=("$@"); fi
+    # Last by default: these rows would change what the steps before it measure.
+    if [ "$step" = contrast ]; then python Backend/manage.py shell < e2e/harness/seed_pages.py; fi
+    node "e2e/harness/$step.js" --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json" "${extra[@]}"
+done

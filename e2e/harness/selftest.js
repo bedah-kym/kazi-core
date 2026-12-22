@@ -9,6 +9,7 @@ const vm = require('vm');
 
 const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
+const { findUnreadable, report } = require('./contrast');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
 const { parseArgs } = require('./run');
 let accessClose = null;
@@ -37,6 +38,15 @@ async function metricsFor(browser, fixture, width) {
     const metrics = await page.evaluate(collectPageMetrics);
     await context.close();
     return metrics;
+}
+
+async function unreadableIn(browser, fixture, dark) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await page.setContent(fs.readFileSync(path.join(__dirname, 'fixtures', fixture), 'utf8'), { waitUntil: 'load' });
+    const found = await page.evaluate(findUnreadable, { dark });
+    await context.close();
+    return found;
 }
 
 const ids = (items) => items.map((item) => item.id).sort();
@@ -160,6 +170,24 @@ async function main() {
         });
         await check('smallText counts the 10 px paragraph and the aria-hidden 9 px badge', () => {
             assert.deepStrictEqual(ids(defects.smallText), ['badge', 'fine']);
+        });
+        await check('contrast finds each kind of unreadable thing, and nothing readable', async () => {
+            const found = await unreadableIn(browser, 'contrast.html', true);
+            assert.deepStrictEqual(found.map((item) => `${item.kind}: ${item.id}`).sort(), [
+                'icon: bad-icon', 'light box: bad-box', 'placeholder: bad-placeholder',
+                'text: bad-faded', 'text: bad-gradient', 'text: bad-text', 'text: bad-tint',
+            ]);
+            assert.match(found.find((item) => item.id === 'bad-text').detail, /^4\.\d\d:1, #8a867c on #262624$/);
+        });
+        await check('contrast does not call a light box wrong on a light page', async () => {
+            const found = await unreadableIn(browser, 'contrast.html', false);
+            assert.deepStrictEqual(found.filter((item) => item.kind === 'light box'), []);
+        });
+        await check('contrast reports one line for the same thing on many pages', () => {
+            const item = { kind: 'text', where: 'p > a', detail: '2.00:1', text: 'Hi' };
+            const lines = report([{ ...item, at: 'wallet dark laptop' }, { ...item, at: 'trips dark laptop' }]);
+            assert.strictEqual(lines.length, 1);
+            assert.match(lines[0], /wallet dark laptop, trips dark laptop/);
         });
         await check('clean page has zero on every metric', () => {
             assert.deepStrictEqual(

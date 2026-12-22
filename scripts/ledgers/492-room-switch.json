@@ -1,0 +1,209 @@
+{
+  "pr": 492,
+  "branch": "fix/485-room-switch-controls",
+  "suites": [
+    "chatbot.test_room_switch",
+    "chatbot.test_today_page_v2",
+    "chatbot.test_render_paths"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "After a switch, Export chat exports the room on screen.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_export_link_follows_the_room",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "document.getElementById('exportChatLink').setAttribute(",
+        "new": "document.body.setAttribute("
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "After a switch, the model picker shows that room's own model.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_picker_asks_for_and_shows_each_rooms_own_model",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "            document.addEventListener('kazi:room-changed', showRoom);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A picked model is saved for the room on screen.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picked_model_is_saved_for_the_room_on_screen",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "fetch(modelUrl(roomId), {\n                    method: 'POST'",
+        "new": "fetch(modelUrl(window.roomName), {\n                    method: 'POST'"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A late model answer for the room just left changes nothing on screen.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_model_answer_for_the_old_room_changes_nothing_on_screen",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "if (!(roomId in chosen)) chosen[roomId] = data.selected || null;",
+        "new": "chosen[window.currentRoomId] = data.selected || null;"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "A model picked before the room's answer arrives is kept.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_model_picked_before_the_rooms_answer_is_kept",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "if (!(roomId in chosen)) chosen[roomId] = data.selected || null;",
+        "new": "chosen[roomId] = data.selected || null;"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A refused model answer is not taken as the room's choice.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_model_answer_is_not_taken_as_the_rooms_choice",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "r.ok ? r.json() : Promise.reject(r.status)",
+        "new": "r.json()"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A reply is labelled with the model of the room it is in.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_reply_is_labelled_with_its_own_rooms_model",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "var m = currentModel(roomId);",
+        "new": "var m = currentModel();"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "After a switch, the meeting button shows or hides for the person on screen.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_meeting_button_follows_the_person_on_screen",
+      "mutation": {
+        "file": "chatbot/static/js/calendar.js",
+        "old": "        document.addEventListener('kazi:room-changed', updateProfileScheduleButton)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A late answer about the last person does not show the meeting button.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_answer_about_the_old_person_does_not_show_the_meeting_button",
+      "mutation": {
+        "file": "chatbot/static/js/calendar.js",
+        "old": " && ask === scheduleAsk",
+        "new": ""
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A late failure about the last person does not hide the meeting button.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_failure_about_the_old_person_does_not_hide_the_meeting_button",
+      "mutation": {
+        "file": "chatbot/static/js/calendar.js",
+        "old": "                console.warn('[calendar] Failed to fetch booking link:', res.status)\n",
+        "new": "                profileScheduleBtn.style.display = 'none'\n"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "The last person's calendar does not open over another room.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_calendar_that_comes_after_the_switch_stays_closed",
+      "mutation": {
+        "file": "chatbot/static/js/calendar.js",
+        "old": "            if (roomLeft()) return\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A calendar that failed for the last person says nothing in another room.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_failed_calendar_says_nothing_after_the_switch",
+      "mutation": {
+        "file": "chatbot/static/js/calendar.js",
+        "old": "if (!roomLeft()) alert(",
+        "new": "alert("
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "The page carries the invite button whatever room it opened in.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_invite_button_is_in_the_page_whatever_room_it_opened_in",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "<button class=\"dropdown-item invite-user-action\" type=\"button\" data-bs-toggle=\"modal\"\n                                    data-bs-target=\"#inviteUserModal\">",
+        "new": "<button{% if is_ai_room %} hidden{% endif %} class=\"dropdown-item{% if not is_ai_room %} invite-user-action{% endif %}\" type=\"button\" data-bs-toggle=\"modal\"\n                                    data-bs-target=\"#inviteUserModal\">"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "A search ends when the room changes.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_search_ends_when_the_room_changes",
+      "mutation": {
+        "file": "chatbot/static/js/search.js",
+        "old": "'kazi:room-changed'",
+        "new": "'kazi:off'"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "Messages a search hid come back in the room just left.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_search_ends_when_the_room_changes",
+      "mutation": {
+        "file": "chatbot/static/js/search.js",
+        "old": "document.querySelectorAll('.room-view li')",
+        "new": "document.querySelectorAll(`#messages-room-${window.currentRoomId} li`)"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "The memory panel, opened after a switch, loads the room on screen.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_memory_panel_opened_after_a_switch_loads_the_room_on_screen",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "if (this.panel.dataset.loaded !== 'true') {",
+        "new": "if (!this.panel.dataset.loaded) {"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "An attached file goes to the room it was attached in.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_attached_file_goes_to_the_room_it_was_attached_in",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "activeRooms[uploadRoomId]?.socket",
+        "new": "getCurrentSocket()"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "An attached file answers the message that was chosen when it was attached.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_attached_file_goes_to_the_room_it_was_attached_in",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "reply_to: uploadReplyTo",
+        "new": "reply_to: window.replyToMessageId"
+      }
+    }
+  ]
+}

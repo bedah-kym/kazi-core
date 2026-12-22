@@ -1,0 +1,190 @@
+{
+  "pr": 508,
+  "branch": "fix/email-tells-the-truth",
+  "suites": [
+    "users.test_invites",
+    "notifications",
+    "users.tests",
+    "orchestration.test_connector_preview",
+    "orchestration.test_email_routing_reminder",
+    "orchestration.test_reminder_delivery_policy"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Without a mail server an invite is kept, nothing is sent, and its link works.",
+      "test": "users.test_invites.PlatformInviteTests.test_without_a_mail_server_the_invite_is_kept_and_its_link_works",
+      "mutation": {
+        "file": "users/invites.py",
+        "old": " or bool(settings.EMAIL_HOST)",
+        "new": " or True"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The inviter can copy the link again from Settings.",
+      "test": "users.test_invites.PlatformInviteTests.test_the_link_can_be_copied_again_from_settings_until_the_invite_is_used",
+      "mutation": {
+        "file": "users/templates/users/settings.html",
+        "old": " data-copy-link=\"{{ inv.link }}\"",
+        "new": ""
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A used invite shows no link.",
+      "test": "users.test_invites.PlatformInviteTests.test_the_link_can_be_copied_again_from_settings_until_the_invite_is_used",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "if invite.status == 'sent' and not invite.is_expired else ''",
+        "new": "if True else ''"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A mail server that fails is a 502 and saves no invite.",
+      "test": "users.test_invites.PlatformInviteTests.test_a_mail_server_that_fails_is_a_502_that_says_so_and_saves_nothing",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "            invite.delete()\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "The guest's address is not logged when the mail server refuses it.",
+      "test": "users.test_invites.PlatformInviteTests.test_a_mail_server_that_fails_is_a_502_that_says_so_and_saves_nothing",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "logger.error(\"Platform invite email failed: %s\", type(exc).__name__)",
+        "new": "logger.error(\"Platform invite email failed: %s %s\", type(exc).__name__, exc)"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "With a mail server the invite is emailed and no link is shown.",
+      "test": "users.test_invites.PlatformInviteTests.test_with_a_mail_server_the_invite_is_emailed_and_no_link_is_shown",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "'link': None if emailed else invite_url,",
+        "new": "'link': invite_url,"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A trial invite without a mail server says so and shows its link.",
+      "test": "users.test_invites.PlatformInviteTests.test_a_trial_invite_says_email_is_not_set_up_instead_of_failing",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "    if not mail_is_configured():",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "The Settings page shows and copies the link of an invite that was not emailed, and does not reload over it.",
+      "test": "users.test_invites.SettingsPageScriptTests.test_an_invite_that_was_not_emailed_shows_its_link_and_copies_it",
+      "mutation": {
+        "file": "chatbot/static/js/page-settings.js",
+        "old": "if (data.link) {",
+        "new": "if (false) {"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "An emailed invite says so and refreshes the list.",
+      "test": "users.test_invites.SettingsPageScriptTests.test_an_emailed_invite_says_sent_and_refreshes_the_list",
+      "mutation": {
+        "file": "chatbot/static/js/page-settings.js",
+        "old": "if (data.link) {",
+        "new": "if (true) {"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A notification email reaches Mailgun with its text and is marked delivered.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_the_email_reaches_mailgun_and_is_marked_delivered",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "\"text\": body or title,",
+        "new": "\"body\": body or title,"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A send that failed is not marked delivered.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_a_send_that_failed_or_was_simulated_is_not_marked_delivered",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "if result.get(\"status\") != \"success\" or result.get(\"mock\"):",
+        "new": "if result.get(\"mock\"):"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A simulated send is not marked delivered.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_a_send_that_failed_or_was_simulated_is_not_marked_delivered",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": " or result.get(\"mock\"):",
+        "new": ":"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "Every event that emails by default is on the Settings page and can be turned off there.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_every_event_that_emails_can_be_turned_off_in_settings",
+      "mutation": {
+        "file": "orchestration/user_preferences.py",
+        "old": "    \"workflow.failed\": {\"in_app\": True, \"email\": True, \"whatsapp\": False},\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "Every event on the Settings page has a name.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_every_event_on_the_settings_page_has_a_name",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "            'initiative.digest': 'Initiative Digest',\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "Without keys, outside demo mode, Mailgun returns an error that names them.",
+      "test": "notifications.test_email_delivery.MailgunWithoutKeysTests.test_outside_demo_mode_it_is_an_error_that_names_the_missing_keys",
+      "mutation": {
+        "file": "orchestration/connectors/mailgun_connector.py",
+        "old": "        if not configured:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "Demo mode still simulates and says so.",
+      "test": "notifications.test_email_delivery.MailgunWithoutKeysTests.test_demo_mode_still_simulates_and_says_so",
+      "mutation": {
+        "file": "orchestration/connectors/mailgun_connector.py",
+        "old": "                \"mock\": True\n",
+        "new": ""
+      }
+    }
+  ]
+}

@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line on small phones, the text-size slider in quick settings works, and "Copy"
   on a code block copies only the code.
 
+### Changed — dark mode on every app page
+
+- Settings, wallet, automations, reminders, personas, trips and notifications are
+  readable in dark: tables, forms, dialogs, badges and buttons follow the theme.
+  Bootstrap takes its colours from our tokens in `css/bootstrap-theme.css`.
+- The browser's own controls and its top bar follow the theme too.
+- Status badges and grey text are easier to read in light mode as well.
+
 ### Added — each kind of content in a message has its own look
 
 - Terminal commands, command output, file changes and other code are told apart and

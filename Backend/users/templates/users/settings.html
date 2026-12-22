@@ -127,7 +127,7 @@
                     <i class="fas fa-circle-info"></i>
                     <div>
                         <div class="hint-title">How this helps</div>
-                        <div class="text-muted">
+                        <div>
                             These settings tune how Kazi speaks, interprets dates, and formats times/currency.
                             Leave blank to auto-detect.
                         </div>
@@ -570,9 +570,9 @@
                                 {% if inv.status == 'activated' %}
                                 <span class="integration-status status-connected">Activated</span>
                                 {% elif inv.is_expired %}
-                                <span class="integration-status" style="background:var(--danger-soft);color:var(--danger-hex);">Expired</span>
+                                <span class="integration-status status-disconnected">Expired</span>
                                 {% else %}
-                                <span class="integration-status" style="background:var(--warning-soft);color:var(--warning-hex);">Pending</span>
+                                <span class="integration-status status-pending">Pending</span>
                                 {% endif %}
                             </td>
                             <td class="text-muted">{{ inv.sent_at|date:"M d, Y" }}</td>

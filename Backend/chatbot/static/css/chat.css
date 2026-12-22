@@ -503,6 +503,10 @@
     font-weight: 600;
 }
 
+#chatApp .dropdown-item.active .text-muted {
+    color: var(--ink-2) !important; /* Bootstrap's own rule is !important */
+}
+
 #chatApp .dropdown-divider {
     margin: 6px 0;
     border-color: var(--line);

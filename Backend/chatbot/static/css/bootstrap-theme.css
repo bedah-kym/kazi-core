@@ -102,6 +102,20 @@
     --bs-btn-active-color: var(--ink);
 }
 
+.btn-outline-primary,
+.btn-outline-secondary {
+    --bs-btn-border-color: var(--line-strong);
+    --bs-btn-color: var(--clay-fg-strong);
+    --bs-btn-hover-bg: var(--clay);
+    --bs-btn-hover-border-color: var(--clay);
+    --bs-btn-active-bg: var(--clay);
+    --bs-btn-active-border-color: var(--clay);
+}
+
+.btn-outline-secondary {
+    --bs-btn-color: var(--ink);
+}
+
 .btn-outline-danger {
     --bs-btn-border-color: var(--danger-hex);
     --bs-btn-color: var(--danger-text);

@@ -722,7 +722,7 @@ a {
 
 .app-btn-outline {
     background: transparent;
-    border-color: var(--line);
+    border-color: var(--line-strong);
     color: var(--ink);
 }
 
@@ -971,7 +971,7 @@ a {
 }
 
 .btn-outline-secondary {
-    border-color: var(--line);
+    border-color: var(--line-strong);
     color: var(--ink);
 }
 

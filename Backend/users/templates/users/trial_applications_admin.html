@@ -152,7 +152,7 @@
             </div>
             <div class="col-6 col-md-3">
                 <div class="stat-card">
-                    <div class="stat-value" style="color: hsl(40,100%,40%);">
+                    <div class="stat-value" style="color: var(--warn-text);">
                         {% with pending_count=0 %}
                         {% for app in applications %}{% if app.status == 'pending' %}{% with pending_count=pending_count|add:1 %}{% endwith %}{% endif %}{% endfor %}
                         {{ pending_count }}
@@ -163,13 +163,13 @@
             </div>
             <div class="col-6 col-md-3">
                 <div class="stat-card">
-                    <div class="stat-value" style="color: hsl(140,60%,35%);">{{ invites|length }}</div>
+                    <div class="stat-value" style="color: var(--success-text);">{{ invites|length }}</div>
                     <div class="stat-label">Invites Sent</div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
                 <div class="stat-card">
-                    <div class="stat-value" style="color: hsl(210,100%,40%);">
+                    <div class="stat-value" style="color: var(--note-text);">
                         {% with active_count=0 %}
                         {% for inv in invites %}{% if inv.status == 'activated' %}{% with active_count=active_count|add:1 %}{% endwith %}{% endif %}{% endfor %}
                         {{ active_count }}

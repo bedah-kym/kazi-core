@@ -113,6 +113,36 @@ async function main() {
                 assertTheme(await look(page), 'dark');
             });
         }
+        // Every field, the browser's own controls and its top bar follow too. No page outside this origin loads here,
+        // so this also shows the fields do not lean on Bootstrap.
+        for (const [pageName, path] of [['settings', '/accounts/settings/'], ['plan a trip', '/travel/plan/'], pages[1]]) {
+            for (const theme of ['dark', 'light']) {
+                await check(`theme, ${pageName}: fields, native controls and the browser bar are ${theme}`, path, { system: theme }, async (page) => {
+                    const seen = await page.evaluate(() => {
+                        const root = document.documentElement;
+                        const fields = [...document.querySelectorAll('input, select, textarea')].filter((el) => el.offsetParent
+                            && !['checkbox', 'radio', 'range', 'file', 'hidden'].includes(el.type));
+                        const paint = (el) => { // the first ancestor that paints a background
+                            for (let at = el; at; at = at.parentElement) {
+                                const parts = getComputedStyle(at).backgroundColor.match(/[\d.]+/g).map(Number);
+                                if (parts.length < 4 || parts[3] === 1) return parts.slice(0, 3);
+                            }
+                            return [255, 255, 255];
+                        };
+                        return { scheme: getComputedStyle(root).colorScheme, bootstrap: root.getAttribute('data-bs-theme'),
+                            bar: document.querySelector('meta[name="theme-color"]').content,
+                            surface: getComputedStyle(root).getPropertyValue('--surface').trim(),
+                            fields: fields.map((el) => [el.name || el.id, paint(el)]) };
+                    });
+                    assert.deepStrictEqual([seen.scheme, seen.bootstrap, seen.bar], [theme, theme, seen.surface]);
+                    assert.ok(seen.fields.length, 'no field to look at');
+                    for (const [name, rgb] of seen.fields) {
+                        const ok = theme === 'dark' ? rgb.every((c) => c < DARK_MAX) : rgb.every((c) => c > LIGHT_MIN);
+                        assert.ok(ok, `the field ${name} is rgb(${rgb.join(', ')}) on a ${theme} page`);
+                    }
+                });
+            }
+        }
         await check('theme, chat: the quick settings buttons change and save the theme', pages[1][1], { system: 'light' }, async (page) => {
             await page.addStyleTag({ content: '* { transition: none !important; }' });
             for (const theme of ['dark', 'light']) {

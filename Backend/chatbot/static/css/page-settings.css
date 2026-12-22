@@ -151,6 +151,11 @@
     color: var(--success-text);
 }
 
+.status-pending {
+    background: var(--warning-soft);
+    color: var(--warn-text);
+}
+
 .status-disconnected {
     background: hsl(var(--muted));
     color: hsl(var(--muted-foreground));

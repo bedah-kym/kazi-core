@@ -55,7 +55,7 @@ class ChatLookTests(SimpleTestCase):
             path for path in TEMPLATES
             if "<head" in _source(path) and re.search(r"css/tokens\.css|\bInter\b", _source(path))
         ]
-        self.assertGreaterEqual(len(pages), 16)
+        self.assertGreaterEqual(len(pages), 14)  # sign up, signed out and setup share base_page.html
         self.assertEqual([_rel(path) for path in pages if _source(path).count(include) != 1], [])
 
     def test_every_icon_a_template_names_is_in_the_sprite(self):

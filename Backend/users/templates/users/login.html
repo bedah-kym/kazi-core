@@ -3,189 +3,53 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kazi - Sign in</title>
+    <meta charset="utf-8">
+    <title>Sign in - Kazi</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="{% static 'js/theme.js' %}"></script>
+    <link href="{% static 'css/tokens.css' %}" rel="stylesheet">
     {% include "brand/fonts.html" %}
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="{% static 'css/page.css' %}" rel="stylesheet">
     {% include "brand/head_icons.html" %}
-    <style>
-        :root {
-            --notion-bg: #ffffff;
-            --notion-text: #37352f;
-            --notion-gray: #f7f7f5;
-            --notion-border: #e9e9e7;
-            --notion-muted: rgba(55, 53, 47, 0.65);
-            --accent: #000000;
-            --radius: 12px;
-            --max: 960px;
-            --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-        }
-        * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            font-family: var(--font-sans);
-            background: var(--notion-bg);
-            color: var(--notion-text);
-            line-height: 1.6;
-        }
-        nav {
-            position: sticky;
-            top: 0;
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(8px);
-            border-bottom: 1px solid var(--notion-border);
-            padding: 14px 18px;
-            z-index: 10;
-        }
-        nav .row {
-            max-width: var(--max);
-            margin: 0 auto;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-        }
-        .logo {
-            text-decoration: none;
-            color: var(--notion-text);
-            font-weight: 700;
-            display: flex;
-            gap: 8px;
-            align-items: center;
-        }
-        .btn {
-            padding: 10px 16px;
-            border-radius: 10px;
-            border: 1px solid transparent;
-            text-decoration: none;
-            font-weight: 600;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            min-height: 44px;
-        }
-        .btn-primary { background: var(--accent); color: #ffffff; }
-        .btn-ghost { border: 1px solid var(--notion-border); color: var(--notion-text); }
-        .container {
-            max-width: 520px;
-            margin: 0 auto;
-            padding: 48px 22px 80px;
-        }
-        .card {
-            background: #ffffff;
-            border: 1px solid var(--notion-border);
-            border-radius: var(--radius);
-            padding: 28px;
-            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.05);
-        }
-        h1 { font-size: 28px; margin: 0 0 6px; }
-        p { color: var(--notion-muted); margin: 0; }
-        form { display: grid; gap: 14px; margin-top: 22px; }
-        label { font-weight: 600; display: block; margin-bottom: 6px; }
-        input {
-            width: 100%;
-            padding: 10px 12px;
-            border-radius: 8px;
-            border: 1px solid var(--notion-border);
-            background: #ffffff;
-            color: var(--notion-text);
-            font-size: 15px;
-        }
-        .field-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-        .muted-link { color: var(--notion-muted); text-decoration: none; font-size: 13px; }
-        .muted-link:hover { text-decoration: underline; }
-        .divider {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin: 18px 0;
-            color: var(--notion-muted);
-            font-size: 12px;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-        }
-        .divider::before,
-        .divider::after {
-            content: "";
-            flex: 1;
-            height: 1px;
-            background: var(--notion-border);
-        }
-        .social-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 10px;
-        }
-        .alert {
-            background: #f1f0ee;
-            border: 1px solid var(--notion-border);
-            color: var(--notion-text);
-            padding: 10px 12px;
-            border-radius: 10px;
-            font-size: 14px;
-            margin-top: 16px;
-        }
-        .footer-links {
-            margin-top: 18px;
-            display: grid;
-            gap: 6px;
-            font-size: 14px;
-        }
-        .footer-links a { color: var(--notion-text); text-decoration: underline; }
-    </style>
 </head>
-<body>
-    <nav>
-        <div class="row">
-            <a class="logo" href="/">{% include "brand/kazi_mark.html" with size=22 gate='#A83C1E' only %} Kazi.OS</a>
-            <a class="btn btn-ghost" href="{% url 'users:trial_apply' %}">Request invite</a>
-        </div>
-    </nav>
-
-    <div class="container">
-        <div class="card">
+<body class="page">
+    {% include "users/page_top.html" %}
+    <main class="page-main">
+        <section class="page-card">
             <h1>Welcome back</h1>
-            <p>Sign in to pick up where your workflows left off.</p>
+            <p class="lead">Sign in to pick up where your workflows left off.</p>
 
             {% if messages %}
-            {% for message in messages %}
-            <div class="alert">{{ message }}</div>
+            {% include "users/page_notices.html" %}
+            {% else %}
+            {% for error in form.non_field_errors %}
+            <p class="notice is-error" role="alert">{{ error }}</p>
             {% endfor %}
             {% endif %}
 
-            <form method="post">
+            <form method="post" class="stack">
                 {% csrf_token %}
-                <div>
+                <div class="field">
                     <label for="username">Username</label>
-                    <input type="text" name="username" id="username" required autocomplete="username" autofocus placeholder="Enter your username">
+                    <input type="text" name="username" id="username" value="{{ form.username.value|default:'' }}" required autocomplete="username" autofocus>
                 </div>
-                <div>
-                    <div class="field-row">
-                        <label for="password">Password</label>
-                        <a href="#" class="muted-link">Forgot password?</a>
-                    </div>
-                    <input type="password" name="password" id="password" required autocomplete="current-password" placeholder="Enter your password">
+                <div class="field">
+                    <label for="password">Password</label>
+                    <input type="password" name="password" id="password" required autocomplete="current-password">
                 </div>
-                <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">
-                    <i class="fas fa-sign-in-alt"></i> Sign in
-                </button>
+                <button type="submit" class="btn is-primary">Sign in</button>
             </form>
 
-            <div class="divider">Or continue with</div>
-            <div class="social-grid">
-                <a href="{% provider_login_url 'google' %}" class="btn btn-ghost"><i class="fab fa-google"></i> Google</a>
-                <a href="{% provider_login_url 'github' %}" class="btn btn-ghost"><i class="fab fa-github"></i> GitHub</a>
-                <a href="{% provider_login_url 'linkedin_oauth2' %}" class="btn btn-ghost"><i class="fab fa-linkedin"></i> LinkedIn</a>
-                <a href="{% provider_login_url 'twitter' %}" class="btn btn-ghost"><i class="fab fa-twitter"></i> Twitter</a>
+            <div class="or-line">Or continue with</div>
+            <div class="btn-grid">
+                <a href="{% provider_login_url 'google' %}" class="btn"><i class="fab fa-google" aria-hidden="true"></i> Google</a>
+                <a href="{% provider_login_url 'github' %}" class="btn"><i class="fab fa-github" aria-hidden="true"></i> GitHub</a>
+                <a href="{% provider_login_url 'linkedin_oauth2' %}" class="btn"><i class="fab fa-linkedin" aria-hidden="true"></i> LinkedIn</a>
+                <a href="{% provider_login_url 'twitter' %}" class="btn"><i class="fab fa-twitter" aria-hidden="true"></i> Twitter</a>
             </div>
-
-            <div class="footer-links">
-                <span>Need access? <a href="{% url 'users:trial_apply' %}">Request an invite</a>.</span>
-                <span>Have an invite? <a href="{% url 'users:register' %}">Create your account</a>.</span>
-            </div>
-        </div>
-    </div>
+        </section>
+        <p class="page-foot">Need access? <a href="{% url 'users:trial_apply' %}">Request an invite</a>. Your invite has its own link to sign up.</p>
+    </main>
 </body>
 </html>

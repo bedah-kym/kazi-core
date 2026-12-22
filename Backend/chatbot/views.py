@@ -444,6 +444,7 @@ def mark_room_read(request, room_id):
 def export_chat(request, room_id):
     room = get_object_or_404(Chatroom, id=room_id, participants__User=request.user)
 
+    room_title = _room_face(room, list(room.participants.select_related("User")), request.user)["name"]
     range_mode = request.POST.get("range") or request.GET.get("range") or "all"
     start_raw = request.POST.get("start_date") or request.GET.get("start_date") or ""
     end_raw = request.POST.get("end_date") or request.GET.get("end_date") or ""
@@ -455,6 +456,7 @@ def export_chat(request, room_id):
             "chatbot/chat_export.html",
             {
                 "room": room,
+                "room_title": room_title,
                 "range": range_mode,
                 "start_date": start_raw,
                 "end_date": end_raw,
@@ -471,6 +473,7 @@ def export_chat(request, room_id):
                 "chatbot/chat_export.html",
                 {
                     "room": room,
+                    "room_title": room_title,
                     "range": range_mode,
                     "start_date": start_raw,
                     "end_date": end_raw,
@@ -483,6 +486,7 @@ def export_chat(request, room_id):
                 "chatbot/chat_export.html",
                 {
                     "room": room,
+                    "room_title": room_title,
                     "range": range_mode,
                     "start_date": start_raw,
                     "end_date": end_raw,

@@ -348,7 +348,7 @@ body.chat-page {
     transition: background 0.3s;
     z-index: 1;
     overscroll-behavior: contain;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
 }
 
 /* When quick prompts are visible, adjust slightly */

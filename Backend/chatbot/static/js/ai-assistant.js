@@ -579,10 +579,8 @@ class KaziAssistant {
         return document.getElementById('chat-rooms-container') || this.chatHistory;
     }
 
-    _isNearBottom(threshold = 150) {
-        const scroller = this._getScroller();
-        if (!scroller) return true;
-        return (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) < threshold;
+    _isNearBottom() {
+        return typeof window.isChatNearBottom === 'function' ? window.isChatNearBottom() : true;
     }
 
     _scrollToBottomIfNear(wasNear) {

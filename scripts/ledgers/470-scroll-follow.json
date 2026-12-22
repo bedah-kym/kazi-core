@@ -1,0 +1,271 @@
+{
+  "pr": 470,
+  "branch": "fix/469-scroll-follow",
+  "suites": [
+    "chatbot.test_today_page_v2"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "One upward wheel, touch, keyboard or scrollbar input stops chat following before the next live frame (4 input sites).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_upward_wheel_touch_keyboard_and_scrollbar_stop_following_before_the_next_frame",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (next === chatFollowing) return;\n    chatFollowing = next;",
+        "new": "    if (true) return;\n    chatFollowing = next;"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "Returning to the bottom turns following back on.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_following_resumes_when_the_reader_returns_to_the_bottom",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        setChatFollowing(true);\n    } else if (chatLastScrollTop !== null && top < chatLastScrollTop) {",
+        "new": "        void 0;\n    } else if (chatLastScrollTop !== null && top < chatLastScrollTop) {"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Sending a message turns following back on.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_sending_a_message_turns_following_back_on",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "function followChatAfterSend() {\n    setChatFollowing(true);\n    scrollChatToBottom(window.currentRoomId);\n}",
+        "new": "function followChatAfterSend() {\n    scrollChatToBottom(window.currentRoomId);\n}"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A room opens at its newest message instantly with no smooth scroll sweep.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_room_opens_without_a_smooth_scroll_sweep",
+      "mutation": {
+        "file": "chatbot/static/css/chatbase.css",
+        "old": "    scroll-behavior: auto;",
+        "new": "    scroll-behavior: smooth;"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Opening a room loads no older page until the reader scrolls up.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_opening_a_room_does_not_load_older_messages_until_the_reader_scrolls_up",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (isChatFollowing()) return;\n\n    room.isLoadingHistory = true;",
+        "new": "    room.isLoadingHistory = true;"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "main.js, ai-assistant.js and the chatbase observer read one shared following state (3 sites).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_chat_follow_is_one_shared_state_across_three_sites",
+      "mutation": {
+        "file": "chatbot/static/js/ai-assistant.js",
+        "old": "    _isNearBottom() {\n        return typeof window.isChatNearBottom === 'function' ? window.isChatNearBottom() : true;\n    }",
+        "new": "    _isNearBottom() {\n        return true;\n    }"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A stale older-history scroll snapshot is never applied after leaving a room and coming back.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        staleOlder = request.token !== (room.scrollGeneration || 0) ||\n            !restore || restore.token !== request.token;",
+        "new": "        staleOlder = false;"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A live message follows near the bottom and stays put when the reader scrolled up (#467 live-message scroll).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_live_message_follows_near_the_bottom_and_stays_put_when_scrolled_up",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const wasNearBottom = isChatNearBottom();",
+        "new": "    const wasNearBottom = true;"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "Every outgoing new_message send, including context-panel quick messages, restarts following.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_sending_a_message_turns_following_back_on",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "            if (sent && sent.command === 'new_message') followChatAfterSend();",
+        "new": "            if (false) followChatAfterSend();"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A stale older-history response after a reload is dropped instead of appended as a fresh page.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (staleOlder && room) {",
+        "new": "    if (false && room) {"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A newest-page response is matched to its latest request, not a null-cursor older request.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_newest_page_response_is_not_taken_for_a_null_cursor_older_request",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const queue = room.pendingFetches;\n    let index = 0;",
+        "new": "    const queue = room.pendingFetches;\n    let index = queue.findIndex(function (item) { return item && item.kind === 'older'; });"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "Dropping a stale older response does not clear a newer in-flight older request's state, and pending fetches are pruned on close.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_response_does_not_clear_a_newer_older_request",
+      "mutation": [
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "        const ownsState = !request || (restore && restore.token === request.token);",
+          "new": "        const ownsState = true;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    socket.onclose = function (e) {\n        roomRecord.pendingFetches = [];",
+          "new": "    socket.onclose = function (e) {"
+        }
+      ]
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "No older-history fetch is sent before the first page has loaded (oldestMsgId null).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_no_older_fetch_before_the_first_page_has_loaded",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return;",
+        "new": "    if (false) return;"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "An empty older-history response is matched to its older request, not a queued latest request.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const messages = (data && data.messages) || [];\n    return messages.every(function (msg) {",
+        "new": "    const messages = (data && data.messages) || [];\n    if (!messages.length) return false;\n    return messages.every(function (msg) {"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "An upward wheel, key, scrollbar press or inner-scroller wheel that does not move the chat leaves following on (4 sites).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_upward_input_that_does_not_move_the_chat_keeps_following",
+      "mutation": [
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    if (scroller.scrollTop <= 0) {\n        requestOlderFromTop(scroller, target);\n        return;\n    }",
+          "new": "    if (scroller.scrollTop <= 0) {\n        setChatFollowing(false);\n        return;\n    }"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    if (isInsideNestedVerticalScroller(target, scroller)) return;",
+          "new": "    if (false) return;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    if (!isInsideChatScroller(event && event.target, scroller)) return;",
+          "new": "    if (false) return;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    scroller.addEventListener('keydown', handleChatKeydown);\n    document.addEventListener('keydown', handleChatKeydown, { passive: true });",
+          "new": "    scroller.addEventListener('mousedown', function (event) {\n        if (event && event.target === scroller && event.offsetX >= scroller.clientWidth) setChatFollowing(false);\n    }, { passive: true });\n    scroller.addEventListener('keydown', handleChatKeydown);\n    document.addEventListener('keydown', handleChatKeydown, { passive: true });"
+        }
+      ]
+    },
+    {
+      "id": "L16",
+      "since": "r3",
+      "rule": "An upward wheel, touch drag or scroll key at the top with more history requests one older page per input burst (3 sites).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_upward_input_at_top_requests_older_history",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (scroller.scrollTop <= 0) {\n        requestOlderFromTop(scroller, target);\n        return;\n    }",
+        "new": "    if (scroller.scrollTop <= 0) {\n        return;\n    }"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r3",
+      "rule": "After an older page loads at the top, the reader's place holds and the next live frame does not jump to the bottom.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_page_preserves_reader_place_and_next_live_frame_does_not_jump",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    setChatFollowing(false);\n    loadOlderMessages(roomId);",
+        "new": "    loadOlderMessages(roomId);"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r3",
+      "rule": "When the page still fits, the next upward input loads the next older page using the updated oldest id.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_next_upward_input_loads_next_older_page_when_page_still_fits",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (data.oldest_id) room.oldestMsgId = data.oldest_id;",
+        "new": "        void 0;"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r3",
+      "rule": "A fetch_failed error removes the request it answers and clears that older page's loading state so scrolling up can retry, while other error codes change nothing.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_fetch_failed_clears_older_loading_and_removes_its_request",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const request = room.pendingFetches.shift();",
+        "new": "    const request = null;"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r3",
+      "rule": "When fetch_failed answers a latest request, an older request behind it keeps its loading state.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_fetch_failed_keeps_older_request_loading_when_latest_fails",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const request = room.pendingFetches.shift();\n    if (!request || request.kind !== 'older') return;\n    const restore = room.scrollRestoreData;\n    const ownsState = restore && restore.token === request.token;",
+        "new": "    const request = room.pendingFetches.shift();\n    if (!request) return;\n    const restore = room.scrollRestoreData;\n    const ownsState = Boolean(restore);"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r3",
+      "rule": "A fetch_failed for an older request already cleared by reload does not leave the history loader visible.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_fetch_failed_after_reload_does_not_leave_history_loader_visible",
+      "mutation": [
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "        const historyLoader = document.getElementById(loaderId);\n        if (historyLoader) historyLoader.style.display = 'none';\n        room.messagesLoaded = false;",
+          "new": "        room.messagesLoaded = false;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    } else if (!restore && !room.isLoadingHistory) {\n        const loader = document.getElementById(`history-loader-${roomId}`);\n        if (loader) loader.style.display = 'none';\n    }",
+          "new": "    } else if (false) {\n        const loader = document.getElementById(`history-loader-${roomId}`);\n        if (loader) loader.style.display = 'none';\n    }"
+        }
+      ]
+    }
+  ]
+}

@@ -15,15 +15,168 @@ window.getCurrentSocket = getCurrentSocket;
 
 const CHAT_SCROLL_ID = 'chat-rooms-container';
 const CHAT_NEAR_BOTTOM_PX = 140;
+const CHAT_BOTTOM_SLACK_PX = 2;
+
+let chatFollowing = true;
+let chatLastScrollTop = null;
+let chatRestoreScrollTop = null;
+const chatFollowingSubscribers = [];
 
 function getChatScrollContainer() {
     return document.getElementById(CHAT_SCROLL_ID) || document.querySelector('.chat-history');
 }
 
+function getChatDistanceFromBottom(scroller) {
+    if (!scroller) return 0;
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+}
+
+function isChatFollowing() {
+    return chatFollowing;
+}
+
+function notifyChatFollowing() {
+    chatFollowingSubscribers.slice().forEach(function (fn) {
+        try {
+            fn(chatFollowing);
+        } catch (err) {
+            console.warn('Follow-state subscriber failed:', err);
+        }
+    });
+}
+
+function setChatFollowing(following) {
+    const next = Boolean(following);
+    if (next === chatFollowing) return;
+    chatFollowing = next;
+    notifyChatFollowing();
+}
+
+function subscribeChatFollowing(fn) {
+    if (typeof fn !== 'function') return function () {};
+    chatFollowingSubscribers.push(fn);
+    return function () {
+        const index = chatFollowingSubscribers.indexOf(fn);
+        if (index !== -1) chatFollowingSubscribers.splice(index, 1);
+    };
+}
+
 function isChatNearBottom(threshold = CHAT_NEAR_BOTTOM_PX) {
     const scroller = getChatScrollContainer();
     if (!scroller) return true;
-    return (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) < threshold;
+    if (!chatFollowing) return false;
+    return getChatDistanceFromBottom(scroller) < threshold;
+}
+
+function handleChatScroll() {
+    const scroller = getChatScrollContainer();
+    if (!scroller) return;
+    const top = scroller.scrollTop;
+    if (chatRestoreScrollTop !== null && Math.abs(top - chatRestoreScrollTop) <= 1) {
+        chatRestoreScrollTop = null;
+        chatLastScrollTop = top;
+        return;
+    }
+    chatRestoreScrollTop = null;
+    if (getChatDistanceFromBottom(scroller) <= CHAT_BOTTOM_SLACK_PX) {
+        setChatFollowing(true);
+    } else if (chatLastScrollTop !== null && top < chatLastScrollTop) {
+        setChatFollowing(false);
+    }
+    chatLastScrollTop = top;
+}
+
+function isEditableTarget(target) {
+    if (!target || !target.tagName) return false;
+    const tag = String(target.tagName).toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable === true;
+}
+
+function isInsideChatScroller(target, scroller) {
+    let node = target;
+    while (node) {
+        if (node === scroller) return true;
+        node = node.parentNode;
+    }
+    return false;
+}
+
+function isInsideNestedVerticalScroller(target, scroller) {
+    let node = target;
+    while (node && node !== scroller && node !== document.body && node !== document.documentElement) {
+        if (node.nodeType === 1) {
+            const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(node) : null;
+            const overflowY = style ? style.overflowY : (node.style && node.style.overflowY);
+            if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+                node.scrollHeight > node.clientHeight) {
+                return true;
+            }
+        }
+        node = node.parentNode;
+    }
+    return false;
+}
+
+function requestOlderFromTop(scroller, target) {
+    if (!scroller || isInsideNestedVerticalScroller(target, scroller)) return false;
+    if (scroller.scrollTop > 0) return false;
+    const roomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
+    const room = roomId ? activeRooms[roomId] : null;
+    if (!room || !room.hasMore || room.isLoadingHistory) return false;
+    if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return false;
+    setChatFollowing(false);
+    loadOlderMessages(roomId);
+    return true;
+}
+
+function stopChatFollowingForUpwardInput(target) {
+    const scroller = getChatScrollContainer();
+    if (!scroller) return;
+    if (isInsideNestedVerticalScroller(target, scroller)) return;
+    chatRestoreScrollTop = null;
+    if (scroller.scrollTop <= 0) {
+        requestOlderFromTop(scroller, target);
+        return;
+    }
+    setChatFollowing(false);
+}
+
+function isScrollUpKey(event) {
+    if (!event) return false;
+    if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') return true;
+    return event.key === ' ' && event.shiftKey === true;
+}
+
+function handleChatKeydown(event) {
+    if (isEditableTarget(event && event.target)) return;
+    if (!isScrollUpKey(event)) return;
+    const scroller = getChatScrollContainer();
+    if (!scroller) return;
+    if (!isInsideChatScroller(event && event.target, scroller)) return;
+    stopChatFollowingForUpwardInput(event && event.target);
+}
+
+function bindChatScrollTracking() {
+    const scroller = getChatScrollContainer();
+    if (!scroller || scroller._kaziScrollTracking) return;
+    scroller._kaziScrollTracking = true;
+    scroller.addEventListener('scroll', handleChatScroll, { passive: true });
+    scroller.addEventListener('wheel', function (event) {
+        if (event && event.deltaY < 0) stopChatFollowingForUpwardInput(event.target || scroller);
+    }, { passive: true });
+    let touchY = null;
+    scroller.addEventListener('touchstart', function (event) {
+        const touch = event && event.touches && event.touches[0];
+        touchY = touch ? touch.clientY : null;
+    }, { passive: true });
+    scroller.addEventListener('touchmove', function (event) {
+        const touch = event && event.touches && event.touches[0];
+        if (touchY !== null && touch && touch.clientY > touchY) {
+            stopChatFollowingForUpwardInput(event.target || scroller);
+        }
+    }, { passive: true });
+    scroller.addEventListener('keydown', handleChatKeydown);
+    document.addEventListener('keydown', handleChatKeydown, { passive: true });
 }
 
 function scrollChatToBottom(roomId) {
@@ -31,10 +184,27 @@ function scrollChatToBottom(roomId) {
     if (targetRoom && window.currentRoomId && String(targetRoom) !== String(window.currentRoomId)) return;
     const scroller = getChatScrollContainer();
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    if (scroller) chatLastScrollTop = scroller.scrollTop;
 }
+
+function followChatAfterSend() {
+    setChatFollowing(true);
+    scrollChatToBottom(window.currentRoomId);
+}
+
+window.chatScroll = {
+    isFollowing: isChatFollowing,
+    setFollowing: setChatFollowing,
+    subscribe: subscribeChatFollowing,
+    bind: bindChatScrollTracking,
+    scrollToBottom: scrollChatToBottom,
+    isNearBottom: isChatNearBottom,
+};
+window.isChatNearBottom = isChatNearBottom;
 
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
+    bindChatScrollTracking();
     const initialRoomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
     if (initialRoomId) {
         initRoom(initialRoomId);
@@ -171,6 +341,14 @@ function activateRoomUI(roomId) {
     const target = getOrCreateRoomUI(roomId);
     if (target) target.style.display = 'block';
 
+    const room = activeRooms[roomId];
+    if (room) {
+        room.scrollGeneration = (room.scrollGeneration || 0) + 1;
+    }
+    bindChatScrollTracking();
+    chatLastScrollTop = null;
+    setChatFollowing(true);
+
     // A room opens at its newest message; the outer history box is the scroller.
     scrollChatToBottom(roomId);
 
@@ -224,21 +402,98 @@ function reloadRoomMessages(roomId) {
         }));
     }
     if (room) {
+        const historyLoader = document.getElementById(loaderId);
+        if (historyLoader) historyLoader.style.display = 'none';
         room.messagesLoaded = false;
         room.oldestMsgId = null;
         room.hasMore = true;
         room.isLoadingHistory = false;
+        room.scrollGeneration = (room.scrollGeneration || 0) + 1;
         room.scrollRestoreData = null;
     }
     FetchMessages(roomId);
 }
 
+function matchesOlderHistoryRequest(request, data) {
+    if (!request || request.kind !== 'older') return false;
+    if (request.beforeId === null || request.beforeId === undefined) return false;
+    const messages = (data && data.messages) || [];
+    return messages.every(function (msg) {
+        return msg && msg.id !== null && msg.id !== undefined &&
+            Number(msg.id) < Number(request.beforeId);
+    });
+}
+
+function consumeMessagesRequest(room, data) {
+    if (!room || !Array.isArray(room.pendingFetches) || !room.pendingFetches.length) {
+        return null;
+    }
+    const queue = room.pendingFetches;
+    let index = 0;
+    const front = queue[0];
+    if (front && front.kind === 'older' && front.beforeId !== null && front.beforeId !== undefined) {
+        const strictIndex = queue.findIndex(function (item) {
+            return matchesOlderHistoryRequest(item, data);
+        });
+        if (strictIndex !== -1) {
+            index = strictIndex;
+        } else {
+            const latestIndex = queue.findIndex(function (item) {
+                return item && item.kind === 'latest';
+            });
+            if (latestIndex !== -1) index = latestIndex;
+        }
+    }
+    return queue.splice(index, 1)[0];
+}
+
+function handleFailedFetch(roomId) {
+    const room = activeRooms[roomId];
+    if (!room || !Array.isArray(room.pendingFetches) || !room.pendingFetches.length) return;
+    const request = room.pendingFetches.shift();
+    if (!request || request.kind !== 'older') return;
+    const restore = room.scrollRestoreData;
+    const ownsState = restore && restore.token === request.token;
+    if (ownsState) {
+        room.isLoadingHistory = false;
+        room.scrollRestoreData = null;
+        const loader = document.getElementById(`history-loader-${roomId}`);
+        if (loader) loader.style.display = 'none';
+    } else if (!restore && !room.isLoadingHistory) {
+        const loader = document.getElementById(`history-loader-${roomId}`);
+        if (loader) loader.style.display = 'none';
+    }
+}
+
 function handleMessagesFrame(data, roomId, wasNear) {
     const room = activeRooms[roomId];
-    const isHistoryLoad = room && room.isLoadingHistory;
+    const restore = room && room.scrollRestoreData;
+    const request = consumeMessagesRequest(room, data);
+    let isHistoryLoad = Boolean(room && room.isLoadingHistory);
+    let staleOlder = false;
+    if (request && request.kind === 'older') {
+        staleOlder = request.token !== (room.scrollGeneration || 0) ||
+            !restore || restore.token !== request.token;
+        isHistoryLoad = !staleOlder;
+    } else if (request && request.kind === 'latest') {
+        isHistoryLoad = false;
+    } else if (isHistoryLoad && restore && restore.token !== undefined &&
+        restore.token !== (room.scrollGeneration || 0)) {
+        staleOlder = true;
+        isHistoryLoad = false;
+    }
+    if (staleOlder && room) {
+        const ownsState = !request || (restore && restore.token === request.token);
+        if (ownsState) {
+            room.isLoadingHistory = false;
+            room.scrollRestoreData = null;
+            const staleLoader = document.getElementById(`history-loader-${roomId}`);
+            if (staleLoader) staleLoader.style.display = 'none';
+        }
+        return;
+    }
     const messagesList = document.getElementById(`messages-room-${roomId}`);
     const scroller = getChatScrollContainer();
-    const restore = room && room.scrollRestoreData;
     const prevScrollHeight = restore ? restore.prevScrollHeight
         : (scroller ? scroller.scrollHeight : 0);
     const prevScrollTop = restore ? restore.prevScrollTop
@@ -250,8 +505,12 @@ function handleMessagesFrame(data, roomId, wasNear) {
         for (let i = 0; i < data.messages.length; i++) {
             createMessage(data.messages[i], roomId, true);
         }
+        const restoreCurrent = scroller && String(window.currentRoomId) === String(roomId);
         if (scroller && String(window.currentRoomId) === String(roomId)) {
             scroller.scrollTop = prevScrollTop + (scroller.scrollHeight - prevScrollHeight);
+        }
+        if (restoreCurrent) {
+            chatRestoreScrollTop = scroller.scrollTop;
         }
     } else {
         for (let i = data.messages.length - 1; i >= 0; i--) {
@@ -302,8 +561,10 @@ function handleMessagesFrame(data, roomId, wasNear) {
     if (room) {
         room.hasMore = data.has_more !== false;
         if (data.oldest_id) room.oldestMsgId = data.oldest_id;
-        room.isLoadingHistory = false;
-        room.scrollRestoreData = null;
+        if (!request || request.kind === 'older') {
+            room.isLoadingHistory = false;
+            room.scrollRestoreData = null;
+        }
         room.messagesLoaded = true;
     }
 
@@ -420,6 +681,7 @@ function handleV2Frame(data, roomId) {
     }
     if (type === 'voice_transcription_ready') { applyVoiceTranscript(data); return; }
     if (type === 'error') {
+        if (data.code === 'fetch_failed') handleFailedFetch(roomId);
         console.error('Error from server:', data.message || data.code, data.code);
         if (window.kaziAssistant) window.kaziAssistant.hideAIThinking();
         if (result && result.dropTurn && room.turnView) {
@@ -484,6 +746,17 @@ function connectToChat(roomId) {
     const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
     const socketUrl = protocol + window.location.host + '/ws/chat/' + roomId + '/';
     const socket = new ReconnectingWebSocket(socketUrl, ['kazi.v2', 'kazi.v1']);
+    const originalSend = socket.send.bind(socket);
+    socket.send = function (payload) {
+        const result = originalSend(payload);
+        try {
+            const sent = JSON.parse(payload);
+            if (sent && sent.command === 'new_message') followChatAfterSend();
+        } catch (err) {
+            // non-JSON payloads still go through unchanged
+        }
+        return result;
+    };
     const roomRecord = {
         socket: socket,
         initialized: false,
@@ -492,6 +765,7 @@ function connectToChat(roomId) {
         hasMore: true,
         isLoadingHistory: false,
         messagesLoaded: false,
+        pendingFetches: [],
         turnState: null,
         turnView: null,
         turnSession: null,
@@ -518,6 +792,7 @@ function connectToChat(roomId) {
     // Initialize chat connection
     socket.onopen = function () {
         console.log('✅ WebSocket connection established for room ' + roomId);
+        roomRecord.pendingFetches = [];
         if (!roomRecord.initialized) {
             roomRecord.initialized = true;
             FetchMessages(roomId);
@@ -527,6 +802,9 @@ function connectToChat(roomId) {
     };
 
     socket.onclose = function (e) {
+        roomRecord.pendingFetches = [];
+        roomRecord.isLoadingHistory = false;
+        roomRecord.scrollRestoreData = null;
         if (roomRecord.turnSession) {
             roomRecord.turnState = roomRecord.turnSession.disconnect();
         }
@@ -588,6 +866,7 @@ function connectToChat(roomId) {
             return;
         }
         if (data.command === 'error') {
+            if (data.code === 'fetch_failed') handleFailedFetch(rId);
             console.error('Error from server:', data.message);
             return;
         }
@@ -1119,6 +1398,8 @@ function setupHistoryObserver(roomId) {
 function loadOlderMessages(roomId) {
     const room = activeRooms[roomId];
     if (!room || !room.hasMore || room.isLoadingHistory) return;
+    if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return;
+    if (isChatFollowing()) return;
 
     room.isLoadingHistory = true;
 
@@ -1134,6 +1415,13 @@ function loadOlderMessages(roomId) {
     console.log(`📜 Loading older messages for room ${roomId}, before_id: ${room.oldestMsgId}`);
 
     // Request older messages via WebSocket
+    const request = {
+        kind: 'older',
+        token: room.scrollGeneration || 0,
+        beforeId: room.oldestMsgId,
+    };
+    if (!Array.isArray(room.pendingFetches)) room.pendingFetches = [];
+    room.pendingFetches.push(request);
     room.socket.send(JSON.stringify({
         command: 'fetch_messages',
         chatid: roomId,
@@ -1141,7 +1429,11 @@ function loadOlderMessages(roomId) {
     }));
 
     // Store scroll restoration data for message handler
-    room.scrollRestoreData = { prevScrollHeight, prevScrollTop };
+    room.scrollRestoreData = {
+        prevScrollHeight,
+        prevScrollTop,
+        token: request.token,
+    };
 }
 
 // FIX: FetchMessages now uses room-specific socket
@@ -1155,6 +1447,8 @@ function FetchMessages(roomId) {
         return;
     }
 
+    if (!Array.isArray(room.pendingFetches)) room.pendingFetches = [];
+    room.pendingFetches.push({ kind: 'latest' });
     room.socket.send(JSON.stringify({
         "command": "fetch_messages",
         "chatid": targetRoom

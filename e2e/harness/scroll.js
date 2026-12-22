@@ -58,6 +58,103 @@ async function openRoom(browser, args, seed) {
     return { context, page, errors };
 }
 
+async function openLiveRoom(browser, args, seed, options = {}) {
+    const roomId = options.roomId || seed.scroll_room;
+    const minMessages = options.minMessages || 20;
+    const base = new URL(args.baseUrl);
+    const context = await browser.newContext({
+        viewport: options.viewport || { width: 1100, height: 820 },
+        locale: 'en-US',
+        timezoneId: 'Africa/Nairobi',
+    });
+    await context.addCookies([{
+        name: seed.session_cookie, value: seed.session_key, url: args.baseUrl,
+    }]);
+    await context.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.host === base.host || url.protocol === 'data:' || url.protocol === 'blob:') {
+            return route.continue();
+        }
+        return route.abort('blockedbyclient');
+    });
+    if (typeof context.routeWebSocket === 'function') {
+        await context.routeWebSocket((url) => new URL(url).host !== base.host, (ws) => ws.close());
+    }
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(String(err.message).split('\n')[0]));
+    await page.addInitScript(() => {
+        try {
+            localStorage.setItem('kazi_tour_seen', 'true');
+        } catch (err) {
+            // storage is unavailable on about:blank; the page origin sets it
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style');
+            // Bootstrap is blocked, so the chat box collapses to 48 px below the fold;
+            // pin it over the viewport (with Bootstrap's border-box sizing) without
+            // touching the page's scroll-behavior.
+            style.textContent = '#chat-rooms-container { position: fixed !important; '
+                + 'inset: 0 !important; height: auto !important; '
+                + 'box-sizing: border-box !important; z-index: 2147483000 !important; }';
+            document.head.appendChild(style);
+        });
+        window.__scrollProbe = {
+            wheelEvents: 0,
+            frames: 0,
+            sent: [],
+            ioCallbacks: 0,
+            ioIntersecting: 0,
+            openFrames: [],
+        };
+        const originalSend = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+            try {
+                const message = JSON.parse(data);
+                if (message && message.command === 'fetch_messages') {
+                    window.__scrollProbe.sent.push({
+                        hasBefore: Object.prototype.hasOwnProperty.call(message, 'before_id'),
+                    });
+                }
+            } catch (err) {
+                // non-JSON socket payloads are not fetch requests
+            }
+            return originalSend.apply(this, arguments);
+        };
+        const OriginalObserver = window.IntersectionObserver;
+        window.IntersectionObserver = class extends OriginalObserver {
+            constructor(callback, options) {
+                super((entries, observer) => {
+                    window.__scrollProbe.ioCallbacks += 1;
+                    if (entries.some((entry) => entry.isIntersecting)) {
+                        window.__scrollProbe.ioIntersecting += 1;
+                    }
+                    callback(entries, observer);
+                }, options);
+            }
+        };
+        const record = () => {
+            const el = document.getElementById('chat-rooms-container');
+            if (el) {
+                const messages = document.querySelectorAll('.message').length;
+                if (messages > 0) {
+                    window.__scrollProbe.openFrames.push([
+                        messages,
+                        Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+                        Math.round(el.scrollTop),
+                    ]);
+                }
+            }
+            requestAnimationFrame(record);
+        };
+        requestAnimationFrame(record);
+    });
+    await page.goto(`${args.baseUrl}/chatbot/home/${roomId}/`, { waitUntil: 'load' });
+    await page.waitForFunction((count) => document.querySelectorAll('.message').length >= count,
+        minMessages, { timeout: 15000 });
+    return { context, page, errors };
+}
+
 async function scrollState(page) {
     return page.evaluate(() => {
         const el = document.getElementById('chat-rooms-container');
@@ -244,6 +341,390 @@ async function caseObserverFollows(browser, args, seed, check) {
     }
 }
 
+async function caseOpensAtNewestWithoutSweep(browser, args, seed, check) {
+    const { context, page, errors } = await openLiveRoom(browser, args, seed);
+    try {
+        await page.waitForFunction(() => {
+            const el = document.getElementById('chat-rooms-container');
+            if (!el) return false;
+            return document.querySelectorAll('.message').length >= 20
+                && window.__scrollProbe.ioCallbacks > 0
+                && (el.scrollHeight - el.scrollTop - el.clientHeight) <= 2;
+        }, null, { timeout: 15000 });
+        const state = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return {
+                scrollTop: el.scrollTop,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+                messages: document.querySelectorAll('.message').length,
+                olderFetches: window.__scrollProbe.sent.filter((m) => m.hasBefore).length,
+                frames: window.__scrollProbe.openFrames.slice(),
+            };
+        });
+        await check('scroll: a room opens at its newest message with no sweep', () => {
+            assert.ok(state.scrollHeight > state.clientHeight,
+                'the seeded room must have more than one screen of history');
+            assert.ok(state.distance <= 2,
+                `outer distance from bottom was ${state.distance}px after opening`);
+            const swept = state.frames.filter((frame) => frame[0] >= 20 && frame[1] > 2);
+            assert.strictEqual(swept.length, 0,
+                `the view swept across ${swept.length} frame(s), first ${JSON.stringify(swept[0])}`);
+        });
+        await check('scroll: opening a room loads no older page before the reader scrolls up', () => {
+            assert.strictEqual(state.messages, 20,
+                `opening showed ${state.messages} messages instead of the newest page of 20`);
+            assert.strictEqual(state.olderFetches, 0,
+                `opening asked for ${state.olderFetches} older page(s) before any upward scroll`);
+        });
+        await check('scroll: opening the long room without frozen CSS throws no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+async function caseShortRoomWheelKeepsFollowing(browser, args, seed, check) {
+    const { context, page, errors } = await openLiveRoom(browser, args, seed, {
+        roomId: seed.team_room,
+        minMessages: 3,
+    });
+    try {
+        // Without Bootstrap the room wrapper keeps height: 100% and overflows the
+        // padded pinned box by 48 px; let a short room actually fit its box.
+        await page.evaluate(() => {
+            document.querySelectorAll('#chat-rooms-container .room-view').forEach((el) => {
+                el.style.setProperty('height', 'auto', 'important');
+                el.style.setProperty('min-height', '0', 'important');
+            });
+        });
+        await page.waitForFunction(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return el && el.scrollHeight <= el.clientHeight + 1;
+        }, null, { timeout: 15000 });
+        const point = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const rect = el.getBoundingClientRect();
+            const left = Math.max(rect.left, 0);
+            const right = Math.min(rect.right, window.innerWidth);
+            const top = Math.max(rect.top, 0);
+            const bottom = Math.min(rect.bottom, window.innerHeight);
+            const spots = [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
+            for (const [fx, fy] of spots) {
+                const x = Math.round(left + (right - left) * fx);
+                const y = Math.round(top + (bottom - top) * fy);
+                const hit = document.elementFromPoint(x, y);
+                if (hit && el.contains(hit)) {
+                    return { x, y, inside: true };
+                }
+            }
+            return {
+                x: Math.round(left + (right - left) * 0.5),
+                y: Math.round(top + (bottom - top) * 0.5),
+                inside: false,
+            };
+        });
+        await page.mouse.move(point.x, point.y);
+        const before = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const probe = window.__scrollProbe;
+            probe.wheelEvents = 0;
+            el.addEventListener('wheel', () => {
+                probe.wheelEvents += 1;
+            }, { passive: true });
+            return {
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+                scrollTop: el.scrollTop,
+            };
+        });
+        await page.mouse.wheel(0, -120);
+        const wheelArrived = await page.waitForFunction(() => window.__scrollProbe.wheelEvents > 0,
+            null, { timeout: 5000 }).then(() => true, () => false);
+        const after = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const probe = window.__scrollProbe;
+            const roomId = String(window.currentRoomId || window.roomName || '');
+            const turn = 'scroll-short-room';
+            let seq = 0;
+            const send = (type, extra) => {
+                const frame = Object.assign({
+                    v: 2, type, turn_id: turn, seq: seq++,
+                }, extra || {});
+                window.handleV2Frame(frame, roomId);
+                probe.frames += 1;
+            };
+            send('turn.started', {
+                request_message_id: 1, model: 'm',
+                user: window.usernameGlobal || 'demo', persona: null,
+            });
+            send('part.started', { part_id: 'p1', channel: 'answer' });
+            send('text.delta', {
+                part_id: 'p1',
+                text: 'A long live reply line that pushes the chat far past the box.\n\n'.repeat(60),
+            });
+            return {
+                wheelEvents: probe.wheelEvents,
+                frames: probe.frames,
+                scrollTop: el.scrollTop,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+            };
+        });
+        await check('scroll: wheel in a short room keeps following a long reply', () => {
+            assert.ok(point.inside, 'no point inside the chat history was under the mouse target');
+            assert.ok(before.scrollHeight <= before.clientHeight + 1,
+                `the short room did not fit its box (${before.scrollHeight} of ${before.clientHeight}px)`);
+            assert.strictEqual(before.scrollTop, 0,
+                `the short room was not at the top (scrollTop ${before.scrollTop})`);
+            assert.ok(after.wheelEvents > 0 && wheelArrived, 'the wheel event never arrived');
+            assert.ok(after.scrollHeight > before.clientHeight + 200,
+                'the long reply did not grow the short room');
+            assert.ok(after.scrollTop > 0, `outer scrollTop stayed at ${after.scrollTop} after a long reply`);
+            assert.ok(after.distance <= 2,
+                `outer distance from bottom was ${after.distance}px after a long reply in a short room`);
+        });
+        await check('scroll: short room live reply throws no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+async function caseFittingPageLoadsOlderOnWheel(browser, args, seed, check) {
+    const { context, page, errors } = await openLiveRoom(browser, args, seed);
+    try {
+        await page.evaluate(() => {
+            document.querySelectorAll('#chat-rooms-container .room-view').forEach((el) => {
+                el.style.setProperty('height', 'auto', 'important');
+                el.style.setProperty('min-height', '0', 'important');
+            });
+            const style = document.createElement('style');
+            // Freeze only the decorative background transform so it cannot add
+            // scroll overflow to a page that otherwise fits its box.
+            style.textContent = '#chat-rooms-container::before { animation: none !important; '
+                + 'transform: none !important; }';
+            document.head.appendChild(style);
+        });
+        const contentHeight = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return el ? Math.ceil(el.scrollHeight) : 0;
+        });
+        await page.setViewportSize({
+            width: 1100,
+            height: Math.max(820, contentHeight),
+        });
+        await page.waitForFunction(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return el && document.querySelectorAll('.message').length >= 20
+                && el.scrollHeight <= el.clientHeight + 1;
+        }, null, { timeout: 15000 });
+        await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            el.scrollTop = 0;
+            el.dispatchEvent(new Event('scroll'));
+        });
+        const point = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const rect = el.getBoundingClientRect();
+            const left = Math.max(rect.left, 0);
+            const right = Math.min(rect.right, window.innerWidth);
+            const top = Math.max(rect.top, 0);
+            const bottom = Math.min(rect.bottom, window.innerHeight);
+            const spots = [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
+            for (const [fx, fy] of spots) {
+                const x = Math.round(left + (right - left) * fx);
+                const y = Math.round(top + (bottom - top) * fy);
+                const hit = document.elementFromPoint(x, y);
+                if (hit && el.contains(hit)) {
+                    return { x, y, inside: true };
+                }
+            }
+            return {
+                x: Math.round(left + (right - left) * 0.5),
+                y: Math.round(top + (bottom - top) * 0.5),
+                inside: false,
+            };
+        });
+        const state = (anchorId) => page.evaluate((wantedId) => {
+            const el = document.getElementById('chat-rooms-container');
+            const probe = window.__scrollProbe;
+            const messages = document.querySelectorAll('#chat-rooms-container .message');
+            const first = messages[0] || null;
+            const anchorRow = wantedId ? document.getElementById(wantedId) : (first ? first.closest('li') : null);
+            const anchor = anchorRow
+                ? (anchorRow.classList.contains('message') ? anchorRow : anchorRow.querySelector('.message'))
+                : null;
+            return {
+                count: messages.length,
+                firstText: first ? first.textContent.trim() : '',
+                anchorId: anchorRow ? anchorRow.id : '',
+                anchorTop: anchor ? anchor.getBoundingClientRect().top - el.getBoundingClientRect().top : null,
+                scrollTop: el.scrollTop,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+                wheelEvents: probe.wheelEvents,
+                olderFetches: probe.sent.filter((m) => m.hasBefore).length,
+            };
+        }, anchorId || null);
+        await page.mouse.move(point.x, point.y);
+        await page.evaluate(() => {
+            const probe = window.__scrollProbe;
+            probe.wheelEvents = 0;
+            document.getElementById('chat-rooms-container').addEventListener('wheel', () => {
+                probe.wheelEvents += 1;
+            }, { passive: true });
+        });
+        const beforeState = await state();
+        await page.mouse.wheel(0, -120);
+        const wheelArrived = await page.waitForFunction(() => window.__scrollProbe.wheelEvents > 0,
+            null, { timeout: 5000 }).then(() => true, () => false);
+        const olderArrived = await page.waitForFunction(
+            (count) => document.querySelectorAll('#chat-rooms-container .message').length > count,
+            beforeState.count, { timeout: 15000 },
+        ).then(() => true, () => false);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const after = await state(beforeState.anchorId);
+        await check('scroll: wheel on a fitting page loads older history above and holds place', () => {
+            assert.ok(point.inside, 'no point inside the chat history was under the mouse target');
+            assert.ok(beforeState.scrollHeight <= beforeState.clientHeight + 1);
+            assert.strictEqual(beforeState.scrollTop, 0, `the fitting page started at scrollTop ${beforeState.scrollTop}`);
+            assert.ok(wheelArrived && after.wheelEvents > 0, 'the wheel event never arrived');
+            assert.ok(olderArrived, `older messages did not arrive (count stayed ${after.count})`);
+            assert.ok(after.count > beforeState.count,
+                `message count stayed at ${after.count}`);
+            assert.notStrictEqual(after.firstText, beforeState.firstText,
+                'no older message appeared above the previous first message');
+            assert.strictEqual(after.anchorId, beforeState.anchorId);
+            assert.ok(after.anchorTop !== null, 'the reader anchor message is gone');
+            assert.ok(Math.abs(after.anchorTop - beforeState.anchorTop) <= 3,
+                `the reader's message moved from ${beforeState.anchorTop}px to ${after.anchorTop}px`);
+            assert.ok(after.olderFetches > beforeState.olderFetches,
+                'no older-history fetch was sent');
+        });
+        await check('scroll: fitting page older load throws no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+async function caseWheelUpStopsFollowing(browser, args, seed, check, gap) {
+    const { context, page, errors } = await openLiveRoom(browser, args, seed);
+    try {
+        await page.waitForFunction(() => {
+            const el = document.getElementById('chat-rooms-container');
+            if (!el) return false;
+            return (el.scrollHeight - el.scrollTop - el.clientHeight) <= 2;
+        }, null, { timeout: 15000 });
+        await page.evaluate((frameGap) => {
+            const el = document.getElementById('chat-rooms-container');
+            const probe = window.__scrollProbe;
+            probe.wheelEvents = 0;
+            probe.frames = 0;
+            probe.seq = 0;
+            probe.active = true;
+            const roomId = String(window.currentRoomId || window.roomName || '');
+            el.addEventListener('wheel', () => {
+                probe.wheelEvents += 1;
+            }, { passive: true });
+            const turn = `scroll-${frameGap}`;
+            const send = (type, extra) => {
+                const frame = Object.assign({
+                    v: 2, type, turn_id: turn, seq: probe.seq++,
+                }, extra || {});
+                window.handleV2Frame(frame, roomId);
+                probe.frames += 1;
+            };
+            send('turn.started', {
+                request_message_id: 1, model: 'm',
+                user: window.usernameGlobal || 'demo', persona: null,
+            });
+            send('part.started', { part_id: 'p1', channel: 'answer' });
+            probe.timer = setInterval(() => {
+                if (!probe.active) return;
+                send('text.delta', {
+                    part_id: 'p1',
+                    text: 'A line of reply text that is written live here now.\n\n',
+                });
+            }, frameGap);
+        }, gap);
+        await page.waitForFunction(() => window.__scrollProbe.frames >= 4,
+            null, { timeout: 10000 });
+        const point = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const rect = el.getBoundingClientRect();
+            const left = Math.max(rect.left, 0);
+            const right = Math.min(rect.right, window.innerWidth);
+            const top = Math.max(rect.top, 0);
+            const bottom = Math.min(rect.bottom, window.innerHeight);
+            const spots = [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
+            for (const [fx, fy] of spots) {
+                const x = Math.round(left + (right - left) * fx);
+                const y = Math.round(top + (bottom - top) * fy);
+                const hit = document.elementFromPoint(x, y);
+                if (hit && el.contains(hit)) {
+                    return { x, y, inside: true };
+                }
+            }
+            return {
+                x: Math.round(left + (right - left) * 0.5),
+                y: Math.round(top + (bottom - top) * 0.5),
+                inside: false,
+            };
+        });
+        await page.mouse.move(point.x, point.y);
+        const before = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return {
+                scrollTop: el.scrollTop,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+                frames: window.__scrollProbe.frames,
+            };
+        });
+        before.inside = point.inside;
+        await page.mouse.wheel(0, -120);
+        const wheelArrived = await page.waitForFunction(() => window.__scrollProbe.wheelEvents > 0,
+            null, { timeout: 5000 }).then(() => true, () => false);
+        await page.waitForFunction((target) => window.__scrollProbe.frames >= target,
+            before.frames + 2, { timeout: 10000 });
+        const after = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const probe = window.__scrollProbe;
+            probe.active = false;
+            clearInterval(probe.timer);
+            return {
+                wheelEvents: probe.wheelEvents,
+                scrollTop: el.scrollTop,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+                frames: probe.frames,
+            };
+        });
+        after.wheelArrived = wheelArrived;
+        await check(`scroll: one wheel notch up stops following at ${gap} ms frames`, () => {
+            assert.ok(before.inside, 'no point inside the chat history was under the mouse target');
+            assert.ok(before.distance <= 2,
+                `the room was not at the bottom before the wheel (distance ${before.distance}px)`);
+            assert.ok(after.wheelEvents > 0 && after.wheelArrived, 'the wheel event never arrived');
+            assert.ok(after.scrollTop < before.scrollTop - 40,
+                `outer scrollTop went from ${before.scrollTop} to ${after.scrollTop} after one upward wheel`);
+            assert.ok(after.distance > 40,
+                `outer distance from bottom was ${after.distance}px after one upward wheel`);
+        });
+        await check(`scroll: ${gap} ms live frames throw no page error`, () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     const seed = JSON.parse(fs.readFileSync(args.seed, 'utf8'));
@@ -262,6 +743,11 @@ async function main() {
         await caseOlderKeepsPlace(browser, args, seed, check);
         await caseFollowAndStay(browser, args, seed, check);
         await caseObserverFollows(browser, args, seed, check);
+        await caseOpensAtNewestWithoutSweep(browser, args, seed, check);
+        await caseShortRoomWheelKeepsFollowing(browser, args, seed, check);
+        await caseFittingPageLoadsOlderOnWheel(browser, args, seed, check);
+        await caseWheelUpStopsFollowing(browser, args, seed, check, 90);
+        await caseWheelUpStopsFollowing(browser, args, seed, check, 250);
     } finally {
         await browser.close();
     }

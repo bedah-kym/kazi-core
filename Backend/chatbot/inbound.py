@@ -281,6 +281,7 @@ async def _handle_admin_escalation(room, room_id, message_content, member_user, 
                 event_type="message.mention",
                 title=f"@admin from {member_user.username}",
                 body=message_content[:500],
+                email_body="Open Kazi to read the message.",
                 related_room=room,
                 metadata={"room_id": room_id, "from_user_id": member_user.id},
             )

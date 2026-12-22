@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import smtplib
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from chatbot.test_today_page_v2 import _require_node
 from tests.turn_store_node import run_node
@@ -55,6 +57,17 @@ class PlatformInviteTests(TestCase):
         PlatformInvite.objects.update(status="activated")
         self.assertNotContains(self.client.get(settings_page), "data-copy-link")
 
+    @no_mail_server
+    def test_an_expired_invite_frees_its_place_and_its_link_is_gone(self):
+        self._invite()
+        PlatformInvite.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        page = self.client.get(reverse("users:settings"))
+        self.assertNotContains(page, "data-copy-link")
+        self.assertEqual(page.context["invites_remaining"], 3)
+        again = self._invite()
+        self.assertEqual((again.status_code, again.json()["remaining"]), (200, 2))
+        self.assertEqual(self._invite().status_code, 400)  # the new one is still good
+
     @override_settings(EMAIL_BACKEND=SMTP, EMAIL_HOST="mail.example.com")
     def test_a_mail_server_that_fails_is_a_502_that_says_so_and_saves_nothing(self):
         refused = smtplib.SMTPRecipientsRefused({GUEST: (550, b"no such user")})
@@ -88,20 +101,25 @@ class PlatformInviteTests(TestCase):
 
 PAGE = r"""
 const fs = require('fs'), vm = require('vm');
-const [file, answer] = process.argv.slice(1);
+const [file, answer, clipboard] = process.argv.slice(1);
 const node = () => ({ classList: { add() {}, remove() {} }, dataset: { inviteUrl: '/invite/' }, children: [],
     setAttribute() {}, append(...items) { this.children.push(...items); } });
-const ids = { sendInviteBtn: node(), inviteEmail: node(), inviteAlert: node() }, on = {}, copied = [];
+const ids = { sendInviteBtn: node(), inviteEmail: node(), inviteAlert: node() }, on = {}, copied = [], asked = [];
+let area = null;
 let reloads = 0;
 ids.inviteEmail.value = 'guest@example.com';
 ids.sendInviteBtn.addEventListener = (name, fn) => { ids.sendInviteBtn[name] = fn; };
-const window = { location: { hash: '', reload: () => { reloads += 1; } }, addEventListener() {} };
+const window = { location: { hash: '', reload: () => { reloads += 1; } }, addEventListener() {},
+    prompt: (text, link) => asked.push(link) };
 vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
-    window, navigator: { clipboard: { writeText: (text) => { copied.push(text); return Promise.resolve(); } } },
+    window, navigator: clipboard === 'yes'
+        ? { clipboard: { writeText: (text) => { copied.push(text); return Promise.resolve(); } } } : {},
     setTimeout: (fn) => fn(), encodeURIComponent,
     fetch: () => Promise.resolve({ json: () => Promise.resolve(JSON.parse(answer)) }),
     document: { readyState: 'complete', getElementById: (id) => ids[id], querySelectorAll: () => [],
-        createElement: node, addEventListener: (name, fn) => { on[name] = fn; } },
+        body: { appendChild(item) { area = item; } },
+        execCommand: () => { if (clipboard === 'refused') return false; copied.push(area.value); return true; },
+        createElement: () => ({ ...node(), select() {}, remove() {} }), addEventListener: (name, fn) => { on[name] = fn; } },
 });
 (async () => {
     ids.sendInviteBtn.click();
@@ -109,15 +127,15 @@ vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
     const [field, button] = ids.inviteAlert.children;
     if (button) { on.click({ target: { closest: () => button } }); await new Promise((r) => setImmediate(r)); }
     console.log(JSON.stringify({ text: ids.inviteAlert.textContent, reloads, shown: field ? field.value : null,
-        copied, button: button ? button.textContent : null }));
+        copied, asked, button: button ? button.textContent : null }));
 })();
 """
 
 
 class SettingsPageScriptTests(SimpleTestCase):
-    def _send(self, answer):
+    def _send(self, answer, clipboard="yes"):
         script = Path(settings.BASE_DIR) / "chatbot" / "static" / "js" / "page-settings.js"
-        proc = run_node([_require_node(), "-e", PAGE, str(script), json.dumps(answer)], "", 30)
+        proc = run_node([_require_node(), "-e", PAGE, str(script), json.dumps(answer), clipboard], "", 30)
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         return json.loads(proc.stdout)
 
@@ -126,6 +144,14 @@ class SettingsPageScriptTests(SimpleTestCase):
         self.assertIn("nothing was sent", page["text"])
         self.assertEqual((page["shown"], page["copied"], page["button"], page["reloads"]),
                          ("http://kazi/r?invite=t", ["http://kazi/r?invite=t"], "Copied", 0))
+
+    def test_the_link_can_be_copied_on_a_plain_http_page(self):
+        """Browsers give the clipboard only to https pages, and many installs start on plain http."""
+        link = "http://kazi/r?invite=t"
+        page = self._send({"ok": True, "remaining": 2, "link": link}, clipboard="missing")
+        self.assertEqual((page["copied"], page["button"], page["asked"]), ([link], "Copied", []))
+        page = self._send({"ok": True, "remaining": 2, "link": link}, clipboard="refused")
+        self.assertEqual((page["copied"], page["button"], page["asked"]), ([], "Copy link", [link]))
 
     def test_an_emailed_invite_says_sent_and_refreshes_the_list(self):
         page = self._send({"ok": True, "remaining": 2, "link": None})

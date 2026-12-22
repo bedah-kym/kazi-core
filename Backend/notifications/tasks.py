@@ -30,8 +30,8 @@ def deliver_notification_email(self, notification_id, user_id, event_type, title
 
         User = get_user_model()
         user = User.objects.select_related("profile").filter(id=user_id).first()
-        if not user or not user.email:
-            logger.info("No email address for user %s — skipping email notification", user_id)
+        if not user or not user.is_active or not user.email:
+            logger.info("User %s is inactive or has no email address: no email notification", user_id)
             return
 
         from orchestration.connectors.mailgun_connector import MailgunConnector

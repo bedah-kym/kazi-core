@@ -122,7 +122,7 @@ def settings(request):
         invites_remaining = 0
         if can_send_invites:
             sent_invites = PlatformInvite.objects.filter(invited_by=request.user).order_by('-sent_at')
-            used_count = sent_invites.filter(status__in=['sent', 'activated']).count()
+            used_count = sent_invites.holding_a_place().count()
             invites_remaining = max(0, 3 - used_count)
             for invite in sent_invites:
                 invite.link = invite_link(request, invite) if invite.status == 'sent' and not invite.is_expired else ''

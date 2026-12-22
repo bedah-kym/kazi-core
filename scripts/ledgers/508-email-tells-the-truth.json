@@ -185,6 +185,160 @@
         "old": "                \"mock\": True\n",
         "new": ""
       }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "An email Mailgun refuses, or that has no keys, is an error for the agent and its receipt.",
+      "test": "notifications.test_email_delivery.MailgunWithoutKeysTests.test_a_send_mailgun_refuses_is_not_a_success_for_the_agent",
+      "mutation": {
+        "file": "orchestration/connectors/mailgun_connector.py",
+        "old": "return {\"status\": \"error\", \"error\": reason,",
+        "new": "return {\"error\": reason,"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "A change that rolls back sends no email about itself.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_a_change_that_rolls_back_sends_no_email",
+      "mutation": {
+        "file": "notifications/services.py",
+        "old": "transaction.on_commit(lambda: deliver_notification_email.delay(*args), robust=True)",
+        "new": "deliver_notification_email.delay(*args)"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "A deactivated person gets no email.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_a_deactivated_person_gets_no_email",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "not user or not user.is_active or not user.email",
+        "new": "not user or not user.email"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r1",
+      "rule": "The text of an @admin message is not emailed.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_text_a_person_wrote_stays_in_the_app",
+      "mutation": {
+        "file": "chatbot/inbound.py",
+        "old": "                email_body=\"Open Kazi to read the message.\",\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r1",
+      "rule": "The text of a reminder that could not be delivered is not emailed.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_text_a_person_wrote_stays_in_the_app",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "            email_body=\"Open Kazi to see which reminder it was.\",\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r1",
+      "rule": "The text of a workflow notification is not emailed.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_text_a_person_wrote_stays_in_the_app",
+      "mutation": {
+        "file": "workflows/temporal_integration.py",
+        "old": "            email_body=\"Open Kazi to see the details.\",\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r1",
+      "rule": "The weekly routine digest is not emailed.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_the_weekly_routine_digest_stays_in_the_app",
+      "mutation": {
+        "file": "workflows/health.py",
+        "old": "            channels={\"email\": False, \"whatsapp\": False},\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r1",
+      "rule": "STARTTLS is off only for a plain no.",
+      "test": "notifications.test_email_delivery.MailOptionsTests.test_the_login_is_never_sent_in_the_clear_by_accident",
+      "mutation": {
+        "file": "Backend/mail_options.py",
+        "old": "not in ('0', 'false', 'no', 'off')",
+        "new": "in ('1', 'true', 'yes')"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r1",
+      "rule": "Port 465 uses TLS from the first byte.",
+      "test": "notifications.test_email_delivery.MailOptionsTests.test_port_465_speaks_tls_from_the_first_byte",
+      "mutation": {
+        "file": "Backend/mail_options.py",
+        "old": "wrapped = port == 465",
+        "new": "wrapped = False"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r1",
+      "rule": "A login that is not an address is never the sender.",
+      "test": "notifications.test_email_delivery.MailOptionsTests.test_the_sender_is_always_an_address",
+      "mutation": {
+        "file": "Backend/mail_options.py",
+        "old": "(login if '@' in login else 'kazi@localhost')",
+        "new": "login or 'kazi@localhost'"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r1",
+      "rule": "An expired invite shows no link.",
+      "test": "users.test_invites.PlatformInviteTests.test_an_expired_invite_frees_its_place_and_its_link_is_gone",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": " and not invite.is_expired else ''",
+        "new": " else ''"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r1",
+      "rule": "An expired invite frees its place.",
+      "test": "users.test_invites.PlatformInviteTests.test_an_expired_invite_frees_its_place_and_its_link_is_gone",
+      "mutation": {
+        "file": "users/models.py",
+        "old": "models.Q(status='sent', expires_at__gt=timezone.now())",
+        "new": "models.Q(status='sent')"
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r1",
+      "rule": "The link can be copied on a plain http page.",
+      "test": "users.test_invites.SettingsPageScriptTests.test_the_link_can_be_copied_on_a_plain_http_page",
+      "mutation": {
+        "file": "chatbot/static/js/page-settings.js",
+        "old": "        if (navigator.clipboard) return",
+        "new": "        return"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r1",
+      "rule": "A browser that refuses to copy shows the link instead.",
+      "test": "users.test_invites.SettingsPageScriptTests.test_the_link_can_be_copied_on_a_plain_http_page",
+      "mutation": {
+        "file": "chatbot/static/js/page-settings.js",
+        "old": "return copied ? Promise.resolve() : Promise.reject(new Error('copy refused'));",
+        "new": "return Promise.resolve();"
+      }
     }
   ]
 }

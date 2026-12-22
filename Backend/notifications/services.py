@@ -19,6 +19,7 @@ from typing import Any, Dict, Optional
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.db import transaction
 from django.utils import timezone
 
 from chatbot import presence
@@ -52,6 +53,7 @@ class NotificationService:
         related_message=None,
         metadata: Optional[Dict[str, Any]] = None,
         channels: Optional[Dict[str, bool]] = None,
+        email_body: Optional[str] = None,
     ) -> Optional[Notification]:
         """
         Central entry point.  All code paths call this instead of creating
@@ -65,6 +67,9 @@ class NotificationService:
         ``channels`` overrides the per-event matrix for this dispatch only
         (e.g. reminder delivery manages its own external channels and
         dispatches the notification in-app only).
+
+        ``email_body`` replaces *body* in the email. Pass it whenever *body* holds
+        text a person wrote: that text stays in the app.
         """
         prefs = NotificationService._get_channel_prefs(user, event_type)
         if channels is not None:
@@ -95,13 +100,12 @@ class NotificationService:
             try:
                 from notifications.tasks import deliver_notification_email
 
-                deliver_notification_email.delay(
-                    notification.id if notification else None,
-                    user.id,
-                    event_type,
-                    title,
-                    body,
+                args = (
+                    notification.id if notification else None, user.id, event_type, title,
+                    body if email_body is None else email_body,
                 )
+                # After the commit: a change that rolls back sends no email about itself.
+                transaction.on_commit(lambda: deliver_notification_email.delay(*args), robust=True)
             except Exception as exc:
                 logger.warning("Failed to queue notification email: %s", exc)
 

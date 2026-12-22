@@ -855,6 +855,7 @@ def _finalize_failed_delivery(reminder: Reminder, attempts: int, channel: str) -
             event_type="system.warning",
             title="Reminder delivery failed",
             body=f"Could not deliver: {reminder.content}",
+            email_body="Open Kazi to see which reminder it was.",
             severity="warning",
             related_reminder=reminder,
             related_room=reminder.room,

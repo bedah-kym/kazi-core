@@ -242,15 +242,12 @@ def send_platform_invite(request):
         return JsonResponse({'error': 'Invalid email address.'}, status=400)
 
     # Check quota: 3 max (sent + activated count)
-    used = PlatformInvite.objects.filter(
-        invited_by=request.user,
-        status__in=['sent', 'activated']
-    ).count()
+    used = PlatformInvite.objects.holding_a_place().filter(invited_by=request.user).count()
     if used >= 3:
         return JsonResponse({'error': 'You have used all 3 invites.'}, status=400)
 
     # Check if already invited
-    if PlatformInvite.objects.filter(email=email, status__in=['sent', 'activated']).exists():
+    if PlatformInvite.objects.holding_a_place().filter(email=email).exists():
         return JsonResponse({'error': 'This email has already been invited.'}, status=400)
 
     from django.contrib.auth.models import User as AuthUser

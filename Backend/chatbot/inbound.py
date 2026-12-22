@@ -42,6 +42,7 @@ from .turn_runner import (
     QUEUE_FULL_NOTICE,
     QUEUED_NOTICE,
     RECORD_FAILED_NOTICE,
+    deliver_stop_notice,
     enqueue_turn,
     get_turn_runner,
     persist_turn_notice,
@@ -536,7 +537,7 @@ async def submit_user_message(
                 username=user.username,
             )
             if immediate is not None:
-                await _persist_notice(room_obj, immediate)
+                await deliver_stop_notice(room_obj.id, immediate)
                 return InboundResult(
                     "success", message=message, message_json=message_json,
                     committed=True,

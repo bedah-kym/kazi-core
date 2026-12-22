@@ -185,17 +185,21 @@ check('text size: the quick settings slider changes the messages', async (browse
     const browser = await launchBrowser();
     let failed = 0;
     const run = async ([name, fn]) => {
-        const contexts = new Set(browser.contexts());
+        const contexts = [];
+        const own = { newContext: async (options) => { const c = await browser.newContext(options); contexts.push(c); return c; } };
         try {
-            await fn(browser);
+            await fn(own);
             console.log(`ok   look, ${name}`);
         } catch (err) {
             failed += 1;
             console.log(`FAIL look, ${name}\n  ${String(err.message).split('\n').slice(0, 24).join('\n  ')}`);
         }
-        await Promise.all(browser.contexts().filter((c) => !contexts.has(c)).map((c) => c.close()));
+        await Promise.all(contexts.map((c) => c.close()));
     };
-    for (const one of CHECKS) await run(one);
+    // Each check has its own browser context, so two can run side by side.
+    const queue = [...CHECKS];
+    const lane = async () => { while (queue.length) await run(queue.shift()); };
+    await Promise.all([lane(), lane()]);
     await browser.close();
     console.log(`${CHECKS.length - failed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);

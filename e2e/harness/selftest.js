@@ -4,6 +4,7 @@
 // Run: node e2e/harness/selftest.js
 const assert = require('assert');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 const vm = require('vm');
 
@@ -184,27 +185,38 @@ async function main() {
             const found = await unreadableIn(browser, 'contrast.html', false);
             assert.deepStrictEqual(found.filter((item) => item.kind === 'light box'), []);
         });
-        for (const [name, answer, refused] of [
-            ['a page that is right', { body: '<html data-theme="dark"><link rel="stylesheet" href="/here.css">' }, null],
-            ['a page that answers 500', { status: 500, body: '<html data-theme="dark">' }, /answered 500/],
-            ['a page sent somewhere else', { status: 302, headers: { location: '/login/' } }, /answered 200 at \/login\//],
-            ['a page that lost a stylesheet', { body: '<html data-theme="dark"><link rel="stylesheet" href="/lost.css">' }, /did not load.*lost\.css/],
-            ['a page in the other theme', { body: '<html data-theme="light">' }, /is light, not dark/],
-            ['a chat whose messages never come', { body: '<html data-theme="dark"><div id="chatApp"></div><div id="contextPanel"></div>' }, /never came/],
+        const answers = {
+            '/right/': [200, '<html data-theme="dark"><link rel="stylesheet" href="/here.css">'],
+            '/broken/': [500, '<html data-theme="dark">'],
+            '/moved/': [302, ''],
+            '/lost/': [200, '<html data-theme="dark"><link rel="stylesheet" href="/lost.css">'],
+            '/light/': [200, '<html data-theme="light">'],
+            '/empty-chat/': [200, '<html data-theme="dark"><div id="chatApp"></div><div id="contextPanel"></div>'],
+            '/login/': [200, '<html data-theme="dark">'],
+            '/here.css': [200, 'p { color: red; }', 'text/css'],
+        };
+        const server = http.createServer((request, response) => {
+            const [status, body, type = 'text/html'] = answers[request.url] || [404, ''];
+            response.writeHead(status, { 'content-type': type, ...(status === 302 ? { location: '/login/' } : {}) });
+            response.end(body);
+        });
+        await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
+        for (const [name, at, refused] of [
+            ['a page that is right', '/right/', null],
+            ['a page that answers 500', '/broken/', /answered 500/],
+            ['a page sent somewhere else', '/moved/', /answered 200 at \/login\//],
+            ['a page that lost a stylesheet', '/lost/', /did not load.*lost\.css/],
+            ['a page in the other theme', '/light/', /is light, not dark/],
+            ['a chat whose messages never come', '/empty-chat/', /never came/],
         ]) {
             await check(`contrast ${refused ? 'refuses' : 'looks at'} ${name}`, async () => {
                 const page = await browser.newPage();
-                await page.route('**/*', (route) => {
-                    const at = new URL(route.request().url()).pathname;
-                    if (at === '/lost.css') return route.abort();
-                    if (at === '/here.css') return route.fulfill({ contentType: 'text/css', body: 'p { color: red; }' });
-                    return route.fulfill({ contentType: 'text/html', ...(at === '/page/' ? answer : { body: '<html data-theme="dark">' }) });
-                });
-                const opened = openPage(page, 'http://fixture.test/page/', 'dark');
+                const opened = openPage(page, `http://127.0.0.1:${server.address().port}${at}`, 'dark', 500);
                 await (refused ? assert.rejects(opened, refused) : opened);
                 await page.close();
             });
         }
+        server.close();
         await check('contrast reports one line for the same thing on many pages', () => {
             const item = { kind: 'text', where: 'p > a', detail: '2.00:1', text: 'Hi' };
             const lines = report([{ ...item, at: 'wallet dark laptop' }, { ...item, at: 'trips dark laptop' }]);

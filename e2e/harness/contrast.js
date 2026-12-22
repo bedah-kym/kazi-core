@@ -129,14 +129,18 @@ function findUnreadable({ dark }) {
 }
 
 // A page that was redirected, lost a stylesheet or is still loading would pass without having been looked at.
-async function openPage(page, url, theme) {
+async function openPage(page, url, theme, patience = 15000) {
+    const lost = new Set(); // asked from the network: a stylesheet that failed still has a sheet, an empty one
+    const note = (request) => { if (request.resourceType() === 'stylesheet') lost.add(request.url()); };
+    page.on('requestfailed', note);
+    page.on('response', (response) => { if (response.status() >= 400) note(response.request()); });
     for (let attempt = 1; ; attempt += 1) {
+        lost.clear();
         try {
             const answer = await page.goto(url, { waitUntil: 'load', timeout: 20000 });
             const at = new URL(page.url());
             if (answer.status() !== 200 || at.pathname !== new URL(url).pathname) throw new Error(`answered ${answer.status()} at ${at.pathname}`);
-            const missing = await page.evaluate(() => [...document.querySelectorAll('link[rel="stylesheet"]')].filter((l) => !l.sheet).map((l) => l.href));
-            if (missing.length) throw new Error(`a stylesheet did not load: ${missing.join(', ')}`);
+            if (lost.size) throw new Error(`a stylesheet did not load: ${[...lost].join(', ')}`);
             break;
         } catch (err) {
             if (attempt === 2) throw err;
@@ -147,7 +151,7 @@ async function openPage(page, url, theme) {
     await page.addStyleTag({ content: STILL });
     if (await page.$('#chatApp')) { // its messages and side panel arrive after the page
         await page.waitForFunction(() => document.querySelectorAll('.message').length >= 3 && !document.querySelector('.room-loader-overlay')
-            && document.getElementById('contextPanel').dataset.loaded === 'true', null, { timeout: 15000 })
+            && document.getElementById('contextPanel').dataset.loaded === 'true', null, { timeout: patience })
             .catch(() => { throw new Error('the messages or the side panel never came'); });
     }
     await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {}); // a page that polls never idles

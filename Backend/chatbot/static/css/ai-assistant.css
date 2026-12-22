@@ -92,6 +92,11 @@
     filter: brightness(0.95);
 }
 
+.kazi-action-modal ::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
 .kazi-action-modal .btn-secondary:hover {
     background: var(--fill-2);
 }

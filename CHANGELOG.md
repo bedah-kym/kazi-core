@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `turn.resync` now names the open part, `resume_limited` names the refused turn, provider error logs never include a response body, and the stop notice reflects live replies.
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.
 
+### Fixed — the first start and the demo
+
+- `docker compose up` on an empty database no longer fails because every container
+  migrates at the same moment: they take turns (#526).
+- `scripts/demo.sh` reaches the approval step from a clean clone. It makes a `.env`
+  when there is none, starts Temporal, really turns demo mode on, and prints commands
+  that log in (#525).
+- The architecture, features, security, Telegram and set-up pages and `AGENTS.md`
+  say what the code does (#423).
+
 ### Changed — a new chat screen
 
 - The chat page has a new layout and look: one type scale, our own copy of the

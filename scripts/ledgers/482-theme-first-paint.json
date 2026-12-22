@@ -115,6 +115,17 @@
         "old": "        show();\n    }\n\n    show();",
         "new": "        root.setAttribute('data-theme', theme);\n    }\n\n    show();"
       }
+    },
+    {
+      "id": "L11",
+      "since": "r3 (CI)",
+      "rule": "The emoji picker opens in the theme in use.",
+      "test": "tests.test_vendored_libs.EmojiPickerDataOptionTests.test_emoji_picker_data_option_fetches_the_static_url_and_parses_the_json",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "theme: window.KaziTheme.get()",
+        "new": "theme: 'light'"
+      }
     }
   ]
 }

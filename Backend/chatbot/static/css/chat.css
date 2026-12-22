@@ -1681,6 +1681,14 @@
     accent-color: var(--clay);
 }
 
+.chat-page .mini-settings .form-range::-webkit-slider-thumb {
+    background: var(--clay);
+}
+
+.chat-page .mini-settings .form-range::-moz-range-thumb {
+    background: var(--clay);
+}
+
 .chat-page .mini-font-value {
     color: var(--ink-soft);
     font-size: var(--text-secondary);

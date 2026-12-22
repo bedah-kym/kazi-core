@@ -1,0 +1,1817 @@
+/* ============================================================
+   THE CHAT SCREEN: room list, header, messages, composer.
+   ------------------------------------------------------------
+   Every rule starts with #chatApp, so it beats Bootstrap and the
+   older sheets without !important. Colours, sizes of text and
+   shadows come from tokens.css; dark mode needs no rules here.
+
+   Widths: phone below 768px, narrow below 992px, wide above.
+   ============================================================ */
+
+#chatApp {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    color-scheme: light;
+}
+
+[data-theme="dark"] #chatApp {
+    color-scheme: dark;
+}
+
+/* What the screen needs from Bootstrap to hold together when its CDN cannot be reached. */
+#chatApp *,
+#chatApp ::before,
+#chatApp ::after {
+    box-sizing: border-box;
+}
+
+#chatApp .dropdown-menu:not(.show),
+.chat-page .modal:not(.show, [style*="display: block"]) {
+    display: none;
+}
+
+#chatApp h2,
+#chatApp h6,
+#chatApp p,
+#chatApp ul {
+    margin: 0;
+}
+
+#chatApp :focus-visible {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: 2px;
+}
+
+/* ---------- Shared pieces ---------- */
+#chatApp .icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+#chatApp .icon-btn {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-2);
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease;
+}
+
+#chatApp .icon-btn:hover,
+#chatApp .icon-btn[aria-expanded="true"] {
+    background: var(--fill-1);
+    color: var(--ink);
+}
+
+#chatApp .icon-btn.is-tinted,
+#chatApp .icon-btn.active {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+#chatApp .icon-btn.is-primary {
+    background: var(--clay);
+    color: #fff;
+    box-shadow: var(--shadow-clay);
+}
+
+#chatApp .icon-btn.is-primary:hover {
+    background: var(--clay-strong);
+}
+
+#chatApp .icon-btn.is-up .icon {
+    transform: rotate(180deg);
+}
+
+#chatApp .pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+#chatApp .pill-btn:hover {
+    border-color: var(--line-strong);
+}
+
+#chatApp .pill-btn.is-primary {
+    border-color: transparent;
+    background: var(--clay);
+    color: #fff;
+    font-weight: 600;
+}
+
+#chatApp .pill-btn .icon {
+    width: 16px;
+    height: 16px;
+    color: var(--ink-soft);
+}
+
+#chatApp .text-btn {
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--clay-fg);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+#chatApp .text-btn:hover {
+    text-decoration: underline;
+}
+
+#chatApp .avatar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--fill-2);
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+#chatApp .avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#chatApp .status-dot {
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--line-strong);
+}
+
+/* Nobody has said yet: no dot, since a grey one reads as offline. */
+#chatApp .status-dot:not(.online, .offline) {
+    display: none;
+}
+
+#chatApp .status-dot.online {
+    background: var(--success-hex);
+}
+
+/* ---------- Room list ---------- */
+#chatApp .people-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 12px 12px 8px;
+    border-right: 1px solid var(--line);
+    background: var(--surface);
+}
+
+#chatApp .rooms-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 8px;
+}
+
+#chatApp .rooms-title {
+    font-size: var(--text-heading);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+#chatApp .rooms-search,
+#chatApp .search-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    margin: 0;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink-soft);
+}
+
+#chatApp .rooms-search:focus-within,
+#chatApp .search-field:focus-within {
+    border-color: var(--clay-fg);
+    box-shadow: 0 0 0 1px var(--clay-fg);
+}
+
+#chatApp .rooms-search .icon,
+#chatApp .search-field .icon {
+    width: 16px;
+    height: 16px;
+}
+
+/* The clear button in the browser's own blue; Escape and the close button do the job. */
+#chatApp input[type="search"]::-webkit-search-cancel-button {
+    display: none;
+}
+
+#chatApp .rooms-search input,
+#chatApp .search-field input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-title);
+}
+
+#chatApp input::placeholder,
+#chatApp textarea::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
+#chatApp .chat-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    margin: 0 -4px;
+    padding: 4px;
+    overflow-y: auto;
+}
+
+#chatApp .chat-list li {
+    background: none;
+    color: inherit;
+}
+
+#chatApp .room-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: var(--ink);
+    text-decoration: none;
+    transition: background-color 160ms ease;
+}
+
+#chatApp .room-row:hover {
+    background: var(--fill-1);
+}
+
+#chatApp .chat-list .active .room-row {
+    border-color: var(--line);
+    background: var(--raised);
+    box-shadow: var(--shadow-card);
+}
+
+#chatApp .room-face {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+}
+
+#chatApp .room-face .status-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--surface);
+}
+
+#chatApp .room-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+#chatApp .room-name,
+#chatApp .room-kind {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#chatApp .room-name {
+    font-weight: 600 !important; /* Bootstrap's .fw-bold is !important and scripts look rows up by it */
+}
+
+#chatApp .room-kind {
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+}
+
+#chatApp .rooms-empty {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 32px 16px;
+    color: var(--ink-soft);
+}
+
+#chatApp .listbottom {
+    display: flex;
+    justify-content: space-between;
+    margin: 0 -4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+}
+
+#chatApp .listbottom form {
+    margin: 0;
+}
+
+/* theme.js sets the class on this <i>; the two drawn icons follow the theme. */
+#chatApp #darkModeToggle i,
+#chatApp .when-dark,
+[data-theme="dark"] #chatApp .when-light {
+    display: none;
+}
+
+#chatApp .when-light,
+[data-theme="dark"] #chatApp .when-dark {
+    display: inline-flex;
+}
+
+/* ---------- Conversation column ---------- */
+#chatApp .chat-container {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--brick), var(--paper);
+}
+
+#chatApp .chat-header {
+    z-index: 20;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    height: 64px;
+    padding: 0 12px 0 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bar);
+}
+
+#chatApp .chat-heading {
+    flex: 1;
+    min-width: 0;
+}
+
+#chatApp .chat-heading h6 {
+    overflow: hidden;
+    font-size: var(--text-title);
+    font-weight: 600;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#chatApp .chat-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+    line-height: 1.3;
+}
+
+#chatApp #header-lastseen {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#chatApp #header-presence.online + #header-lastseen {
+    color: var(--success-text);
+}
+
+#chatApp .chat-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+}
+
+#chatApp .pill-btn.is-plain {
+    border-color: transparent;
+    background: transparent;
+}
+
+#chatApp .pill-btn.is-plain:hover,
+#chatApp .pill-btn.is-plain[aria-expanded="true"] {
+    background: var(--fill-1);
+}
+
+#chatApp .count-badge {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--clay);
+    color: #fff;
+    font-size: var(--text-meta);
+    font-weight: 600;
+}
+
+#chatApp .count-badge.is-hidden {
+    display: none;
+}
+
+/* ---------- Menus ---------- */
+#chatApp .dropdown-toggle::after {
+    display: none;
+}
+
+#chatApp .dropdown-menu {
+    min-width: 232px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    font-size: var(--text-control);
+}
+
+#chatApp .dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink);
+}
+
+#chatApp .dropdown-item .icon {
+    width: 18px;
+    height: 18px;
+    color: var(--ink-soft);
+}
+
+#chatApp .dropdown-item:hover,
+#chatApp .dropdown-item:focus {
+    background: var(--fill-1);
+}
+
+#chatApp .dropdown-item.active {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+    font-weight: 600;
+}
+
+#chatApp .dropdown-divider {
+    margin: 6px 0;
+    border-color: var(--line);
+    opacity: 1;
+}
+
+#chatApp .dropdown-header {
+    padding: 8px 12px 4px;
+    color: var(--ink-soft);
+    font-size: var(--text-meta);
+    font-weight: 600;
+}
+
+#chatApp .model-selector-menu {
+    max-height: min(420px, 60vh);
+    overflow-y: auto;
+}
+
+#chatApp .model-selector-menu .badge {
+    background: var(--fill-1) !important; /* Bootstrap's text-bg-* helpers are !important */
+    color: var(--ink-2) !important;
+    font-size: var(--text-meta);
+    font-weight: 500;
+}
+
+#chatApp .model-option-label {
+    flex: 1;
+}
+
+#chatApp .model-avatar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    color: #fff;
+    font-size: var(--text-eyebrow);
+    font-weight: 700;
+}
+
+#chatApp .model-avatar-auto {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+/* The model list inside the More menu opens in place, not as a second popover. */
+#chatApp .dropdown-menu .model-selector-menu.show {
+    position: static !important;
+    border: 0;
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: none;
+}
+
+#chatApp .notification-menu {
+    width: min(360px, calc(100vw - 24px));
+}
+
+#chatApp .menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 0 12px;
+}
+
+#chatApp .notification-summary {
+    display: flex;
+    gap: 16px;
+    padding: 0 12px 10px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+}
+
+#chatApp .notification-summary b {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+#chatApp .notification-list {
+    max-height: min(350px, 50vh);
+    overflow-y: auto;
+}
+
+#chatApp .notification-none {
+    padding: 24px 12px;
+    color: var(--ink-soft);
+    text-align: center;
+}
+
+#chatApp .notification-item {
+    border-color: var(--line) !important;
+}
+
+#chatApp .notification-item.bg-light {
+    background: var(--clay-tint) !important; /* unread; notifications.js toggles .bg-light */
+}
+
+#chatApp .dropdown-menu .text-muted {
+    color: var(--ink-soft) !important;
+}
+
+/* ---------- Search in this chat ---------- */
+#chatApp .search-panel {
+    display: none;
+    flex: none;
+    gap: 8px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    font-size: var(--text-control);
+}
+
+#chatApp .search-panel.active {
+    display: grid;
+}
+
+#chatApp .search-row,
+#chatApp .search-filters,
+#chatApp .search-results,
+#chatApp .search-navigation {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#chatApp .search-field {
+    flex: 1;
+}
+
+#chatApp .search-filters {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    color: var(--ink-soft);
+}
+
+#chatApp .search-filters input {
+    height: 44px;
+    margin-left: 6px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-title);
+}
+
+#chatApp .search-results {
+    justify-content: space-between;
+    min-height: 44px;
+    color: var(--ink-soft);
+}
+
+#chatApp .search-highlight {
+    border-radius: 4px;
+    background: var(--warning-soft);
+    box-shadow: 0 0 0 1px var(--warning-hex);
+    color: inherit;
+}
+
+#chatApp .search-highlight.active-match {
+    box-shadow: 0 0 0 2px var(--clay-fg);
+}
+
+/* ---------- Messages ---------- */
+#chatApp .chat-history {
+    padding: 20px 24px 8px;
+    background: none;
+}
+
+#chatApp .room-view {
+    max-width: 880px;
+    margin: 0 auto;
+}
+
+#chatApp .room-view li {
+    margin-bottom: 16px;
+}
+
+.chat-page[data-message-density="compact"] #chatApp .room-view li {
+    margin-bottom: 8px;
+}
+
+.chat-page[data-message-density="spacious"] #chatApp .room-view li {
+    margin-bottom: 28px;
+}
+
+#chatApp .message-data {
+    position: relative; /* keeps the names for screen readers inside the scroll box */
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+#chatApp .message-data.text-end {
+    align-items: flex-end;
+}
+
+/* The bubble's wrapper is only there for the scripts. */
+#chatApp .message-data > span {
+    display: contents;
+}
+
+#chatApp .time-label {
+    padding: 0 4px;
+    color: var(--ink-soft);
+    font-size: var(--text-meta);
+}
+
+/* The time comes first in the markup and shows under the bubble, saved or live. */
+#chatApp .message-data > div:has(.time-label),
+#chatApp :is(.turn-item, .kazi-thinking, .ai-stream-container) > .message-data {
+    order: 2;
+    line-height: 1.3;
+}
+
+#chatApp :is(.turn-item, .kazi-thinking, .ai-stream-container) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+#chatApp .message-author {
+    padding: 0 4px;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+    font-weight: 600;
+}
+
+/* The quick settings slider moves --chat-font-size (14px by default, 15px here). */
+#chatApp .message {
+    position: relative;
+    width: fit-content;
+    max-width: min(640px, 100%);
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px 16px 16px 5px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: calc(var(--chat-font-size) + 0.0625rem);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+#chatApp .my-message {
+    max-width: min(480px, 86%);
+    border-color: var(--bubble-own-line);
+    border-radius: 16px 16px 5px 16px;
+    background: var(--bubble-own);
+    box-shadow: var(--shadow-own);
+    color: var(--bubble-own-text);
+}
+
+#chatApp .kazi-message {
+    border-color: var(--clay-line);
+    box-shadow: var(--shadow-assistant);
+}
+
+#chatApp .kazi-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    padding-right: 36px;
+    color: var(--clay-fg-strong);
+    font-size: var(--text-secondary);
+    font-weight: 600;
+}
+
+#chatApp .kazi-badge-avatar,
+#chatApp .kazi-icon {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    border-radius: 50%;
+}
+
+/* What a message may hold */
+#chatApp .message p,
+#chatApp .message ul,
+#chatApp .message ol,
+#chatApp .message blockquote,
+#chatApp .message table,
+#chatApp .message pre {
+    margin: 0 0 10px;
+}
+
+#chatApp .message > :last-child:not(.message-actions-dropdown),
+#chatApp .message > :nth-last-child(2):has(+ .message-actions-dropdown),
+#chatApp .turn-content > :last-child,
+#chatApp .turn-answer > :last-child,
+#chatApp .turn-notice > :last-child,
+#chatApp .turn-approval-prompt > :last-child,
+#chatApp .message li > :last-child {
+    margin-bottom: 0;
+}
+
+#chatApp .message ul,
+#chatApp .message ol {
+    padding-left: 20px;
+}
+
+#chatApp .message ul {
+    list-style: disc;
+}
+
+#chatApp .message li {
+    margin-bottom: 4px;
+}
+
+#chatApp .message h1,
+#chatApp .message h2,
+#chatApp .message h3,
+#chatApp .message h4,
+#chatApp .message h5,
+#chatApp .message h6 {
+    margin: 16px 0 6px;
+    font-size: var(--text-title);
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+#chatApp .message .kazi-badge + h1,
+#chatApp .message .kazi-badge + h2,
+#chatApp .message .kazi-badge + h3,
+#chatApp .turn-answer > :first-child {
+    margin-top: 0;
+}
+
+#chatApp .message a {
+    color: var(--clay-fg);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+#chatApp .my-message a {
+    color: inherit;
+}
+
+#chatApp .message img:not(.kazi-badge-avatar, .kazi-icon) {
+    display: block;
+    max-width: 100%;
+    max-height: 360px;
+    border-radius: 12px;
+}
+
+#chatApp .message blockquote {
+    padding-left: 12px;
+    border-left: 2px solid var(--line-strong);
+    color: var(--ink-2);
+}
+
+#chatApp .message table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: var(--text-control);
+}
+
+#chatApp .message th,
+#chatApp .message td {
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    text-align: left;
+}
+
+#chatApp .message th {
+    background: var(--fill-1);
+    font-weight: 600;
+}
+
+#chatApp .message code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--fill-1);
+    color: inherit;
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+}
+
+#chatApp .my-message code {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+#chatApp .message pre {
+    position: relative;
+    max-height: 24em;
+    padding: 12px 14px;
+    overflow: auto;
+    border-radius: 12px;
+    background: var(--code-bg);
+    color: var(--code-fg);
+    font-size: var(--text-secondary);
+    white-space: pre-wrap;
+}
+
+#chatApp .message pre:has(.copy-btn) {
+    min-height: 44px;
+    padding-right: 88px;
+}
+
+#chatApp .message pre code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+}
+
+/* highlight.js draws comments at 2.3:1 on our code background. */
+#chatApp .message pre :is(.hljs-comment, .hljs-quote) {
+    color: var(--code-dim);
+}
+
+#chatApp .copy-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--code-bg);
+    color: var(--code-dim);
+    font-family: var(--font-sans);
+    font-size: var(--text-meta);
+    cursor: pointer;
+}
+
+#chatApp .copy-btn:hover {
+    color: var(--code-fg);
+}
+
+/* Menu on a Kazi message */
+#chatApp .message-actions-dropdown {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+}
+
+#chatApp .message-actions-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 0;
+    min-height: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ink-soft);
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    #chatApp .message-actions-btn {
+        opacity: 0;
+    }
+
+    #chatApp .message:hover .message-actions-btn,
+    #chatApp .message-actions-btn:focus-visible {
+        opacity: 1;
+    }
+}
+
+#chatApp .message-actions-btn:hover {
+    background: var(--fill-1);
+}
+
+#chatApp .message-actions-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 30;
+    display: none;
+    min-width: 200px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+}
+
+/* Room for the menu, which opens inwards from the bubble's right edge. */
+#chatApp .message-data:not(.text-end) .message:has(.message-actions-btn) {
+    min-width: 224px;
+}
+
+#chatApp .message-actions-menu.show {
+    display: block;
+}
+
+#chatApp .message-actions-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--ink);
+    font-size: var(--text-control);
+    text-align: left;
+    cursor: pointer;
+}
+
+#chatApp .message-actions-item:hover {
+    background: var(--fill-1);
+}
+
+#chatApp .message-actions-item i {
+    width: 18px;
+    color: var(--ink-soft);
+    text-align: center;
+}
+
+#chatApp .message-actions-item.danger {
+    color: var(--danger-text);
+}
+
+/* Day pill, older messages, loading */
+#chatApp .date-separator {
+    display: flex;
+    justify-content: center;
+    margin: 4px 0 16px;
+}
+
+#chatApp .separator-text {
+    padding: 4px 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--bar);
+    color: var(--ink-soft);
+    font-size: var(--text-meta);
+    font-weight: 600;
+}
+
+#chatApp .history-sentinel {
+    height: 1px;
+    visibility: hidden;
+}
+
+#chatApp .history-loader {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 40px;
+}
+
+#chatApp .history-loader-dot,
+#chatApp .thinking-dots span,
+#chatApp .typing-indicator span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--clay-fg);
+    animation: chat-dot 1.2s ease-in-out infinite both;
+}
+
+#chatApp .history-loader-dot:nth-child(2),
+#chatApp .thinking-dots span:nth-child(2),
+#chatApp .typing-indicator span:nth-of-type(2) {
+    animation-delay: 0.15s;
+}
+
+#chatApp .history-loader-dot:nth-child(3),
+#chatApp .thinking-dots span:nth-child(3),
+#chatApp .typing-indicator span:nth-of-type(3) {
+    animation-delay: 0.3s;
+}
+
+#chatApp .typing-indicator {
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px 12px;
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+}
+
+#chatApp .typing-indicator em {
+    margin-right: 4px;
+}
+
+#chatApp .ai-thinking-animation {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--clay-fg-strong);
+    font-size: var(--text-control);
+    font-weight: 500;
+}
+
+#chatApp .thinking-dots {
+    display: flex;
+    gap: 4px;
+}
+
+#chatApp .room-loader-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    background: var(--paper);
+    transition: opacity 300ms ease;
+}
+
+#chatApp .room-loader-overlay.loader-hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+
+#chatApp .room-loader-content {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    color: var(--ink-soft);
+    font-size: var(--text-control);
+}
+
+#chatApp .room-loader-spinner {
+    width: 28px;
+    height: 28px;
+    border: 3px solid var(--fill-2);
+    border-top-color: var(--clay-fg);
+    border-radius: 50%;
+    animation: chat-spin 0.8s linear infinite;
+}
+
+/* ---------- Kazi at work: steps, notices, approval ---------- */
+#chatApp .turn-content {
+    display: grid;
+    gap: 12px;
+}
+
+#chatApp .turn-content > * {
+    min-width: 0;
+}
+
+#chatApp .kazi-tool-timeline {
+    display: grid;
+    gap: 6px;
+    font-size: var(--text-secondary);
+}
+
+#chatApp .kazi-step {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--ink-2);
+}
+
+#chatApp .kazi-step.running {
+    color: var(--clay-fg-strong);
+    font-weight: 500;
+}
+
+#chatApp .kazi-step-icon {
+    flex: none;
+    width: 16px;
+    color: var(--ink-soft);
+    text-align: center;
+}
+
+#chatApp .kazi-step-icon.success {
+    color: var(--success-text);
+}
+
+#chatApp .kazi-step-icon.error {
+    color: var(--danger-text);
+}
+
+#chatApp .kazi-step-icon.running {
+    color: inherit;
+}
+
+#chatApp .kazi-step-icon.running i {
+    animation: chat-spin 1s linear infinite;
+}
+
+#chatApp .kazi-step-body {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    min-width: 0;
+}
+
+#chatApp .kazi-step-detail {
+    color: var(--ink-soft);
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+    font-weight: 400;
+}
+
+#chatApp .turn-narration {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    font-style: normal;
+    opacity: 1;
+}
+
+#chatApp .turn-notices {
+    display: grid;
+    gap: 8px;
+}
+
+#chatApp .turn-notice {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--fill-1);
+    font-size: var(--text-control);
+}
+
+#chatApp .turn-approval-card {
+    display: grid;
+    gap: 10px;
+    margin: 0 !important; /* turn-view.js adds Bootstrap's p-2 mb-2 */
+    padding: 12px 14px !important;
+    border: 1px solid var(--clay-line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-control);
+}
+
+#chatApp .turn-approval-card::before {
+    content: "Needs your approval";
+    color: var(--clay-fg-strong);
+    font-size: var(--text-meta);
+    font-weight: 600;
+}
+
+#chatApp .turn-approval-calls,
+#chatApp .turn-approval-effects {
+    display: grid;
+    gap: 4px;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+}
+
+#chatApp .turn-approval-calls {
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+}
+
+#chatApp .turn-cutoff,
+#chatApp .ai-error {
+    color: var(--danger-text);
+    font-size: var(--text-secondary);
+    font-style: normal;
+}
+
+#chatApp .ai-error {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+/* ---------- Voice notes ---------- */
+#chatApp .voice-bubble {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: min(240px, 60vw);
+}
+
+#chatApp .play-btn {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--clay);
+    color: #fff;
+    cursor: pointer;
+}
+
+#chatApp .voice-waveform {
+    flex: 1;
+    min-width: 0;
+}
+
+#chatApp .voice-duration {
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+}
+
+#chatApp .voice-transcript {
+    margin-top: 8px;
+    font-size: var(--text-control);
+}
+
+/* ---------- Composer ---------- */
+#chatApp .kazi-quick-prompts,
+#chatApp .file-preview {
+    width: calc(100% - 48px);
+    max-width: 880px;
+    margin: 0 auto 8px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: var(--shadow-card);
+    font-size: var(--text-control);
+}
+
+/* ai-assistant.js inserts the prompts above the messages; they belong by the composer. */
+#chatApp .kazi-quick-prompts {
+    display: none;
+    order: 1;
+}
+
+#chatApp .kazi-quick-prompts.active {
+    display: block;
+}
+
+#chatApp .file-preview {
+    display: none;
+    order: 2;
+}
+
+#chatApp .chat-message {
+    order: 3;
+}
+
+#chatApp .quick-prompts-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-weight: 600;
+}
+
+#chatApp .btn-close-prompts {
+    width: 44px;
+    height: 44px;
+    margin: -8px -8px -8px auto;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ink-soft);
+}
+
+#chatApp .quick-prompts-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#chatApp .quick-prompt-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 500;
+}
+
+#chatApp .quick-prompt-btn:hover {
+    border-color: var(--clay-fg);
+}
+
+#chatApp .quick-prompt-btn i {
+    color: var(--clay-fg);
+}
+
+#chatApp .preview-content img {
+    max-height: 160px;
+    max-width: 100%;
+    border-radius: 12px;
+}
+
+#chatApp .file-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#chatApp .file-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#chatApp .upload-progress {
+    height: 4px;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--fill-2);
+}
+
+#chatApp .upload-progress-bar {
+    height: 100%;
+    background: var(--clay-fg);
+    transition: width 200ms ease;
+}
+
+#chatApp .chat-message {
+    flex: none;
+    padding: 4px 24px 20px;
+}
+
+#chatApp .input-group {
+    position: relative;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    gap: 2px;
+    width: 100%;
+    max-width: 880px;
+    min-height: 56px;
+    margin: 0 auto;
+    padding: 5px;
+    border: 1px solid var(--line-strong);
+    border-radius: 28px;
+    background: var(--raised);
+    box-shadow: var(--shadow-composer);
+}
+
+#chatApp .input-group:focus-within {
+    border-color: var(--clay-fg);
+}
+
+#chatApp #chat-message-input {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    min-height: 44px;
+    max-height: 180px;
+    padding: 10px 8px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-title);
+    line-height: 24px;
+    resize: none;
+}
+
+#chatApp .when-idle,
+#chatApp .recording .when-recording {
+    display: inline-flex;
+}
+
+#chatApp .when-recording,
+#chatApp .recording .when-idle {
+    display: none;
+}
+
+/* Recording takes the composer's place: cancel, level, time, done. */
+#chatApp .input-group:has(.recording) {
+    border-color: var(--clay-fg);
+}
+
+#chatApp .input-group:has(.recording) > :is(#upload, #chat-message-input, #emoji, #chat-message-submit) {
+    display: none;
+}
+
+#chatApp .recording {
+    background: var(--clay);
+    color: #fff;
+}
+
+#chatApp .recording-overlay {
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding-right: 8px;
+}
+
+#chatApp .recording-pulse {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--clay-fg);
+    animation: chat-dot 1.2s ease-in-out infinite both;
+}
+
+#chatApp #recording-waveform {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    color: var(--clay-fg);
+}
+
+#chatApp .recording-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+#chatApp .recording-timer {
+    color: var(--clay-fg-strong);
+    font-family: var(--font-mono);
+    font-size: var(--text-control);
+}
+
+#chatApp .kazi-autocomplete {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    z-index: 30;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    font-size: var(--text-control);
+}
+
+#chatApp .autocomplete-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+#chatApp .autocomplete-item:hover {
+    background: var(--fill-1);
+}
+
+/* The picker is added to <body> by main.js. */
+.chat-page em-emoji-picker {
+    position: fixed;
+    right: 24px;
+    bottom: 92px;
+    z-index: 1040;
+}
+
+/* ---------- Calendar and quota windows ---------- */
+.chat-page .modal-content {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+}
+
+.chat-page .modal-content :is(.card, .meeting-card) {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised) !important; /* the markup carries Bootstrap's .bg-light */
+    color: var(--ink);
+}
+
+.chat-page .meeting-card {
+    margin-bottom: 8px;
+    padding: 12px;
+}
+
+.chat-page .modal-content .alert-success {
+    border-color: var(--line);
+    background: var(--fill-1);
+    color: var(--success-text);
+}
+
+.chat-page .modal-content .text-muted {
+    color: var(--ink-soft) !important;
+}
+
+/* The memory panel waits off-screen: no shadow at the edge, no focus inside it. */
+.chat-page .context-panel:not(.open) {
+    box-shadow: none;
+    visibility: hidden;
+    transition: right 0.3s, bottom 0.28s, visibility 0s 0.3s; /* hidden once it has slid out */
+}
+
+/* ---------- Quick settings (search.js adds it to the body) ---------- */
+.chat-page .mini-settings-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2200;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-start;
+    padding: 20px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.18s, visibility 0s 0.18s;
+}
+
+.chat-page .mini-settings-overlay.open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 0.18s;
+}
+
+.chat-page .mini-settings {
+    width: 320px;
+    max-width: 100%;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-control);
+}
+
+.chat-page .mini-settings-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.chat-page .mini-settings-close {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--text-heading);
+    line-height: 1;
+}
+
+.chat-page .mini-settings-close:hover {
+    background: var(--fill-1);
+}
+
+.chat-page .mini-settings .form-group {
+    margin-bottom: 12px;
+}
+
+.chat-page .mini-settings label {
+    display: block;
+    margin-bottom: 4px;
+}
+
+.chat-page .mini-settings :is(.btn, select) {
+    min-height: 44px;
+    border-color: var(--line-strong);
+    background-color: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-control);
+}
+
+.chat-page .mini-settings .btn {
+    min-width: 88px;
+    border-radius: 12px;
+}
+
+.chat-page .mini-settings .btn:is(.active, :hover) {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.chat-page .mini-settings .btn-link {
+    border: 0;
+    background: transparent;
+    color: var(--clay-fg);
+}
+
+.chat-page .mini-settings .form-range {
+    width: 100%;
+    accent-color: var(--clay);
+}
+
+.chat-page .mini-settings .form-range::-webkit-slider-thumb {
+    background: var(--clay);
+}
+
+.chat-page .mini-settings .form-range::-moz-range-thumb {
+    background: var(--clay);
+}
+
+.chat-page .mini-font-value {
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+}
+
+/* ---------- Widths ---------- */
+#chatApp .only-phone,
+#chatApp .only-narrow {
+    display: none;
+}
+
+@media (max-width: 991.98px) {
+    #chatApp .only-wide {
+        display: none;
+    }
+
+    #chatApp .only-narrow {
+        display: block;
+    }
+}
+
+#chatApp .people-backdrop {
+    display: none;
+}
+
+@media (max-width: 767.98px) {
+    #chatApp {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #chatApp .only-phone {
+        display: inline-flex;
+    }
+
+    #chatApp .not-phone {
+        display: none;
+    }
+
+    #chatApp .people-list {
+        position: fixed;
+        inset: 0 auto 0 0;
+        z-index: 1040;
+        width: min(320px, calc(100vw - 56px));
+        padding-bottom: max(8px, env(safe-area-inset-bottom));
+        box-shadow: var(--shadow-float);
+        visibility: hidden;
+        transform: translateX(-100%);
+        transition: transform 220ms ease, visibility 0s 220ms;
+    }
+
+    #chatApp .people-list.open {
+        visibility: visible;
+        transform: none;
+        transition: transform 220ms ease;
+    }
+
+    #chatApp .people-backdrop.show {
+        position: fixed;
+        inset: 0;
+        z-index: 1035;
+        display: block;
+        background: var(--scrim);
+    }
+
+    #chatApp .chat-header {
+        gap: 8px;
+        height: 60px;
+        padding: 0 4px;
+    }
+
+    #chatApp .chat-header .avatar {
+        width: 36px;
+        height: 36px;
+    }
+
+    #chatApp .search-panel {
+        padding: 12px;
+    }
+
+    #chatApp .chat-history {
+        padding: 16px 12px 4px;
+    }
+
+    #chatApp .kazi-message {
+        max-width: 92%;
+    }
+
+    #chatApp .kazi-quick-prompts,
+    #chatApp .file-preview {
+        width: calc(100% - 20px);
+    }
+
+    #chatApp .chat-message {
+        padding: 4px 10px max(12px, env(safe-area-inset-bottom));
+    }
+
+    #chatApp #chat-message-input {
+        padding-inline: 4px;
+    }
+}
+
+/* ---------- Motion ---------- */
+@keyframes chat-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes chat-dot {
+    0%, 80%, 100% {
+        opacity: 0.3;
+    }
+
+    40% {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #chatApp *,
+    #chatApp *::before {
+        animation: none !important;
+        transition-duration: 0.01ms !important; /* transitionend must still fire: room search waits for it */
+        transition-delay: 0s !important;
+    }
+}

@@ -87,6 +87,22 @@
       "source_url": "https://cdn.jsdelivr.net/npm/@emoji-mart/data@1.2.1/sets/15/native.json",
       "sha384": "w/vkw1meE67e6qqXB6zpq/jtcYe17rEMeszdPPcbtzEMaBXVxd3LcGmGdBkopUdT",
       "license": "MIT"
+    },
+    {
+      "name": "inter-5.3.0/inter-latin-wght-normal.woff2",
+      "package": "@fontsource-variable/inter",
+      "version": "5.3.0",
+      "source_url": "https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.3.0/files/inter-latin-wght-normal.woff2",
+      "sha384": "l0ql7Q1zqvX5klAVRwYjcMVCkCxg5dMTdghsIlC3pYkX6wwEHerh2bP/4yAao3Im",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "inter-5.3.0/inter-latin-ext-wght-normal.woff2",
+      "package": "@fontsource-variable/inter",
+      "version": "5.3.0",
+      "source_url": "https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.3.0/files/inter-latin-ext-wght-normal.woff2",
+      "sha384": "r0EoKgCx3XyQjhJdTJ6FDE+8mEZrV95dM7cWvqLDUVdqzM44cq76qdOaYiA3sebS",
+      "license": "OFL-1.1"
     }
   ]
 }

@@ -23,52 +23,6 @@
     pointer-events: auto;
 }
 
-.context-panel-toggle {
-    position: fixed;
-    right: 20px;
-    top: 80px;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius);
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
-    border: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-    transition: all 0.2s;
-    z-index: 9998;
-}
-
-.context-panel-toggle:hover {
-    transform: scale(1.05);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.context-panel-toggle.active {
-    background: hsl(var(--accent));
-    color: hsl(var(--accent-foreground));
-}
-
-[data-theme="dark"] .context-panel-toggle {
-    background: rgba(255, 255, 255, 0.08);
-    color: #e8eaed;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-}
-
-[data-theme="dark"] .context-panel-toggle:hover {
-    background: rgba(255, 255, 255, 0.16);
-    border-color: rgba(255, 255, 255, 0.22);
-}
-
-[data-theme="dark"] .context-panel-toggle.active {
-    background: rgba(58, 110, 165, 0.28);
-    border-color: rgba(58, 110, 165, 0.45);
-    color: #e8eaed;
-}
-
 /* Small screens: make context panel slide up from bottom as a sheet (only on chat page) */
 @media (max-width: 768px) {
     .chat-page .context-panel {
@@ -87,12 +41,6 @@
     .chat-page .context-panel.open {
         bottom: 0;
         right: 0;
-    }
-
-    .chat-page .context-panel-toggle {
-        right: 12px;
-        top: auto;
-        bottom: 80px;
     }
 }
 

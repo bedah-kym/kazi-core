@@ -222,6 +222,7 @@
         var elements = {};
         var savedIds = {};
         var hidden = {};
+        var drawnFinals = {};
 
         function badge() {
             var wrap = make('div', 'kazi-badge');
@@ -236,6 +237,14 @@
             return wrap;
         }
 
+        function workingDots() {
+            var dots = make('div', 'thinking-dots');
+            dots.setAttribute('role', 'img');
+            dots.setAttribute('aria-label', 'Kazi is working');
+            for (var i = 0; i < 3; i += 1) dots.appendChild(make('span'));
+            return dots;
+        }
+
         function ensureTurn(turnId) {
             if (owns(elements, turnId)) return elements[turnId];
             var list = getList();
@@ -246,7 +255,7 @@
             var data = make('div', 'message-data');
             var time = make('div', 'time-label');
             try {
-                time.textContent = new Date().toLocaleTimeString();
+                time.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
             } catch (err) {
                 time.textContent = '';
             }
@@ -267,6 +276,7 @@
             if (li && li.parentNode) li.parentNode.removeChild(li);
             delete elements[turnId];
             delete savedIds[turnId];
+            delete drawnFinals[turnId];
         }
 
         function hideTurns(ids) {
@@ -297,11 +307,18 @@
             }
             var content = li.querySelector('.turn-content');
             if (!content) return;
-            content.textContent = '';
             var hasFinal = turn.final_text !== null && turn.final_text !== undefined;
+            // A finished reply stays as drawn: redrawing it on every later frame drops a text selection.
+            var finalKey = hasFinal ? (isCutOff(turn) ? 'cut:' : 'whole:') + turn.final_text : null;
+            if (hasFinal && drawnFinals[turnId] === finalKey) return;
+            drawnFinals[turnId] = finalKey;
+            content.textContent = '';
             if (hasFinal) {
                 var answer = make('div', 'turn-answer');
                 renderText(answer, turn.final_text);
+                if (host.KaziRender && typeof host.KaziRender.decorateCode === 'function') {
+                    host.KaziRender.decorateCode(answer);
+                }
                 content.appendChild(answer);
             } else {
                 renderTools(content, turn);
@@ -312,6 +329,7 @@
             if (isCutOff(turn)) {
                 content.appendChild(make('div', 'turn-cutoff', 'Reply cut off.'));
             }
+            if (writing && !content.childNodes.length) content.appendChild(workingDots());
         }
 
         function update() {

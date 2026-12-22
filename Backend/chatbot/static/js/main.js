@@ -888,6 +888,25 @@ function switchRoom(event, roomId, roomDisplayName) {
 
     // Update Header
     document.querySelector('.chat-header h6').textContent = roomDisplayName;
+    const rowAvatar = document.querySelector(`#room-li-${roomId} .avatar`);
+    const headerAvatar = document.getElementById('headerAvatar');
+    if (rowAvatar && headerAvatar) {
+        headerAvatar.replaceChildren(...Array.from(rowAvatar.childNodes, (node) => node.cloneNode(true)));
+    }
+    const row = document.getElementById(`room-li-${roomId}`);
+    if (row) {
+        document.querySelector('.chat-list [aria-current]')?.removeAttribute('aria-current');
+        row.querySelector('.room-row').setAttribute('aria-current', 'page');
+        window.isAiOnlyRoom = row.dataset.ai === 'true';
+        document.body.classList.toggle('ai-only-room', window.isAiOnlyRoom);
+        document.getElementById('chat-message-input').placeholder = window.isAiOnlyRoom ? 'Message Kazi' : 'Message or @kazi';
+        // The last room's presence says nothing about this one.
+        window.otherUser = row.dataset.peer;
+        document.getElementById('header-presence').classList.remove('online', 'offline');
+        document.getElementById('header-lastseen').textContent = row.querySelector('.room-kind').textContent;
+        const known = userPresenceMap.get(window.otherUser);
+        if (known) updateHeaderPresence(window.otherUser, known.status, known.lastSeen);
+    }
 
     // 2. Update URL (without reload)
     const newUrl = `/chatbot/home/${roomId}/`;
@@ -911,41 +930,28 @@ window.addEventListener('popstate', function (event) {
 
     window.addEventListener('load', function () {
         const menuToggle = document.getElementById('menuToggle');
-        if (menuToggle) {
-            menuToggle.onclick = function (e) {
-                e.preventDefault();
-                e.stopPropagation();
-                menuOpen = !menuOpen;
-                document.body.classList.toggle('people-open', menuOpen);
+        const peopleList = document.querySelector('.people-list');
+        if (!menuToggle || !peopleList) return;
 
-                // Also toggle the people list panel and backdrop to keep UI in sync
-                const peopleList = document.querySelector('.people-list');
-                const peopleBackdrop = document.getElementById('peopleBackdrop');
-                if (peopleList) peopleList.classList.toggle('open', menuOpen);
-                if (peopleBackdrop) peopleBackdrop.classList.toggle('show', menuOpen);
-
-                return false;
-            };
+        function setMenu(open) {
+            menuOpen = open;
+            document.body.classList.toggle('people-open', open);
+            peopleList.classList.toggle('open', open);
+            document.getElementById('peopleBackdrop')?.classList.toggle('show', open);
+            menuToggle.setAttribute('aria-expanded', String(open));
         }
 
-        document.body.onclick = function (e) {
-            if (menuOpen) {
-                const peopleList = document.querySelector('.people-list');
-                const menuToggle = document.getElementById('menuToggle');
-                const peopleBackdrop = document.getElementById('peopleBackdrop');
-                if (peopleList && menuToggle) {
-                    const clickedInsideMenu = peopleList.contains(e.target);
-                    const clickedToggle = menuToggle.contains(e.target);
-                    if (!clickedInsideMenu && !clickedToggle) {
-                        menuOpen = false;
-                        document.body.classList.remove('people-open');
-                        // Ensure visual panels are closed
-                        peopleList.classList.remove('open');
-                        if (peopleBackdrop) peopleBackdrop.classList.remove('show');
-                    }
-                }
+        menuToggle.addEventListener('click', () => setMenu(!menuOpen));
+        document.body.addEventListener('click', (e) => {
+            const outside = !peopleList.contains(e.target) && !menuToggle.contains(e.target);
+            if (menuOpen && (outside || e.target.closest('.room-row'))) setMenu(false);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (menuOpen && e.key === 'Escape') {
+                setMenu(false);
+                menuToggle.focus();
             }
-        };
+        });
     });
 })();
 
@@ -974,7 +980,7 @@ function createMessage(data, roomId, prepend = false) {
     }
     const wasNearBottom = isChatNearBottom();
 
-    const formattedTime = new Date(data.timestamp).toLocaleTimeString();
+    const formattedTime = new Date(data.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const time = `<span class="time-label">${formattedTime}</span>`;
 
     const msgListTag = document.createElement('li');
@@ -1014,10 +1020,13 @@ function createMessage(data, roomId, prepend = false) {
         safeHtml = msgTextTag.innerHTML;
     }
     msgdivtag.textContent = data.member;
+    // Your side and Kazi's badge already say who wrote it; a screen reader still gets the name.
+    msgdivtag.className = 'message-author';
     msgpTag.innerHTML = time;
 
     if (data.member === username) {
         msgDivTag.className = 'message-data text-end';
+        msgdivtag.classList.add('visually-hidden');
         msgTextTag.className = 'message my-message';
     } else {
         msgDivTag.className = 'message-data';
@@ -1035,6 +1044,7 @@ function createMessage(data, roomId, prepend = false) {
 
     if (isKazi) {
         msgTextTag.classList.add('kazi-message');
+        msgdivtag.classList.add('visually-hidden');
         // kaziBadgeHtml returns the whole badge element; wrapping it again doubles .kazi-badge styles.
         const icon = window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt=""> ' : '';
         msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml())
@@ -1043,9 +1053,9 @@ function createMessage(data, roomId, prepend = false) {
 
     msgListTag.appendChild(msgDivTag);
     msgDivTag.appendChild(msgpTag);
+    msgDivTag.appendChild(msgdivtag);
     msgDivTag.appendChild(msgSpanTag);
     msgSpanTag.appendChild(msgTextTag);
-    msgTextTag.appendChild(msgdivtag);
 
     if (targetRoomId === window.currentRoomId &&
         window.notificationCenter &&
@@ -1053,33 +1063,8 @@ function createMessage(data, roomId, prepend = false) {
         window.notificationCenter.markRoomRead(targetRoomId);
     }
 
-    // Syntax Highlighting & Copy Buttons
-    if (typeof hljs !== 'undefined') {
-        msgTextTag.querySelectorAll('pre code').forEach((block) => {
-            try {
-                hljs.highlightElement(block);
-            } catch (e) {
-                console.warn('Highlight warning:', e);
-            }
-
-            const pre = block.parentElement;
-            if (pre && !pre.querySelector('.copy-btn')) {
-                if (window.getComputedStyle(pre).position === 'static') {
-                    pre.style.position = 'relative';
-                }
-                const btn = document.createElement('button');
-                btn.className = 'copy-btn';
-                btn.innerHTML = '<i class="fas fa-copy"></i> Copy';
-                btn.style.cssText = 'position: absolute; top: 5px; right: 5px; padding: 4px 8px; font-size: 12px; border: none; border-radius: 4px; cursor: pointer; background: rgba(255,255,255,0.1); color: #fff; z-index: 10;';
-
-                // Ensure the <pre> has an id so the delegated handler can find it
-                if (!pre.id) {
-                    pre.id = `codeblock-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-                }
-                btn.dataset.copyTarget = pre.id;
-                pre.appendChild(btn);
-            }
-        });
+    if (window.KaziRender && typeof window.KaziRender.decorateCode === 'function') {
+        window.KaziRender.decorateCode(msgTextTag);
     }
 
     // DATE SEPARATOR LOGIC
@@ -1304,6 +1289,7 @@ function createMessage(data, roomId, prepend = false) {
  * Render a premium voice bubble with WaveSurfer
  */
 function renderVoiceBubble(container, data) {
+    const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     const audioUrl = data.audio_url || '';
     const currentUname = window.usernameGlobal || (typeof username !== 'undefined' ? username : null);
     const transcript = data.voice_transcript || (data.member === currentUname ? 'Transcribing...' : '');
@@ -1340,8 +1326,8 @@ function renderVoiceBubble(container, data) {
     setTimeout(() => {
         const wavesurfer = WaveSurfer.create({
             container: `#waveform-${data.id}`,
-            waveColor: '#667eea',
-            progressColor: '#5a3a82',
+            waveColor: themeColor('--line-strong'),
+            progressColor: themeColor('--clay-fg'),
             cursorColor: 'transparent',
             barWidth: 2,
             barRadius: 3,
@@ -1552,7 +1538,8 @@ document.addEventListener('click', function (e) {
     if (!targetId) return;
     const src = document.getElementById(targetId);
     if (!src) return;
-    const text = src.textContent || src.innerText || '';
+    // The button sits inside the <pre>, so its own label must not be copied.
+    const text = (src.querySelector('code') || src).textContent || '';
     navigator.clipboard.writeText(text).then(() => {
         const old = cb.innerHTML;
         cb.innerHTML = '<i class="fas fa-check"></i> Copied!';
@@ -1744,13 +1731,10 @@ function updateHeaderPresence(user, status, lastSeen) {
     if (headerLast) {
         if (status === 'online') {
             headerLast.textContent = 'Online now';
-            headerLast.style.color = '#4caf50';
         } else if (lastSeen) {
             headerLast.textContent = humanizeLastSeen(new Date(lastSeen));
-            headerLast.style.color = '#999';
         } else {
             headerLast.textContent = 'Offline';
-            headerLast.style.color = '#999';
         }
     }
 }
@@ -1803,10 +1787,8 @@ function updateGroupChatHeader() {
 
     if (onlineCount > 0) {
         headerLast.textContent = `${onlineCount} of ${totalCount} members online`;
-        headerLast.style.color = '#4caf50';
     } else {
         headerLast.textContent = `${totalCount} members`;
-        headerLast.style.color = '#999';
     }
 }
 
@@ -2005,25 +1987,5 @@ document.addEventListener('DOMContentLoaded', () => {
     ensureAria('#upload', 'Upload file');
     ensureAria('#emoji', 'Emoji picker');
     ensureAria('#search', 'Search people');
-    // Mobile people list toggle wiring (only for chat page)
-    if (document.body && document.body.classList && document.body.classList.contains('chat-page')) {
-        const peopleToggle = document.getElementById('peopleToggle');
-        const peopleList = document.querySelector('.people-list');
-        const peopleBackdrop = document.getElementById('peopleBackdrop');
-
-        if (peopleToggle && peopleList) {
-            peopleToggle.addEventListener('click', () => {
-                const open = peopleList.classList.toggle('open');
-                if (peopleBackdrop) peopleBackdrop.classList.toggle('show', open);
-            });
-        }
-
-        if (peopleBackdrop && peopleList) {
-            peopleBackdrop.addEventListener('click', () => {
-                peopleList.classList.remove('open');
-                peopleBackdrop.classList.remove('show');
-            });
-        }
-    }
 });
 

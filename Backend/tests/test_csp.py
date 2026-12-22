@@ -172,7 +172,6 @@ class CSPIndirectLoadsTests(TestCase):
 
     def test_indirect_loads_are_covered(self):
         rows = [
-            ('Google Fonts CSS loads its webfonts from gstatic', 'font-src', 'https://fonts.gstatic.com'),
             ('Font Awesome webfonts come from cdnjs', 'font-src', 'https://cdnjs.cloudflare.com'),
             ('the Calendly widget creates an iframe', 'frame-src', 'https://calendly.com'),
             ('the OAuth form targets Google', 'form-action', 'https://accounts.google.com'),
@@ -208,7 +207,6 @@ class CSPPinnedPolicyTests(TestCase):
                 'style-src': [
                     "'self'",
                     "'unsafe-inline'",
-                    'https://fonts.googleapis.com',
                     'https://cdnjs.cloudflare.com',
                     'https://cdn.jsdelivr.net',
                     'https://unpkg.com',
@@ -217,7 +215,6 @@ class CSPPinnedPolicyTests(TestCase):
                 'font-src': [
                     "'self'",
                     'data:',
-                    'https://fonts.gstatic.com',
                     'https://cdnjs.cloudflare.com',
                 ],
                 'img-src': [

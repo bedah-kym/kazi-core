@@ -85,7 +85,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 element: '#contextPanelToggle',
                 popover: {
                     title: 'The "Vault" of Knowledge 🧠',
-                    description: 'Kazi remembers important details so you don\'t have to. Click this brain icon to see what your assistant has saved for you.',
+                    description: 'Kazi remembers important details so you don\'t have to. Open this panel to see what your assistant has saved for you.',
                     side: "left",
                     align: 'start'
                 }

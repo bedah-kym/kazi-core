@@ -1,0 +1,200 @@
+{
+  "pr": 486,
+  "branch": "fe/f11-type-scale",
+  "suites": [
+    "tests.test_chat_look",
+    "tests.test_css_tokens",
+    "tests.test_csp",
+    "tests.test_vendored_libs",
+    "chatbot.test_room_faces"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "No page and no style sheet asks Google for a font.",
+      "test": "tests.test_chat_look.ChatLookTests.test_no_page_asks_google_for_a_font",
+      "mutation": {
+        "file": "users/templates/brand/fonts.html",
+        "old": "    <link href=\"{% static 'css/fonts.css' %}\" rel=\"stylesheet\">",
+        "new": "    <link href=\"https://fonts.googleapis.com/css2?family=Inter\" rel=\"stylesheet\">"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "Every page that names Inter loads our own copy of it.",
+      "test": "tests.test_chat_look.ChatLookTests.test_every_page_that_names_inter_loads_our_copy",
+      "mutation": {
+        "file": "users/templates/users/login.html",
+        "old": "    {% include \"brand/fonts.html\" %}\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Every icon a template names exists in the sprite.",
+      "test": "tests.test_chat_look.ChatLookTests.test_every_icon_a_template_names_is_in_the_sprite",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "{% include \"brand/icon.html\" with name=\"menu\" only %}",
+        "new": "{% include \"brand/icon.html\" with name=\"hamburger\" only %}"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "The chat sheet takes every text size from the scale.",
+      "test": "tests.test_chat_look.ChatLookTests.test_chat_sheet_takes_every_text_size_from_the_scale",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "#chatApp .rooms-title {\n    font-size: var(--text-heading);",
+        "new": "#chatApp .rooms-title {\n    font-size: 1.3rem;"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "The chat sheet takes every colour from the tokens.",
+      "test": "tests.test_chat_look.ChatLookTests.test_chat_sheet_takes_every_colour_from_the_tokens",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "#chatApp .status-dot.online {\n    background: var(--success-hex);",
+        "new": "#chatApp .status-dot.online {\n    background: #22c55e;"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The chat sheet cannot restyle any other page.",
+      "test": "tests.test_chat_look.ChatLookTests.test_chat_sheet_only_reaches_the_chat_page",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "#chatApp .rooms-title {",
+        "new": ".rooms-title {"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "Nothing on the chat page comes after the chat sheet and overrides it.",
+      "test": "tests.test_chat_look.ChatLookTests.test_chat_sheet_is_the_last_stylesheet_on_the_chat_page",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <!-- Quota Modal -->\n",
+        "new": "    <style>.message { color: red; }</style>\n    <!-- Quota Modal -->\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "Chat text reads at 4.5:1 or better in light and dark.",
+      "test": "tests.test_chat_look.ChatLookTests.test_text_colours_read_at_4_5_to_1_in_both_themes",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --clay-fg: #f08a68;",
+        "new": "    --clay-fg: #ef8460;"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "The chat page sends no name to an avatar site; it draws the initials.",
+      "test": "chatbot.test_room_faces.RoomFaceTests.test_no_name_is_sent_to_an_avatar_site",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "        'avatar': picture_url,",
+        "new": "        'avatar': picture_url or f'https://ui-avatars.com/api/?name={name}',"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A group is named after its people before Kazi.",
+      "test": "chatbot.test_room_faces.RoomFaceTests.test_a_group_is_named_after_its_people_before_kazi",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "    others.sort(key=lambda other: other.username == 'kazi')  # people first\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "The security header does not allow Google Fonts.",
+      "test": "tests.test_csp.CSPPinnedPolicyTests.test_full_policy_is_pinned",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "        'font-src': [\n            \"'self'\",\n            'data:',\n",
+        "new": "        'font-src': [\n            \"'self'\",\n            'data:',\n            'https://fonts.gstatic.com',\n"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "Every style sheet closes each block it opens, so no rule is limited to one screen size by accident.",
+      "test": "tests.test_chat_look.ChatLookTests.test_every_style_sheet_closes_what_it_opens",
+      "mutation": {
+        "file": "chatbot/static/css/chatbase.css",
+        "old": "    .form-control {\n        max-width: 100%;\n    }\n}\n",
+        "new": "    .form-control {\n        max-width: 100%;\n    }\n"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "A group's header never shows one member's presence as the group's.",
+      "test": "chatbot.test_room_faces.RoomFaceTests.test_a_group_never_shows_one_persons_presence_as_its_own",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "    return _face(name, f\"Group of {len(members)}\", peer='')\n",
+        "new": "    return _face(name, f\"Group of {len(members)}\", peer=others[0].username)\n"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "Error text reads at 4.5:1 or better in light and dark.",
+      "test": "tests.test_chat_look.ChatLookTests.test_text_colours_read_at_4_5_to_1_in_both_themes",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --danger-text: #ae3f24;",
+        "new": "    --danger-text: #c85c3f;"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "A reply with no words yet shows that Kazi is working, not an empty bubble.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reply_with_no_words_yet_shows_that_kazi_is_working",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (writing && !content.childNodes.length) content.appendChild(workingDots());\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r2",
+      "rule": "Code in a live reply gets the same colours and Copy button as after a reload.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_code_in_a_live_reply_is_coloured_and_copyable_like_a_reloaded_one",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                    host.KaziRender.decorateCode(answer);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "A finished reply is not redrawn by later frames, so a selection or \"Copied!\" survives.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_finished_reply_is_not_redrawn_by_later_frames",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (hasFinal && drawnFinals[turnId] === finalKey) return;\n",
+        "new": ""
+      }
+    }
+  ]
+}

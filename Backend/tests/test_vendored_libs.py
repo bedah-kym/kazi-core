@@ -38,7 +38,7 @@ COMPRESSED_STORAGE = {
     },
 }
 
-EXEMPT_EXTERNAL_HOSTS = {"fonts.googleapis.com", "assets.calendly.com"}
+EXEMPT_EXTERNAL_HOSTS = {"assets.calendly.com"}
 ALLOWED_CDN_URLS = (
     re.compile(r"^https://cdn\.jsdelivr\.net/npm/bootstrap@5\.3\.0/"),
     re.compile(r"^https://cdnjs\.cloudflare\.com/ajax/libs/font-awesome/6\.4\.0/"),

@@ -22,10 +22,8 @@ class VoiceAssistant {
         this.cancelBtn = document.getElementById('cancel-recording');
         this.overlay = document.getElementById('voice-recording-overlay');
         this.waveformContainer = document.getElementById('recording-waveform');
-        // Guard the timerDisplay and inputGroup in case the fixture or page
-        // doesn't include them (tests/headless envs may have a minimal DOM).
+        // Tests and headless pages may have a minimal DOM without the overlay.
         this.timerDisplay = this.overlay ? this.overlay.querySelector('.recording-timer') : null;
-        this.inputGroup = document.querySelector('.chat-message .input-group') || null;
 
         this.init();
     }
@@ -67,8 +65,6 @@ class VoiceAssistant {
 
             // Visual feedback
             this.recordBtn.classList.add('recording');
-            this.recordBtn.innerHTML = '<i class="fas fa-stop"></i>';
-            this.recordBtn.style.color = '#ff4757';
         } catch (err) {
             console.error("Error accessing microphone:", err);
             alert("Please allow microphone access to record voice notes.");
@@ -85,8 +81,6 @@ class VoiceAssistant {
             this.stopWaveform();
 
             this.recordBtn.classList.remove('recording');
-            this.recordBtn.innerHTML = '<i class="fas fa-microphone"></i>';
-            this.recordBtn.style.color = '';
         }
     }
 
@@ -101,8 +95,6 @@ class VoiceAssistant {
             this.stopWaveform();
 
             this.recordBtn.classList.remove('recording');
-            this.recordBtn.innerHTML = '<i class="fas fa-microphone"></i>';
-            this.recordBtn.style.color = '';
         }
     }
 
@@ -113,9 +105,6 @@ class VoiceAssistant {
         // Only disable the text input while recording so the record/stop button
         // remains clickable. Previously disabling the whole input group made
         // the stop button unresponsive which broke the UX.
-        if (this.inputGroup) {
-            this.inputGroup.style.opacity = '0.8';
-        }
         const textInput = document.getElementById('chat-message-input');
         if (textInput) textInput.disabled = true;
     }
@@ -123,9 +112,6 @@ class VoiceAssistant {
     hideOverlay() {
         if (this.overlay) {
             this.overlay.style.display = 'none';
-        }
-        if (this.inputGroup) {
-            this.inputGroup.style.opacity = '1';
         }
         const textInput = document.getElementById('chat-message-input');
         if (textInput) textInput.disabled = false;
@@ -164,6 +150,7 @@ class VoiceAssistant {
             const bufferLength = this.analyser.fftSize;
             const dataArray = new Uint8Array(bufferLength);
 
+            const waveColor = getComputedStyle(this.waveformContainer).color;
             const draw = () => {
                 this.waveformAnim = requestAnimationFrame(draw);
                 if (!this.waveformCtx || !this.waveformCanvas || !this.analyser) return;
@@ -172,7 +159,7 @@ class VoiceAssistant {
                 const height = this.waveformCanvas.height;
                 this.waveformCtx.clearRect(0, 0, width, height);
                 this.waveformCtx.lineWidth = 2;
-                this.waveformCtx.strokeStyle = '#a83c1e';
+                this.waveformCtx.strokeStyle = waveColor;
                 this.waveformCtx.beginPath();
                 const sliceWidth = width / bufferLength;
                 let x = 0;

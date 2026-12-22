@@ -227,5 +227,34 @@
         }
     }
 
-    global.KaziRender = { renderInto: renderInto };
+    // Colours and a Copy button for each code block. Live and reloaded replies both come through here.
+    function decorateCode(container) {
+        if (!container) return;
+        container.querySelectorAll('pre code').forEach(function (block) {
+            if (global.hljs && typeof global.hljs.highlightElement === 'function') {
+                try {
+                    global.hljs.highlightElement(block);
+                } catch (error) {
+                    console.warn('Highlight warning:', error);
+                }
+            }
+            var pre = block.parentNode;
+            if (!pre || pre.querySelector('.copy-btn')) return;
+            // The delegated copy handler finds the block by this id.
+            if (!pre.id) {
+                pre.id = 'codeblock-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+            }
+            var button = global.document.createElement('button');
+            button.type = 'button';
+            button.className = 'copy-btn';
+            button.dataset.copyTarget = pre.id;
+            var icon = global.document.createElement('i');
+            icon.className = 'fas fa-copy';
+            button.appendChild(icon);
+            button.appendChild(global.document.createTextNode(' Copy'));
+            pre.appendChild(button);
+        });
+    }
+
+    global.KaziRender = { renderInto: renderInto, decorateCode: decorateCode };
 })(window);

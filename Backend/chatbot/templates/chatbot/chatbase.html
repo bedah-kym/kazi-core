@@ -12,6 +12,7 @@
     <script src="{% static 'js/theme.js' %}"></script>
     <link href="{% static 'css/tokens.css' %}" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    {% include "brand/fonts.html" %}
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="{% static 'css/chatbase.css' %}" rel="stylesheet">
     <!-- AI Assistant Styles -->
@@ -37,58 +38,9 @@
     <!-- Driver.js CSS -->
     <link rel="stylesheet" href="{% static 'vendor/driver.js-1.0.1/driver.css' %}" />
     <style>
-        /* Custom styles for code blocks */
-        pre {
-            position: relative;
-            padding: 0.5em;
-            border-radius: 6px;
-            background: #282c34;
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
-            max-height: 24em;
-            overflow-y: auto;
-        }
-
-        pre code {
-            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
-            font-size: 0.9em;
-        }
-
         .turn-approval-prompt pre,
         .turn-approval-prompt pre code {
             color: #abb2bf;
-        }
-
-        .copy-btn {
-            position: absolute;
-            top: 5px;
-            right: 5px;
-            padding: 2px 8px;
-            font-size: 12px;
-            color: #abb2bf;
-            background: rgba(255, 255, 255, 0.1);
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            transition: background 0.2s;
-        }
-
-        .copy-btn:hover {
-            background: rgba(255, 255, 255, 0.2);
-        }
-
-        .message img {
-            max-width: 100%;
-            border-radius: 8px;
-            margin-top: 5px;
-        }
-
-        .message p {
-            margin-bottom: 0.5rem;
-        }
-
-        .message p:last-child {
-            margin-bottom: 0;
         }
 
         /* Quota UI Styles */
@@ -136,484 +88,269 @@
             height: 100%;
             transition: width 0.6s ease;
         }
-
-        /* Paginated History Styles */
-        .date-separator {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 1.5rem 0;
-            gap: 1rem;
-            opacity: 0.9;
-            position: relative;
-        }
-
-        .date-separator::before,
-        .date-separator::after {
-            content: '';
-            flex: 1;
-            height: 1px;
-            background: rgba(0, 0, 0, 0.1);
-        }
-
-        [data-theme="dark"] body .date-separator::before,
-        [data-theme="dark"] body .date-separator::after {
-            background: rgba(255, 255, 255, 0.1);
-        }
-
-        .separator-text {
-            font-size: 0.75rem;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: #6c757d;
-            font-weight: 600;
-            background: transparent;
-            padding: 2px 10px;
-        }
-
-        [data-theme="dark"] body .separator-text {
-            color: rgba(255, 255, 255, 0.5);
-        }
-
-        .history-sentinel {
-            height: 1px;
-            width: 100%;
-            visibility: hidden;
-        }
-
-        .history-loader {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 10px 0;
-            gap: 6px;
-            width: 100%;
-            height: 40px;
-        }
-
-        .history-loader-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: #cbd5e0;
-            animation: history-pulse 1.4s ease-in-out infinite both;
-        }
-
-        [data-theme="dark"] body .history-loader-dot {
-            background: rgba(255, 255, 255, 0.3);
-        }
-
-        .history-loader-dot:nth-child(1) {
-            animation-delay: -0.32s;
-        }
-
-        .history-loader-dot:nth-child(2) {
-            animation-delay: -0.16s;
-        }
-
-        @keyframes history-pulse {
-
-            0%,
-            80%,
-            100% {
-                transform: scale(0);
-                opacity: 0.5;
-            }
-
-            40% {
-                transform: scale(1);
-                opacity: 1;
-            }
-        }
     </style>
+    <!-- The chat screen. Last, so nothing above it can restyle the page. -->
+    <link href="{% static 'css/chat.css' %}" rel="stylesheet">
 </head>
 
 <body class="chat-page{% if is_ai_room %} ai-only-room{% endif %}">
-    <!-- Mobile people list toggle is implemented in the header (#menuToggle) to avoid duplicate toggles -->
-    <div class="container-fluid p-0">
-        <!-- Backdrop for mobile people list -->
+    <div id="chatApp" class="chat-app">
         <div class="people-backdrop" id="peopleBackdrop"></div>
-        <div class="row g-0">
-            <div class="col-md-4 col-lg-3 people-list">
-                <div class="sidebar-header">
-                    <div class="sidebar-brand">
-                        <span class="sidebar-brand-mark">{% include "brand/kazi_mark.html" with size=20 only %}</span>
-                        <div>
-                            <div class="sidebar-title">Chats</div>
-                            <div class="sidebar-subtitle">Kazi workspace</div>
-                        </div>
-                    </div>
-                    <button class="btn sidebar-new-btn" data-bs-toggle="modal" data-bs-target="#createRoomModal"
-                        title="New chat" aria-label="New chat">
-                        <i class="fas fa-plus"></i>
-                    </button>
-                </div>
-                <div class="sidebar-search">
-                    <i class="fas fa-search"></i>
-                    <input type="text" id="search" placeholder="Search people..." autocomplete="off">
-                </div>
-                <div class="people-list-content">
-                    <ul class="list-unstyled chat-list">
-                        {% for chatroom in chatrooms %}
-                        <li class="clearfix room-item {% if chatroom.id == room_name %}active{% endif %}"
-                            id="room-li-{{ chatroom.id }}">
-                            <a href="{% url 'chatbot:bot-home' chatroom.id %}" class="text-decoration-none"
-                                onclick="switchRoom(event, '{{ chatroom.id }}', '{{ chatroom.name|escapejs }}')"
-                                {% if chatroom.id == room_name %}aria-current="page"{% endif %}>
-                                <img src="{{ chatroom.avatar }}" class="avatar-img" alt="avatar">
-                                <div class="room-item-meta">
-                                    <div class="room-item-name">
-                                        <span class="fw-bold room-item-title">{{ chatroom.name }}</span>
-                                        {% if 'AI' in chatroom.name %}<span class="room-ai-badge">{% include "brand/kazi_mark.html" with size=11 only %}</span>{% endif %}
-                                    </div>
-                                    <div class="room-item-sub">
-                                        <span class="status-dot sidebar-dot" data-user="{{ chatroom.name }}"></span>
-                                    </div>
-                                </div>
-                            </a>
-                        </li>
-                        {% empty %}
-                        <li class="text-center text-muted py-4 px-3" style="list-style: none;">
-                            <i class="fas fa-comments fa-2x mb-2 opacity-50 d-block"></i>
-                            <div style="font-size: 0.85rem;">No chats yet</div>
-                            <button class="btn btn-sm btn-primary mt-2" data-bs-toggle="modal"
-                                data-bs-target="#createRoomModal" type="button">
-                                <i class="fas fa-plus me-1"></i>Start a chat
-                            </button>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                </div>
 
-                <div class="listbottom">
-                    <button type="button" class="btn btn-link btn-calendar" title="My Calendar"
-                        aria-label="My Calendar" data-bs-toggle="modal" data-bs-target="#calendarModal">
-                        <i class="fas fa-calendar-days"></i>
-                    </button>
-                    <button id="openSettings" class="btn btn-link" title="Settings" aria-label="Settings">
-                        <i class="fas fa-cog"></i>
-                    </button>
-                    <button id="startTour" class="btn btn-link" title="Guided Tour" aria-label="Guided Tour">
-                        <i class="fas fa-wand-magic-sparkles"></i>
-                    </button>
-                    <button type="button" class="btn btn-link" title="Usage Quotas" aria-label="Usage Quotas"
-                        onclick="fetchQuotas()">
-                        <i class="fas fa-chart-pie"></i>
-                    </button>
-                    <button id="darkModeToggle" class="btn btn-link" aria-label="Toggle dark mode" title="Theme">
-                        <i class="fas fa-moon"></i>
-                    </button>
-                    <form method="post" action="{% url 'users:logout' %}" class="m-0 d-flex">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-link listbottom-logout" title="Log out"
-                            aria-label="Log out">
-                            <i class="fas fa-right-from-bracket"></i>
-                        </button>
-                    </form>
-                </div>
+        <aside class="people-list" aria-label="Chats">
+            <div class="rooms-head">
+                <h2 class="rooms-title">Chats</h2>
+                <button class="icon-btn is-tinted" type="button" data-bs-toggle="modal"
+                    data-bs-target="#createRoomModal" title="New chat" aria-label="New chat">
+                    {% include "brand/icon.html" with name="plus" only %}
+                </button>
             </div>
+            <label class="rooms-search">
+                {% include "brand/icon.html" with name="search" only %}
+                <input type="search" id="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off">
+            </label>
+            <ul class="chat-list list-unstyled">
+                {% for chatroom in chatrooms %}
+                <li class="{% if chatroom.id == room_id %}active{% endif %}" id="room-li-{{ chatroom.id }}"
+                    data-peer="{{ chatroom.peer }}" data-ai="{{ chatroom.is_ai|yesno:"true,false" }}">
+                    <a class="room-row" href="{% url 'chatbot:bot-home' chatroom.id %}"
+                        onclick="switchRoom(event, '{{ chatroom.id }}', '{{ chatroom.name|escapejs }}')"
+                        {% if chatroom.id == room_id %}aria-current="page"{% endif %}>
+                        <span class="room-face">
+                            <span class="avatar">{% if chatroom.avatar %}<img src="{{ chatroom.avatar }}" alt="">{% else %}{{ chatroom.initials }}{% endif %}</span>
+                            <span class="status-dot sidebar-dot" data-user="{{ chatroom.peer }}"></span>
+                        </span>
+                        <span class="room-text">
+                            <span class="fw-bold room-name">{{ chatroom.name }}</span>
+                            <span class="room-kind">{{ chatroom.kind }}</span>
+                        </span>
+                    </a>
+                </li>
+                {% empty %}
+                <li class="rooms-empty">
+                    <p>No chats yet</p>
+                    <button class="pill-btn is-primary" type="button" data-bs-toggle="modal"
+                        data-bs-target="#createRoomModal">Start a chat</button>
+                </li>
+                {% endfor %}
+            </ul>
+            <div class="listbottom">
+                <button type="button" class="icon-btn btn-calendar" title="My calendar" aria-label="My calendar"
+                    data-bs-toggle="modal" data-bs-target="#calendarModal">
+                    {% include "brand/icon.html" with name="calendar-days" only %}
+                </button>
+                <button type="button" class="icon-btn" id="openSettings" title="Quick settings" aria-label="Quick settings">
+                    {% include "brand/icon.html" with name="settings" only %}
+                </button>
+                <button type="button" class="icon-btn" id="startTour" title="Guided tour" aria-label="Guided tour">
+                    {% include "brand/icon.html" with name="compass" only %}
+                </button>
+                <button type="button" class="icon-btn" title="Usage quotas" aria-label="Usage quotas"
+                    onclick="fetchQuotas()">
+                    {% include "brand/icon.html" with name="gauge" only %}
+                </button>
+                <button type="button" class="icon-btn" id="darkModeToggle" title="Theme" aria-label="Toggle dark mode">
+                    <i class="fas fa-moon"></i>
+                    <span class="when-light">{% include "brand/icon.html" with name="moon" only %}</span>
+                    <span class="when-dark">{% include "brand/icon.html" with name="sun" only %}</span>
+                </button>
+                <form method="post" action="{% url 'users:logout' %}">
+                    {% csrf_token %}
+                    <button type="submit" class="icon-btn" title="Log out" aria-label="Log out">
+                        {% include "brand/icon.html" with name="log-out" only %}
+                    </button>
+                </form>
+            </div>
+        </aside>
 
-            <div class="col-md-8 col-lg-9 chat-container">
-                <div class="chat-header">
-                    {% unread_rooms_count room_id as unread_rooms %}
-                    {% pending_reminders_count as pending_reminders %}
+        <main class="chat-container">
+            {% unread_rooms_count room_id as unread_rooms %}
+            {% pending_reminders_count as pending_reminders %}
+            <header class="chat-header">
+                <button class="icon-btn only-phone" id="menuToggle" type="button" title="Chats" aria-label="Chats" aria-expanded="false">
+                    {% include "brand/icon.html" with name="menu" only %}
+                </button>
+                <span class="avatar" id="headerAvatar">{% if room_face.avatar %}<img src="{{ room_face.avatar }}" alt="">{% else %}{{ room_face.initials }}{% endif %}</span>
+                <div class="chat-heading">
+                    <h6 role="heading" aria-level="1">{{ room_face.name }}</h6>
+                    <div class="chat-status">
+                        <span id="header-presence" class="status-dot"></span>
+                        <span id="header-lastseen">{{ room_face.kind }}</span>
+                    </div>
+                </div>
+                <div class="chat-tools">
+                    <div class="dropdown model-selector only-wide">
+                        <button class="pill-btn is-plain dropdown-toggle" type="button" data-bs-toggle="dropdown"
+                            aria-expanded="false" title="Select model">
+                            <span class="model-selector-avatar"></span>
+                            <span class="model-selector-label">Auto</span>
+                            {% include "brand/icon.html" with name="chevron-down" only %}
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end model-selector-menu"></ul>
+                    </div>
+                    <button class="icon-btn only-wide" id="searchToggle" type="button" title="Search in chat"
+                        aria-label="Search in chat">
+                        {% include "brand/icon.html" with name="search" only %}
+                    </button>
                     {% with total_notifications=unread_rooms|add:pending_reminders %}
-                    <div class="row align-items-center">
-                        <div class="col-8">
-                            <div class="d-flex align-items-center">
-                                <button class="toggle-btn d-md-none me-2" id="menuToggle" type="button"
-                                    aria-label="Chats">
-                                    <span class="hamburger"></span>
-                                </button>
-                                <img src="{{ room_avatar }}" class="avatar-img me-3" data-avatar-img
-                                    alt="avatar">
-                                <div>
-                                    <div class="d-flex align-items-center">
-                                        <div class="d-flex flex-column">
-                                            <div class="d-flex align-items-center">
-                                                <h6 class="mb-0 me-2">{{ room_member }}</h6>
-                                                <button id="profileScheduleBtn"
-                                                    class="btn btn-sm btn-outline-primary ms-2"
-                                                    title="Schedule a meeting" style="display:none;">Schedule</button>
-                                                <span id="header-presence" class="status-dot"></span>
-                                            </div>
-                                            <small id="header-lastseen" class="text-muted small">&nbsp;</small>
-                                        </div>
-                                    </div>
-                                </div>
+                    <div class="dropdown notification-dropdown">
+                        <button class="icon-btn" type="button" id="notificationMenuButton" data-bs-toggle="dropdown"
+                            aria-expanded="false" data-unread="{{ unread_rooms }}"
+                            data-reminders="{{ pending_reminders }}" title="Notifications" aria-label="Notifications">
+                            {% include "brand/icon.html" with name="bell" only %}
+                            <span class="count-badge" id="notificationTotalBadge">{{ total_notifications }}</span>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end notification-menu">
+                            <div class="menu-head">
+                                <strong>Notifications</strong>
+                                <button class="text-btn" type="button"
+                                    onclick="window.notificationCenter && window.notificationCenter.markAllRead()">Mark all read</button>
                             </div>
-                        </div>
-                        <div class="col-4 text-end d-flex align-items-center justify-content-end">
-                            <!-- Single mobile menu — merges navigation + chat actions -->
-                            <div class="dropdown d-lg-none me-2">
-                                <button class="btn btn-light" data-bs-toggle="dropdown" data-bs-auto-close="outside"
-                                    aria-label="More" title="More">
-                                    <i class="fas fa-ellipsis-vertical"></i>
-                                </button>
-                                <ul class="dropdown-menu dropdown-menu-end shadow-sm">
-                                    <li>
-                                        <h6 class="dropdown-header">Navigate</h6>
-                                    </li>
-                                    <li><a class="dropdown-item" href="{% url 'users:dashboard' %}"><i
-                                                class="fas fa-home me-2"></i>Dashboard</a></li>
-                                    <li><a class="dropdown-item" href="{% url 'payments:wallet_dashboard' %}"><i
-                                                class="fas fa-wallet me-2"></i>Wallet</a></li>
-                                    <li><a class="dropdown-item" href="/workflows/"><i
-                                                class="fas fa-diagram-project me-2"></i>Automations</a></li>
-                                    <li><a class="dropdown-item" href="/notifications/"><i
-                                                class="fas fa-bell me-2"></i>Notifications</a></li>
-                                    <li class="dropdown-item d-flex align-items-center justify-content-between">
-                                        <span><i class="fas fa-bell me-2"></i>Unread rooms</span>
-                                        <span class="badge bg-primary" id="unreadRoomsBadgeMobile">{{ unread_rooms }}</span>
-                                    </li>
-                                    <li class="dropdown-item d-flex align-items-center justify-content-between">
-                                        <span><i class="fas fa-clock me-2"></i>Reminders</span>
-                                        <span class="badge bg-secondary" id="pendingRemindersBadgeMobile">{{ pending_reminders }}</span>
-                                    </li>
-                                    <li><a class="dropdown-item" href="{% url 'users:settings' %}"><i
-                                                class="fas fa-cog me-2"></i>Settings</a></li>
-                                    <li>
-                                        <hr class="dropdown-divider">
-                                    </li>
-                                    <li>
-                                        <h6 class="dropdown-header">Chat Actions</h6>
-                                    </li>
-
-                                    <li>
-                                        <div class="dropdown model-selector">
-                                            <button class="dropdown-item dropdown-toggle" type="button"
-                                                data-bs-toggle="dropdown" data-bs-display="static"
-                                                aria-expanded="false">
-                                                <span class="model-selector-avatar"></span>
-                                                <span class="model-selector-label">Auto</span>
-                                            </button>
-                                            <ul class="dropdown-menu shadow-sm model-selector-menu"
-                                                style="max-height: 320px; overflow-y: auto;"></ul>
-                                        </div>
-                                    </li>
-
-                                    {% if can_invite %}
-                                    <li><a class="dropdown-item invite-user-action" data-bs-toggle="modal"
-                                            data-bs-target="#inviteUserModal"><i
-                                                class="fas fa-user-plus me-2"></i>Invite User</a></li>
-                                    {% endif %}
-                                    <li><button class="dropdown-item" type="button"
-                                            onclick="document.getElementById('searchToggle').click();"><i
-                                                class="fas fa-search me-2"></i>Search</button></li>
-                                    <li><a class="dropdown-item" href="{% url 'chatbot:export-chat' room_id %}"><i
-                                                class="fas fa-file-export me-2"></i>Export chat</a></li>
-                                    <li><button class="dropdown-item" type="button"
-                                            onclick="document.getElementById('upload').click();"><i
-                                                class="fas fa-upload me-2"></i>Upload</button></li>
-                                </ul>
+                            <div class="notification-summary">
+                                <span><b id="unreadRoomsBadge">{{ unread_rooms }}</b> unread rooms</span>
+                                <span><b id="pendingRemindersBadge">{{ pending_reminders }}</b> reminders</span>
+                                <span><b id="unreadNotificationsBadge">0</b> alerts</span>
                             </div>
-                            <!-- Desktop: chatroom toolbar -->
-                            <div class="d-none d-lg-flex align-items-center chat-toolbar">
-                                <!-- Primary chat actions: model selector + search -->
-                                <div class="ctool-actions">
-                                <div class="dropdown model-selector">
-                                    <button class="ctool-btn ctool-btn-primary dropdown-toggle" type="button"
-                                        data-bs-toggle="dropdown" aria-expanded="false" title="Select model">
-                                        <span class="model-selector-avatar"></span>
-                                        <span class="model-selector-label">Auto</span>
-                                    </button>
-                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm model-selector-menu"
-                                        style="max-height: 340px; overflow-y: auto;"></ul>
-                                </div>
-                                    <button class="ctool-btn" id="searchToggle" type="button"
-                                        title="Search in chat" aria-label="Search">
-                                        <i class="fas fa-search"></i>
-                                    </button>
-                                </div>
-
-                                <div class="ctool-sep"></div>
-
-                                <!-- Secondary chat actions: invite / upload / export -->
-                                <div class="ctool-actions">
-                                    {% if can_invite %}
-                                    <button class="ctool-btn invite-user-action" type="button"
-                                        data-bs-toggle="modal" data-bs-target="#inviteUserModal"
-                                        title="Invite User" aria-label="Invite">
-                                        <i class="fas fa-user-plus"></i>
-                                    </button>
-                                    {% endif %}
-                                    <button class="ctool-btn" id="upload" type="button"
-                                        title="Upload file" aria-label="Upload">
-                                        <i class="fas fa-upload"></i>
-                                    </button>
-                                    <a class="ctool-btn" href="{% url 'chatbot:export-chat' room_id %}"
-                                        title="Export chat" aria-label="Export">
-                                        <i class="fas fa-file-export"></i>
-                                    </a>
-                                </div>
-
-                                <div class="ctool-sep"></div>
-
-                                <!-- Alerts -->
-                                <div class="dropdown notification-dropdown">
-                                    <button class="ctool-btn ctool-btn-alert position-relative" type="button"
-                                        id="notificationMenuButton" data-bs-toggle="dropdown" aria-expanded="false"
-                                        data-unread="{{ unread_rooms }}" data-reminders="{{ pending_reminders }}"
-                                        title="Notifications" aria-label="Notifications">
-                                        <i class="fas fa-bell"></i>
-                                        <span class="notification-badge" id="notificationTotalBadge">{{ total_notifications }}</span>
-                                    </button>
-                                    <div class="dropdown-menu dropdown-menu-end notification-menu shadow-sm" style="width: 360px; max-height: 500px;">
-                                        <div class="dropdown-header d-flex justify-content-between align-items-center">
-                                            <span>Notifications</span>
-                                            <button class="btn btn-sm btn-link p-0" onclick="window.notificationCenter && window.notificationCenter.markAllRead()">
-                                                Mark all read
-                                            </button>
-                                        </div>
-                                        <div class="notification-summary px-3 py-2 border-bottom d-flex align-items-center gap-3" style="font-size: 0.85rem;">
-                                            <span><span class="badge notification-chip me-1" id="unreadRoomsBadge">{{ unread_rooms }}</span> Unread rooms</span>
-                                            <span><span class="badge notification-chip me-1" id="pendingRemindersBadge">{{ pending_reminders }}</span> Reminders</span>
-                                            <span><span class="badge notification-chip me-1" id="unreadNotificationsBadge">0</span> Alerts</span>
-                                        </div>
-                                        <div id="notificationList" class="notification-list" style="max-height: 350px; overflow-y: auto;">
-                                            <div class="text-center text-muted p-3" id="noNotifications">No notifications</div>
-                                        </div>
-                                        <div class="dropdown-divider mb-0"></div>
-                                        <a class="dropdown-item text-center py-2" href="{% url 'users:reminders' %}">
-                                            <i class="fas fa-clock me-2"></i>View Reminders
-                                        </a>
-                                        <a class="dropdown-item text-center py-2" href="/notifications/">
-                                            <i class="fas fa-bell me-2"></i>View all notifications
-                                        </a>
-                                    </div>
-                                </div>
-
-                                <div class="ctool-sep"></div>
-
-                                <!-- Site navigation (secondary, collapsed) -->
-                                <div class="dropdown">
-                                    <button class="ctool-btn ctool-btn-more" type="button" data-bs-toggle="dropdown"
-                                        aria-expanded="false" title="More" aria-label="More">
-                                        <i class="fas fa-ellipsis-v"></i>
-                                    </button>
-                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm">
-                                        <li>
-                                            <h6 class="dropdown-header">Menu</h6>
-                                        </li>
-                                        <li><a class="dropdown-item" href="{% url 'users:dashboard' %}"><i
-                                                    class="fas fa-home me-2"></i>Dashboard</a></li>
-                                        <li><a class="dropdown-item" href="{% url 'payments:wallet_dashboard' %}"><i
-                                                    class="fas fa-wallet me-2"></i>Wallet</a></li>
-                                        <li><a class="dropdown-item" href="/workflows/"><i
-                                                    class="fas fa-diagram-project me-2"></i>Automations</a></li>
-                                        <li><a class="dropdown-item" href="{% url 'users:settings' %}"><i
-                                                    class="fas fa-cog me-2"></i>Settings</a></li>
-                                    </ul>
-                                </div>
+                            <div id="notificationList" class="notification-list">
+                                <div class="notification-none" id="noNotifications">No notifications</div>
                             </div>
-                            <input type="file" id="fileInput" class="d-none" accept="image/*, .pdf, .doc, .docx, .txt">
+                            <hr class="dropdown-divider">
+                            <a class="dropdown-item" href="{% url 'users:reminders' %}">
+                                {% include "brand/icon.html" with name="clock" only %}Reminders</a>
+                            <a class="dropdown-item" href="/notifications/">
+                                {% include "brand/icon.html" with name="bell" only %}All notifications</a>
                         </div>
                     </div>
                     {% endwith %}
-                </div>
-
-                <!-- Search Panel -->
-                <div class="search-panel" id="searchPanel">
-                    <div class="search-panel-content">
-                        <div class="d-flex align-items-center mb-3">
-                            <i class="fas fa-search text-muted me-2"></i>
-                            <input type="text" class="form-control search-input" id="messageSearchInput"
-                                placeholder="Search messages in this chat..." autocomplete="off">
-                            <button class="btn btn-link text-muted ms-2" id="closeSearch" title="Close search">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        </div>
-
-                        <div class="search-filters">
-                            <div class="row g-2">
-                                <div class="col-md-6">
-                                    <label class="form-label small text-muted">From Date</label>
-                                    <input type="date" class="form-control form-control-sm" id="searchDateFrom">
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small text-muted">To Date</label>
-                                    <input type="date" class="form-control form-control-sm" id="searchDateTo">
-                                </div>
-                            </div>
-                            <button class="btn btn-sm btn-outline-secondary mt-2 w-100" id="clearFilters">
-                                <i class="fas fa-redo me-1"></i> Clear Filters
-                            </button>
-                        </div>
-
-                        <div class="search-results mt-3">
-                            <div class="search-results-header">
-                                <span class="search-count" id="searchCount">No results</span>
-                                <div class="search-navigation" id="searchNavigation" style="display: none;">
-                                    <button class="btn btn-sm btn-link" id="prevMatch" title="Previous">
-                                        <i class="fas fa-chevron-up"></i>
+                    <button class="icon-btn" id="contextPanelToggle" type="button"
+                        title="Memory and controls" aria-label="Memory and controls">
+                        {% include "brand/icon.html" with name="panel-right" only %}
+                    </button>
+                    <div class="dropdown">
+                        <button class="icon-btn" id="moreMenuButton" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                            aria-expanded="false" title="More" aria-label="More">
+                            {% include "brand/icon.html" with name="ellipsis-vertical" only %}
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li class="only-narrow">
+                                <button class="dropdown-item" type="button"
+                                    onclick="bootstrap.Dropdown.getInstance('#moreMenuButton')?.hide(); document.getElementById('searchToggle').click();">
+                                    {% include "brand/icon.html" with name="search" only %}Search in chat</button>
+                            </li>
+                            <li class="only-narrow">
+                                <div class="dropdown model-selector">
+                                    <button class="dropdown-item dropdown-toggle" type="button" data-bs-toggle="dropdown"
+                                        data-bs-display="static" aria-expanded="false">
+                                        {% include "brand/icon.html" with name="sparkles" only %}
+                                        <span>Model: <span class="model-selector-label">Auto</span></span>
                                     </button>
-                                    <span class="search-position" id="searchPosition">0/0</span>
-                                    <button class="btn btn-sm btn-link" id="nextMatch" title="Next">
-                                        <i class="fas fa-chevron-down"></i>
-                                    </button>
+                                    <ul class="dropdown-menu model-selector-menu"></ul>
                                 </div>
-                            </div>
-                        </div>
+                            </li>
+                            {% if can_invite %}
+                            <li>
+                                <button class="dropdown-item invite-user-action" type="button" data-bs-toggle="modal"
+                                    data-bs-target="#inviteUserModal">
+                                    {% include "brand/icon.html" with name="user-plus" only %}Invite someone</button>
+                            </li>
+                            {% endif %}
+                            <li>
+                                <button id="profileScheduleBtn" class="dropdown-item" type="button" style="display:none;">
+                                    {% include "brand/icon.html" with name="calendar-days" only %}Schedule a meeting</button>
+                            </li>
+                            <li><a class="dropdown-item" href="{% url 'chatbot:export-chat' room_id %}">
+                                    {% include "brand/icon.html" with name="download" only %}Export chat</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="{% url 'users:dashboard' %}">
+                                    {% include "brand/icon.html" with name="house" only %}Dashboard</a></li>
+                            <li><a class="dropdown-item" href="{% url 'payments:wallet_dashboard' %}">
+                                    {% include "brand/icon.html" with name="wallet" only %}Wallet</a></li>
+                            <li><a class="dropdown-item" href="/workflows/">
+                                    {% include "brand/icon.html" with name="workflow" only %}Automations</a></li>
+                            <li><a class="dropdown-item" href="{% url 'users:settings' %}">
+                                    {% include "brand/icon.html" with name="settings" only %}Settings</a></li>
+                        </ul>
                     </div>
                 </div>
+            </header>
 
-                <div class="chat-history" id="chat-rooms-container">
-                    <!-- Dynamic Room Containers will be injected here by JS -->
-                    <!-- Initial placeholder/loading state can go here -->
+            <section class="search-panel" id="searchPanel" aria-label="Search in chat">
+                <div class="search-row">
+                    <label class="search-field">
+                        {% include "brand/icon.html" with name="search" only %}
+                        <input type="search" id="messageSearchInput" placeholder="Search this chat"
+                            aria-label="Search this chat" autocomplete="off">
+                    </label>
+                    <button class="icon-btn" id="closeSearch" type="button" title="Close search" aria-label="Close search">
+                        {% include "brand/icon.html" with name="x" only %}
+                    </button>
                 </div>
-
-                <div class="file-preview">
-                    <div class="preview-content"></div>
-                    <div class="file-info">
-                        <div class="file-name"></div>
-                        <button class="close-preview">
-                            <i class="fas fa-times"></i>
-                        </button>
-                    </div>
-                    <div class="upload-progress">
-                        <div class="upload-progress-bar"></div>
+                <div class="search-filters">
+                    <label>From <input type="date" id="searchDateFrom"></label>
+                    <label>To <input type="date" id="searchDateTo"></label>
+                    <button class="text-btn" id="clearFilters" type="button">Clear</button>
+                </div>
+                <div class="search-results">
+                    <span id="searchCount">No results</span>
+                    <div class="search-navigation" id="searchNavigation" style="display: none;">
+                        <button class="icon-btn is-up" id="prevMatch" type="button" title="Previous" aria-label="Previous match">
+                            {% include "brand/icon.html" with name="chevron-down" only %}</button>
+                        <span id="searchPosition">0/0</span>
+                        <button class="icon-btn" id="nextMatch" type="button" title="Next" aria-label="Next match">
+                            {% include "brand/icon.html" with name="chevron-down" only %}</button>
                     </div>
                 </div>
+            </section>
 
-                <div class="chat-message">
-                    <!-- Voice Recording Overlay -->
-                    <div id="voice-recording-overlay" class="recording-overlay" style="display: none;">
-                        <div class="d-flex align-items-center justify-content-between w-100 px-3">
-                            <div class="recording-pulse"></div>
-                            <div class="recording-timer">0:00</div>
-                            <div id="recording-waveform"></div>
-                            <button id="cancel-recording" class="btn text-danger">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        </div>
-                    </div>
+            <!-- One .room-view per open room is added here by main.js -->
+            <div class="chat-history" id="chat-rooms-container"></div>
 
-                    <div class="input-group">
-                        <button id="emoji" class="btn">
-                            <i class="far fa-smile fa-2x"></i>
-                        </button>
-
-                        <!-- Voice Record Button -->
-                        <button id="voice-record-btn" class="btn">
-                            <i class="fas fa-microphone"></i>
-                        </button>
-
-                        <textarea class="form-control" id="chat-message-input" rows="1"
-                            placeholder="Type your message..." spellcheck="true"></textarea>
-                        <button class="btn btn-primary" id="chat-message-submit" type="button"
-                            aria-label="Send message">
-                            <i class="fas fa-paper-plane"></i>
-                        </button>
-                    </div>
+            <div class="file-preview">
+                <div class="preview-content"></div>
+                <div class="file-info">
+                    <div class="file-name"></div>
+                    <button class="icon-btn close-preview" type="button" title="Close preview" aria-label="Close preview">
+                        {% include "brand/icon.html" with name="x" only %}
+                    </button>
+                </div>
+                <div class="upload-progress">
+                    <div class="upload-progress-bar"></div>
                 </div>
             </div>
-        </div>
-    </div>
 
-    <!-- Context Panel Toggle Button -->
-    <button class="context-panel-toggle" id="contextPanelToggle" title="Assistant controls and memory">
-        <i class="fas fa-brain"></i>
-    </button>
+            <div class="chat-message">
+                <div class="input-group">
+                    <button class="icon-btn" id="upload" type="button" title="Attach a file" aria-label="Attach a file">
+                        {% include "brand/icon.html" with name="paperclip" only %}
+                    </button>
+                    <input type="file" id="fileInput" class="d-none" accept="image/*, .pdf, .doc, .docx, .txt">
+                    <textarea id="chat-message-input" rows="1" spellcheck="true" aria-label="Message"
+                        placeholder="{% if is_ai_room %}Message Kazi{% else %}Message or @kazi{% endif %}"></textarea>
+                    <div id="voice-recording-overlay" class="recording-overlay" style="display: none;">
+                        <button id="cancel-recording" class="icon-btn" type="button" title="Cancel recording"
+                            aria-label="Cancel recording">
+                            {% include "brand/icon.html" with name="x" only %}
+                        </button>
+                        <span class="recording-pulse"></span>
+                        <div id="recording-waveform"></div>
+                        <span class="recording-timer">0:00</span>
+                    </div>
+                    <button class="icon-btn not-phone" id="emoji" type="button" title="Emoji" aria-label="Emoji picker">
+                        {% include "brand/icon.html" with name="smile" only %}
+                    </button>
+                    <button class="icon-btn" id="voice-record-btn" type="button" title="Voice note"
+                        aria-label="Record or stop voice message">
+                        <span class="when-idle">{% include "brand/icon.html" with name="mic" only %}</span>
+                        <span class="when-recording">{% include "brand/icon.html" with name="square" only %}</span>
+                    </button>
+                    <button class="icon-btn is-primary" id="chat-message-submit" type="button" title="Send"
+                        aria-label="Send message">
+                        {% include "brand/icon.html" with name="send" only %}
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
 
     <!-- Context Panel (Shadcn-inspired) -->
     <div class="context-panel" id="contextPanel">
@@ -1044,96 +781,6 @@
     <script src="{% static 'js/onboarding.js' %}"></script>
     <script src="{% static 'js/voice-assistant.js' %}"></script>
 
-    <!-- Inline styles for calendar button and dark mode support -->
-    <style>
-        /* Calendar button styling */
-        .btn-calendar {
-            color: #666;
-            padding: 0.5rem;
-            transition: color 0.3s;
-        }
-
-        .btn-calendar:hover {
-            color: #007bff;
-        }
-
-        [data-theme="dark"] body .btn-calendar {
-            color: #aaa;
-        }
-
-        [data-theme="dark"] body .btn-calendar:hover {
-            color: #4da3ff;
-        }
-
-        /* Dark mode support for modals */
-        [data-theme="dark"] body .modal-content {
-            background-color: #1e1e1e;
-            color: #fff;
-        }
-
-        [data-theme="dark"] body .modal-header {
-            border-bottom-color: rgba(255, 255, 255, 0.1);
-        }
-
-        [data-theme="dark"] body .alert-success {
-            background-color: rgba(25, 135, 84, 0.2);
-            border-color: rgba(25, 135, 84, 0.3);
-            color: #75b798;
-        }
-
-        [data-theme="dark"] body .card {
-            background-color: #2a2a2a;
-            border-color: rgba(255, 255, 255, 0.1);
-        }
-
-        [data-theme="dark"] body .bg-light {
-            background-color: #2a2a2a !important;
-        }
-
-        /* Meeting card styles */
-        #upcomingMeetings .meeting-card {
-            border: 1px solid #dee2e6;
-            border-radius: 0.375rem;
-            padding: 0.75rem;
-            margin-bottom: 0.5rem;
-            transition: all 0.2s;
-        }
-
-        #upcomingMeetings .meeting-card:hover {
-            background-color: #f8f9fa;
-            border-color: #0d6efd;
-        }
-
-        [data-theme="dark"] body #upcomingMeetings .meeting-card {
-            border-color: rgba(255, 255, 255, 0.1);
-            background-color: #2a2a2a;
-        }
-
-        [data-theme="dark"] body #upcomingMeetings .meeting-card:hover {
-            background-color: #333;
-            border-color: #4da3ff;
-        }
-
-        /* Pulse animation for the Tour button */
-        #startTour i {
-            animation: tour-pulse 2s infinite;
-        }
-
-        @keyframes tour-pulse {
-            0% {
-                transform: scale(1);
-            }
-
-            50% {
-                transform: scale(1.2) rotate(10deg);
-                color: var(--clay, #A83C1E);
-            }
-
-            100% {
-                transform: scale(1);
-            }
-        }
-    </style>
     <!-- Quota Modal -->
     <div class="modal fade" id="quotaModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">

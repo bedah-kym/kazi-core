@@ -495,6 +495,30 @@ function runViewCases() {
         result.streamed_answer = { during, after: t.snap() };
     }
 
+    // before the first word: working dots; at the end: code is coloured, copyable and left alone
+    {
+        const t = setup();
+        vm.runInContext(input.render, t.sandbox);
+        const tid = 't-code';
+        const dots = function () { return t.list.querySelectorAll('.thinking-dots').length; };
+        t.feed([{ v: 2, type: 'turn.started', turn_id: tid, seq: 0, request_message_id: 1, model: 'm', user: 'alice', persona: null }]);
+        const waiting = dots();
+        t.feed([{ v: 2, type: 'part.started', turn_id: tid, seq: 1, part_id: 'p0', channel: 'pending' },
+            { v: 2, type: 'text.delta', turn_id: tid, seq: 2, part_id: 'p0', text: 'Here' }]);
+        const writing = dots();
+        t.feed([{ v: 2, type: 'part.ended', turn_id: tid, seq: 3, part_id: 'p0', channel: 'answer' },
+            { v: 2, type: 'turn.completed', turn_id: tid, seq: 4, final_message_id: 9,
+              final_text: 'Here ```let a = 1``` ok', end_reason: 'finished' }]);
+        const pre = t.list.querySelectorAll('.turn-answer pre')[0];
+        const button = pre.querySelector('.copy-btn');
+        t.feed([{ v: 2, type: 'turn.started', turn_id: 't-next', seq: 0, request_message_id: 2, model: 'm', user: 'alice', persona: null }]);
+        result.live_code = {
+            waiting, writing, ended: t.list.children[0].querySelectorAll('.thinking-dots').length,
+            code: pre.querySelector('code').className, copies: Boolean(button && button.dataset.copyTarget === pre.id),
+            kept: t.list.querySelectorAll('.turn-answer pre')[0] === pre,
+        };
+    }
+
     // narration apart, tool timeline, and narration gone from the saved answer
     {
         const t = setup();
@@ -2008,7 +2032,19 @@ class TodayPageNodeTests(SimpleTestCase):
             "mode": "view",
             "store": STORE.read_text(encoding="utf-8"),
             "view": VIEW.read_text(encoding="utf-8"),
+            "render": VIEW.with_name("kazi-render.js").read_text(encoding="utf-8"),
         })
+
+    def test_a_reply_with_no_words_yet_shows_that_kazi_is_working(self):
+        result = self._view()["live_code"]
+        self.assertEqual([result["waiting"], result["writing"], result["ended"]], [1, 0, 0])
+
+    def test_code_in_a_live_reply_is_coloured_and_copyable_like_a_reloaded_one(self):
+        result = self._view()["live_code"]
+        self.assertEqual([result["code"], result["copies"]], ["language-text hljs", True])
+
+    def test_a_finished_reply_is_not_redrawn_by_later_frames(self):
+        self.assertTrue(self._view()["live_code"]["kept"])
 
     def test_a_streamed_answer_grows_from_pending_text_and_matches_the_saved_reply(self):
         result = self._view()["streamed_answer"]

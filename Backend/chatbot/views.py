@@ -81,6 +81,40 @@ def _json_for_script(value):
     return mark_safe(json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e"))  # nosec B308 B703
 
 
+def _face(name, kind, picture_url='', peer=None):
+    # The page draws the initials itself: no name goes to an outside avatar service.
+    words = [word for word in re.split(r'[^\w]+', name) if word]
+    return {
+        'name': name,
+        'kind': kind,
+        'avatar': picture_url,
+        'initials': "".join(word[0] for word in words[:2]).upper() or "?",
+        # Whose presence the header shows. A group has no single person to show.
+        'peer': name if peer is None else peer,
+    }
+
+
+def _room_face(room, members, user):
+    """How a room shows in the list and the header: name, what it is, picture or initials."""
+    others = [m.User for m in members if m.User != user]
+    persona = getattr(room, 'persona', None)
+    if persona and persona.status == 'active':
+        return _face(persona.name, "Assistant", persona.avatar.url if persona.avatar else '')
+    if len(members) <= 2 and any(other.username == 'kazi' for other in others):
+        return _face("General (AI)", "Your assistant", static("img/kazi-avatar.svg"))
+    if not others:
+        return _face("Private Room (You)", "Just you", peer='')
+    if len(others) == 1:
+        profile = getattr(others[0], 'profile', None)
+        picture = profile.avatar.url if profile and profile.avatar else ''
+        return _face(others[0].username, "Direct chat", picture)
+    others.sort(key=lambda other: other.username == 'kazi')  # people first
+    name = ", ".join(other.username for other in others[:2])
+    if len(others) > 2:
+        name += f" +{len(others) - 2}"
+    return _face(name, f"Group of {len(members)}", peer='')
+
+
 @login_required
 def home(request, room_name):
     # Security Fix: Only show rooms where the user is a participant
@@ -89,84 +123,24 @@ def home(request, room_name):
         participants__User=request.user
     ).select_related('persona').prefetch_related('participants', 'participants__User')
 
-    # Pre-process chatrooms to get the correct display name for the sidebar
     chatrooms_data = []
-    for room in chatrooms:
-        # Get all members of the room
-        members = list(room.participants.all())
-
-        # Determine the display name
-        display_name = "Unknown Room"
-        avatar_url = "https://ui-avatars.com/api/?name=U&background=4f8cff&color=fff&size=128"
-
-        # A room bound to an active persona takes the persona's name + avatar
-        persona = getattr(room, 'persona', None)
-        kazi_member = next((m for m in members if m.User.username == 'kazi'), None)
-        other_members = [m for m in members if m.User != request.user]
-
-        if persona and persona.status == 'active':
-            import urllib.parse
-            display_name = persona.name
-            avatar_url = persona.avatar.url if persona.avatar else (
-                f"https://ui-avatars.com/api/?name={urllib.parse.quote(persona.name[:2])}&background=4f8cff&color=fff&size=128"
-            )
-        elif kazi_member and len(members) <= 2:
-            display_name = "General (AI)"
-            avatar_url = static("img/kazi-avatar.svg")
-        elif len(other_members) == 0:
-            display_name = "Private Room (You)"
-        elif len(other_members) == 1:
-            display_name = other_members[0].User.username
-            try:
-                avatar_url = other_members[0].User.profile.get_avatar_url()
-            except Exception:
-                pass
-        else:
-            display_name = ", ".join([m.User.username for m in other_members[:2]])
-            if len(other_members) > 2:
-                display_name += f" +{len(other_members) - 2}"
-            import urllib.parse
-            avatar_url = f"https://ui-avatars.com/api/?name={urllib.parse.quote(display_name[:2])}&background=4f8cff&color=fff&size=128"
-
+    for listed in chatrooms:
+        members = list(listed.participants.all())
         chatrooms_data.append({
-            'id': room.id,
-            'name': display_name,
-            'avatar': avatar_url
+            'id': listed.id,
+            'is_ai': _is_ai_only_room_members(members),
+            **_room_face(listed, members, request.user),
         })
 
     # Security Fix: Ensure user can only access a room they belong to
     room = get_object_or_404(Chatroom, id=room_name, participants__User=request.user)
 
     room_members = list(room.participants.all())
-    # each room has two members the user and the other user we need to get the name of the other user to display
-    other_member = next((m for m in room_members if m.User != request.user), None)
-    current_room_name = other_member.User.username if other_member else "Unknown User"
-
-    # A room bound to an active persona is displayed under the persona's name.
-    current_persona = getattr(room, 'persona', None)
-    if current_persona and current_persona.status == 'active':
-        current_room_name = current_persona.name
-    elif other_member and other_member.User.username == 'kazi':
-        current_room_name = "General (AI)"
     is_ai_room = _is_ai_only_room_members(room_members)
     # Invites allowed in private/group rooms — not in AI-only rooms
     can_invite = not is_ai_room
 
-    # Current room avatar
-    if current_persona and current_persona.status == 'active':
-        import urllib.parse
-        current_room_avatar = current_persona.avatar.url if current_persona.avatar else (
-            f"https://ui-avatars.com/api/?name={urllib.parse.quote(current_persona.name[:2])}&background=4f8cff&color=fff&size=128"
-        )
-    elif other_member and other_member.User.username == 'kazi':
-        current_room_avatar = static("img/kazi-avatar.svg")
-    elif other_member:
-        try:
-            current_room_avatar = other_member.User.profile.get_avatar_url()
-        except Exception:
-            current_room_avatar = "https://ui-avatars.com/api/?name=U&background=4f8cff&color=fff&size=128"
-    else:
-        current_room_avatar = "https://ui-avatars.com/api/?name=U&background=4f8cff&color=fff&size=128"
+    current_room_face = _room_face(room, room_members, request.user)
 
     return render(
         request, "chatbot/chatbase.html",
@@ -175,10 +149,11 @@ def home(request, room_name):
             "room_id": room.id,
             "username": _json_for_script(request.user.username),
             "chatrooms": chatrooms_data,  # Passing processed data
-            "room_member": current_room_name,
+            "room_member": current_room_face["peer"],
             "is_ai_room": is_ai_room,
             "can_invite": can_invite,
-            "room_avatar": current_room_avatar,
+            "room_face": current_room_face,
+            "room_avatar": current_room_face["avatar"],
             "media_base_url": settings.MEDIA_URL,
         }
     )

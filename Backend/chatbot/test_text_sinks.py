@@ -1962,7 +1962,7 @@ SAFE_HTML_VALUES = {
     ("static/js/ai-assistant.js", "kaziIconHtml()"): (
         "image markup built from the server-rendered static avatar URL, no message text"
     ),
-    ("static/js/ai-assistant.js", "new Date().toLocaleTimeString()"): (
+    ("static/js/ai-assistant.js", "clockNow()"): (
         "browser-formatted clock time, not person, model or server text"
     ),
     ("static/js/ai-assistant.js", "status"): (

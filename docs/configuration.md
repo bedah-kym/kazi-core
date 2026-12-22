@@ -104,9 +104,8 @@ directives live in `CONTENT_SECURITY_POLICY` in `Backend/Backend/settings.py`
 and are built by `build_content_security_policy()`.
 
 The policy starts from `default-src 'self'`. Scripts and styles come from the
-app itself plus the CDNs the templates actually use (cdnjs, jsdelivr, unpkg,
-Google Fonts, and Calendly's asset host); fonts come from
-`fonts.gstatic.com` and cdnjs; images come from the app, `data:`, `blob:`, the
+app itself plus the CDNs the templates actually use (cdnjs, jsdelivr, unpkg
+and Calendly's asset host); fonts come from the app and cdnjs (Font Awesome); images come from the app, `data:`, `blob:`, the
 named avatar and OpenStreetMap tile hosts, and the media origin. `object-src`,
 `base-uri`, `frame-ancestors` are locked down, and `form-action` allows the app
 plus the allauth authorize origins (Google, GitHub, LinkedIn and X) so social

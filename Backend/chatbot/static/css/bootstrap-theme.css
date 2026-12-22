@@ -13,6 +13,8 @@
     --bs-border-color: var(--line);
     --bs-border-color-translucent: var(--line);
     --bs-code-color: var(--clay-fg-strong);
+    --bs-link-color: var(--clay-fg);
+    --bs-link-hover-color: var(--clay-fg-strong);
 
     --bs-primary-bg-subtle: var(--clay-tint);
     --bs-primary-border-subtle: var(--clay-line);
@@ -102,18 +104,40 @@
     --bs-btn-active-color: var(--ink);
 }
 
-.btn-outline-primary,
-.btn-outline-secondary {
-    --bs-btn-border-color: var(--line-strong);
-    --bs-btn-color: var(--clay-fg-strong);
+.btn-primary {
+    --bs-btn-bg: var(--clay);
+    --bs-btn-border-color: var(--clay);
+    --bs-btn-hover-bg: var(--clay-strong);
+    --bs-btn-hover-border-color: var(--clay-strong);
+    --bs-btn-active-bg: var(--clay-strong);
+    --bs-btn-active-border-color: var(--clay-strong);
+    --bs-btn-disabled-bg: var(--clay);
+    --bs-btn-disabled-border-color: var(--clay);
+}
+
+.btn-outline-primary {
+    --bs-btn-border-color: var(--clay-fg);
+    --bs-btn-color: var(--clay-fg);
     --bs-btn-hover-bg: var(--clay);
     --bs-btn-hover-border-color: var(--clay);
     --bs-btn-active-bg: var(--clay);
     --bs-btn-active-border-color: var(--clay);
 }
 
+/* Small print on the filled button takes the button's white. */
+.btn-outline-primary:is(:hover, :focus-visible, :active) .text-muted {
+    color: inherit !important;
+}
+
 .btn-outline-secondary {
+    --bs-btn-border-color: var(--line-strong);
     --bs-btn-color: var(--ink);
+    --bs-btn-hover-bg: var(--clay-tint);
+    --bs-btn-hover-border-color: var(--clay-fg);
+    --bs-btn-hover-color: var(--ink);
+    --bs-btn-active-bg: var(--clay-tint);
+    --bs-btn-active-border-color: var(--clay-fg);
+    --bs-btn-active-color: var(--ink);
 }
 
 .btn-outline-danger {
@@ -128,6 +152,10 @@
 /* Utilities: Bootstrap marks these !important, so the replacement must too. */
 .text-primary {
     color: var(--clay-fg) !important;
+}
+
+.text-secondary {
+    color: var(--ink-soft) !important;
 }
 
 .text-success {

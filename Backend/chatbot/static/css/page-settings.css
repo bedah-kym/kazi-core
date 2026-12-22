@@ -156,6 +156,11 @@
     color: var(--warn-text);
 }
 
+.status-expired {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+}
+
 .status-disconnected {
     background: hsl(var(--muted));
     color: hsl(var(--muted-foreground));
@@ -166,14 +171,38 @@
     font-size: 0.85rem;
 }
 
-.plan-badge {
+.plan-badge,
+.plan-pill {
     display: inline-block;
     padding: 0.25rem 0.75rem;
     border-radius: 999px;
     font-size: 0.78rem;
     font-weight: 600;
     text-transform: capitalize;
+}
+
+.plan-badge {
     color: var(--clay-fg-strong) !important; /* the markup writes the light one inline */
+}
+
+.plan-pill {
+    background: hsl(var(--muted));
+    color: hsl(var(--muted-foreground));
+}
+
+.plan-pill.is-pro {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.plan-pill.is-agency {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+}
+
+.plan-pill.is-trial {
+    background: var(--warning-soft);
+    color: var(--warn-text);
 }
 
 .assistant-tooltip-panel {

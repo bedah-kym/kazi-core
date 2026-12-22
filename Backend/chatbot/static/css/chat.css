@@ -649,7 +649,7 @@
     height: 44px;
     margin-left: 6px;
     padding: 0 12px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     border-radius: 12px;
     background: var(--raised);
     color: var(--ink);

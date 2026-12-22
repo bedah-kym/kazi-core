@@ -570,7 +570,7 @@
                                 {% if inv.status == 'activated' %}
                                 <span class="integration-status status-connected">Activated</span>
                                 {% elif inv.is_expired %}
-                                <span class="integration-status status-disconnected">Expired</span>
+                                <span class="integration-status status-expired">Expired</span>
                                 {% else %}
                                 <span class="integration-status status-pending">Pending</span>
                                 {% endif %}
@@ -597,7 +597,7 @@
                 <div class="mb-3">
                     <label class="form-label">Plan</label>
                     <div>
-                        <span class="plan-badge" style="background: {% if workspace.plan == 'pro' %}var(--clay-tint);color:var(--clay-strong){% elif workspace.plan == 'agency' %}var(--danger-soft);color:var(--danger-hex){% elif workspace.plan == 'trial' %}var(--warning-soft);color:var(--warning-hex){% else %}hsl(var(--muted));color:hsl(var(--muted-foreground)){% endif %}">
+                        <span class="plan-pill is-{{ workspace.plan }}">
                             {{ workspace.get_plan_display }}
                         </span>
                     </div>

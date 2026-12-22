@@ -265,11 +265,22 @@ class CssThemeColourTests(SimpleTestCase):
         tokens = self._themes()["dark"]
         line = _rgb(tokens["line-strong"])
         self.assertEqual([s for s in ("paper", "surface", "raised") if _contrast(line, _rgb(tokens[s])) < 3], [])
-        for path, selector in ((BOOTSTRAP_THEME, ".form-control, .form-select, .input-group-text"), (BOOTSTRAP_THEME, ".form-check-input"),
-                               (CSS_DIR / "page-settings.css", ".form-input"), (CSS_DIR / "kazi-theme.css", ":where(.app-main) :where(input")):
-            bodies = [body for prelude, body in _rule_blocks(_source(path)) if " ".join(prelude.split()).startswith(selector) and "border" in body]
-            self.assertTrue(bodies, f"{path.name}: {selector}")
-            self.assertRegex(bodies[0], r"border(?:-color)?:[^;]*var\(--line-strong\)", f"{path.name}: {selector}")
+        field = re.compile(r"(?:^|[\s>(])(?:input|select|textarea)\b[^\s>]*$|\.(?:form-(?:control|select|input|check-input)|input-group-text"
+                           r"|comment-input|contact-search|linked-room-select)$|^:where\(\.app-main\) :where\(input")
+        outlined, faint = set(), []
+        for path in _first_party(".css"):
+            for prelude, body in _rule_blocks(_source(path)):
+                selectors = [" ".join(part.split()) for part in re.split(r",(?![^(]*\))", prelude)]
+                borders = re.findall(r"border(?:-color)?:\s*([^;]+);", body)
+                for selector in selectors:
+                    if not field.search(selector) or not borders:
+                        continue
+                    outlined.add(selector)
+                    if not re.search(r"var\(--line-strong\)|^(?:0|none|0 !important)$", borders[-1]):
+                        faint.append(f"{path.name}: {selector}: {borders[-1]}")
+        self.assertLessEqual({".form-control", ".form-check-input", ".form-input", ".comment-input", ".contact-search",
+                              ".linked-room-select", ".run-payload textarea"}, outlined)
+        self.assertEqual(faint, [])
 
     def test_the_browser_draws_its_own_controls_in_the_theme(self):
         schemes = [re.findall(r"color-scheme:\s*(\w+);", body) for _prelude, body in _rule_blocks(_source(TOKENS))]
@@ -282,11 +293,19 @@ class CssThemeColourTests(SimpleTestCase):
             links = _stylesheet_links(_source(path))
             at = next(i for i, link in enumerate(links) if "bootstrap.min.css" in link)
             self.assertIn("css/bootstrap-theme.css", links[at + 1], f"{_rel(path)}: must follow Bootstrap directly")
-        mapped = dict(re.findall(r"--(bs-[\w-]+):\s*([^;]+);", _source(BOOTSTRAP_THEME)))
-        for name, token in (("bs-body-bg", "paper"), ("bs-body-color", "ink"), ("bs-secondary-color", "ink-soft"), ("bs-modal-bg", "raised"),
-                            ("bs-dropdown-bg", "raised"), ("bs-border-color", "line")):
-            self.assertEqual(mapped.get(name), f"var(--{token})", name)
-        self.assertEqual(mapped.get("bs-table-bg"), "transparent")
+        rules = {}
+        for prelude, body in _rule_blocks(_source(BOOTSTRAP_THEME)):
+            rules.setdefault(prelude.strip(), {}).update(re.findall(r"([\w-]+):\s*([^;]+);", body))
+        for selector, name, value in (
+                (":root", "--bs-body-bg", "var(--paper)"), (":root", "--bs-body-color", "var(--ink)"), (":root", "--bs-link-color", "var(--clay-fg)"),
+                (":root", "--bs-secondary-color", "var(--ink-soft)"), (":root", "--bs-border-color", "var(--line)"),
+                (".modal", "--bs-modal-bg", "var(--raised)"), (".dropdown-menu", "--bs-dropdown-bg", "var(--raised)"),
+                (".table", "--bs-table-bg", "transparent"), (".btn-light", "--bs-btn-bg", "var(--fill-1)"),
+                (".bg-light", "background-color", "var(--fill-1) !important"), (".text-dark", "color", "var(--ink) !important"),
+                (".text-secondary", "color", "var(--ink-soft) !important"), (".text-success", "color", "var(--success-text) !important"),
+                (".text-warning", "color", "var(--warn-text) !important"), (".text-danger", "color", "var(--danger-text) !important"),
+                (".btn-outline-primary:is(:hover, :focus-visible, :active) .text-muted", "color", "inherit !important")):
+            self.assertEqual(rules.get(selector, {}).get(name), value, f"{selector} {name}")
 
     def test_these_stylesheets_take_every_colour_from_the_tokens(self):
         """The rest join as they are rebuilt. Only white on a filled colour and the black veil over a photo stay raw."""
@@ -329,7 +348,7 @@ class CssTokenGuardTests(SimpleTestCase):
                 offenders.append(f"{_rel(path)} defines --{name}")
         for path in _stylesheet_templates():
             for name in _custom_property_definitions(_source(path)):
-                if name in token_names:
+                if name in token_names or name.startswith("bs-"):
                     offenders.append(f"{_rel(path)} redefines --{name}")
         self.assertEqual(
             offenders, [], f"custom properties defined outside tokens.css: {offenders}"

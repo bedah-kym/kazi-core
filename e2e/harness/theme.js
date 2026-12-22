@@ -113,8 +113,8 @@ async function main() {
                 assertTheme(await look(page), 'dark');
             });
         }
-        // Every field, the browser's own controls and its top bar follow too. No page outside this origin loads here,
-        // so this also shows the fields do not lean on Bootstrap.
+        // Every field, the browser's own controls and its top bar follow too. An app page's fields have the surface
+        // colour itself: a field the browser colours on its own is dark too, so "dark enough" would prove nothing.
         for (const [pageName, path] of [['settings', '/accounts/settings/'], ['plan a trip', '/travel/plan/'], pages[1]]) {
             for (const theme of ['dark', 'light']) {
                 await check(`theme, ${pageName}: fields, native controls and the browser bar are ${theme}`, path, { system: theme }, async (page) => {
@@ -129,7 +129,11 @@ async function main() {
                             }
                             return [255, 255, 255];
                         };
-                        return { scheme: getComputedStyle(root).colorScheme, bootstrap: root.getAttribute('data-bs-theme'),
+                        const probe = document.body.appendChild(document.createElement('i'));
+                        probe.style.background = 'var(--surface)';
+                        const ours = paint(probe);
+                        probe.remove();
+                        return { ours, scheme: getComputedStyle(root).colorScheme, bootstrap: root.getAttribute('data-bs-theme'),
                             bar: document.querySelector('meta[name="theme-color"]').content,
                             surface: getComputedStyle(root).getPropertyValue('--surface').trim(),
                             fields: fields.map((el) => [el.name || el.id, paint(el)]) };
@@ -137,6 +141,7 @@ async function main() {
                     assert.deepStrictEqual([seen.scheme, seen.bootstrap, seen.bar], [theme, theme, seen.surface]);
                     assert.ok(seen.fields.length, 'no field to look at');
                     for (const [name, rgb] of seen.fields) {
+                        if (pageName !== 'chat') assert.deepStrictEqual(rgb, seen.ours, `the field ${name} is not the surface colour`);
                         const ok = theme === 'dark' ? rgb.every((c) => c < DARK_MAX) : rgb.every((c) => c > LIGHT_MIN);
                         assert.ok(ok, `the field ${name} is rgb(${rgb.join(', ')}) on a ${theme} page`);
                     }

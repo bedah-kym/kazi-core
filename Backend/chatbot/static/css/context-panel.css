@@ -397,7 +397,7 @@
 .note-form-card .form-control,
 .note-form-card .form-select {
     background: hsl(var(--background));
-    border-color: hsl(var(--border));
+    border-color: var(--line-strong);
     color: hsl(var(--foreground));
 }
 
@@ -550,7 +550,7 @@
     flex: 1;
     font-size: 0.8rem;
     background: hsl(var(--background));
-    border-color: hsl(var(--border));
+    border-color: var(--line-strong);
     color: hsl(var(--foreground));
 }
 
@@ -655,7 +655,7 @@
     font-size: 0.8rem;
     flex: 1;
     background: hsl(var(--background));
-    border-color: hsl(var(--border));
+    border-color: var(--line-strong);
     color: hsl(var(--foreground));
 }
 

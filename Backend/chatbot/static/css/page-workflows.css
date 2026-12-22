@@ -92,7 +92,7 @@
 .run-payload textarea {
     width: 100%;
     min-height: 64px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     border-radius: 8px;
     background: var(--paper);
     color: var(--ink);

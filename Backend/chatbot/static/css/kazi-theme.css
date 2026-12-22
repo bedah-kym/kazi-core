@@ -944,43 +944,6 @@ a {
     transform: translateX(-50%) translateY(0);
 }
 
-/* Bootstrap button harmonization (clay) — applies across the app */
-.btn-primary {
-    background: var(--clay);
-    border-color: var(--clay);
-    color: #fff;
-}
-
-.btn-primary:hover,
-.btn-primary:focus,
-.btn-primary:active {
-    background: var(--clay-strong);
-    border-color: var(--clay-strong);
-    color: #fff;
-}
-
-.btn-outline-primary {
-    color: var(--clay-fg);
-    border-color: var(--clay-fg);
-}
-
-.btn-outline-primary:hover {
-    background: var(--clay);
-    border-color: var(--clay);
-    color: #fff;
-}
-
-.btn-outline-secondary {
-    border-color: var(--line-strong);
-    color: var(--ink);
-}
-
-.btn-outline-secondary:hover {
-    background: var(--clay-tint);
-    border-color: var(--clay-fg);
-    color: var(--ink);
-}
-
 /* ============================================================
    DASHBOARD WIDGETS
    ============================================================ */

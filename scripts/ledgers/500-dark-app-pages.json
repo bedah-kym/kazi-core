@@ -130,6 +130,39 @@
   {
    "id": "L12",
    "since": "r1",
+   "rule": "Text marked dark by Bootstrap, such as a quota's name, is readable on a dark page.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_bootstrap_follows_the_theme_on_every_themed_page",
+   "mutation": {
+    "file": "chatbot/static/css/bootstrap-theme.css",
+    "old": ".text-dark {\n    color: var(--ink) !important;",
+    "new": ".text-dark {\n    color: #212529 !important;"
+   }
+  },
+  {
+   "id": "L13",
+   "since": "r1",
+   "rule": "Small print stays readable when its button fills with colour.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_bootstrap_follows_the_theme_on_every_themed_page",
+   "mutation": {
+    "file": "chatbot/static/css/bootstrap-theme.css",
+    "old": ".btn-outline-primary:is(:hover, :focus-visible, :active) .text-muted {\n    color: inherit !important;",
+    "new": ".btn-outline-primary:is(:hover, :focus-visible, :active) .text-muted {\n    color: var(--ink-soft) !important;"
+   }
+  },
+  {
+   "id": "L14",
+   "since": "r1",
+   "rule": "No field style anywhere may bring back a faint outline.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_the_outline_of_a_control_is_visible_in_dark",
+   "mutation": {
+    "file": "chatbot/static/css/page-workflows.css",
+    "old": "    min-height: 64px;\n    border: 1px solid var(--line-strong);",
+    "new": "    min-height: 64px;\n    border: 1px solid var(--line);"
+   }
+  },
+  {
+   "id": "L15",
+   "since": "r1",
    "rule": "Bootstrap's variables are set in one file only.",
    "test": "tests.test_css_tokens.CssTokenGuardTests.test_each_custom_property_in_static_css_is_defined_in_tokens_only",
    "mutation": {

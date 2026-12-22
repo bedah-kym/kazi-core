@@ -1,0 +1,4 @@
+# Settings for scripts/demo.sh only. No secrets here: this file is in git.
+KAZI_DEMO_MODE=true
+TEMPORAL_DISABLED=0
+TEMPORAL_HOST=temporal:7233

@@ -26,6 +26,10 @@ DJANGO_ALLOWED_HOSTS=kazi.example.com
 DJANGO_CSRF_TRUSTED_ORIGINS=https://kazi.example.com
 KAZI_LITE_PROFILE=1
 
+# Keep this key for good: rooms cannot be read without it. Make one with
+# python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+ENCRYPTION_KEY=
+
 # Empty disables run_command. Set a long random value to enable the sidecar.
 SHELL_EXEC_TOKEN=replace-with-a-shared-token
 
@@ -144,7 +148,14 @@ in chat shortly after it is due. The delivery claim works on LocMem and Redis
 and fails closed: if the claim store cannot be written, the reminder is not
 delivered twice.
 
+## Workflows
+
+There is no Temporal here, so a workflow that needs approval, a schedule or a
+webhook is only queued. Run the full profile for those.
+
 ## Moderation
+
+Moderation does not flag anything yet, on any profile: no classifier is connected.
 
 Moderation needs the Redis profile: the message buffer and moderation batches
 live in Redis. The lite profile therefore treats moderation explicitly:

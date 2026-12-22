@@ -82,7 +82,7 @@ failure spike, an out-of-scope action, or after `STANDING_GRANT_LIFETIME_DAYS`
 ### 👥 Personas and specialist handoffs (v0.7)
 
 Personas are named specialists with a deterministic tool scope and a risk
-ceiling, managed from a dashboard. The internal handoff runtime — one owner per
+ceiling. An admin creates them, and people edit them in a dashboard. The internal handoff runtime — one owner per
 stage, a budget cap, and an access re-check at run time — ships too; a way to
 start a handoff from chat comes later. *Read more:* [Architecture](architecture.md).
 
@@ -113,7 +113,7 @@ Three tiers of memory persist across conversations:
 
 - **Hot** — the current room summary, active topics, and recent decisions (always in context)
 - **Warm** — extracted entities, action items, and insights with confidence scores
-- **Cold** — daily and weekly compressed summaries for long-term recall
+- **Cold** — one compressed summary for each active day, for long-term recall
 
 The agent also learns your preferences — tone, date format, currency, verbosity,
 and more — and adapts over time.
@@ -132,22 +132,23 @@ auto-discovers it on restart. *Build your own:*
 | Feature | What it does |
 |---|---|
 | Multi-step workflows | Composed and executed as one run, with approval gates |
-| Multi-provider LLM | Anthropic (Claude), DeepSeek (full tool-calling), and Hugging Face, with automatic fallback |
+| Multi-provider LLM | Anthropic (Claude), DeepSeek and Hugging Face, with automatic fallback, and OpenAI when you choose it |
+| Live replies | A reply appears while the model writes it, and picks up again after a lost connection |
 | Rooms that link | Context flows between chat rooms so a decision in one is visible in another |
 | Contacts | A first-class contact system the agent can read, write, and deduplicate |
 | Telegram messaging | Send text, media, and inline keyboards via the Telegram Bot API |
-| Voice messages | Record voice notes, auto-transcribed for the agent |
+| Voice messages | Record voice notes; they are transcribed when an OpenAI key is set |
 | Document uploads | PDFs and images, with text/metadata extraction |
 | Threaded replies | Parent–child threading for focused sub-conversations |
 | Double-entry ledger | ACID financial accounting — real debits and credits |
 | Recurring invoices | Monthly/quarterly/yearly billing cycles with dispute tracking |
-| Reminders | *"Remind me to call John in 10 minutes"* — in-app, email, or WhatsApp |
+| Reminders | *"Remind me to call John in 10 minutes"* — in the chat, by email or WhatsApp when you ask, and on Telegram when you are away and it is connected |
 | Timezone-aware reminders | LLM time parser with clarification support, scheduled in your timezone |
 | Quota system | Transparent per-user rate limits with color-coded status |
-| Content moderation | Batched moderation with auto-muting after a threshold |
+| Content moderation | Not working yet: messages are batched for checking, but no classifier is connected, so nothing is flagged and nobody is muted automatically |
 | Telemetry | JSONL event log for every loop, tool call, and memory update |
 | Payments | Wallet, invoices, and transactions with M-Pesa and card support via IntaSend |
-| Travel | Flight, hotel, bus, transfer, and event search via Amadeus |
+| Travel | Flights, hotels and transfers via Amadeus, buses from BuuPass, events from Eventbrite |
 | Retry backoff + circuit breaker | Exponential backoff and per-service degrade for flapping integrations |
 | Dependency cycle detection | Kahn's-algorithm check that rejects circular workflow definitions |
 | History compaction | Trims oldest turns to the context budget — on by default |
@@ -161,7 +162,9 @@ Most features are opt-in through environment variables (API keys, budget caps,
 and flags). See [Configuration](configuration.md) for the full reference, or
 [Deploy Safely](deploy-safely.md) for the production checklist.
 
-Two pieces are optional in a local setup. **Redis and Postgres** have a
+A small install needs neither Redis nor Postgres: the [lite profile](run-lite.md)
+is one web process with its own scheduler. In the full setup two pieces are
+optional while you develop. **Redis and Postgres** have a
 debug-only in-memory fallback (in-memory channel layer, LocMem cache, SQLite,
 inline Celery) — but inline means no worker and no scheduler, so a reminder set
 for a future time is stored but not delivered. **Temporal** is optional

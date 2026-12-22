@@ -93,8 +93,9 @@ handled for you: the first time the app boots it generates a key and persists it
 to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
 
 !!! danger "Production: set it yourself"
-    In production (`DJANGO_DEBUG=0`) the app **refuses to start** if
-    `ENCRYPTION_KEY` is blank. Generate a permanent key once and keep it:
+    In production (`DJANGO_DEBUG=0`) the app starts without `ENCRYPTION_KEY`,
+    but creating a user or a room **fails**, and no message can be read or
+    saved. Generate a permanent key once, before the first user, and keep it:
 
     ```bash
     python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -113,7 +114,7 @@ to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
 docker compose up --build -d
 ```
 
-This one command builds the image and starts five services. The `web` service's
+This one command builds the image and starts six services. The `web` service's
 entrypoint waits for Postgres, then **automatically** runs migrations, seeds the
 Kazi bot user, and collects static files — no manual `migrate` step.
 
@@ -124,6 +125,7 @@ Kazi bot user, and collects static files — no manual `migrate` step.
 | `web` | Django ASGI server | Runs the agent loop and serves the chat UI. |
 | `celery_worker` | Background tasks | Notifications, deferred-run watchdog. |
 | `celery_beat` | Scheduler | Watchdog ticks, retries. |
+| `temporal_worker` | Durable workflows | Restarts again and again until a Temporal server runs. Harmless; see [Temporal](#optional-temporal-for-durable-workflows). |
 
 ### Confirm it's up
 
@@ -200,7 +202,7 @@ these to prove the loop works end-to-end:
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `ERROR: Couldn't find env file .env` | You skipped step 1. | `cp .env.example .env`, then `docker compose up -d` again. |
-| No AI reply — your message just sits there | No LLM key set, or an invalid key. | Add a key to `.env`, then `docker compose restart web celery_worker`. |
+| Kazi answers that the server has no API key, or that the model provider failed | No LLM key set, or an invalid key. | Add a key to `.env`, then `docker compose restart web celery_worker`. |
 | Room won't load; browser console shows a `403` on `/ws/chat/...` | `ENCRYPTION_KEY` (or `Backend/.encryption.key`) changed/lost after rooms were created. | Restore the original key, or wipe the DB volume (`docker compose down -v`) and start over. |
 | `web` container exits immediately | Postgres/Redis health check still failing. | Wait ~30s and retry; check `docker compose logs db`. |
 | `set: Illegal option -` in container logs | Scripts have `CRLF` line endings. | Re-clone (`.gitattributes` fixes this on checkout). |
@@ -216,15 +218,20 @@ these to prove the loop works end-to-end:
 
 ## Local development without Docker
 
-Prefer the host? You'll need Postgres and Redis running locally, plus Python
-3.11 or 3.12.
+Prefer the host? You need Python 3.11 or 3.12. Postgres and Redis are optional
+for a trial with `DJANGO_DEBUG=1`: without them Kazi uses SQLite and memory, and
+reminders for later are not delivered. To run without them for real, use the
+[lite profile](run-lite.md).
+
+Kazi reads `.env` from the repo root by itself, and its values win over the ones
+in your shell. `.env.example` is written for Docker, so change the hosts `db` and
+`redis` to `localhost`, or remove those lines to go without.
 
 === "Linux / macOS"
 
     ```bash
     python -m venv .venv && source .venv/bin/activate
     pip install -r requirements.lock
-    # export the .env vars into your shell, then:
     python Backend/manage.py migrate
     python Backend/manage.py seed_kazi
     python Backend/manage.py runserver
@@ -236,13 +243,12 @@ Prefer the host? You'll need Postgres and Redis running locally, plus Python
     python -m venv .venv
     . .venv/Scripts/Activate.ps1
     pip install -r requirements.lock
-    # set the .env vars in your session, then:
     python Backend/manage.py migrate
     python Backend/manage.py seed_kazi
     python Backend/manage.py runserver
     ```
 
-In two more terminals:
+With Redis running, in two more terminals, from the `Backend/` folder:
 
 ```bash
 celery -A Backend worker -l info
@@ -256,11 +262,21 @@ celery -A Backend beat -l info --scheduler django_celery_beat.schedulers:Databas
 
 ## Optional: Temporal for durable workflows
 
+Without a Temporal server a workflow is only queued. To run one, set these in
+`.env`:
+
 ```bash
-docker compose up -d temporal_worker
+TEMPORAL_DISABLED=0
+TEMPORAL_HOST=temporal:7233
 ```
 
-Workflows then survive restarts via Temporal. See
+Then start the stack together with the Temporal server:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.temporal.yml up -d
+```
+
+Workflows then pause for approval and survive restarts. See
 [Operate a Workflow](operate-a-workflow.md) for what that unlocks.
 
 ---

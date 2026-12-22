@@ -19,6 +19,12 @@ Client (WebSocket / HTTP)
 ChatConsumer (Django Channels)
   |
   v
+Inbound door (saves the message and queues a Turn)
+  |
+  v
+TurnRunner (one Turn at a time per person and room)
+  |
+  v
 OrchestrationCoordinator (post-@Kazi routing)
   |
   v
@@ -70,19 +76,20 @@ One bound ends a normal turn — a **work-token budget** the model can see:
 
 The routing facade that owns everything after `@Kazi` routing: directives,
 pending confirmations (durable agent-loop approvals), the agent loop, and
-general chat. The WebSocket consumer delegates to it via injected async
-callbacks, so it has no Channels dependency of its own.
+general chat. The turn runner (`chatbot/turn_runner.py`) calls it with injected
+async callbacks, so it has no Channels dependency of its own.
 
 ### Turn Record (`orchestration/turns.py`)
 
 Every routed message gets one durable `orchestration.Turn` row with a stable
 `turn_id`; an approval, budget or quota resume continues that same row
-(`attempt` increments). The coordinator is the only writer. It claims the row
-directly as `running` in one insert, and a move is one compare-and-set on
-`(id, version)`: a writer that lost the race changes nothing. A crash-left
-`running` row is taken over as `failed(abandoned)` only when it is provably
-stale (always on the one-worker lite profile; past the hard wall-clock guard on
-the full profile); paused rows are untouched. States are coarse (`queued`,
+(`attempt` increments). A chat message is saved together with a `queued` Turn,
+which the turn runner then claims as `running`. Several parts move a Turn (the
+runner, the coordinator, the consumer and the reaper), always with one
+compare-and-set: a writer that lost the race changes nothing. The process that
+runs a Turn holds a lease on it and renews it. When a process dies, its lease
+runs out and the reaper ends the Turn as `failed(lease_lost)`; paused rows are
+untouched. States are coarse (`queued`,
 `running`, `paused`, `committing`, plus the terminals `completed`, `failed`,
 `cancelled`, `superseded`, `expired`). Every post-claim exception writes a
 terminal state and re-raises, including `CancelledError`. `committing` becomes
@@ -102,9 +109,11 @@ The gateway between the agent and connectors. Before executing any tool:
 2. Checks the capability gate
 3. Checks security policy (prompt injection, restricted params)
 4. Sanitizes parameters
-5. Verifies action risk level
-6. Routes to the correct connector
-7. Handles errors and timeouts
+5. Routes to the correct connector
+6. Turns a connector's exception into an error result
+
+The agent loop checks the action's risk level before it calls the executor, and
+gives each call 30 seconds.
 
 ### Governed Shell (`orchestration/shell_exec/`)
 
@@ -165,22 +174,23 @@ Connectors can dynamically register additional entries via `register_actions()`.
 ### Memory System
 
 Three tiers:
-1. **Hot context** (`chatbot/context_manager.py`) — recent messages, active conversation
+1. **Hot context** (`chatbot/context_manager.py`) — the room's summary, topics, notes and facts. Recent messages are loaded separately, by `chatbot/history.py`
 2. **Entity tracking** (`orchestration/memory_state.py`) — extracted entities, facts
 3. **Persistent summaries** — long-term memory stored in the database
 
 ### LLM Client (`orchestration/llm_client.py`)
 
-Provider-agnostic LLM interface with three providers:
+Provider-agnostic LLM interface with four providers:
 - Anthropic Claude (primary; native Messages API with tool-calling)
 - DeepSeek (OpenAI-compatible, full tool-calling via an Anthropic↔OpenAI adapter)
 - Hugging Face Inference API (text-only fallback)
+- OpenAI (Responses API, full tool-calling). It answers only when a room's model or `LLM_DEFAULT_PROVIDER` names it; it is never a silent fallback
 
 Features: token budgeting, response caching, and automatic fallback between
 providers. `create_message` / `stream_message` accept an explicit `provider` +
 `model`; when neither is given, the operator's `LLM_DEFAULT_PROVIDER` answers
-(first configured provider when unset) and the other configured providers are
-fallbacks only if it errors. One shared `httpx.AsyncClient` per event loop is
+(first configured provider when unset) and the other configured providers, except
+OpenAI, are fallbacks only if it errors. One shared `httpx.AsyncClient` per event loop is
 reused across calls, with the per-call timeout passed on each request.
 
 ### Model Catalog & Selection (`orchestration/model_catalog.py`)
@@ -224,10 +234,12 @@ the `approval_basis` that let a shell command run.
 ## Supporting Systems
 
 ### Real-Time Transport (`chatbot/consumers.py`)
-Django Channels WebSocket consumer. Handles connection auth, encryption,
-message persistence, and presence; routing decisions are delegated to
-`OrchestrationCoordinator`. A reply is delivered to the room whole, as the model
-finished it.
+Django Channels WebSocket consumer. Handles connection auth, encryption and
+presence. `chatbot/inbound.py` saves each message, and the turn runner takes it
+from there. A reply is shown while the model writes it, over the
+[turn stream](contracts/turn-stream.md), which lets a client that lost its
+connection pick the reply up again. With `KAZI_TOKEN_STREAMING=0` each step's text
+arrives whole.
 
 ### Notifications (`notifications/`)
 Unified notification system with in-app, email, and WhatsApp channels.
@@ -238,7 +250,8 @@ Wallet management, invoices, transaction history. IntaSend integration for
 M-Pesa and card payments.
 
 ### Travel (`travel/`)
-Flight, hotel, bus, transfer, and event search via Amadeus.
+Flight, hotel and transfer search via Amadeus, buses from BuuPass, events from
+Eventbrite.
 Itinerary management and booking.
 
 ### Workflows (`workflows/`)

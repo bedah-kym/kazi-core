@@ -1,0 +1,17 @@
+# Used only by scripts/demo.sh, on top of docker-compose.yml and
+# docker-compose.temporal.yml. Kazi's settings read /app/.env last, so the demo's
+# few settings are laid over that file inside the containers. Your own .env is
+# not changed, and its other values still arrive through `env_file`.
+services:
+  web:
+    volumes:
+      - ./scripts/demo.settings:/app/.env:ro
+  celery_worker:
+    volumes:
+      - ./scripts/demo.settings:/app/.env:ro
+  celery_beat:
+    volumes:
+      - ./scripts/demo.settings:/app/.env:ro
+  temporal_worker:
+    volumes:
+      - ./scripts/demo.settings:/app/.env:ro

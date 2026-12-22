@@ -24,7 +24,7 @@ Protected paths are listed in `.claude/protected_paths.txt` and `.github/CODEOWN
 ## 1. Project at a glance
 
 - **What it is:** A self-hostable Django + Channels backend that runs an agent loop, plans multi-step workflows, executes tool calls through a pluggable connector registry, and persists conversation memory.
-- **Language / runtime:** Python 3.11–3.12 (see §6), Django 5.x (ASGI). Postgres + Redis required in production; SQLite works for unit tests.
+- **Language / runtime:** Python 3.11–3.12 (see §6), Django 5.x (ASGI). Postgres + Redis for the full profile in production; the lite profile (`docs/run-lite.md`) and unit tests need neither.
 - **Async model:** ASGI (Daphne / Uvicorn) for HTTP + WebSockets via Django Channels. Celery + Beat for background work. Optional Temporal for durable workflows.
 - **Open vs in-house:** This repo (`kazi-core`) ships the **agent core**. The
   maintainer also runs an in-house SaaS built on top of this core. Anything
@@ -38,6 +38,10 @@ Protected paths are listed in `.claude/protected_paths.txt` and `.github/CODEOWN
 Backend/
   orchestration/           # Agent core — start here for most changes
     agent_loop.py          # ReAct loop (think -> act -> observe) — read this first
+    coordinator.py         # What a turn does after @Kazi routing
+    turns.py               # The durable Turn record; turn_leases.py says which process owns it
+    token_stream.py        # The model's text as it is written, redacted by stream_redaction.py
+    shell/, shell_exec/    # Governed shell: policy and approvals / the sandbox sidecar
     workflow_planner.py    # Starts and runs an ad-hoc multi-step workflow
     tool_executor.py       # Tool dispatch + safety gates
     base_connector.py      # BaseConnector interface
@@ -46,8 +50,8 @@ Backend/
     action_catalog.py      # Tool definitions + risk levels
     security_policy.py     # Prompt-injection detection, parameter sanitization
     action_receipts.py     # Audit trail for sensitive actions
-    memory_state.py        # Entity tracking + preference learning
-    llm_client.py          # LLM provider abstraction (Anthropic first, HF fallback)
+    memory_state.py        # Entity tracking + memory summary
+    llm_client.py          # LLM providers: Anthropic, DeepSeek, Hugging Face; OpenAI (llm_openai.py) only when named
     telemetry.py           # JSONL event log
     eval/                  # Golden scenario evaluator (run via run_golden_eval)
     mcp_router.py          # Deprecation shim for tool_router.py (removed in v0.6)
@@ -57,14 +61,18 @@ Backend/
       kazi_trace.py        # Render a human-readable trace for any execution
       run_golden_eval.py   # Run the golden scenario harness
   chatbot/                 # WebSocket consumers, room memory, encryption
+    inbound.py             # Saves a message and its queued Turn
+    turn_runner.py         # Claims Turns and runs them, one per person and room
+    stream_protocol.py     # The turn-stream frames (docs/contracts/turn-stream.md)
   notifications/           # Unified in-app / email / WhatsApp routing
   workflows/               # Durable execution (Temporal) + human-gated runtime (M3-1..M3-5)
+    temporal_integration.py  # The Temporal workflow and its activities
     runtime.py             # Approval/replay/exec helpers
     tasks.py               # Watchdog + retry tasks
     management/commands/
       seed_demo_workflow.py
       sync_beat_schedule.py  # Mirror settings.CELERY_BEAT_SCHEDULE into the DB scheduler
-  travel/                  # Travel search + booking connectors (showcase module)
+  travel/                  # Travel models, services and pages (showcase module; its connectors are in orchestration/connectors/)
   payments/                # Double-entry ledger, invoices, wallets (showcase module)
   users/                   # Auth, profiles, quotas, encryption keys
   tests/                   # Cross-cutting test scripts (see Section 6)
@@ -104,8 +112,8 @@ For a "what is in this repo right now?" overview, read `docs/v0.7-brief.md` — 
 ```bash
 bash scripts/demo.sh
 ```
-Boots in `KAZI_DEMO_MODE=true` with no real credentials, seeds the canonical
-demo workflow, and prints curl commands for the human-gated runtime loop.
+Boots in demo mode with a Temporal server and no real credentials, seeds the
+canonical demo workflow, and prints curl commands for the human-gated runtime loop.
 See `docs/demo-mode.md` and `docs/run-locally.md`.
 
 **Docker (recommended for normal development):**
@@ -131,7 +139,7 @@ compiled, fully-pinned set CI tests against (regenerate with
 matter which OS regenerates it. If you edit `requirements.txt`, recompile the
 lock in the same commit — CI fails on a stale lock.
 
-You need Postgres + Redis running and a `.env` in the repo root (one level above `Backend/`). Required keys: `DJANGO_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`. Optional: `ANTHROPIC_API_KEY`, `HF_API_TOKEN`, plus per-connector keys (`OPENWEATHER_API_KEY`, `CALENDLY_CLIENT_*`, etc.).
+Settings come from a `.env` in the repo root (one level above `Backend/`); its values win over your shell's. With `DJANGO_DEBUG=1` nothing is required: without Postgres and Redis Kazi uses SQLite and memory. For the full setup set `DJANGO_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, and in production also `ENCRYPTION_KEY`. Optional: `ANTHROPIC_API_KEY`, `HF_API_TOKEN`, plus per-connector keys (`OPENWEATHER_API_KEY`, `CALENDLY_CLIENT_*`, etc.).
 
 **Never commit `.env`.** It is listed in `.gitignore`.
 
@@ -161,7 +169,7 @@ Full guide: [`docs/add-a-connector.md`](docs/add-a-connector.md) (workflow-orien
 
 ### Touching the LLM client
 
-Keep `generate_text` and `stream_text` semantics stable — `tool_router.py`, `agent_loop.py`, and the chatbot consumers all depend on them. Use `get_llm_client()` to reuse the singleton; don't instantiate provider clients directly. Use `extract_json()` when expecting structured output.
+Keep `create_message` and `stream_message` semantics stable: the agent loop depends on them. `generate_text` serves the smaller callers (`chatbot/tasks.py`, `travel/`, `workflows/`). Use `get_llm_client()` to reuse the singleton; don't instantiate provider clients directly. Use `extract_json()` when expecting structured output.
 
 ### Touching security boundaries
 
@@ -224,7 +232,7 @@ line; never add a bare `# nosec` without justification.
 
 **Known limitations:**
 - CI runs two lanes: the main job against Postgres + Redis service containers, and a `hermetic-tests` job with no services (SQLite + LocMem cache). Some Postgres JSON SQL functions don't have SQLite equivalents — tests that rely on them should be marked or moved.
-- `Backend/tests/` is a loose folder, not a Django app. If you add tests there and `manage.py test` doesn't pick them up, that's why; either co-locate tests with the relevant app (`Backend/<app>/tests.py`) or use a test runner configured to walk that directory.
+- `Backend/tests/` holds the cross-cutting tests; `manage.py test` finds them. Tests for one app live in that app (`Backend/<app>/test_*.py`).
 - Bare `manage.py test` (no labels) runs every suite via `tests.runner.KaziDiscoverRunner`. Under test runs the cache backend is swapped to LocMem so no live Redis is needed; `django_ratelimit.E003` is silenced for that reason only.
 - Django's parallel test runner needs `tblib` on Windows (`pip install tblib`, a dev tool installed like `flake8` — it is not in `requirements.txt`). With it installed, `manage.py test --parallel 2` and `--parallel 4` pass; CI still runs serially for now.
 

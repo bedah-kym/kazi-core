@@ -3,8 +3,8 @@
 *Karibu* — welcome.
 
 **The self-hostable runtime for human-supervised agent workflows.** Agents that
-call their own tools, run on your own infrastructure, and keep your data in
-your stack — no vendor lock-in, no data leaving your server.
+call their own tools and run on your own infrastructure. Your data stays on your
+server, except what goes to the model provider and the services you connect.
 
 ## Why people pick Kazi
 
@@ -42,6 +42,7 @@ This boots the stack in demo mode, seeds a workflow, and prints the commands to
 drive it through a full approve → run → replay loop.
 
 [Step-by-step walkthrough →](run-locally.md) ·
+[Small install without Redis or Postgres →](run-lite.md) ·
 [Manual setup with your own LLM key →](quickstart.md)
 
 ## Build something

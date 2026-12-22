@@ -23,11 +23,9 @@ In `.env`:
 KAZI_DEMO_MODE=true
 ```
 
-Or directly:
-
-```bash
-KAZI_DEMO_MODE=true docker compose up
-```
+Setting it in your shell in front of `docker compose` does not work: the
+containers read it from `.env`. `scripts/demo.sh` sets it for you, together with
+a Temporal server.
 
 Watch the boot logs — you will see the banner:
 
@@ -42,11 +40,8 @@ Watch the boot logs — you will see the banner:
 
 ## How to disable
 
-Unset the variable, or:
-
-```bash
-KAZI_DEMO_MODE=false docker compose up
-```
+Remove the line from `.env`, or set it to `false`, and restart. After
+`scripts/demo.sh`, start the stack with plain `docker compose up -d`.
 
 ## Testing your own example connector
 

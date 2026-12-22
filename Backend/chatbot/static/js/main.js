@@ -1063,7 +1063,9 @@ function createMessage(data, roomId, prepend = false) {
         window.notificationCenter.markRoomRead(targetRoomId);
     }
 
-    window.KaziRender.decorateCode(msgTextTag);
+    if (window.KaziRender && typeof window.KaziRender.decorateCode === 'function') {
+        window.KaziRender.decorateCode(msgTextTag);
+    }
 
     // DATE SEPARATOR LOGIC
     const msgDate = getMessageDate(data.timestamp);

@@ -238,7 +238,7 @@
                     console.warn('Highlight warning:', error);
                 }
             }
-            var pre = block.parentElement;
+            var pre = block.parentNode;
             if (!pre || pre.querySelector('.copy-btn')) return;
             // The delegated copy handler finds the block by this id.
             if (!pre.id) {

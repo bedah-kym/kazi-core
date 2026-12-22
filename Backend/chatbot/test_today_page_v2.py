@@ -1068,11 +1068,11 @@ function runFollowCases() {
             dispatchFake(p.scroller, 'touchstart', { touches: [{ clientY: 200 }], target: p.scroller });
             dispatchFake(p.scroller, 'touchmove', { touches: [{ clientY: 320 }], target: p.scroller });
         } else if (kind === 'keyboard') {
-            dispatchFake(p.doc, 'keydown', { key: 'ArrowUp', target: { tagName: 'DIV' } });
+            dispatchFake(p.doc, 'keydown', { key: 'ArrowUp', target: p.scroller });
         } else if (kind === 'scrollbar') {
-            dispatchFake(p.scroller, 'mousedown', {
-                target: p.scroller, offsetX: p.scroller.clientWidth,
-            });
+            p.scroller.scrollTop = 2400;
+            dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+            p.scroller.scrollTop = 2500;
         }
         p.scroller.scrollHeight = 3010;
         textFrame(p, 't-' + kind, 2, 'one more live line');
@@ -1085,6 +1085,77 @@ function runFollowCases() {
         keyboard: inputStops('keyboard'),
         scrollbar: inputStops('scrollbar'),
     };
+
+    {
+        const p = bootMain();
+        p.run("activateRoomUI('1')");
+        p.scroller.scrollHeight = 500;
+        p.scroller.clientHeight = 500;
+        p.scroller.clientWidth = 1000;
+        p.scroller.scrollTop = 0;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        startTurn(p, 't-short');
+        p.scroller.scrollTop = 0;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        let height = 500;
+        Object.defineProperty(p.scroller, 'scrollHeight', {
+            configurable: true,
+            get() {
+                return p.list.textContent.indexOf('long reply text') !== -1 ? 1805 : 500;
+            },
+            set(value) { height = value; void height; },
+        });
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        const followingAfter = p.run("isChatFollowing()");
+        textFrame(p, 't-short', 2, 'long reply text that grows out of view');
+        out.nonMoving = {
+            shortRoom: { followingAfter: followingAfter, scrollTop: p.scroller.scrollTop },
+        };
+    }
+
+    {
+        const p = openRoom();
+        startTurn(p, 't-keyout');
+        p.scroller.scrollTop = 2500;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        dispatchFake(p.doc, 'keydown', { key: 'ArrowUp', target: { tagName: 'BODY' } });
+        const followingAfter = p.run("isChatFollowing()");
+        p.scroller.scrollHeight = 3010;
+        textFrame(p, 't-keyout', 2, 'one more live line');
+        out.nonMoving.keyOutside = { followingAfter: followingAfter, scrollTop: p.scroller.scrollTop };
+    }
+
+    {
+        const p = openRoom();
+        startTurn(p, 't-press');
+        p.scroller.scrollTop = 2500;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        dispatchFake(p.scroller, 'mousedown', {
+            target: p.scroller, offsetX: p.scroller.clientWidth,
+        });
+        const followingAfter = p.run("isChatFollowing()");
+        p.scroller.scrollHeight = 3010;
+        textFrame(p, 't-press', 2, 'one more live line');
+        out.nonMoving.scrollbarPress = { followingAfter: followingAfter, scrollTop: p.scroller.scrollTop };
+    }
+
+    {
+        const p = openRoom();
+        startTurn(p, 't-inner');
+        p.scroller.scrollTop = 2500;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        const inner = p.doc.createElement('div');
+        inner.style.overflowY = 'auto';
+        inner.scrollHeight = 600;
+        inner.clientHeight = 200;
+        inner.scrollTop = 100;
+        p.scroller.appendChild(inner);
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: inner });
+        const followingAfter = p.run("isChatFollowing()");
+        p.scroller.scrollHeight = 3010;
+        textFrame(p, 't-inner', 2, 'one more live line');
+        out.nonMoving.innerWheel = { followingAfter: followingAfter, scrollTop: p.scroller.scrollTop };
+    }
 
     {
         const p = openRoom();
@@ -2020,6 +2091,25 @@ class TodayPageNodeTests(SimpleTestCase):
         result = self._follow()["returnToBottom"]
         self.assertEqual(result["stayed"], 2500)
         self.assertEqual(result["resumed"], 3020)
+
+    def test_upward_input_that_does_not_move_the_chat_keeps_following(self):
+        result = self._follow()["nonMoving"]
+        expected = {
+            "shortRoom": 1805,
+            "keyOutside": 3010,
+            "scrollbarPress": 3010,
+            "innerWheel": 3010,
+        }
+        for site, scroll_top in expected.items():
+            with self.subTest(site=site):
+                self.assertTrue(
+                    result[site]["followingAfter"],
+                    "%s turned following off even though the view did not move" % site,
+                )
+                self.assertEqual(
+                    result[site]["scrollTop"], scroll_top,
+                    "%s did not follow the next live frame" % site,
+                )
 
     def test_sending_a_message_turns_following_back_on(self):
         result = self._follow()

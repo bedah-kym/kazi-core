@@ -85,6 +85,39 @@ function isEditableTarget(target) {
     return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable === true;
 }
 
+function isInsideChatScroller(target, scroller) {
+    let node = target;
+    while (node) {
+        if (node === scroller) return true;
+        node = node.parentNode;
+    }
+    return false;
+}
+
+function isInsideNestedVerticalScroller(target, scroller) {
+    let node = target;
+    while (node && node !== scroller && node !== document.body && node !== document.documentElement) {
+        if (node.nodeType === 1) {
+            const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(node) : null;
+            const overflowY = style ? style.overflowY : (node.style && node.style.overflowY);
+            if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+                node.scrollHeight > node.clientHeight) {
+                return true;
+            }
+        }
+        node = node.parentNode;
+    }
+    return false;
+}
+
+function stopChatFollowingForUpwardInput(target) {
+    const scroller = getChatScrollContainer();
+    if (!scroller) return;
+    if (scroller.scrollTop <= 0) return;
+    if (isInsideNestedVerticalScroller(target, scroller)) return;
+    setChatFollowing(false);
+}
+
 function isScrollUpKey(event) {
     if (!event) return false;
     if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') return true;
@@ -93,7 +126,11 @@ function isScrollUpKey(event) {
 
 function handleChatKeydown(event) {
     if (isEditableTarget(event && event.target)) return;
-    if (isScrollUpKey(event)) setChatFollowing(false);
+    if (!isScrollUpKey(event)) return;
+    const scroller = getChatScrollContainer();
+    if (!scroller) return;
+    if (!isInsideChatScroller(event && event.target, scroller)) return;
+    stopChatFollowingForUpwardInput(event && event.target);
 }
 
 function bindChatScrollTracking() {
@@ -102,7 +139,7 @@ function bindChatScrollTracking() {
     scroller._kaziScrollTracking = true;
     scroller.addEventListener('scroll', handleChatScroll, { passive: true });
     scroller.addEventListener('wheel', function (event) {
-        if (event && event.deltaY < 0) setChatFollowing(false);
+        if (event && event.deltaY < 0) stopChatFollowingForUpwardInput(event.target || scroller);
     }, { passive: true });
     let touchY = null;
     scroller.addEventListener('touchstart', function (event) {
@@ -111,12 +148,8 @@ function bindChatScrollTracking() {
     }, { passive: true });
     scroller.addEventListener('touchmove', function (event) {
         const touch = event && event.touches && event.touches[0];
-        if (touchY !== null && touch && touch.clientY > touchY) setChatFollowing(false);
-    }, { passive: true });
-    scroller.addEventListener('mousedown', function (event) {
-        if (!event || event.target !== scroller) return;
-        if (typeof event.offsetX === 'number' && event.offsetX >= scroller.clientWidth) {
-            setChatFollowing(false);
+        if (touchY !== null && touch && touch.clientY > touchY) {
+            stopChatFollowingForUpwardInput(event.target || scroller);
         }
     }, { passive: true });
     scroller.addEventListener('keydown', handleChatKeydown);

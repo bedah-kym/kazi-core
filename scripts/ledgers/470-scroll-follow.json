@@ -165,6 +165,34 @@
         "old": "    const messages = (data && data.messages) || [];\n    return messages.every(function (msg) {",
         "new": "    const messages = (data && data.messages) || [];\n    if (!messages.length) return false;\n    return messages.every(function (msg) {"
       }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "An upward wheel, key, scrollbar press or inner-scroller wheel that does not move the chat leaves following on (4 sites).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_upward_input_that_does_not_move_the_chat_keeps_following",
+      "mutation": [
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    if (scroller.scrollTop <= 0) return;",
+          "new": "    if (false) return;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    if (isInsideNestedVerticalScroller(target, scroller)) return;",
+          "new": "    if (false) return;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    if (!isInsideChatScroller(event && event.target, scroller)) return;",
+          "new": "    if (false) return;"
+        },
+        {
+          "file": "chatbot/static/js/main.js",
+          "old": "    scroller.addEventListener('keydown', handleChatKeydown);\n    document.addEventListener('keydown', handleChatKeydown, { passive: true });",
+          "new": "    scroller.addEventListener('mousedown', function (event) {\n        if (event && event.target === scroller && event.offsetX >= scroller.clientWidth) setChatFollowing(false);\n    }, { passive: true });\n    scroller.addEventListener('keydown', handleChatKeydown);\n    document.addEventListener('keydown', handleChatKeydown, { passive: true });"
+        }
+      ]
     }
   ]
 }

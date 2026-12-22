@@ -1169,9 +1169,10 @@ class TextSinkNodeTests(SimpleTestCase):
 
     def test_model_names_are_escaped_in_the_badge_avatar_and_menu(self):
         template = CHATBASE.read_text(encoding="utf-8")
-        badge_at = template.index("window.kaziBadgeHtml = function () {")
+        badge_at = template.index("window.kaziBadgeHtml = function (roomId) {")
         source = "\n".join([
-            "var selected = 'm1';",
+            "window.currentRoomId = 'r1';",
+            "var chosen = {r1: 'm1'};",
             "var models = " + json.dumps([{
                 "id": "m1", "provider": "<b>", "label": PAYLOAD + QUOTES, "tier": "fast",
             }]) + ";",
@@ -2022,7 +2023,7 @@ SAFE_HTML_VALUES = {
     ("static/js/main.js", "window.kaziBadgeHtml"): (
         "truthiness check for the optional badge helper; only its call result is output"
     ),
-    ("static/js/main.js", "window.kaziBadgeHtml()"): (
+    ("static/js/main.js", "window.kaziBadgeHtml(targetRoomId)"): (
         "badge markup from chatbase.html escapes the model label and uses the static avatar URL"
     ),
     ("static/js/message-actions.js", "menuId"): (

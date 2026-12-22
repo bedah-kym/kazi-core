@@ -247,18 +247,16 @@
                                     <ul class="dropdown-menu model-selector-menu"></ul>
                                 </div>
                             </li>
-                            {% if can_invite %}
                             <li>
                                 <button class="dropdown-item invite-user-action" type="button" data-bs-toggle="modal"
                                     data-bs-target="#inviteUserModal">
                                     {% include "brand/icon.html" with name="user-plus" only %}Invite someone</button>
                             </li>
-                            {% endif %}
                             <li>
                                 <button id="profileScheduleBtn" class="dropdown-item" type="button" style="display:none;">
                                     {% include "brand/icon.html" with name="calendar-days" only %}Schedule a meeting</button>
                             </li>
-                            <li><a class="dropdown-item" href="{% url 'chatbot:export-chat' room_id %}">
+                            <li><a class="dropdown-item" id="exportChatLink" href="{% url 'chatbot:export-chat' room_id %}">
                                     {% include "brand/icon.html" with name="download" only %}Export chat</a></li>
                             <li><hr class="dropdown-divider"></li>
                             <li><a class="dropdown-item" href="{% url 'users:dashboard' %}">
@@ -571,7 +569,6 @@
         window.currentRoomId = window.roomName || null;
         window.otherUser = '{{ room_member|default:""|escapejs }}';
         window.isAiOnlyRoom = {{ is_ai_room|yesno:"true,false" }};
-        window.canInvite = {{ can_invite|yesno:"true,false" }};
 
         // Legacy support for older scripts
         var roomName = window.roomName;
@@ -585,6 +582,8 @@
             var email = document.getElementById('inviteEmail').value.trim();
             var msgEl = document.getElementById('inviteMessage');
             if (!email) return;
+            var roomId = window.currentRoomId;
+            function roomLeft() { return window.currentRoomId !== roomId; }
 
             msgEl.innerHTML = '<span class="text-muted">Sending invite...</span>';
             var csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
@@ -595,10 +594,11 @@
                     'Content-Type': 'application/x-www-form-urlencoded',
                     'X-CSRFToken': csrfToken
                 },
-                body: 'room_id=' + encodeURIComponent(window.currentRoomId) + '&email=' + encodeURIComponent(email)
+                body: 'room_id=' + encodeURIComponent(roomId) + '&email=' + encodeURIComponent(email)
             })
             .then(function(r) { return r.json(); })
             .then(function(data) {
+                if (roomLeft()) return;
                 if (data.status === 'success') {
                     msgEl.textContent = '';
                     var successSpan = document.createElement('span');
@@ -610,6 +610,7 @@
                     msgEl.appendChild(successSpan);
                     document.getElementById('inviteEmail').value = '';
                     setTimeout(function() {
+                        if (roomLeft()) return;
                         var modal = bootstrap.Modal.getInstance(document.getElementById('inviteUserModal'));
                         if (modal) modal.hide();
                         msgEl.textContent = '';
@@ -626,16 +627,25 @@
                 }
             })
             .catch(function() {
-                msgEl.innerHTML = '<span class="text-danger">Network error. Please try again.</span>';
+                if (!roomLeft()) msgEl.innerHTML = '<span class="text-danger">Network error. Please try again.</span>';
             });
         }
+        document.addEventListener('kazi:room-changed', function () {
+            document.getElementById('inviteMessage').textContent = '';
+            document.getElementById('inviteEmail').value = '';
+        });
     </script>
 
     <script>
         (function () {
-            var API_URL = "{% url 'chatbot:room-model' room_id %}";
+            var API_URL = "{% url 'chatbot:room-model' 0 %}";
             var models = [];
-            var selected = null;
+            // Room id -> its model id, or null for Auto. A room is missing until its answer arrives.
+            var chosen = {};
+
+            function modelUrl(roomId) {
+                return API_URL.replace('/0/', '/' + encodeURIComponent(roomId) + '/');
+            }
 
             function esc(s) {
                 return String(s).replace(/[&<>"']/g, function (c) {
@@ -654,9 +664,9 @@
                 return '<span class="model-avatar" style="background:' + providerColor(m.provider) + '">' + initial + '</span>';
             }
 
-            function currentModel() {
-                if (!selected) return null;
-                return models.find(function (m) { return m.id === selected; }) || null;
+            function currentModel(roomId) {
+                var id = chosen[roomId || window.currentRoomId];
+                return models.find(function (m) { return m.id === id; }) || null;
             }
 
             function tierBadge(tier) {
@@ -681,13 +691,14 @@
             // Expose helpers for the message renderers (per-selected-model avatar)
             window.modelAvatarHtml = modelAvatarHtml;
             window.getRoomModel = currentModel;
-            window.kaziBadgeHtml = function () {
-                var m = currentModel();
+            window.kaziBadgeHtml = function (roomId) {
+                var m = currentModel(roomId);
                 return '<div class="kazi-badge"><img class="kazi-badge-avatar" src="' + window.KAZI_AVATAR_URL + '" alt="">'
                     + '<span>' + (m ? esc(m.label) : 'Kazi') + '</span></div>';
             };
 
             function renderMenus() {
+                var selected = chosen[window.currentRoomId];
                 var groups = {};
                 models.forEach(function (m) {
                     (groups[m.provider] = groups[m.provider] || []).push(m);
@@ -728,15 +739,27 @@
                 return document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
             }
 
-            function select(modelId) {
-                selected = modelId || null;
+            function render() {
                 updateLabels();
                 renderMenus();
-                fetch(API_URL, {
+            }
+
+            function select(modelId) {
+                var roomId = window.currentRoomId;
+                chosen[roomId] = modelId || null;
+                render();
+                fetch(modelUrl(roomId), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
                     body: JSON.stringify({ model: modelId })
-                }).catch(function () {});
+                }).then(function (r) {
+                    if (!r.ok) throw new Error('model not saved');
+                }).catch(function () {
+                    // Not saved: ask what the room really has, unless another model was picked since.
+                    if (chosen[roomId] !== (modelId || null)) return;
+                    delete chosen[roomId];
+                    if (roomId === window.currentRoomId) showRoom();
+                });
             }
 
             function init() {
@@ -748,21 +771,26 @@
                     });
                 });
 
-                fetch(API_URL, { credentials: 'same-origin' })
-                    .then(function (r) { return r.json(); })
+                showRoom();
+            }
+
+            function showRoom() {
+                var roomId = window.currentRoomId;
+                render();
+                if (roomId in chosen) return;
+                fetch(modelUrl(roomId), { credentials: 'same-origin' })
+                    .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
                     .then(function (data) {
                         models = data.models || [];
-                        selected = data.selected || null;
-                        updateLabels();
-                        renderMenus();
+                        // A model picked while this was on its way is newer than the answer.
+                        if (!(roomId in chosen)) chosen[roomId] = data.selected || null;
+                        render();
                     })
-                    .catch(function () {
-                        updateLabels();
-                        renderMenus();
-                    });
+                    .catch(function () {});
             }
 
             document.addEventListener('DOMContentLoaded', init);
+            document.addEventListener('kazi:room-changed', showRoom);
         })();
     </script>
 

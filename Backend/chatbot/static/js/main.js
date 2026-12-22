@@ -1,7 +1,8 @@
 // Global variables
 // MULTI-ROOM ARCHITECTURE
 const activeRooms = {}; // { roomId: { socket, initialized, oldestMsgId, hasMore, isLoadingHistory } }
-window.currentRoomId = typeof roomName !== 'undefined' ? roomName : null;
+// Always a string, like the ids switchRoom is given, so the two compare.
+window.currentRoomId = typeof roomName !== 'undefined' && roomName !== null ? String(roomName) : null;
 window.usernameGlobal = typeof username !== 'undefined' ? username : null;
 window.replyToMessageId = null;
 const userPresenceMap = new Map();
@@ -753,6 +754,7 @@ function connectToChat(roomId) {
     const originalSend = socket.send.bind(socket);
     socket.send = function (payload) {
         const result = originalSend(payload);
+        if (roomId !== window.currentRoomId) return result; // a late upload must not scroll another room
         try {
             const sent = JSON.parse(payload);
             if (sent && sent.command === 'new_message') followChatAfterSend();
@@ -918,6 +920,10 @@ function switchRoom(event, roomId, roomDisplayName) {
 
     // 3. Multi-Room Switch
     window.currentRoomId = roomId;
+    window.replyToMessageId = null; // it named a message in the last room
+    document.getElementById('exportChatLink').setAttribute('href', `/chatbot/rooms/${roomId}/export/`);
+    // The model picker, the meeting button, the search and the invite form follow the room through this.
+    document.dispatchEvent(new CustomEvent('kazi:room-changed'));
     initRoom(roomId);
 }
 
@@ -1047,7 +1053,7 @@ function createMessage(data, roomId, prepend = false) {
         msgdivtag.classList.add('visually-hidden');
         // kaziBadgeHtml returns the whole badge element; wrapping it again doubles .kazi-badge styles.
         const icon = window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt=""> ' : '';
-        msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml())
+        msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml(targetRoomId))
             || '<div class="kazi-badge">' + icon + '<span>Kazi</span></div>');
     }
 
@@ -1621,6 +1627,9 @@ function initFileHandlers() {
         const formData = new FormData();
         formData.append('file', file);
         const csrfToken = getCookie('csrftoken');
+        // The upload may finish after the reader has moved to another room.
+        const uploadRoomId = window.currentRoomId;
+        const uploadReplyTo = window.replyToMessageId || null;
 
         let progress = 0;
         const progressInterval = setInterval(() => {
@@ -1647,19 +1656,18 @@ function initFileHandlers() {
                     return;
                 }
 
-                const socket = getCurrentSocket();
+                const socket = activeRooms[uploadRoomId]?.socket;
                 if (socket && socket.readyState === WebSocket.OPEN) {
                     const currentUname = window.usernameGlobal || (typeof username !== 'undefined' ? username : null);
-                    const currentRid = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
 
                     socket.send(JSON.stringify({
                         message: content,
                         from: currentUname,
                         command: 'new_message',
-                        chatid: currentRid,
-                        reply_to: window.replyToMessageId || null
+                        chatid: uploadRoomId,
+                        reply_to: uploadReplyTo
                     }));
-                    window.replyToMessageId = null;
+                    if (window.replyToMessageId === uploadReplyTo) window.replyToMessageId = null;
                 }
             })
             .catch(error => console.error('Error uploading file:', error));

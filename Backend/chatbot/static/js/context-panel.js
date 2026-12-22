@@ -78,7 +78,7 @@ class ContextPanel {
         this.panel.classList.add('open');
         this.toggle.classList.add('active');
 
-        if (!this.panel.dataset.loaded) {
+        if (this.panel.dataset.loaded !== 'true') {
             this.loadContext();
         }
     }
@@ -384,6 +384,7 @@ class ContextPanel {
         const email = document.getElementById('contactEmail')?.value?.trim();
         const phone = document.getElementById('contactPhone')?.value?.trim();
         const label = document.getElementById('contactLabel')?.value?.trim();
+        const roomId = this.roomId;
 
         if (!name) return;
 
@@ -405,6 +406,7 @@ class ContextPanel {
                 }),
             });
             if (!response.ok) throw new Error('Failed to save contact');
+            if (roomId !== this.roomId) return; // another room's form may be open now
 
             this.isAddingContact = false;
             this.sectionLoaded['contacts'] = false;
@@ -706,6 +708,7 @@ class ContextPanel {
         const type = document.getElementById('noteType')?.value;
         const priority = document.getElementById('notePriority')?.value;
         const is_private = document.getElementById('notePrivate')?.checked || false;
+        const roomId = this.roomId;
         if (!content) return;
 
         const btn = formEl.querySelector('[data-submit-note]');
@@ -724,6 +727,7 @@ class ContextPanel {
                 body: JSON.stringify({ content, note_type: type, priority, is_private }),
             });
             if (!response.ok) throw new Error('Failed to save note');
+            if (roomId !== this.roomId) return; // another room's form may be open now
             this.isAddingNote = false;
             await this.loadContext();
         } catch (error) {

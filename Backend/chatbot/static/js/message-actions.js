@@ -183,11 +183,12 @@ class MessageActions {
      * Reply to message
      */
     async replyToMessage(messageId, messageContent) {
-        if (!window.currentRoomId) return;
+        const roomId = window.currentRoomId;
+        if (!roomId) return;
         this.closeDropdown();
 
         try {
-            const response = await fetch(`/chatbot/api/rooms/${window.currentRoomId}/messages/${messageId}/reply/`, {
+            const response = await fetch(`/chatbot/api/rooms/${roomId}/messages/${messageId}/reply/`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -199,6 +200,7 @@ class MessageActions {
             });
 
             const data = await response.json();
+            if (roomId !== window.currentRoomId) return; // the message box is another room's now
 
             if (response.ok) {
                 // Pre-fill input with reply

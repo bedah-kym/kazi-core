@@ -321,6 +321,7 @@
 
     // Profile schedule button
     const profileScheduleBtn = document.getElementById('profileScheduleBtn')
+    let scheduleAsk = 0
 
     if (profileScheduleBtn) {
         profileScheduleBtn.addEventListener('click', async function (e) {
@@ -333,45 +334,40 @@
 
         // Check if other user has Calendly and show/hide button
         updateProfileScheduleButton()
+        document.addEventListener('kazi:room-changed', updateProfileScheduleButton)
     }
 
     async function updateProfileScheduleButton() {
-        if (!profileScheduleBtn) return
-
+        const ask = ++scheduleAsk
         const username = window.otherUser || ''
-        if (!username) {
-            // Hide button if no username
-            profileScheduleBtn.style.display = 'none'
-            return
-        }
+        // Hidden until the answer about this person is in
+        profileScheduleBtn.style.display = 'none'
+        if (!username) return
 
         try {
             const res = await fetch(`/api/calendly/user/username/${encodeURIComponent(username)}/booking-link/`)
 
             if (!res.ok) {
                 console.warn('[calendar] Failed to fetch booking link:', res.status)
-                profileScheduleBtn.style.display = 'none'
                 return
             }
 
             const data = await res.json()
 
-            if (data.isConnected) {
-                profileScheduleBtn.style.display = ''
-            } else {
-                profileScheduleBtn.style.display = 'none'
-            }
+            if (data.isConnected && ask === scheduleAsk) profileScheduleBtn.style.display = ''
         } catch (err) {
             console.error('[calendar] Update profile button error:', err)
-            profileScheduleBtn.style.display = 'none'
         }
     }
 
     // Schedule with a specific user
     async function scheduleWithUser(username) {
+        const roomId = window.currentRoomId
+        const roomLeft = () => window.currentRoomId !== roomId
         try {
             const res = await fetch(`/api/calendly/user/username/${encodeURIComponent(username)}/booking-link/`)
             const data = await res.json()
+            if (roomLeft()) return
 
             if (data.isConnected && data.bookingLink) {
                 openSchedulingModal(data.bookingLink)
@@ -380,7 +376,7 @@
             }
         } catch (err) {
             console.error('[calendar] Schedule error:', err)
-            alert('Failed to load calendar')
+            if (!roomLeft()) alert('Failed to load calendar')
         }
     }
 

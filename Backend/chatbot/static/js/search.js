@@ -51,12 +51,20 @@
         dateFrom.addEventListener('change', performSearch);
         dateTo.addEventListener('change', performSearch);
 
-        // Clear filters
-        clearFilters.addEventListener('click', function () {
+        function resetSearch() {
             searchInput.value = '';
             dateFrom.value = '';
             dateTo.value = '';
             performSearch();
+        }
+
+        // Clear filters
+        clearFilters.addEventListener('click', resetSearch);
+
+        // A search belongs to the room it was typed in
+        document.addEventListener('kazi:room-changed', function () {
+            resetSearch();
+            if (searchState.isActive) closeSearchPanel();
         });
 
         // Navigation
@@ -263,10 +271,10 @@
         searchState.currentMatchIndex = -1;
     }
 
+    // In every room: the search may have been in the one just left.
     function showAllMessages() {
-        const selector = window.currentRoomId ? `#messages-room-${window.currentRoomId} li` : '.chat-message-list li';
-        document.querySelectorAll(selector).forEach(msg => {
-            msg.style.display = 'block';
+        document.querySelectorAll('.room-view li').forEach(msg => {
+            msg.style.display = '';
         });
     }
 

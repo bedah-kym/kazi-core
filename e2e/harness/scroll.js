@@ -92,9 +92,11 @@ async function openLiveRoom(browser, args, seed, options = {}) {
         document.addEventListener('DOMContentLoaded', () => {
             const style = document.createElement('style');
             // Bootstrap is blocked, so the chat box collapses to 48 px below the fold;
-            // pin it over the viewport without touching the page's scroll-behavior.
+            // pin it over the viewport (with Bootstrap's border-box sizing) without
+            // touching the page's scroll-behavior.
             style.textContent = '#chat-rooms-container { position: fixed !important; '
-                + 'inset: 0 !important; height: auto !important; z-index: 2147483000 !important; }';
+                + 'inset: 0 !important; height: auto !important; '
+                + 'box-sizing: border-box !important; z-index: 2147483000 !important; }';
             document.head.appendChild(style);
         });
         window.__scrollProbe = {
@@ -392,7 +394,7 @@ async function caseShortRoomWheelKeepsFollowing(browser, args, seed, check) {
     try {
         await page.waitForFunction(() => {
             const el = document.getElementById('chat-rooms-container');
-            return el && el.scrollHeight <= el.clientHeight + 100;
+            return el && el.scrollHeight <= el.clientHeight + 1;
         }, null, { timeout: 15000 });
         const point = await page.evaluate(() => {
             const el = document.getElementById('chat-rooms-container');
@@ -466,8 +468,10 @@ async function caseShortRoomWheelKeepsFollowing(browser, args, seed, check) {
         });
         await check('scroll: wheel in a short room keeps following a long reply', () => {
             assert.ok(point.inside, 'no point inside the chat history was under the mouse target');
-            assert.ok(before.scrollHeight <= before.clientHeight + 100,
+            assert.ok(before.scrollHeight <= before.clientHeight + 1,
                 `the short room did not fit its box (${before.scrollHeight} of ${before.clientHeight}px)`);
+            assert.strictEqual(before.scrollTop, 0,
+                `the short room was not at the top (scrollTop ${before.scrollTop})`);
             assert.ok(after.wheelEvents > 0 && wheelArrived, 'the wheel event never arrived');
             assert.ok(after.scrollHeight > before.clientHeight + 200,
                 'the long reply did not grow the short room');

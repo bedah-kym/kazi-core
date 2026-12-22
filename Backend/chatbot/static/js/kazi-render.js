@@ -49,6 +49,7 @@
         if (!base || url.indexOf(base) !== 0) return null;
         var path = url.slice(base.length);
         if (!UPLOAD_PATH.test(path) || path.indexOf('..') !== -1) return null;
+        if (/%(?:2e|2f|5c)/i.test(path)) return null; // the browser would read these as dots and slashes
         return url.replace(/</g, '\\<').replace(/>/g, '\\>');
     }
 
@@ -172,7 +173,7 @@
             if (node.nodeType !== 1) return;
             var tag = node.tagName;
             var className = node.getAttribute('class') || '';
-            if (tag === 'CODE' && /^language-[\w-]+$/.test(className)) {
+            if (tag === 'CODE' && /^language-[\w+#-]+$/.test(className)) {
                 node.setAttribute('class', className);
             } else {
                 node.removeAttribute('class');

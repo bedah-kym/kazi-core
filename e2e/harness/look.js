@@ -147,7 +147,8 @@ const KINDS = [
     'Text with `code`.\n\n```bash\nkazi export --month 2026-11 --out a-rather-long-file-name-for-a-phone.csv\n```',
     '```output\nwrote 1592 rows\n```\n\n```diff\n- a\n+ b\n```',
     '| Item | KES | Notes about this row |\n|---|---|---|\n| Search | 1,240 | none so far |\n| Voice | 90 | none so far |',
-    '> [!WARNING]\n> Replaces the old file.\n\n**Tip:** use `--json`.\n\n- [x] rent\n- [ ] power',
+    '> [!WARNING]\n> Replaces the old file.\n>\n> ```python\n> def add(a):  # one\n>     return "x"\n> ```\n>\n> - step\n>   ```\n>   ls x\n>   ```\n\n**Tip:** use `--json`.\n\n- [x] rent\n- [ ] power',
+    '[a.pdf](/uploads/documents/a.pdf)\n\n[broken](http://%)\n\n[mybank.com](https://evil.test)',
 ];
 for (const theme of ['light', 'dark']) {
     check(`formatting, ${theme}: every kind of content has its look, for Kazi and for you`, async (browser) => {
@@ -163,13 +164,15 @@ for (const theme of ['light', 'dark']) {
                 icons: [...document.querySelectorAll(`#chatApp ${who} .callout > .icon use`)].map((el) => el.getAttribute('href').split('#')[1]),
                 numbers: look('td.num').map((s) => s.textAlign),
                 boxes: look('.task-box').length,
+                chip: document.querySelectorAll(`#chatApp ${who} a.file-chip .icon`).length,
+                sites: [...document.querySelectorAll(`#chatApp ${who} a[data-host]`)].map((el) => el.dataset.host),
                 sideways: bubbles.some((b) => b.scrollWidth > b.clientWidth + 1),
             };
         }));
-        const want = { kinds: ['shell', 'output', 'diff'], codeAndOutputDiffer: true, callouts: 2, icons: ['triangle-alert', 'lightbulb'], numbers: ['right', 'right'], boxes: 2, sideways: false };
+        const want = { kinds: ['shell', 'output', 'diff', 'code'], codeAndOutputDiffer: true, callouts: 2, icons: ['triangle-alert', 'lightbulb'], numbers: ['right', 'right'], boxes: 2, chip: 1, sites: ['evil.test'], sideways: false };
         assert.deepStrictEqual(seen, [want, want]);
         for (const who of ['.kazi-message', '.my-message']) {
-            for (const block of ['pre[data-kind="shell"]', 'pre[data-kind="output"]', 'pre[data-kind="diff"]']) {
+            for (const block of ['pre[data-kind="shell"]', 'pre[data-kind="output"]', 'pre[data-kind="diff"]', '.callout pre[data-kind="code"]', '.callout li pre']) {
                 const ratio = await page.evaluate(worstContrast, `#chatApp ${who} ${block}`);
                 assert.ok(ratio >= 4.5, `${who} ${block} ${ratio.toFixed(2)}`);
             }

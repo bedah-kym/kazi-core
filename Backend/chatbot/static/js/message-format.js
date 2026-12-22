@@ -6,7 +6,7 @@
     var LANGUAGES = {
         js: 'JavaScript', javascript: 'JavaScript', jsx: 'JSX', ts: 'TypeScript', typescript: 'TypeScript', tsx: 'TSX',
         py: 'Python', python: 'Python', rb: 'Ruby', rs: 'Rust', go: 'Go', java: 'Java', kt: 'Kotlin', cs: 'C#', c: 'C',
-        cpp: 'C++', php: 'PHP', sql: 'SQL', json: 'JSON', yaml: 'YAML', yml: 'YAML', toml: 'TOML', xml: 'XML',
+        cpp: 'C++', csharp: 'C#', php: 'PHP', sql: 'SQL', json: 'JSON', yaml: 'YAML', yml: 'YAML', toml: 'TOML', xml: 'XML',
         html: 'HTML', css: 'CSS', md: 'Markdown', markdown: 'Markdown', dockerfile: 'Dockerfile', csv: 'CSV'
     };
     var SHELLS = ['bash', 'sh', 'shell', 'zsh', 'console', 'terminal', 'powershell', 'ps1', 'cmd', 'bat'];
@@ -19,9 +19,10 @@
         caution: ['danger', 'triangle-alert'], error: ['danger', 'circle-alert']
     };
     var MARKER = /^\s*\[!(note|tip|important|warning|caution)\][^\S\n]*\n?/i;
-    var LEAD_EMOJI = /^\s*(?:\u26a0|\u2139|\u2705|\u274c|\ud83d\udca1|\ud83d\udea8|\ud83d\udcdd)\ufe0f?\s*$/;
+    var CALM = /^\s*(?:\u2139|\u2705|\ud83d\udca1|\ud83d\udcdd)\ufe0f?\s*$/;
+    var ALARM = /^\s*(?:\u26a0|\u274c|\ud83d\udea8)\ufe0f?\s*$/;
     var NUMBER = /^[-+\u2212]?(?:[$\u20ac\u00a3]|[A-Z]{3} )?\d[\d,.\u00a0 ]*(?:%|[a-z]{1,3})?$/i;
-    var ONLY_EMOJI = /^\s*(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*\s*){1,3}$/u;
+    var ONLY_EMOJI = /^\s*(?:(?:\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f)(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*)\s*){1,3}$/u;
 
     function make(tag, className, text) {
         var el = global.document.createElement(tag);
@@ -53,16 +54,19 @@
         all(container, 'pre').forEach(function (pre) {
             var code = pre.firstChild;
             if (!isTag(code, 'CODE')) return;
-            var match = /^language-([\w-]+)$/.exec(code.className || '');
+            var match = /^language-([\w+#-]+)$/.exec(code.className || '');
             if (!match) return;
             var name = match[1].toLowerCase();
             if (PLAIN.indexOf(name) !== -1) return;
+            if (name === 'c++' || name === 'c#') {
+                name = name === 'c#' ? 'csharp' : 'cpp';
+                code.className = 'language-' + name;
+            }
             var shell = SHELLS.indexOf(name) !== -1;
             var output = Object.prototype.hasOwnProperty.call(OUTPUTS, name);
-            var label = LANGUAGES[name];
+            var label = Object.prototype.hasOwnProperty.call(LANGUAGES, name) ? LANGUAGES[name] : 'Code';
             pre.dataset.kind = shell ? 'shell' : output ? 'output' : (name === 'diff' || name === 'patch') ? 'diff' : 'code';
-            pre.dataset.label = shell ? 'Terminal' : output ? OUTPUTS[name] : pre.dataset.kind === 'diff' ? 'Changes'
-                : typeof label === 'string' ? label : match[1];
+            pre.dataset.label = shell ? 'Terminal' : output ? OUTPUTS[name] : pre.dataset.kind === 'diff' ? 'Changes' : label;
             // Names our copy of the highlighter doesn't know.
             if (output || UNCOLOURED.indexOf(name) !== -1) code.className = 'language-plaintext';
         });
@@ -101,20 +105,25 @@
     // "**Warning:** the rest", as models usually write it.
     function labelledCallout(p, block) {
         var lead = p.firstChild;
-        var strong = lead && lead.nodeType === 3 && LEAD_EMOJI.test(lead.textContent) ? lead.nextSibling : lead;
+        var emoji = lead && lead.nodeType === 3 && (CALM.test(lead.textContent) || ALARM.test(lead.textContent)) ? lead : null;
+        var strong = emoji ? emoji.nextSibling : lead;
         if (!isTag(strong, 'STRONG')) return;
         var match = /^([a-z ]+?)\s*(:?)$/i.exec(strong.textContent.trim());
         var word = match && match[1].toLowerCase();
         var next = strong.nextSibling;
-        var colonAfter = next && next.nodeType === 3 && /^\s*:/.test(next.textContent);
+        var colonAfter = !(match && match[2]) && next && next.nodeType === 3 && /^\s*:/.test(next.textContent);
         if (!word || !Object.prototype.hasOwnProperty.call(CALLOUTS, word) || !(match[2] || colonAfter)) return;
         if (!next || !p.textContent.replace(/^[^:]*:/, '').trim()) return; // only a label, its text is elsewhere
-        if (strong !== lead) p.removeChild(lead);
-        p.removeChild(strong);
-        if (next.nodeType === 3) {
-            next.textContent = next.textContent.replace(/^\s*:?\s*/, '');
-            if (/^[a-z]/.test(next.textContent)) p.classList.add('sentence'); // its label used to start the sentence
+        var alarming = /warn|danger/.test(CALLOUTS[word][0]);
+        if (emoji && ALARM.test(emoji.textContent) !== alarming) return; // a cross before "Success" means it failed
+        for (var node = next; node; node = node.nextSibling) {
+            if (isTag(node, 'BR') && node !== next && isTag(node.nextSibling, 'STRONG')) return; // a list of labels
         }
+        if (emoji) p.removeChild(emoji);
+        p.removeChild(strong);
+        if (next.nodeType === 3) next.textContent = next.textContent.replace(colonAfter ? /^\s*:\s*/ : /^\s+/, '');
+        if (next.nodeType === 3 && !next.textContent) p.removeChild(next);
+        if (isTag(p.firstChild, 'BR')) p.removeChild(p.firstChild);
         callout(block, word, match[1]);
     }
 
@@ -156,6 +165,7 @@
             var box = make('b', 'task-box');
             box.setAttribute('role', 'img');
             box.setAttribute('aria-label', done ? 'Done' : 'To do');
+            box.appendChild(make('i', 'task-mark', match[1] + ' ')); // unseen, so a copied list keeps its ticks
             if (done) box.appendChild(icon('check'));
             li.classList.add('task');
             if (done) li.classList.add('is-done');
@@ -163,18 +173,46 @@
         });
     }
 
+    function siteOf(address) {
+        try {
+            return new URL(address).hostname.replace(/^www\./, '');
+        } catch (error) {
+            return '';
+        }
+    }
+
+    function extension(name) {
+        var match = /\.([a-z0-9]{1,8})$/i.exec(name.trim());
+        return match ? match[1].toLowerCase() : '';
+    }
+
+    function isAlone(a) {
+        var around = a.parentNode.childNodes;
+        return around.length < 6 && Array.prototype.every.call(around, function (node) {
+            return node === a || !/[^\s.,;:!?]/.test(node.textContent);
+        });
+    }
+
     function links(container, isUpload) {
         all(container, 'a').forEach(function (a) {
             var href = a.getAttribute('href') || '';
+            var words = a.textContent.trim();
+            // Named as the file it is, so a chip can't be labelled like one of our buttons.
             if (isUpload && isUpload(href)) {
+                if (!extension(words) || extension(words) !== extension(href)) return;
+                var name = make('span', 'file-name');
+                while (a.firstChild) name.appendChild(a.firstChild);
                 a.classList.add('file-chip');
-                a.insertBefore(icon('file-text'), a.firstChild);
+                a.appendChild(icon('file-text'));
+                a.appendChild(name);
                 return;
             }
-            var alone = a.textContent.trim() && a.parentNode.textContent.trim() === a.textContent.trim();
-            if (!alone || !/^https?:/i.test(href)) return;
-            var host = new URL(href).hostname.replace(/^www\./, '');
-            if (a.textContent.toLowerCase().indexOf(host) === -1) a.dataset.host = host;
+            var site = /^https?:/i.test(href) ? siteOf(href) : '';
+            if (!site) return;
+            var named = /^(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}(?:[/:?#]|$)/i.test(words)
+                ? siteOf(/^https?:/i.test(words) ? words : 'https://' + words) : '';
+            // Always when the words name another site; otherwise only where there is room for it.
+            if (named ? named !== site : isAlone(a)) a.dataset.host = site;
         });
     }
 

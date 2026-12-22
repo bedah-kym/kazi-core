@@ -850,6 +850,11 @@
     color: var(--surface);
 }
 
+#chatApp .task-mark {
+    position: absolute;
+    opacity: 0;
+}
+
 #chatApp .task-box .icon {
     width: 14px;
     height: 14px;
@@ -862,7 +867,8 @@
     opacity: 0.2;
 }
 
-#chatApp .message .only-emoji {
+/* Not while a reply is being written: it may only start with an emoji. */
+#chatApp :not(.ai-stream-container) > .message .only-emoji {
     font-size: var(--text-hero);
     line-height: 1.3;
 }
@@ -970,7 +976,7 @@
     min-width: 0;
 }
 
-#chatApp .callout-body > :not(.callout-title) {
+#chatApp .callout-body > :not(.callout-title, pre) {
     color: var(--ink);
 }
 
@@ -982,10 +988,6 @@
 #chatApp .callout-body > :last-child,
 #chatApp .message blockquote > :last-child {
     margin-bottom: 0;
-}
-
-#chatApp .callout-body > .sentence::first-letter {
-    text-transform: uppercase;
 }
 
 /* A file someone sent, and where a link on its own goes */
@@ -1075,7 +1077,7 @@
     background: rgba(255, 255, 255, 0.14);
 }
 
-#chatApp .message .callout code {
+#chatApp .message .callout :not(pre) > code {
     background: var(--surface);
 }
 

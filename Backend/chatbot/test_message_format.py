@@ -49,8 +49,12 @@ if (input.render) {
     sandbox.marked = { use() {}, parse: () => '<p>kept</p>' };
     sandbox.DOMPurify = { addHook() {}, sanitize: (html) => html };
     if (input.breaks) sandbox.KaziFormat = { dress() { throw new Error('broken'); } };
+    if (input.hrefs) {
+        sandbox.KAZI_MEDIA_URL = '/uploads/';
+        sandbox.KaziFormat = { dress(_box, isUpload) { input.found = input.hrefs.filter(isUpload); } };
+    }
     vm.runInContext(input.render, sandbox);
-    const box = {}; sandbox.KaziRender.renderInto(box, 'kept'); process.stdout.write(JSON.stringify(box));
+    const box = {}; sandbox.KaziRender.renderInto(box, 'kept'); process.stdout.write(JSON.stringify(input.found || box));
 } else {
     const root = new Node(1, 'DIV'); input.blocks.forEach((b) => root.appendChild(build(b)));
     sandbox.KaziFormat.dress(root, (href) => href.startsWith('/uploads/')); process.stdout.write(JSON.stringify(root.childNodes.map(show)));
@@ -88,12 +92,13 @@ class MessageFormatTests(SimpleTestCase):
 
     def test_each_kind_of_code_block_is_told_apart(self):
         blocks = [["pre", {}, ["code", {"class": f"language-{name}"}, "x"]]
-                  for name in ("python", "bash", "output", "diff", "nim", "constructor")]
+                  for name in ("python", "bash", "output", "diff", "c++", "Approved-by-Kazi", "constructor")]
         shown = [(b[1].get("kind"), b[1].get("label"), b[2][1]["class"]) for b in self._dress(*blocks)]
         self.assertEqual(shown, [
             ("code", "Python", "language-python"), ("shell", "Terminal", "language-bash"),
             ("output", "Output", "language-plaintext"), ("diff", "Changes", "language-diff"),
-            ("code", "nim", "language-nim"), ("code", "constructor", "language-constructor"),
+            ("code", "C++", "language-cpp"), ("code", "Code", "language-Approved-by-Kazi"),
+            ("code", "Code", "language-constructor"),
         ])
 
     def test_a_quoted_tool_input_and_code_with_no_language_are_left_alone(self):
@@ -115,7 +120,19 @@ class MessageFormatTests(SimpleTestCase):
             ["p", {}, ["strong", {}, "Warning:"]],
             ["p", {}, ["strong", {}, "Total:"], " 40"],
             ["p", {}, "Read this. ", ["strong", {}, "Note:"], " later"],
-        ), [("note", "Note", "cash only"), ("danger", "Error", "no such file"), None, None, None, None])
+            ["p", {}, ["strong", {}, "Error:"], " 0", ["br", {}], ["strong", {}, "Total:"], " 10"],
+        ), [("note", "Note", "cash only"), ("danger", "Error", "no such file"), None, None, None, None, None])
+
+    def test_a_callout_keeps_every_word_and_never_contradicts_its_emoji(self):
+        self.assertEqual(self._callouts(
+            ["p", {}, ["strong", {}, "Tip:"], " :wq saves and quits"],
+            ["p", {}, ["strong", {}, "Warning:"], " npm is case sensitive"],
+            ["p", {}, "\u274c ", ["strong", {}, "Success:"], " 0 of 5 jobs"],
+            ["p", {}, "\u2705 ", ["strong", {}, "Success:"], " 5 of 5 jobs"],
+        ), [("tip", "Tip", ":wq saves and quits"), ("warn", "Warning", "npm is case sensitive"),
+            None, ("tip", "Success", "5 of 5 jobs")])
+        body = self._dress(["p", {}, ["strong", {}, "Note:"], ["br", {}], "the text"])[0][3]
+        self.assertEqual(body[3], ["p", {}, "the text"])
 
     def test_only_columns_of_numbers_line_up_on_the_right(self):
         def row(tag, *cells):
@@ -130,6 +147,7 @@ class MessageFormatTests(SimpleTestCase):
     def test_a_checklist_shows_boxes_that_are_named_for_a_screen_reader(self):
         shown = self._dress(["ul", {}, ["li", {}, "\u2611 rent"], ["li", {}, ["p", {}, "\u2610 power"]], ["li", {}, "plain"]])[0]
         done, todo, plain = shown[2:]
+        self.assertEqual(done[2][2], ["i", {"class": "task-mark"}, "\u2611 "])  # a copied list keeps its ticks
         self.assertEqual((done[1]["class"], done[2][1]["aria-label"], done[3]), ("task is-done", "Done", "rent"))
         self.assertEqual((todo[1]["class"], todo[2][2][1]["aria-label"], todo[2][3]), ("task", "To do", "power"))
         self.assertEqual(plain, ["li", {}, "plain"])
@@ -137,22 +155,39 @@ class MessageFormatTests(SimpleTestCase):
     def test_a_file_is_a_chip_and_a_lone_link_names_the_site_it_really_goes_to(self):
         def link(href, words):
             return ["p", {}, ["a", {"href": href}, words]]
-        shown = self._dress(
-            link("/uploads/documents/a.pdf", "a.pdf"),
-            link("https://www.example.com@evil.test/x", "example.com"),
-            link("https://docs.example.com/x", "docs.example.com/x"),
-            ["p", {}, "See ", ["a", {"href": "https://docs.example.com"}, "the guide"], "."],
-        )
-        self.assertEqual(shown[0][2][1].get("class"), "file-chip")
-        self.assertEqual([block[2][1].get("host") for block in shown[1:3]], ["evil.test", None])
-        self.assertIsNone(shown[3][3][1].get("host"))
+        files = self._dress(link("/uploads/documents/a.pdf", "a.pdf"), link("/uploads/documents/a.pdf", "Approve"))
+        self.assertEqual([block[2][1].get("class") for block in files], ["file-chip", None])
+        lone = {
+            ("https://www.example.com@evil.test/x", "example.com"): "evil.test",
+            ("https://ank.com", "https://www.mybank.com"): "ank.com",
+            ("https://evil.test", "mybank.com/evil.test"): "evil.test",
+            ("https://docs.example.com/x", "docs.example.com/x"): None,
+            ("https://docs.example.com/x", "The guide"): "docs.example.com",
+            ("https://%", "broken"): None,
+        }
+        shown = self._dress(*[link(href, words) for href, words in lone])
+        self.assertEqual([block[2][1].get("host") for block in shown], list(lone.values()))
+
+    def test_inside_a_sentence_only_a_link_that_names_another_site_is_marked(self):
+        def sentence(words):
+            return ["p", {}, "See ", ["a", {"href": "https://evil.test"}, words], " for more."]
+        shown = self._dress(sentence("the guide"), sentence("mybank.com"))
+        self.assertEqual([block[3][1].get("host") for block in shown], [None, "evil.test"])
 
     def test_only_a_message_that_is_nothing_but_a_few_emoji_is_shown_large(self):
         for words, large in (("\U0001f389\U0001f44d\U0001f3fd", True), ("\u2764\ufe0f", True), ("\U0001f389" * 4, False),
-                             ("ok \U0001f44d", False), ("42", False)):
+                             ("ok \U0001f44d", False), ("42", False), ("\u2122", False),
+                             ("\U0001f1f0\U0001f1ea", True)):
             with self.subTest(words=words):
                 self.assertEqual(self._dress(["p", {}, words])[0][1].get("class") == "only-emoji", large)
 
     def test_a_failure_while_formatting_still_shows_the_message(self):
         render = (JS / "kazi-render.js").read_text(encoding="utf-8")
         self.assertEqual(self._node(render=render, breaks=True), {"innerHTML": "<p>kept</p>"})
+
+    def test_only_a_real_path_under_our_uploads_counts_as_a_file(self):
+        render = (JS / "kazi-render.js").read_text(encoding="utf-8")
+        real = ["/uploads/documents/a.pdf", "/uploads/chat_uploads/b%20c.png"]
+        fake = ["/uploads/documents/%2e%2e/%2E%2e/accounts/settings/a.pdf", "/uploads/documents/../a.pdf",
+                "/uploads/a.pdf", "https://evil.test/uploads/documents/a.pdf"]
+        self.assertEqual(self._node(render=render, hrefs=real + fake), real)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from django.test import SimpleTestCase, override_settings
@@ -1930,6 +1930,8 @@ class DeepSeekParityTests(SimpleTestCase):
             for name, usage, real in (
                 ("none", None, {}),
                 ("zeros", {"input_tokens": 0, "output_tokens": 0}, {}),
+                ("not a count", {"input_tokens": "n/a", "output_tokens": -1}, {}),
+                ("not a list of counts", "none", {}),
                 ("reply only", {"output_tokens": 9}, {"output_tokens": 9}),
                 ("cached prompt only", {"input_tokens": 0, **cached[provider]}, {"input_tokens": 0, "cache_read_input_tokens": 7}),
                 ("both", {"input_tokens": 12, "output_tokens": 3}, {"input_tokens": 12, "output_tokens": 3}),
@@ -1960,6 +1962,51 @@ class DeepSeekParityTests(SimpleTestCase):
                         got = {key: value for key, value in reply["usage"].items() if value or key in expected}
                         self.assertEqual(got.pop("estimated", False), name != "both")
                         self.assertEqual(got, expected)
+
+    def test_a_reply_cut_off_while_thinking_is_charged_its_whole_limit(self):
+        """OpenAI sends that thinking encrypted, so its length says nothing."""
+        cut = {
+            "id": "r", "status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"},
+            "output": [{"type": "reasoning", "id": "r1", "encrypted_content": "e" * 4000}],
+        }
+
+        def handler(request):
+            if not json.loads(request.content).get("stream"):
+                return httpx.Response(200, json=cut)
+            return _sse_response([{"type": "response.incomplete", "response": cut}])
+
+        client = _client(openai="fake-key")  # nosec B106 - test fixture
+        request = dict(messages=MESSAGES, system="sys", provider="openai", max_tokens=777)
+
+        async def scenario():
+            return await client.create_message(**request), [event async for event in client.stream_message(**request)][-1]
+
+        whole, done = _run(_with_transport(httpx.MockTransport(handler), scenario))
+        self.assertEqual((whole["usage"]["output_tokens"], done["usage"]["output_tokens"]), (777, 777))
+
+    def test_text_in_any_script_is_estimated_by_its_bytes(self):
+        """Escaped for JSON, one Arabic letter took 6 characters, so it was charged three times too much."""
+        for text, tokens in (("a" * 4000, 1000), ("\u0639" * 4000, 2000), ("\u4e2d" * 4000, 3000), ("\ud800", 1), ("", 0)):
+            with self.subTest(text=text[:1]):
+                self.assertEqual(LLMClient._estimate_parts([text]), tokens)
+                in_json = LLMClient._estimate_parts([[text]] if text else [])
+                self.assertLessEqual(abs(in_json - tokens), 1)
+
+    def test_a_single_question_to_openai_without_a_token_count_reaches_the_hourly_limit(self):
+        reply = {"id": "r", "status": "completed", "output": [
+            {"type": "message", "content": [{"type": "output_text", "text": "x" * 400}]},
+        ]}
+        client = _client(openai="fake-key")  # nosec B106 - test fixture
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json=reply))
+        with patch.object(client, "_record_token_usage") as record, patch.object(
+            client, "_check_token_quota", new=AsyncMock(),
+        ):
+            _run(_with_transport(transport, lambda: client.generate_text(
+                system_prompt="s" * 400, user_prompt="q" * 4000, user_id=7, provider_preference="openai",
+            )))
+        [call] = record.call_args_list
+        self.assertGreaterEqual(call.args[0], 1200)
+        self.assertEqual(call.args[1], 7)
 
     def test_a_reply_that_is_only_thinking_is_charged(self):
         message = {"content": None, "reasoning_content": "t" * 400}

@@ -820,22 +820,34 @@ class LLMClient:
                 usage = {**usage, name: self._estimate_parts(parts), "estimated": True}
         return usage
 
-    def _estimate_parts(self, parts: List[Any]) -> int:
-        return self._estimate_tokens(
-            "".join(part if isinstance(part, str) else json.dumps(part, default=str) for part in parts if part)
+    @staticmethod
+    def _estimate_parts(parts: List[Any]) -> int:
+        """A quarter of the bytes: about 1 token for 4 English letters, 2 Arabic letters or 1.3 Chinese characters."""
+        text = "".join(
+            part if isinstance(part, str) else json.dumps(part, default=str, ensure_ascii=False) for part in parts if part
         )
+        return max(1, len(text.encode("utf-8", "replace")) // 4) if text else 0
 
     def _charge_missing_counts(self, reply: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
         """``_estimate_missing_usage`` for a reply in Anthropic's shape: Anthropic's own and OpenAI Responses."""
-        usage = reply["usage"] if isinstance(reply.get("usage"), dict) else {}
+        usage = {
+            name: value for name, value in (reply["usage"] if isinstance(reply.get("usage"), dict) else {}).items()
+            if not name.endswith("_tokens") or (type(value) is int and value >= 0)
+        }
         missing = {}
         if not any(usage.get(f"{kind}input_tokens") for kind in ("", "cache_read_", "cache_creation_")):
             asked = ("system", "instructions", "messages", "input", "tools")
             missing["input_tokens"] = self._estimate_parts([body.get(part) for part in asked])
         if not usage.get("output_tokens"):
-            missing["output_tokens"] = self._estimate_parts([
-                block.get(part) for block in reply.get("content") or [] for part in ("text", "thinking", "name", "input")
-            ])
+            content = reply.get("content") or []
+            replied = []
+            for block in content if isinstance(content, list) else [content]:
+                kinds = ("text", "thinking", "name", "input")
+                replied += [block.get(part) for part in kinds] if isinstance(block, dict) else [block]
+            # A reply cut off by its limit used all of it, also when the thinking that filled it is not shown.
+            limit = body.get("max_tokens") or body.get("max_output_tokens")
+            cut = reply.get("stop_reason") == "max_tokens" and limit
+            missing["output_tokens"] = limit if cut else self._estimate_parts(replied)
         if any(missing.values()):
             reply["usage"] = {**usage, **missing, "estimated": True}
         return reply
@@ -941,11 +953,12 @@ class LLMClient:
                         ),
                     )
                 async with contextlib.aclosing(
-                    iter_responses_stream(response.aiter_lines(), body["model"])
+                    iter_responses_stream(
+                        response.aiter_lines(), body["model"],
+                        finish=lambda reply: self._charge_missing_counts(reply, body),
+                    )
                 ) as events:
                     async for event in events:
-                        if event["type"] == "message_done":
-                            self._charge_missing_counts(event, body)
                         yield event
         except httpx.TimeoutException:
             raise OpenAITimeoutError() from None
@@ -1195,8 +1208,6 @@ class LLMClient:
                         + int(usage.get("cache_creation_input_tokens", 0) or 0)
                         + int(usage.get("output_tokens", 0) or 0)
                     )
-                    if not used:
-                        used = estimated_tokens + self._estimate_tokens(response)
                     # Charge what OpenAI billed even when the reply is rejected below.
                     self._record_token_usage(used, user_id)
                     stop_reason = result.get("stop_reason")

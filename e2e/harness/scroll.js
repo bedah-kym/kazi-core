@@ -58,6 +58,86 @@ async function openRoom(browser, args, seed) {
     return { context, page, errors };
 }
 
+async function openLiveRoom(browser, args, seed) {
+    const base = new URL(args.baseUrl);
+    const context = await browser.newContext({
+        viewport: { width: 1100, height: 820 },
+        locale: 'en-US',
+        timezoneId: 'Africa/Nairobi',
+    });
+    await context.addCookies([{
+        name: seed.session_cookie, value: seed.session_key, url: args.baseUrl,
+    }]);
+    await context.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.host === base.host || url.protocol === 'data:' || url.protocol === 'blob:') {
+            return route.continue();
+        }
+        return route.abort('blockedbyclient');
+    });
+    if (typeof context.routeWebSocket === 'function') {
+        await context.routeWebSocket((url) => new URL(url).host !== base.host, (ws) => ws.close());
+    }
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(String(err.message).split('\n')[0]));
+    await page.addInitScript(() => {
+        window.__scrollProbe = {
+            wheelEvents: 0,
+            frames: 0,
+            sent: [],
+            ioCallbacks: 0,
+            ioIntersecting: 0,
+            openFrames: [],
+        };
+        const originalSend = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+            try {
+                const message = JSON.parse(data);
+                if (message && message.command === 'fetch_messages') {
+                    window.__scrollProbe.sent.push({
+                        hasBefore: Object.prototype.hasOwnProperty.call(message, 'before_id'),
+                    });
+                }
+            } catch (err) {
+                // non-JSON socket payloads are not fetch requests
+            }
+            return originalSend.apply(this, arguments);
+        };
+        const OriginalObserver = window.IntersectionObserver;
+        window.IntersectionObserver = class extends OriginalObserver {
+            constructor(callback, options) {
+                super((entries, observer) => {
+                    window.__scrollProbe.ioCallbacks += 1;
+                    if (entries.some((entry) => entry.isIntersecting)) {
+                        window.__scrollProbe.ioIntersecting += 1;
+                    }
+                    callback(entries, observer);
+                }, options);
+            }
+        };
+        const record = () => {
+            const el = document.getElementById('chat-rooms-container');
+            if (el) {
+                const messages = document.querySelectorAll('.message').length;
+                if (messages > 0) {
+                    window.__scrollProbe.openFrames.push([
+                        messages,
+                        Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+                        Math.round(el.scrollTop),
+                    ]);
+                }
+            }
+            requestAnimationFrame(record);
+        };
+        requestAnimationFrame(record);
+    });
+    await page.goto(`${args.baseUrl}/chatbot/home/${seed.scroll_room}/`, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelectorAll('.message').length >= 20,
+        null, { timeout: 15000 });
+    return { context, page, errors };
+}
+
 async function scrollState(page) {
     return page.evaluate(() => {
         const el = document.getElementById('chat-rooms-container');
@@ -244,6 +324,137 @@ async function caseObserverFollows(browser, args, seed, check) {
     }
 }
 
+async function caseOpensAtNewestWithoutSweep(browser, args, seed, check) {
+    const { context, page, errors } = await openLiveRoom(browser, args, seed);
+    try {
+        await page.waitForFunction(() => {
+            const el = document.getElementById('chat-rooms-container');
+            if (!el) return false;
+            return document.querySelectorAll('.message').length >= 20
+                && window.__scrollProbe.ioCallbacks > 0
+                && (el.scrollHeight - el.scrollTop - el.clientHeight) <= 2;
+        }, null, { timeout: 15000 });
+        const state = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return {
+                scrollTop: el.scrollTop,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+                messages: document.querySelectorAll('.message').length,
+                olderFetches: window.__scrollProbe.sent.filter((m) => m.hasBefore).length,
+                frames: window.__scrollProbe.openFrames.slice(),
+            };
+        });
+        await check('scroll: a room opens at its newest message with no sweep', () => {
+            assert.ok(state.scrollHeight > state.clientHeight,
+                'the seeded room must have more than one screen of history');
+            assert.ok(state.distance <= 2,
+                `outer distance from bottom was ${state.distance}px after opening`);
+            const swept = state.frames.filter((frame) => frame[0] >= 20 && frame[1] > 2);
+            assert.strictEqual(swept.length, 0,
+                `the view swept across ${swept.length} frame(s), first ${JSON.stringify(swept[0])}`);
+        });
+        await check('scroll: opening a room loads no older page before the reader scrolls up', () => {
+            assert.strictEqual(state.messages, 20,
+                `opening showed ${state.messages} messages instead of the newest page of 20`);
+            assert.strictEqual(state.olderFetches, 0,
+                `opening asked for ${state.olderFetches} older page(s) before any upward scroll`);
+        });
+        await check('scroll: opening the long room without frozen CSS throws no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
+async function caseWheelUpStopsFollowing(browser, args, seed, check, gap) {
+    const { context, page, errors } = await openLiveRoom(browser, args, seed);
+    try {
+        await page.waitForFunction(() => {
+            const el = document.getElementById('chat-rooms-container');
+            if (!el) return false;
+            return (el.scrollHeight - el.scrollTop - el.clientHeight) <= 2;
+        }, null, { timeout: 15000 });
+        await page.evaluate((frameGap) => {
+            const el = document.getElementById('chat-rooms-container');
+            const probe = window.__scrollProbe;
+            probe.wheelEvents = 0;
+            probe.frames = 0;
+            probe.seq = 0;
+            probe.active = true;
+            const roomId = String(window.currentRoomId || window.roomName || '');
+            el.addEventListener('wheel', () => {
+                probe.wheelEvents += 1;
+            }, { passive: true });
+            const turn = `scroll-${frameGap}`;
+            const send = (type, extra) => {
+                const frame = Object.assign({
+                    v: 2, type, turn_id: turn, seq: probe.seq++,
+                }, extra || {});
+                window.handleV2Frame(frame, roomId);
+                probe.frames += 1;
+            };
+            send('turn.started', {
+                request_message_id: 1, model: 'm',
+                user: window.usernameGlobal || 'demo', persona: null,
+            });
+            send('part.started', { part_id: 'p1', channel: 'answer' });
+            probe.timer = setInterval(() => {
+                if (!probe.active) return;
+                send('text.delta', {
+                    part_id: 'p1',
+                    text: 'A line of reply text that is written live here now.\n\n',
+                });
+            }, frameGap);
+        }, gap);
+        await page.waitForFunction(() => window.__scrollProbe.frames >= 4,
+            null, { timeout: 10000 });
+        const box = await page.locator('#chat-rooms-container').boundingBox();
+        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+        const before = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return {
+                scrollTop: el.scrollTop,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+                frames: window.__scrollProbe.frames,
+            };
+        });
+        await page.mouse.wheel(0, -120);
+        await page.waitForFunction(() => window.__scrollProbe.wheelEvents > 0,
+            null, { timeout: 5000 });
+        await page.waitForFunction((target) => window.__scrollProbe.frames >= target,
+            before.frames + 2, { timeout: 10000 });
+        const after = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const probe = window.__scrollProbe;
+            probe.active = false;
+            clearInterval(probe.timer);
+            return {
+                wheelEvents: probe.wheelEvents,
+                scrollTop: el.scrollTop,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+                frames: probe.frames,
+            };
+        });
+        await check(`scroll: one wheel notch up stops following at ${gap} ms frames`, () => {
+            assert.ok(before.distance <= 2,
+                `the room was not at the bottom before the wheel (distance ${before.distance}px)`);
+            assert.ok(after.wheelEvents > 0, 'the wheel event never arrived');
+            assert.ok(after.scrollTop < before.scrollTop - 40,
+                `outer scrollTop went from ${before.scrollTop} to ${after.scrollTop} after one upward wheel`);
+            assert.ok(after.distance > 40,
+                `outer distance from bottom was ${after.distance}px after one upward wheel`);
+        });
+        await check(`scroll: ${gap} ms live frames throw no page error`, () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     const seed = JSON.parse(fs.readFileSync(args.seed, 'utf8'));
@@ -262,6 +473,9 @@ async function main() {
         await caseOlderKeepsPlace(browser, args, seed, check);
         await caseFollowAndStay(browser, args, seed, check);
         await caseObserverFollows(browser, args, seed, check);
+        await caseOpensAtNewestWithoutSweep(browser, args, seed, check);
+        await caseWheelUpStopsFollowing(browser, args, seed, check, 90);
+        await caseWheelUpStopsFollowing(browser, args, seed, check, 250);
     } finally {
         await browser.close();
     }

@@ -1,0 +1,97 @@
+{
+  "pr": 470,
+  "branch": "fix/469-scroll-follow",
+  "suites": [
+    "chatbot.test_today_page_v2"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "One upward wheel, touch, keyboard or scrollbar input stops chat following before the next live frame (4 input sites).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_upward_wheel_touch_keyboard_and_scrollbar_stop_following_before_the_next_frame",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (next === chatFollowing) return;\n    chatFollowing = next;",
+        "new": "    if (true) return;\n    chatFollowing = next;"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "Returning to the bottom turns following back on.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_following_resumes_when_the_reader_returns_to_the_bottom",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        setChatFollowing(true);\n    } else if (chatLastScrollTop !== null && top < chatLastScrollTop) {",
+        "new": "        void 0;\n    } else if (chatLastScrollTop !== null && top < chatLastScrollTop) {"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Sending a message turns following back on.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_sending_a_message_turns_following_back_on",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "function followChatAfterSend() {\n    setChatFollowing(true);\n    scrollChatToBottom(window.currentRoomId);\n}",
+        "new": "function followChatAfterSend() {\n    scrollChatToBottom(window.currentRoomId);\n}"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A room opens at its newest message instantly with no smooth scroll sweep.",
+      "test": "chatbot.test_today_page_v2.TodayPageWiringTests.test_room_opens_without_a_smooth_scroll_sweep",
+      "mutation": {
+        "file": "chatbot/static/css/chatbase.css",
+        "old": "    scroll-behavior: auto;",
+        "new": "    scroll-behavior: smooth;"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Opening a room loads no older page until the reader scrolls up.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_opening_a_room_does_not_load_older_messages_until_the_reader_scrolls_up",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (isChatFollowing()) return;\n\n    room.isLoadingHistory = true;",
+        "new": "    room.isLoadingHistory = true;"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "main.js, ai-assistant.js and the chatbase observer read one shared following state (3 sites).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_chat_follow_is_one_shared_state_across_three_sites",
+      "mutation": {
+        "file": "chatbot/static/js/ai-assistant.js",
+        "old": "    _isNearBottom() {\n        return typeof window.isChatNearBottom === 'function' ? window.isChatNearBottom() : true;\n    }",
+        "new": "    _isNearBottom() {\n        return true;\n    }"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A stale older-history scroll snapshot is never applied after leaving a room and coming back.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const staleRestore = Boolean(restore && restore.token !== undefined &&\n        restore.token !== (room.scrollGeneration || 0));",
+        "new": "    const staleRestore = false;"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "The #467 outer scroll promises still hold after the shared follow state change.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_live_message_follows_near_the_bottom_and_stays_put_when_scrolled_up",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const wasNearBottom = isChatNearBottom();",
+        "new": "    const wasNearBottom = true;"
+      }
+    }
+  ]
+}

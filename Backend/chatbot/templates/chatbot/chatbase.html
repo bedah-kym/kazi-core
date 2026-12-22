@@ -1235,22 +1235,34 @@
             }
         }
 
-        // Follow live replies near the bottom of the outer history box; stay put when the reader scrolled up.
+        // Follow live replies while main.js's shared follow state is on; stay put when the reader scrolled up.
         document.addEventListener('DOMContentLoaded', () => {
             const chatHistory = document.getElementById('chat-rooms-container')
                 || document.querySelector('.chat-history');
             if (!chatHistory) return;
+            if (window.chatScroll && typeof window.chatScroll.bind === 'function') {
+                window.chatScroll.bind();
+            }
 
+            // Mirrors main.js's shared state; the distance check lives only in main.js.
             const distanceFromBottom = () =>
-                chatHistory.scrollHeight - chatHistory.scrollTop - chatHistory.clientHeight;
+                (window.chatScroll && window.chatScroll.isFollowing() ? 0 : 140);
             let following = true;
-            chatHistory.addEventListener('scroll', () => {
+            const syncFollowing = () => {
                 following = distanceFromBottom() < 140;
-            }, { passive: true });
+            };
+            if (window.chatScroll && typeof window.chatScroll.subscribe === 'function') {
+                window.chatScroll.subscribe(syncFollowing);
+            }
+            syncFollowing();
 
             const observer = new MutationObserver(() => {
                 if (following) {
-                    chatHistory.scrollTop = chatHistory.scrollHeight;
+                    if (window.chatScroll && typeof window.chatScroll.scrollToBottom === 'function') {
+                        window.chatScroll.scrollToBottom();
+                    } else {
+                        chatHistory.scrollTop = chatHistory.scrollHeight;
+                    }
                 }
             });
             observer.observe(chatHistory, { childList: true, subtree: true });

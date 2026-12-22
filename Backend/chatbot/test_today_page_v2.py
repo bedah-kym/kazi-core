@@ -983,7 +983,7 @@ function runScrollCases() {
     return result;
 }
 
-function bootMain() {
+function bootMain(withComposer) {
     const env = makeEnv();
     const sandbox = env.sandbox;
     const doc = env.doc;
@@ -1008,6 +1008,14 @@ function bootMain() {
     scroller.scrollHeight = 1000;
     scroller.clientHeight = 500;
     scroller.scrollTop = 0;
+    if (withComposer) {
+        const textarea = doc.createElement('textarea');
+        textarea.id = 'chat-message-input';
+        doc.body.appendChild(textarea);
+        const submit = doc.createElement('button');
+        submit.id = 'chat-message-submit';
+        doc.body.appendChild(submit);
+    }
     loadSource(sandbox, input.store, 'turn-store.js');
     loadSource(sandbox, input.view, 'turn-view.js');
     loadSource(sandbox, input.main, 'main.js');
@@ -1018,6 +1026,168 @@ function bootMain() {
     function emit(frame) { socket.onmessage({ data: JSON.stringify(frame) }); }
     const list = doc.getElementById('messages-room-1');
     return { env, sandbox, doc, scroller, sockets, socket, run, emit, list };
+}
+
+function dispatchFake(target, type, event) {
+    const listeners = (target._listeners && target._listeners[type]) || [];
+    listeners.slice().forEach(function (fn) { fn(event || { type: type, target: target }); });
+}
+
+function runFollowCases() {
+    const out = {};
+
+    function openRoom(withComposer) {
+        const p = bootMain(withComposer);
+        p.run("activateRoomUI('1')");
+        p.scroller.scrollHeight = 3000;
+        p.scroller.clientHeight = 500;
+        p.scroller.clientWidth = 1000;
+        p.scroller.scrollTop = 2500;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        return p;
+    }
+    function startTurn(p, turnId) {
+        p.emit({ v: 2, type: 'turn.started', turn_id: turnId, seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'part.started', turn_id: turnId, seq: 1,
+            part_id: 'p0', channel: 'answer' });
+    }
+    function textFrame(p, turnId, seq, text) {
+        p.emit({ v: 2, type: 'text.delta', turn_id: turnId, seq: seq,
+            part_id: 'p0', text: text });
+    }
+
+    function inputStops(kind) {
+        const p = openRoom();
+        startTurn(p, 't-' + kind);
+        p.scroller.scrollTop = 2500;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        if (kind === 'wheel') {
+            dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        } else if (kind === 'touch') {
+            dispatchFake(p.scroller, 'touchstart', { touches: [{ clientY: 200 }], target: p.scroller });
+            dispatchFake(p.scroller, 'touchmove', { touches: [{ clientY: 320 }], target: p.scroller });
+        } else if (kind === 'keyboard') {
+            dispatchFake(p.doc, 'keydown', { key: 'ArrowUp', target: { tagName: 'DIV' } });
+        } else if (kind === 'scrollbar') {
+            dispatchFake(p.scroller, 'mousedown', {
+                target: p.scroller, offsetX: p.scroller.clientWidth,
+            });
+        }
+        p.scroller.scrollHeight = 3010;
+        textFrame(p, 't-' + kind, 2, 'one more live line');
+        return p.scroller.scrollTop;
+    }
+
+    out.inputs = {
+        wheel: inputStops('wheel'),
+        touch: inputStops('touch'),
+        keyboard: inputStops('keyboard'),
+        scrollbar: inputStops('scrollbar'),
+    };
+
+    {
+        const p = openRoom();
+        startTurn(p, 't-return');
+        p.scroller.scrollTop = 2500;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.scroller.scrollHeight = 3010;
+        textFrame(p, 't-return', 2, 'stays put');
+        const stayed = p.scroller.scrollTop;
+        p.scroller.scrollTop = 2510;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        p.scroller.scrollHeight = 3020;
+        textFrame(p, 't-return', 3, 'follows again');
+        out.returnToBottom = { stayed: stayed, resumed: p.scroller.scrollTop };
+    }
+
+    {
+        const p = openRoom(true);
+        p.scroller.scrollTop = 100;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        const inputEl = p.doc.getElementById('chat-message-input');
+        inputEl.value = 'hello there';
+        const before = p.socket.sent.length;
+        dispatchFake(p.doc.getElementById('chat-message-submit'), 'click', { type: 'click' });
+        const afterSend = p.scroller.scrollTop;
+        p.scroller.scrollHeight = 3010;
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-send', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        out.send = {
+            sent: p.socket.sent.slice(before).map(function (m) { return m.command; }),
+            scrollTop: afterSend,
+            scrollHeight: 3000,
+            afterFrame: p.scroller.scrollTop,
+        };
+    }
+
+    {
+        const p = openRoom();
+        p.scroller.scrollTop = 2500;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        const before = p.socket.sent.length;
+        p.run("loadOlderMessages('1')");
+        const blocked = {
+            sent: p.socket.sent.length - before,
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+        };
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.scroller.scrollTop = 2400;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        p.run("loadOlderMessages('1')");
+        const lastSent = p.socket.sent[p.socket.sent.length - 1];
+        out.olderUntilScrollUp = {
+            blocked: blocked,
+            allowedSent: p.socket.sent.length - before,
+            allowedLoading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+            fetchBeforeId: Boolean(lastSent && lastSent.command === 'fetch_messages' &&
+                Object.prototype.hasOwnProperty.call(lastSent, 'before_id')),
+        };
+    }
+
+    {
+        const p = openRoom();
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.scroller.scrollTop = 200;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        p.run("loadOlderMessages('1')");
+        const snapshot = p.run("activeRooms['1'].scrollRestoreData");
+        p.run("activateRoomUI('2')");
+        p.run("activateRoomUI('1')");
+        p.scroller.scrollHeight = 3500;
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 601, member: 'bob', content: 'old', turn_id: null,
+            timestamp: '2026-12-20T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 601 });
+        out.staleOlder = {
+            snapshot: snapshot ? {
+                prevScrollTop: snapshot.prevScrollTop,
+                prevScrollHeight: snapshot.prevScrollHeight,
+            } : null,
+            scrollTop: p.scroller.scrollTop,
+            inserted: Boolean(p.doc.getElementById('message-601')),
+        };
+    }
+
+    {
+        const p = openRoom();
+        const nearBefore = p.run(
+            "var sharedA = Object.create(window.KaziAssistant.prototype);" +
+            "sharedA.username = 'alice';" +
+            "sharedA.chatHistory = document.getElementById('chat-rooms-container');" +
+            "sharedA.isThinking = false; sharedA._isNearBottom();"
+        );
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.scroller.scrollTop = 2380;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        out.sharedFollow = {
+            nearBefore: nearBefore,
+            nearAfter: p.run("sharedA._isNearBottom()"),
+        };
+    }
+
+    return out;
 }
 
 function runMainExtraCases() {
@@ -1305,6 +1475,7 @@ function runMainExtraCases() {
 try {
     if (input.mode === 'view') out.result = runViewCases();
     else if (input.mode === 'scroll') out.result = runScrollCases();
+    else if (input.mode === 'follow') out.result = runFollowCases();
     else throw new Error('unknown mode ' + input.mode);
 } catch (err) {
     out.error = err && err.stack ? err.stack : String(err);
@@ -1374,6 +1545,28 @@ class TodayPageWiringTests(SimpleTestCase):
         mate_filter = block.index(".filter(participants=mate1_m)")
         self.assertLess(annotate, demo_filter)
         self.assertLess(annotate, mate_filter)
+
+    def test_room_opens_without_a_smooth_scroll_sweep(self):
+        css = CSS.read_text(encoding="utf-8")
+        start = css.index("\n.chat-history {")
+        block = css[start:css.index("}", start)]
+        self.assertIn("scroll-behavior: auto;", block)
+        self.assertNotIn("scroll-behavior: smooth", block)
+        main = MAIN.read_text(encoding="utf-8")
+        self.assertIn("setChatFollowing(true);\n\n    // A room opens at its newest message", main)
+
+    def test_chat_scroll_observer_uses_the_shared_following_state(self):
+        template = TEMPLATE.read_text(encoding="utf-8")
+        main = MAIN.read_text(encoding="utf-8")
+        self.assertIn("window.chatScroll.isFollowing()", template)
+        self.assertIn("window.chatScroll.subscribe(syncFollowing)", template)
+        self.assertIn("window.chatScroll.scrollToBottom()", template)
+        self.assertNotIn(
+            "chatHistory.scrollHeight - chatHistory.scrollTop - chatHistory.clientHeight",
+            template,
+        )
+        self.assertIn("subscribe: subscribeChatFollowing", main)
+        self.assertNotIn("chatHistory.addEventListener('scroll'", template)
 
 
 class TodayPageNodeTests(SimpleTestCase):
@@ -1660,6 +1853,83 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["assistantScrolled"], 2500)
         self.assertEqual(result["assistantInner"], 0)
         self.assertFalse(result["assistantFar"])
+
+    def _follow(self):
+        return self._run({
+            "mode": "follow",
+            "store": STORE.read_text(encoding="utf-8"),
+            "view": VIEW.read_text(encoding="utf-8"),
+            "main": MAIN.read_text(encoding="utf-8"),
+            "assistant": ASSISTANT.read_text(encoding="utf-8"),
+        })
+
+    def test_upward_wheel_touch_keyboard_and_scrollbar_stop_following_before_the_next_frame(self):
+        result = self._follow()["inputs"]
+        for kind in ("wheel", "touch", "keyboard", "scrollbar"):
+            with self.subTest(site=kind):
+                self.assertEqual(
+                    result[kind], 2500,
+                    "%s up moved the view to %s after a live frame" % (kind, result[kind]),
+                )
+
+    def test_following_resumes_when_the_reader_returns_to_the_bottom(self):
+        result = self._follow()["returnToBottom"]
+        self.assertEqual(result["stayed"], 2500)
+        self.assertEqual(result["resumed"], 3020)
+
+    def test_sending_a_message_turns_following_back_on(self):
+        result = self._follow()["send"]
+        self.assertIn("new_message", result["sent"])
+        self.assertEqual(result["scrollTop"], result["scrollHeight"])
+        self.assertEqual(result["scrollTop"], 3000)
+        self.assertEqual(result["afterFrame"], 3010)
+
+    def test_opening_a_room_does_not_load_older_messages_until_the_reader_scrolls_up(self):
+        result = self._follow()["olderUntilScrollUp"]
+        self.assertEqual(result["blocked"]["sent"], 0)
+        self.assertFalse(result["blocked"]["loading"])
+        self.assertEqual(result["allowedSent"], 1)
+        self.assertTrue(result["allowedLoading"])
+        self.assertTrue(result["fetchBeforeId"])
+
+    def test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning(self):
+        result = self._follow()["staleOlder"]
+        self.assertIsNotNone(result["snapshot"])
+        self.assertEqual(result["snapshot"]["prevScrollTop"], 200)
+        self.assertEqual(result["snapshot"]["prevScrollHeight"], 3000)
+        self.assertEqual(result["scrollTop"], 3000)
+        self.assertFalse(result["inserted"])
+
+    def test_ai_assistant_uses_the_shared_following_state(self):
+        result = self._follow()["sharedFollow"]
+        self.assertTrue(result["nearBefore"])
+        self.assertFalse(result["nearAfter"])
+
+    def test_chat_follow_is_one_shared_state_across_three_sites(self):
+        main = MAIN.read_text(encoding="utf-8")
+        assistant = ASSISTANT.read_text(encoding="utf-8")
+        template = TEMPLATE.read_text(encoding="utf-8")
+        with self.subTest(site="main"):
+            self.assertIn("function isChatFollowing()", main)
+            self.assertIn("window.chatScroll = {", main)
+            self.assertIn("subscribe: subscribeChatFollowing", main)
+        with self.subTest(site="assistant"):
+            self.assertIn(
+                "return typeof window.isChatNearBottom === 'function' ? window.isChatNearBottom() : true;",
+                assistant,
+            )
+            self.assertNotIn("scrollHeight - scroller.scrollTop", assistant)
+        with self.subTest(site="observer"):
+            self.assertIn("window.chatScroll.isFollowing()", template)
+            self.assertIn("window.chatScroll.subscribe(syncFollowing)", template)
+            self.assertIn("window.chatScroll.scrollToBottom()", template)
+            self.assertNotIn(
+                "chatHistory.scrollHeight - chatHistory.scrollTop - chatHistory.clientHeight",
+                template,
+            )
+        result = self._follow()["sharedFollow"]
+        self.assertTrue(result["nearBefore"])
+        self.assertFalse(result["nearAfter"])
 
 
 if __name__ == "__main__":

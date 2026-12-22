@@ -15,15 +15,112 @@ window.getCurrentSocket = getCurrentSocket;
 
 const CHAT_SCROLL_ID = 'chat-rooms-container';
 const CHAT_NEAR_BOTTOM_PX = 140;
+const CHAT_BOTTOM_SLACK_PX = 2;
+
+let chatFollowing = true;
+let chatLastScrollTop = null;
+const chatFollowingSubscribers = [];
 
 function getChatScrollContainer() {
     return document.getElementById(CHAT_SCROLL_ID) || document.querySelector('.chat-history');
 }
 
+function getChatDistanceFromBottom(scroller) {
+    if (!scroller) return 0;
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+}
+
+function isChatFollowing() {
+    return chatFollowing;
+}
+
+function notifyChatFollowing() {
+    chatFollowingSubscribers.slice().forEach(function (fn) {
+        try {
+            fn(chatFollowing);
+        } catch (err) {
+            console.warn('Follow-state subscriber failed:', err);
+        }
+    });
+}
+
+function setChatFollowing(following) {
+    const next = Boolean(following);
+    if (next === chatFollowing) return;
+    chatFollowing = next;
+    notifyChatFollowing();
+}
+
+function subscribeChatFollowing(fn) {
+    if (typeof fn !== 'function') return function () {};
+    chatFollowingSubscribers.push(fn);
+    return function () {
+        const index = chatFollowingSubscribers.indexOf(fn);
+        if (index !== -1) chatFollowingSubscribers.splice(index, 1);
+    };
+}
+
 function isChatNearBottom(threshold = CHAT_NEAR_BOTTOM_PX) {
     const scroller = getChatScrollContainer();
     if (!scroller) return true;
-    return (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) < threshold;
+    if (!chatFollowing) return false;
+    return getChatDistanceFromBottom(scroller) < threshold;
+}
+
+function handleChatScroll() {
+    const scroller = getChatScrollContainer();
+    if (!scroller) return;
+    const top = scroller.scrollTop;
+    if (getChatDistanceFromBottom(scroller) <= CHAT_BOTTOM_SLACK_PX) {
+        setChatFollowing(true);
+    } else if (chatLastScrollTop !== null && top < chatLastScrollTop) {
+        setChatFollowing(false);
+    }
+    chatLastScrollTop = top;
+}
+
+function isEditableTarget(target) {
+    if (!target || !target.tagName) return false;
+    const tag = String(target.tagName).toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable === true;
+}
+
+function isScrollUpKey(event) {
+    if (!event) return false;
+    if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') return true;
+    return event.key === ' ' && event.shiftKey === true;
+}
+
+function handleChatKeydown(event) {
+    if (isEditableTarget(event && event.target)) return;
+    if (isScrollUpKey(event)) setChatFollowing(false);
+}
+
+function bindChatScrollTracking() {
+    const scroller = getChatScrollContainer();
+    if (!scroller || scroller._kaziScrollTracking) return;
+    scroller._kaziScrollTracking = true;
+    scroller.addEventListener('scroll', handleChatScroll, { passive: true });
+    scroller.addEventListener('wheel', function (event) {
+        if (event && event.deltaY < 0) setChatFollowing(false);
+    }, { passive: true });
+    let touchY = null;
+    scroller.addEventListener('touchstart', function (event) {
+        const touch = event && event.touches && event.touches[0];
+        touchY = touch ? touch.clientY : null;
+    }, { passive: true });
+    scroller.addEventListener('touchmove', function (event) {
+        const touch = event && event.touches && event.touches[0];
+        if (touchY !== null && touch && touch.clientY > touchY) setChatFollowing(false);
+    }, { passive: true });
+    scroller.addEventListener('mousedown', function (event) {
+        if (!event || event.target !== scroller) return;
+        if (typeof event.offsetX === 'number' && event.offsetX >= scroller.clientWidth) {
+            setChatFollowing(false);
+        }
+    }, { passive: true });
+    scroller.addEventListener('keydown', handleChatKeydown);
+    document.addEventListener('keydown', handleChatKeydown, { passive: true });
 }
 
 function scrollChatToBottom(roomId) {
@@ -31,10 +128,27 @@ function scrollChatToBottom(roomId) {
     if (targetRoom && window.currentRoomId && String(targetRoom) !== String(window.currentRoomId)) return;
     const scroller = getChatScrollContainer();
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    if (scroller) chatLastScrollTop = scroller.scrollTop;
 }
+
+function followChatAfterSend() {
+    setChatFollowing(true);
+    scrollChatToBottom(window.currentRoomId);
+}
+
+window.chatScroll = {
+    isFollowing: isChatFollowing,
+    setFollowing: setChatFollowing,
+    subscribe: subscribeChatFollowing,
+    bind: bindChatScrollTracking,
+    scrollToBottom: scrollChatToBottom,
+    isNearBottom: isChatNearBottom,
+};
+window.isChatNearBottom = isChatNearBottom;
 
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
+    bindChatScrollTracking();
     const initialRoomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
     if (initialRoomId) {
         initRoom(initialRoomId);
@@ -171,6 +285,14 @@ function activateRoomUI(roomId) {
     const target = getOrCreateRoomUI(roomId);
     if (target) target.style.display = 'block';
 
+    const room = activeRooms[roomId];
+    if (room) {
+        room.scrollGeneration = (room.scrollGeneration || 0) + 1;
+    }
+    bindChatScrollTracking();
+    chatLastScrollTop = null;
+    setChatFollowing(true);
+
     // A room opens at its newest message; the outer history box is the scroller.
     scrollChatToBottom(roomId);
 
@@ -228,6 +350,7 @@ function reloadRoomMessages(roomId) {
         room.oldestMsgId = null;
         room.hasMore = true;
         room.isLoadingHistory = false;
+        room.scrollGeneration = (room.scrollGeneration || 0) + 1;
         room.scrollRestoreData = null;
     }
     FetchMessages(roomId);
@@ -235,10 +358,19 @@ function reloadRoomMessages(roomId) {
 
 function handleMessagesFrame(data, roomId, wasNear) {
     const room = activeRooms[roomId];
+    const restore = room && room.scrollRestoreData;
+    const staleRestore = Boolean(restore && restore.token !== undefined &&
+        restore.token !== (room.scrollGeneration || 0));
+    if (room && room.isLoadingHistory && staleRestore) {
+        room.isLoadingHistory = false;
+        room.scrollRestoreData = null;
+        const staleLoader = document.getElementById(`history-loader-${roomId}`);
+        if (staleLoader) staleLoader.style.display = 'none';
+        return;
+    }
     const isHistoryLoad = room && room.isLoadingHistory;
     const messagesList = document.getElementById(`messages-room-${roomId}`);
     const scroller = getChatScrollContainer();
-    const restore = room && room.scrollRestoreData;
     const prevScrollHeight = restore ? restore.prevScrollHeight
         : (scroller ? scroller.scrollHeight : 0);
     const prevScrollTop = restore ? restore.prevScrollTop
@@ -1119,6 +1251,7 @@ function setupHistoryObserver(roomId) {
 function loadOlderMessages(roomId) {
     const room = activeRooms[roomId];
     if (!room || !room.hasMore || room.isLoadingHistory) return;
+    if (isChatFollowing()) return;
 
     room.isLoadingHistory = true;
 
@@ -1141,7 +1274,11 @@ function loadOlderMessages(roomId) {
     }));
 
     // Store scroll restoration data for message handler
-    room.scrollRestoreData = { prevScrollHeight, prevScrollTop };
+    room.scrollRestoreData = {
+        prevScrollHeight,
+        prevScrollTop,
+        token: room.scrollGeneration || 0,
+    };
 }
 
 // FIX: FetchMessages now uses room-specific socket
@@ -1290,6 +1427,7 @@ if (chatSubmit) {
                     "chatid": window.currentRoomId,
                     "reply_to": window.replyToMessageId || null
                 }));
+                followChatAfterSend();
                 if (messageInputDom) {
                     messageInputDom.value = '';
                     messageInputDom.style.height = 'auto';
@@ -1378,6 +1516,7 @@ function initFileHandlers() {
                         chatid: currentRid,
                         reply_to: window.replyToMessageId || null
                     }));
+                    followChatAfterSend();
                     window.replyToMessageId = null;
                 }
             })

@@ -1063,33 +1063,7 @@ function createMessage(data, roomId, prepend = false) {
         window.notificationCenter.markRoomRead(targetRoomId);
     }
 
-    // Syntax Highlighting & Copy Buttons
-    if (typeof hljs !== 'undefined') {
-        msgTextTag.querySelectorAll('pre code').forEach((block) => {
-            try {
-                hljs.highlightElement(block);
-            } catch (e) {
-                console.warn('Highlight warning:', e);
-            }
-
-            const pre = block.parentElement;
-            if (pre && !pre.querySelector('.copy-btn')) {
-                if (window.getComputedStyle(pre).position === 'static') {
-                    pre.style.position = 'relative';
-                }
-                const btn = document.createElement('button');
-                btn.className = 'copy-btn';
-                btn.innerHTML = '<i class="fas fa-copy"></i> Copy';
-
-                // Ensure the <pre> has an id so the delegated handler can find it
-                if (!pre.id) {
-                    pre.id = `codeblock-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-                }
-                btn.dataset.copyTarget = pre.id;
-                pre.appendChild(btn);
-            }
-        });
-    }
+    window.KaziRender.decorateCode(msgTextTag);
 
     // DATE SEPARATOR LOGIC
     const msgDate = getMessageDate(data.timestamp);

@@ -162,6 +162,39 @@
         "old": "    --danger-text: #ae3f24;",
         "new": "    --danger-text: #c85c3f;"
       }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "A reply with no words yet shows that Kazi is working, not an empty bubble.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reply_with_no_words_yet_shows_that_kazi_is_working",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (writing && !content.childNodes.length) content.appendChild(workingDots());\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r2",
+      "rule": "Code in a live reply gets the same colours and Copy button as after a reload.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_code_in_a_live_reply_is_coloured_and_copyable_like_a_reloaded_one",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                    host.KaziRender.decorateCode(answer);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "A finished reply is not redrawn by later frames, so a selection or \"Copied!\" survives.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_finished_reply_is_not_redrawn_by_later_frames",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (hasFinal && drawnFinals[turnId] === finalKey) return;\n",
+        "new": ""
+      }
     }
   ]
 }

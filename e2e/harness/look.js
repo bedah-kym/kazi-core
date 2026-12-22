@@ -124,6 +124,25 @@ check('copy: the button copies the code and not its own label', async (browser) 
         'kazi export --month 2026-11\nplain words with no language');
 });
 
+check('live reply: dots until the first word, then code with colours and a Copy button', async (browser) => {
+    const page = await open(browser, AI);
+    const feed = (frames) => page.evaluate((all) => all.forEach((f) => handleV2Frame({ v: 2, turn_id: 'look-live', ...f }, window.currentRoomId)), frames);
+    await feed([{ type: 'turn.started', seq: 0, request_message_id: 1, model: 'm', user: 'demo', persona: null }]);
+    const dots = await page.evaluate(() => [...document.querySelectorAll('.turn-item .thinking-dots span')].map((el) => el.getBoundingClientRect().width));
+    assert.deepStrictEqual(dots, [6, 6, 6]);
+    await feed([
+        { type: 'part.started', seq: 1, part_id: 'p0', channel: 'answer' },
+        { type: 'text.delta', seq: 2, part_id: 'p0', text: 'Here' },
+        { type: 'part.ended', seq: 3, part_id: 'p0', channel: 'answer' },
+        { type: 'turn.completed', seq: 4, final_message_id: 987654, final_text: '```python\ndef add(a, b):\n    return a + b\n```', end_reason: 'finished' },
+    ]);
+    assert.strictEqual(await page.locator('.turn-item .thinking-dots').count(), 0);
+    assert.ok(await page.locator('.turn-item pre .hljs-keyword').count() >= 2);
+    await page.click('.turn-item .copy-btn');
+    await page.waitForFunction(() => /Copied/.test(document.querySelector('.turn-item .copy-btn').textContent));
+    assert.strictEqual((await page.evaluate(() => navigator.clipboard.readText())).trim(), 'def add(a, b):\n    return a + b');
+});
+
 check('icons: every icon on the page is in the sprite we serve', async (browser) => {
     const page = await open(browser, AI);
     const seen = await page.evaluate(async () => {

@@ -29,6 +29,14 @@ through explicit linking, not by default. The access check is cached but
 **fails closed** — a membership change invalidates the cache, and a missing or
 unresolvable lookup denies access rather than allowing it.
 
+### Logins and open connections
+A login ends an hour after the last thing the person did (a page opened, a click,
+a key or a scroll, reported at most every five minutes), and at once when they
+sign out. Polling and open connections do not keep it alive. Its chat and
+notification connections close with it. There is no maximum age: a login in
+constant use never expires by itself. Django's own admin pages do not report
+activity.
+
 ### Agent budget caps
 The agent loop and its sub-agents run under one **work-token budget** per turn
 (what the model generates plus the input it newly reads), configurable with

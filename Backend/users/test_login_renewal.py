@@ -77,11 +77,12 @@ class LoginRenewalTests(TestCase):
                 self.user.refresh_from_db()
                 client.force_login(self.user)
                 key = client.cookies[settings.SESSION_COOKIE_NAME].value
+                Session.objects.filter(session_key=key).update(expire_date=timezone.now() + timedelta(minutes=5))
                 end(client)
                 client.cookies[settings.SESSION_COOKIE_NAME] = key  # an old tab still sends it
                 self.assertEqual(client.post(ACTIVE).status_code, 403)
                 latest = Session.objects.filter(session_key=key).values_list("expire_date", flat=True).first()
-                self.assertTrue(latest is None or latest < timezone.now() + timedelta(minutes=61))
+                self.assertTrue(latest is None or latest < timezone.now() + timedelta(minutes=6))
                 self.assertEqual(client.get(reverse("users:dashboard")).status_code, 302)
 
     def test_a_sign_out_or_a_change_during_the_renewal_is_kept(self):
@@ -100,8 +101,16 @@ class LoginRenewalTests(TestCase):
 
         self.assertEqual(renew(store), 204)
         self.assertEqual(SessionStore(self.key).get("gmail_oauth_state"), "kept")
-        renew(lambda: self.client.post(reverse("users:logout")))
+        self.assertEqual(renew(lambda: self.client.post(reverse("users:logout"))), 403)
         self.assertFalse(Session.objects.filter(session_key=self.key).exists())
+
+    def test_a_login_that_runs_out_during_the_renewal_stays_ended(self):
+        request = RequestFactory().post(ACTIVE)
+        request.session, request.user = SessionStore(self.key), self.user
+        request.session.get("anything")  # loaded while the login was still alive
+        self._minutes_left(-1)
+        self.assertEqual(active(request).status_code, 403)
+        self.assertEqual(self._left(), -1)
 
     def test_another_site_cannot_renew_it(self):
         strict = Client(enforce_csrf_checks=True)
@@ -120,7 +129,7 @@ class LoginRenewalTests(TestCase):
 
 PAGE = r"""
 const fs = require('fs'), vm = require('vm');
-const [file, answer] = process.argv.slice(1);
+const [file, answer, steps] = process.argv.slice(1);
 const MIN = 60000, out = [], on = {};
 let now = 1e12, calls = [];
 vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
@@ -130,18 +139,26 @@ vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
 });
 const step = async (minutes, name) => { now += minutes * MIN; if (name) on[name](); await new Promise((r) => setImmediate(r)); out.push(calls.length); };
 (async () => {
-    await step(0);
-    await step(0.4, 'keydown'); await step(0.2, 'keydown');
-    await step(6); await step(0, 'keydown'); await step(0, 'wheel');
-    await step(6, 'pointerdown'); await step(6, 'wheel');
+    for (const [minutes, name] of JSON.parse(steps)) await step(minutes, name);
     console.log(JSON.stringify({ events: Object.keys(on).sort(), first: calls[0], out }));
 })();
 """
 
 
+# (minutes later, what the person does)
+AN_HOUR = [[0, None], [0.4, "keydown"], [0.2, "keydown"], [6, None], [0, "keydown"], [0, "wheel"],
+           [6, "pointerdown"], [6, "wheel"]]
+# Full pages that are not part of using the app; the rest must report activity.
+PUBLIC_PAGES = {
+    "chat_export.html", "how-it-works.html", "landing.html", "login.html", "logout.html", "playbooks.html",
+    "pricing.html", "register.html", "trial_apply.html", "trust.html", "updates.html", "why-kazi.html",
+    "workflows-library.html",
+}
+
+
 class ActivityScriptTests(SimpleTestCase):
-    def _page(self, answer):
-        proc = run_node([_require_node(), "-e", PAGE, str(SCRIPT), answer], "", 30)
+    def _page(self, answer, steps=AN_HOUR):
+        proc = run_node([_require_node(), "-e", PAGE, str(SCRIPT), answer, json.dumps(steps)], "", 30)
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         return json.loads(proc.stdout)
 
@@ -156,6 +173,16 @@ class ActivityScriptTests(SimpleTestCase):
             with self.subTest(answer):
                 self.assertEqual(self._page(answer)["out"], [1, 1, 2, 2, 3, 3, 4, 5])
 
+    def test_a_clock_set_back_does_not_silence_the_page(self):
+        steps = [[0, None], [-120, "keydown"], [1, "keydown"], [5, "keydown"]]
+        self.assertEqual(self._page("ok", steps)["out"], [1, 2, 2, 3])
+
     def test_every_signed_in_page_loads_it(self):
-        for template in ("chatbot/templates/chatbot/chatbase.html", "users/templates/users/base_app.html"):
-            self.assertIn("js/activity.js", (BACKEND / template).read_text(encoding="utf-8"), template)
+        pages = {}
+        for path in BACKEND.glob("*/templates/**/*.html"):
+            source = path.read_text(encoding="utf-8")
+            if "<html" in source and path.name not in PUBLIC_PAGES:
+                pages[path.name] = "js/activity.js" in source
+        self.assertEqual(pages, {
+            "chatbase.html": True, "base_app.html": True, "onboarding.html": True, "trial_applications_admin.html": True,
+        })

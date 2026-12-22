@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
 - The chat page stops following on one upward scroll, opens rooms at the newest message without a sweep, and waits for an upward scroll before loading older pages (#469).
 - `turn.resync` now names the open part, `resume_limited` names the refused turn, provider error logs never include a response body, and the stop notice reflects live replies.
+- Open chat and notification connections end with the login that opened them, and the chat says so once (#365).
+- A login lasts an hour from the last thing you did instead of an hour from signing in (#365).
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.
 
 ### Changed — a new chat screen

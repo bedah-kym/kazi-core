@@ -144,10 +144,12 @@ class SocketLoginTests(StreamV2TestCase):
         """The hour is nearly over for both sockets; only one person does something."""
         async def scenario(path):
             busy, away = await sync_to_async(self._sign_in)(), await sync_to_async(self._sign_in)()
+            # A login's first request saves its session, which alone would renew it.
+            await sync_to_async(busy.get)("/accounts/dashboard/")
             comms = [await self._open(client, path) for client in (busy, away)]
             soon = timezone.now() + timedelta(seconds=1.5)
             await sync_to_async(Session.objects.update)(expire_date=soon)
-            await sync_to_async(busy.post)("/accounts/active/")
+            self.assertEqual((await sync_to_async(busy.post)("/accounts/active/")).status_code, 204)
             codes = [await self._close_code(comms[1]), await self._close_code(comms[0], timeout=STAYS_OPEN)]
             return codes
 

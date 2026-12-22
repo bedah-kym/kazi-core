@@ -59,10 +59,10 @@ def active(request):
     """
     if not request.user.is_authenticated:
         return HttpResponse(status=403)
-    Session.objects.filter(session_key=request.session.session_key).update(
-        expire_date=request.session.get_expiry_date(),
-    )
-    return HttpResponse(status=204)
+    renewed = Session.objects.filter(
+        session_key=request.session.session_key, expire_date__gt=timezone.now(),
+    ).update(expire_date=request.session.get_expiry_date())
+    return HttpResponse(status=204 if renewed else 403)
 
 
 def landing_page(request):

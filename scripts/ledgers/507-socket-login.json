@@ -347,8 +347,8 @@
       "test": "users.test_login_renewal.LoginRenewalTests.test_doing_something_gives_the_login_a_full_hour_again",
       "mutation": {
         "file": "users/views.py",
-        "old": "        expire_date=request.session.get_expiry_date(),",
-        "new": "        session_key=request.session.session_key,"
+        "old": ".update(expire_date=request.session.get_expiry_date())",
+        "new": ".update(session_key=request.session.session_key)"
       }
     },
     {
@@ -358,8 +358,8 @@
       "test": "chatbot.test_socket_login.SocketLoginTests.test_an_active_person_stays_connected_past_the_first_hour",
       "mutation": {
         "file": "users/views.py",
-        "old": "        expire_date=request.session.get_expiry_date(),",
-        "new": "        session_key=request.session.session_key,"
+        "old": ".update(expire_date=request.session.get_expiry_date())",
+        "new": ".update(session_key=request.session.session_key)"
       }
     },
     {
@@ -391,8 +391,8 @@
       "test": "users.test_login_renewal.LoginRenewalTests.test_a_sign_out_or_a_change_during_the_renewal_is_kept",
       "mutation": {
         "file": "users/views.py",
-        "old": "    Session.objects.filter(session_key=request.session.session_key).update(",
-        "new": "    request.session.save()\n    Session.objects.filter(session_key=request.session.session_key).update("
+        "old": "    renewed = Session.objects.filter(",
+        "new": "    request.session.save()\n    renewed = Session.objects.filter("
       }
     },
     {
@@ -424,7 +424,7 @@
       "test": "users.test_login_renewal.ActivityScriptTests.test_opening_a_page_counts_then_one_call_in_five_minutes_and_only_when_someone_acts",
       "mutation": {
         "file": "chatbot/static/js/activity.js",
-        "old": "        if (now < next) return;",
+        "old": "        if (now < next && next - now <= EVERY_MS) return;",
         "new": ""
       }
     },
@@ -468,6 +468,50 @@
       "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
       "mutation": {
         "file": "users/templates/users/base_app.html",
+        "old": "    <script src=\"{% static 'js/activity.js' %}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L43",
+      "since": "r1",
+      "rule": "A login that runs out while the renewal is on its way stays ended.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_a_login_that_runs_out_during_the_renewal_stays_ended",
+      "mutation": {
+        "file": "users/views.py",
+        "old": ", expire_date__gt=timezone.now(),",
+        "new": ","
+      }
+    },
+    {
+      "id": "L44",
+      "since": "r1",
+      "rule": "A clock set back does not stop the page from reporting activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_a_clock_set_back_does_not_silence_the_page",
+      "mutation": {
+        "file": "chatbot/static/js/activity.js",
+        "old": " && next - now <= EVERY_MS",
+        "new": ""
+      }
+    },
+    {
+      "id": "L45",
+      "since": "r1",
+      "rule": "The first-steps page reports activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
+      "mutation": {
+        "file": "users/templates/users/onboarding.html",
+        "old": "    <script src=\"{% static 'js/activity.js' %}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L46",
+      "since": "r1",
+      "rule": "The trial applications page reports activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
+      "mutation": {
+        "file": "users/templates/users/trial_applications_admin.html",
         "old": "    <script src=\"{% static 'js/activity.js' %}\"></script>\n",
         "new": ""
       }

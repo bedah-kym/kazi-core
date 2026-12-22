@@ -46,5 +46,5 @@ Revert the PR. No data changes.
    "If one is active sending messages refreshing etc don't log them out", and in this PR, not a second one.
    So a login lasts one hour from the last thing the person did. `activity.js` reports a page opened, a click, a key or a scroll, at most every five
    minutes, to `POST /accounts/active/`, which moves the session's expiry and nothing else. Polling, live replies and reconnects never renew it,
-   so an abandoned tab still ends after an hour.
+   so an abandoned tab still ends after an hour. There is no maximum age, and Django's own admin pages do not report activity.
 2. The contract text: "Apply the patch".

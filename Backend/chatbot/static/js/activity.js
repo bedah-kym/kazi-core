@@ -11,7 +11,8 @@
 
     function active() {
         const now = Date.now();
-        if (now < next) return;
+        // A clock that was set back must not silence the page until it catches up.
+        if (now < next && next - now <= EVERY_MS) return;
         next = now + EVERY_MS;
         const token = /(?:^|;\s*)csrftoken=([^;]*)/.exec(document.cookie);
         fetch('/accounts/active/', {

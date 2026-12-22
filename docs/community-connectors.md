@@ -102,7 +102,7 @@ class RideHailingConnector(BaseConnector):
                 result = await self._call_api("rides", parameters)
                 return {"status": "success", "message": "Ride booked.", "data": result}
         except ConnectorError as error:
-            return error.to_response()  # the person reads your message
+            return error.to_response()  # Kazi reads your message and explains it
         return {"status": "error", "message": f"Unknown action: {action}"}
 
     async def _call_api(self, endpoint, parameters):

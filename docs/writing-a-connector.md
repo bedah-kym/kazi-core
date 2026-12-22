@@ -142,7 +142,8 @@ You can override this for custom validation (e.g., test API connectivity).
 
 Return a dict with `"status": "error"` and a `message` the person can read. `ConnectorError`
 carries a code and a `retry_after` through your own code, and `to_response()` turns it into that
-dict. Kazi does not retry by itself; an error that leaves `execute` becomes a general message:
+dict. Never let an exception leave `execute`: its text goes to the model, and a workflow step
+runs again ([details](connector-api-reference.md#connectorerror)):
 
 ```python
 from orchestration.connectors.connector_error import ConnectorError

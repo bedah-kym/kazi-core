@@ -55,9 +55,17 @@ Execute an action. Must be implemented by subclasses.
 from orchestration.connectors.connector_error import ConnectorError
 ```
 
-A structured error for your own connector code. **Kazi does not retry by itself.**
-If it leaves `execute`, the action ends as an error with a general message. Catch it
-and return `error.to_response()` when the person should read your message.
+A structured error for your own connector code. Catch it and return
+`error.to_response()`, with a message you wrote.
+
+**Never let an exception leave `execute`.** In chat, the start of its text goes to the
+model as it is, so an HTTP error can show a URL with a key in it.
+
+**What Kazi does with an error:** in chat it does not run the call again. In a workflow
+step, an exception is tried again, up to `max_attempts` (3 unless the step says otherwise),
+so a booking that went through before the exception could be made twice. An error you return
+is not tried again, and only the steps that list this one in `depends_on` stop. Kazi never
+reads `retry_after`.
 
 ### Constructor
 
@@ -116,8 +124,7 @@ ConnectorError(
 
 Connectors are discovered from three sources (in order):
 
-1. **Legacy connectors** — hardcoded in `tool_router.py` (renamed from
-   `mcp_router.py` in v0.5; backward compat)
+1. **Legacy connectors** — hardcoded in `tool_router.py`
 2. **Directory scan** — `Backend/orchestration/connectors/*.py` files containing
    `BaseConnector` subclasses with non-empty `name` and `actions`
 3. **Entry points** — pip packages registering under `kazi.connectors`

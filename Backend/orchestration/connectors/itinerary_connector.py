@@ -404,7 +404,8 @@ class ItineraryConnector:
             )
 
             item.status = 'booked'
-            item.booking_url = item.booking_url or booking_url
+            if _is_placeholder_url(item.booking_url):
+                item.booking_url = booking_url
             item.save(update_fields=['status', 'booking_url'])
             return booking, None
 
@@ -528,7 +529,7 @@ class ItineraryConnector:
 
         provider = item_data.get('provider') or search_metadata.get('provider') or "Unknown"
         provider_id = item_data.get('provider_id') or item_data.get('id')
-        booking_url = item_data.get('booking_url') or search_metadata.get('booking_url') or "https://amadeus.com"
+        booking_url = item_data.get('booking_url') or search_metadata.get('booking_url')
 
         def _create():
             return ItineraryItem.objects.create(

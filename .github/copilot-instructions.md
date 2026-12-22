@@ -29,7 +29,6 @@
 ## Conventions that differ from what you may expect
 
 - Connectors are found automatically by `connector_registry.py`. Don't ask for manual registration.
-- `mcp_router.py` is a deprecated alias of `tool_router.py`. New code imports `tool_router`.
 - Get the model client from `get_llm_client()`, and parse JSON from a model with `extract_json()`.
 - Comments are rare on purpose. Don't ask for docstrings or comments that repeat the code.
 - CI already checks lint, Bandit, the architecture boundaries and the ledgers. Don't repeat what they report.

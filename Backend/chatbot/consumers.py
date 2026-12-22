@@ -1875,7 +1875,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             'oldest_id': oldest_id
         }
 
-    # Legacy method for backwards compatibility
     @sync_to_async
     def get_chatroom_for_user(self, chatid, user):
         return Chatroom.objects.filter(id=chatid, participants__User=user).first()

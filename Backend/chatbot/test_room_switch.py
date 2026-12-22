@@ -123,7 +123,7 @@ class RoomSwitchTests(TestCase):
         inline = [s for s in scripts if "handleInviteUser" in s or "model-selector-menu" in s]
         self.assertEqual(len(inline), 2)
         first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
-        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js")]
+        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js")]
         payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot)}
         proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
@@ -259,6 +259,46 @@ class RoomSwitchTests(TestCase):
             await page.answer('/uploads/', { content: 'the file' });
             return [page.run('frames').map(([id, f]) => [id, String(f.chatid), f.message, f.reply_to]), page.run('replyToMessageId')];""")
         self.assertEqual(seen, [[["901", "901", "the file", 77]], 88])
+
+    def _record(self, steps):
+        """[socket's room, room named in the frame] of each voice note sent, then whatever the steps note down.
+
+        The recorder is a browser's: it hands over the audio only after stop() has returned."""
+        return self._run("""page.run(`window.frames = []; window.notes = []; window.recorders = 0; window.asks = [];
+                for (const id of ['901', '2']) activeRooms[id] = { socket: { readyState: 1, send: (frame) => frames.push([id, String(JSON.parse(frame).chatid)]) } };
+                window.navigator = { mediaDevices: { getUserMedia: () => new Promise((yes) => { asks.push(yes); }) } };
+                window.MediaRecorder = class { constructor(stream) { this.stream = stream; recorders += 1; } start() {}
+                    stop() { Promise.resolve().then(() => { this.ondataavailable({ data: 'sound' }); this.onstop(); }); } };
+                window.Blob = class { constructor(parts) { this.parts = parts; } async arrayBuffer() { return new Uint8Array(this.parts.length).buffer; } };
+                window.btoa = (text) => text;
+                document.querySelector('.chat-header h6').textContent = 'Room one';`);
+            const press = async (id) => { page.id(id).dispatchEvent({ type: 'click' }); await page.settle(); };
+            const allow = async () => { page.run('asks.splice(0).forEach((yes) => yes({ getTracks: () => [] }))'); await page.settle(); };
+            const record = async () => { await press('voice-record-btn'); await allow(); };
+            const stop = () => press('voice-record-btn'), cancel = () => press('cancel-recording');
+            const label = () => page.id('voice-recording-overlay').querySelector('.recording-room').textContent;
+            %s return [page.run('frames'), ...page.run('notes')];""" % steps, boot=["new VoiceAssistant"])
+
+    def test_a_cancelled_voice_note_is_never_sent(self):
+        self.assertEqual(self._record("await record(); await cancel();"), [[]])
+        self.assertEqual(self._record("await record(); await cancel(); await record(); await stop();"), [[["901", "901"]]])
+
+    def test_a_voice_note_goes_to_the_room_it_was_started_in(self):
+        self.assertEqual(self._record("await record(); await page.go('2'); await stop();"), [[["901", "901"]]])
+        self.assertEqual(self._record("await page.go('2'); await record(); await stop();"), [[["2", "2"]]])
+
+    def test_a_switch_while_the_microphone_is_asked_for_does_not_move_the_note(self):
+        steps = "await press('voice-record-btn'); await page.go('2'); await allow(); await stop();"
+        self.assertEqual(self._record(steps), [[["901", "901"]]])
+
+    def test_recording_says_which_room_it_is_for_only_in_another_room(self):
+        steps = """const saw = []; await record(); saw.push(label()); await page.go('2'); saw.push(label());
+            await page.go('901'); saw.push(label()); await cancel(); await page.go('2'); await record(); saw.push(label()); page.run('notes').push(saw);"""
+        self.assertEqual(self._record(steps), [[], ["", "For Room one", "", ""]])
+
+    def test_a_second_press_while_the_microphone_is_asked_for_starts_nothing_more(self):
+        steps = "await press('voice-record-btn'); await press('voice-record-btn'); await allow(); page.run('notes.push(recorders)');"
+        self.assertEqual(self._record(steps), [[], 1])
 
     def test_a_late_upload_leaves_the_reader_where_they_are(self):
         scenario = """page.run("connectToChat('901'); initFileHandlers();");

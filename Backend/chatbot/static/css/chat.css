@@ -1760,6 +1760,19 @@
     height: 100%;
 }
 
+#chatApp .recording-room {
+    overflow: hidden;
+    max-width: 50%;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#chatApp .recording-room:empty {
+    display: none;
+}
+
 #chatApp .recording-timer {
     color: var(--clay-fg-strong);
     font-family: var(--font-mono);

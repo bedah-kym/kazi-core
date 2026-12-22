@@ -29,8 +29,8 @@ async function open(browser, room, { hold } = {}) {
         const send = WebSocket.prototype.send;
         WebSocket.prototype.send = function (data) {
             const frame = JSON.parse(data);
-            if (frame.command !== 'new_message') return send.call(this, data);
-            window.sent.push([Number(this.url.match(/chat\/(\d+)/)[1]), Number(frame.chatid), frame.message]);
+            if (!['new_message', 'voice_message'].includes(frame.command)) return send.call(this, data);
+            window.sent.push([Number(this.url.match(/chat\/(\d+)/)[1]), Number(frame.chatid), frame.message || `${frame.command} ${frame.file_data.length > 100}`]);
             return undefined;
         };
         const real = window.fetch;
@@ -239,6 +239,32 @@ check('attach: a file goes to the room it was attached in and does not scroll an
     assert.deepStrictEqual(await page.evaluate(() => window.sent), [[AI, AI, 'the attached file']]);
     assert.strictEqual(await page.evaluate(() => window.chatScroll.isFollowing()), false);
     assert.ok(await top() <= reading, 'the reader stays where they were');
+});
+
+check('voice: a note goes to the room it was started in, says so, and Cancel sends nothing', async (browser) => {
+    const page = await open(browser, AI);
+    const label = () => page.evaluate(() => {
+        const el = document.querySelector('.recording-room');
+        return el.getBoundingClientRect().width > 0 ? el.textContent : '';
+    });
+    const record = async () => {
+        await page.click('#voice-record-btn');
+        await page.waitForSelector('#cancel-recording', { state: 'visible', timeout: 5000 });
+        await page.waitForTimeout(400); // some sound to send
+    };
+    const sent = () => page.evaluate(() => window.sent.splice(0));
+    await record();
+    assert.strictEqual(await label(), '');
+    await page.click('#cancel-recording');
+    await page.waitForTimeout(600); // the browser hands over the audio after the click
+    assert.deepStrictEqual(await sent(), []);
+    await record();
+    const name = await page.evaluate(() => document.querySelector('.chat-header h6').textContent.trim());
+    await go(page, DIRECT);
+    assert.strictEqual(await label(), `For ${name}`);
+    await page.click('#voice-record-btn');
+    await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
+    assert.deepStrictEqual(await sent(), [[AI, AI, 'voice_message true']]);
 });
 
 (async () => {

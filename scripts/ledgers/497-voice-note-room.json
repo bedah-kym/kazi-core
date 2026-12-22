@@ -1,0 +1,66 @@
+{
+  "pr": 0,
+  "branch": "fix/495-voice-note-room",
+  "suites": [
+    "chatbot.test_room_switch",
+    "tests.test_chat_look",
+    "tests.test_css_tokens"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A cancelled voice note never leaves the browser.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_cancelled_voice_note_is_never_sent",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "if (note.cancelled || note.chunks.length === 0) return;",
+        "new": "if (note.chunks.length === 0) return;"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A voice note goes to the room it was started in.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_voice_note_goes_to_the_room_it_was_started_in",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "await this.uploadVoiceNote(audioBlob, note.roomId);",
+        "new": "await this.uploadVoiceNote(audioBlob, window.currentRoomId);"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The room is the one of the click, not the one on screen when the microphone is allowed.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_switch_while_the_microphone_is_asked_for_does_not_move_the_note",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "            this.note = note;\n",
+        "new": "            this.note = note; note.roomId = window.currentRoomId;\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "In another room, the recording bar says which room the note is for.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_recording_says_which_room_it_is_for_only_in_another_room",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        document.addEventListener('kazi:room-changed', () => this.showRoom());\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Pressing record twice while the browser asks for the microphone starts one recording.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_second_press_while_the_microphone_is_asked_for_starts_nothing_more",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        if (this.starting) return; // the browser may still be asking for the microphone\n",
+        "new": ""
+      }
+    }
+  ]
+}

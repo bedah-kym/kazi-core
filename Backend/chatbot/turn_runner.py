@@ -87,9 +87,9 @@ STOP_FAILED_NOTICE = (
 )
 # A stop's notice follows the reply it cut, but never waits longer than this.
 # Another worker reads the stop flag every 2 s and may take 1 s to close its
-# model stream, so 5 s leaves time to save the reply. A tool step that is still
+# model stream, so 4 s leaves time to save the reply. A tool step that is still
 # running may take longer; then the user gets the notice first.
-STOP_NOTICE_WAIT_SECONDS = 5.0
+STOP_NOTICE_WAIT_SECONDS = 4.0
 # How often to look for a turn that another worker runs; this one is woken.
 STOP_NOTICE_POLL_SECONDS = 0.25
 STOP_TURN_DONE_KEY = "kazi:stop-turn-done:{turn_id}"
@@ -844,16 +844,14 @@ class TurnRunner:
             if turn_ids is None or turn_id in turn_ids:
                 ended.set()
 
-    async def _release_stop_notices(
-        self, turn: Turn, ref: TurnRef, *, finished: bool,
-    ) -> None:
+    async def _release_stop_notices(self, turn: Turn, ref: TurnRef) -> None:
         """Tell every worker this run is over, so a stop's notice can follow."""
         turn_ids = {str(turn.pk), str(ref.id)}
         self._wake_stop_notices(turn_ids)
-        if not finished or ref.state == "paused":
-            # A paused id runs again after the answer, and a mark left behind
-            # would put a later stop's notice above the reply it cuts. A run
-            # that died may have paused its row without telling this ref.
+        if ref.state != "cancelled":
+            # Only a stopped run is waited on, so no other pays for the mark. A
+            # paused id runs again after the answer: a mark left behind would
+            # put a later stop's notice above the reply it cuts.
             return
         try:
             await asyncio.wait_for(
@@ -1162,9 +1160,7 @@ class TurnRunner:
             unregister_live_turn(box["ref"].id)
             if task is not None:
                 self._active.pop(task, None)
-            await self._release_stop_notices(
-                turn, box["ref"], finished=box["result"] is not None,
-            )
+            await self._release_stop_notices(turn, box["ref"])
             await self._schedule_summary(box)
 
     async def _schedule_summary(self, box: Dict[str, Any]) -> None:

@@ -56,8 +56,8 @@
       "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_resumed_turn_still_gets_its_notice_after_the_cut_reply",
       "mutation": {
         "file": "chatbot/turn_runner.py",
-        "old": "        if not finished or ref.state == \"paused\":\n",
-        "new": "        if not finished:\n"
+        "old": "        if ref.state != \"cancelled\":\n",
+        "new": "        if False:\n"
       }
     },
     {
@@ -89,8 +89,19 @@
       "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_run_that_died_after_pausing_leaves_no_mark_either",
       "mutation": {
         "file": "chatbot/turn_runner.py",
-        "old": "        if not finished or ref.state == \"paused\":\n",
-        "new": "        if ref.state == \"paused\":\n"
+        "old": "        if ref.state != \"cancelled\":\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A turn nobody stopped makes no extra cache or database call for stop notices.",
+      "test": "chatbot.test_turn_db_hops.TurnDbHopTests.test_a_plain_turn_hop_and_query_counts",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        if ref.state != \"cancelled\":\n",
+        "new": "        if False:\n"
       }
     }
   ]

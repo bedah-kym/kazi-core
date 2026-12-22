@@ -1,0 +1,97 @@
+{
+  "pr": 479,
+  "branch": "fix/468-stop-notice-order",
+  "suites": [
+    "chatbot.test_stop_notice_order"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A stop that cuts a reply saves and sends its notice after the cut reply, for a typed stop and for turn.cancel.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_the_cut_reply_comes_before_the_notice_for_both_paths",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "    if turn_id:\n        get_turn_runner().defer_stop_notice(",
+        "new": "    if False:\n        get_turn_runner().defer_stop_notice("
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "When the cut reply does not land in time, the notice is saved once at STOP_NOTICE_WAIT_SECONDS.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_the_notice_wait_is_bounded_when_the_reply_never_lands",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "waits, timeout=STOP_NOTICE_WAIT_SECONDS,",
+        "new": "waits, timeout=None,"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A shutdown during the wait saves the notice before it returns, once.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_shutdown_saves_the_notice_for_another_workers_turn",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "            self._wake_stop_notices()\n            await asyncio.wait(",
+        "new": "            await asyncio.wait("
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A turn run by another worker releases the notice through the shared cache, after its cut reply.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_turn_owned_by_another_worker_keeps_the_order",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "    return bool(cache.get(STOP_TURN_DONE_KEY.format(turn_id=turn_id)))",
+        "new": "    return False"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "A pause leaves no run-over mark, so a stop after the resume still puts its notice after the cut reply.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_resumed_turn_still_gets_its_notice_after_the_cut_reply",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        if not finished or ref.state == \"paused\":\n",
+        "new": "        if not finished:\n"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The stop acts at once and the socket keeps handling messages while its notice waits.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_the_stop_is_not_delayed_and_the_socket_keeps_working",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        get_turn_runner().defer_stop_notice(room_id, str(notice), turn_id)\n        return",
+        "new": "        get_turn_runner().defer_stop_notice(room_id, str(notice), turn_id)\n        await get_turn_runner().drain(timeout=5)\n        return"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "The worker that runs the turn releases the notice itself, without the shared cache.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_the_same_worker_releases_the_notice_without_the_shared_cache",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        self._wake_stop_notices(turn_ids)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A run that dies after its pause committed leaves no run-over mark for the resumed turn.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_run_that_died_after_pausing_leaves_no_mark_either",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        if not finished or ref.state == \"paused\":\n",
+        "new": "        if ref.state == \"paused\":\n"
+      }
+    }
+  ]
+}

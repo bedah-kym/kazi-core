@@ -22,7 +22,7 @@ from users.encryption import TokenEncryption
 import logging
 import asyncio
 from .models import Message, Member, Chatroom, RoomReadState
-from .turn_runner import persist_turn_notice
+from .turn_runner import deliver_stop_notice
 from .stream_protocol import (
     finish_won_ending,
     message_created_frame,
@@ -891,7 +891,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 room_id, user_id, username=self.scope["user"].username,
             )
             if notice:
-                await self._persist_turn_notice(room_id, notice)
+                await deliver_stop_notice(room_id, notice)
             return
         if state == "paused":
             from orchestration.agent_loop import (
@@ -1313,18 +1313,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             # Whatever the write did, this process no longer holds the turn
             # and must stop renewing it (#216b-1, item 6).
             unregister_live_turn(result.turn_id)
-
-    async def _persist_turn_notice(self, room_id, text: str) -> None:
-        def _persist():
-            room = Chatroom.objects.filter(id=room_id).first()
-            if room is None:
-                return None
-            return persist_turn_notice(room, text)
-
-        try:
-            await sync_to_async(_persist)()
-        except Exception as exc:
-            logger.warning("Turn notice not saved: %s", type(exc).__name__)
 
     async def new_message(self, data):
         try:

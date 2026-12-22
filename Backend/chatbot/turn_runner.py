@@ -85,6 +85,58 @@ STOP_ENDED_NOTICE = "That request had already finished."
 STOP_FAILED_NOTICE = (
     "I couldn't confirm the stop, so the current reply may still finish."
 )
+# A stop's notice follows the reply it cut, but never waits longer than this.
+# Another worker reads the stop flag every 2 s and may take 1 s to close its
+# model stream, so 5 s leaves time to save the reply. A tool step that is still
+# running may take longer; then the user gets the notice first.
+STOP_NOTICE_WAIT_SECONDS = 5.0
+# How often to look for a turn that another worker runs; this one is woken.
+STOP_NOTICE_POLL_SECONDS = 0.25
+STOP_TURN_DONE_KEY = "kazi:stop-turn-done:{turn_id}"
+
+
+class StopNotice(str):
+    """A stop's notice text, and the running turn whose reply it must follow."""
+
+    wait_turn_id: Optional[str] = None
+
+
+def _mark_stop_turns_done(turn_ids: Set[str]) -> None:
+    from django.core.cache import cache
+
+    cache.set_many(
+        {STOP_TURN_DONE_KEY.format(turn_id=tid): 1 for tid in turn_ids},
+        timeout=60,
+    )
+
+
+def _stop_turn_done(turn_id: str) -> bool:
+    from django.core.cache import cache
+
+    return bool(cache.get(STOP_TURN_DONE_KEY.format(turn_id=turn_id)))
+
+
+async def _poll_stop_turn_done(turn_id: str) -> None:
+    while True:
+        try:
+            if await sync_to_async(
+                _stop_turn_done, thread_sensitive=False,
+            )(turn_id):
+                return
+        except Exception as exc:
+            logger.warning("Stopped-turn check failed: %s", type(exc).__name__)
+        await asyncio.sleep(STOP_NOTICE_POLL_SECONDS)
+
+
+async def deliver_stop_notice(room_id: Any, notice: str) -> None:
+    """Save a directive's notice now, or after the reply its stop cut."""
+    turn_id = getattr(notice, "wait_turn_id", None)
+    if turn_id:
+        get_turn_runner().defer_stop_notice(room_id, str(notice), turn_id)
+        return
+    await sync_to_async(_persist_immediate_notice)(room_id, str(notice))
+
+
 # A claim that keeps failing retries the same drainer with this backoff.
 CLAIM_RETRY_BASE_SECONDS = 2
 CLAIM_RETRY_MAX_SECONDS = 60
@@ -278,7 +330,10 @@ async def _stop_active_turn(
         request_cancel(result.running_turn_id)
     if result.paused:
         await _end_waiting_pause_on_stop(room_id, user_id, username=username)
-    return _stop_notice(result, autopilot_off=autopilot_off)
+    notice = StopNotice(_stop_notice(result, autopilot_off=autopilot_off))
+    if result.flagged and result.running_turn_id:
+        notice.wait_turn_id = str(result.running_turn_id)
+    return notice
 
 
 async def _end_waiting_pause_on_stop(
@@ -679,6 +734,8 @@ class TurnRunner:
         self._tasks: Set[asyncio.Task] = set()
         self._active: Dict[asyncio.Task, Dict[str, Any]] = {}
         self._ending_tasks: Set[asyncio.Task] = set()
+        self._notice_tasks: Set[asyncio.Task] = set()
+        self._notice_waiters: Dict[asyncio.Event, str] = {}
         self._keys: Dict[str, tuple] = {}
         self._key_refs: Dict[str, int] = {}
         self._retry_tasks: Dict[str, asyncio.Task] = {}
@@ -742,15 +799,71 @@ class TurnRunner:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         while (
-            self._tasks or self._ending_tasks
+            self._tasks or self._ending_tasks or self._notice_tasks
         ) and loop.time() < deadline:
             pending = [
-                task for task in list(self._tasks | self._ending_tasks)
+                task for task in list(
+                    self._tasks | self._ending_tasks | self._notice_tasks
+                )
                 if not task.done()
             ]
             if not pending:
                 break
             await asyncio.wait(pending, timeout=max(0.0, deadline - loop.time()))
+
+    def defer_stop_notice(self, room_id: Any, text: str, turn_id: str) -> None:
+        """Save a stop's notice after ``turn_id``'s run ends, or at the bound."""
+        ended = asyncio.Event()
+        self._notice_waiters[ended] = turn_id
+
+        async def _save_after_reply() -> None:
+            waits = [
+                asyncio.ensure_future(ended.wait()),
+                asyncio.ensure_future(_poll_stop_turn_done(turn_id)),
+            ]
+            try:
+                await asyncio.wait(
+                    waits, timeout=STOP_NOTICE_WAIT_SECONDS,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for wait in waits:
+                    wait.cancel()
+                self._notice_waiters.pop(ended, None)
+            await sync_to_async(_persist_immediate_notice)(room_id, text)
+
+        task = asyncio.get_running_loop().create_task(
+            _save_after_reply(), name="kazi-stop-notice",
+        )
+        self._notice_tasks.add(task)
+        task.add_done_callback(self._notice_tasks.discard)
+
+    def _wake_stop_notices(self, turn_ids: Optional[Set[str]] = None) -> None:
+        """Release the notices waiting on these turns, or all of them."""
+        for ended, turn_id in list(self._notice_waiters.items()):
+            if turn_ids is None or turn_id in turn_ids:
+                ended.set()
+
+    async def _release_stop_notices(
+        self, turn: Turn, ref: TurnRef, *, finished: bool,
+    ) -> None:
+        """Tell every worker this run is over, so a stop's notice can follow."""
+        turn_ids = {str(turn.pk), str(ref.id)}
+        self._wake_stop_notices(turn_ids)
+        if not finished or ref.state == "paused":
+            # A paused id runs again after the answer, and a mark left behind
+            # would put a later stop's notice above the reply it cuts. A run
+            # that died may have paused its row without telling this ref.
+            return
+        try:
+            await asyncio.wait_for(
+                sync_to_async(
+                    _mark_stop_turns_done, thread_sensitive=False,
+                )(turn_ids),
+                timeout=min(1.0, max(0.01, self._remaining_timeout())),
+            )
+        except Exception as exc:
+            logger.warning("Run end not marked: %s", type(exc).__name__)
 
     async def _drain_key(self, room_id: Any, user_id: Any) -> None:
         key = f"{room_id}:{user_id}"
@@ -886,6 +999,12 @@ class TurnRunner:
         if ending:
             await asyncio.wait(
                 ending,
+                timeout=max(0.0, self._shutdown_deadline - loop.time()),
+            )
+        while self._notice_tasks and loop.time() < self._shutdown_deadline:
+            self._wake_stop_notices()
+            await asyncio.wait(
+                list(self._notice_tasks),
                 timeout=max(0.0, self._shutdown_deadline - loop.time()),
             )
         processed = set()
@@ -1043,6 +1162,9 @@ class TurnRunner:
             unregister_live_turn(box["ref"].id)
             if task is not None:
                 self._active.pop(task, None)
+            await self._release_stop_notices(
+                turn, box["ref"], finished=box["result"] is not None,
+            )
             await self._schedule_summary(box)
 
     async def _schedule_summary(self, box: Dict[str, Any]) -> None:

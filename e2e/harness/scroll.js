@@ -87,6 +87,14 @@ async function openLiveRoom(browser, args, seed) {
         } catch (err) {
             // storage is unavailable on about:blank; the page origin sets it
         }
+        document.addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style');
+            // Bootstrap is blocked, so the chat box collapses to 48 px below the fold;
+            // pin it over the viewport without touching the page's scroll-behavior.
+            style.textContent = '#chat-rooms-container { position: fixed !important; '
+                + 'inset: 0 !important; height: auto !important; z-index: 2147483000 !important; }';
+            document.head.appendChild(style);
+        });
         window.__scrollProbe = {
             wheelEvents: 0,
             frames: 0,
@@ -138,9 +146,6 @@ async function openLiveRoom(browser, args, seed) {
         requestAnimationFrame(record);
     });
     await page.goto(`${args.baseUrl}/chatbot/home/${seed.scroll_room}/`, { waitUntil: 'load' });
-    // The harness blocks the Bootstrap CDN, so the sidebar stacks above the chat
-    // instead of beside it; hide it only to put the chat history under the mouse.
-    await page.addStyleTag({ content: '.people-list { display: none !important; }' });
     await page.waitForFunction(() => document.querySelectorAll('.message').length >= 20,
         null, { timeout: 15000 });
     return { context, page, errors };

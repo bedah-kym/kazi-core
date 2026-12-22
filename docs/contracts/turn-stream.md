@@ -108,12 +108,29 @@ on each presence beat closes any socket it missed.
 Other people's sockets stay open; they see the user go offline.
 
 - **4003 is final.** The client stops reconnecting and tells the user, once,
-  that they no longer have access. Any other close (such as 1006) keeps the
+  that they no longer have access. Any other close but 4001 (such as 1006) keeps the
   usual reconnect.
 - **The server denies when it can't check.** If the membership check errors,
   the socket is closed with 4003.
 - A new connection without access is refused at the handshake, before the
   socket opens; a browser reports that refusal as 1006, not 4003.
+
+### Losing the login
+
+When the login behind a socket ends (signed out, expired, password changed, or
+account deactivated), the server closes that socket with **4001**, on a presence
+beat: the next one after a sign-out, and within a minute more for the others.
+Other logins of the same person stay open. A deactivated account may see 4003
+first; both are final.
+
+- **4001 is final.** The client stops reconnecting and tells the user, once,
+  that they are signed out, with a way to sign in.
+- **A check that fails is not a sign-out.** If the login check errors or takes
+  too long, the socket is closed with 1011. The client may reconnect, and the
+  handshake decides.
+- A new connection without a login is accepted and closed with 4001 at once.
+  No other frame is sent, and none is read. Refusing it before the socket opens
+  would reach a browser as 1006, and it would reconnect for ever.
 
 ## Turn frames
 

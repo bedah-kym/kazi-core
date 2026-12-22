@@ -560,6 +560,7 @@
                             <th>Email</th>
                             <th>Status</th>
                             <th>Sent</th>
+                            <th>Link</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -576,6 +577,11 @@
                                 {% endif %}
                             </td>
                             <td class="text-muted">{{ inv.sent_at|date:"M d, Y" }}</td>
+                            <td>
+                                {% if inv.link %}
+                                <button type="button" class="app-btn app-btn-ghost app-btn-sm" data-copy-link="{{ inv.link }}">Copy link</button>
+                                {% endif %}
+                            </td>
                         </tr>
                         {% endfor %}
                     </tbody>

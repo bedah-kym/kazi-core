@@ -78,6 +78,7 @@ def _normalize_approval_overrides(value: Any) -> Dict[str, str]:
     return normalized
 
 
+# The one list of events: what is sent by default, and what the Settings page lets a person turn off.
 _DEFAULT_NOTIFY_MATRIX: Dict[str, Dict[str, bool]] = {
     "payment.deposit": {"in_app": True, "email": True, "whatsapp": False},
     "payment.withdrawal": {"in_app": True, "email": True, "whatsapp": False},
@@ -88,6 +89,12 @@ _DEFAULT_NOTIFY_MATRIX: Dict[str, Dict[str, bool]] = {
     "message.mention": {"in_app": True, "email": True, "whatsapp": False},
     "system.info": {"in_app": True, "email": False, "whatsapp": False},
     "system.warning": {"in_app": True, "email": True, "whatsapp": False},
+    "workflow.approval": {"in_app": True, "email": True, "whatsapp": True},
+    "workflow.failed": {"in_app": True, "email": True, "whatsapp": False},
+    "workflow.deferred": {"in_app": True, "email": True, "whatsapp": False},
+    "workflow.routine_checkin": {"in_app": True, "email": True, "whatsapp": False},
+    "workflow.routine_paused": {"in_app": True, "email": True, "whatsapp": False},
+    "workflow.health": {"in_app": True, "email": True, "whatsapp": False},
     "initiative.digest": {"in_app": True, "email": False, "whatsapp": False},
 }
 

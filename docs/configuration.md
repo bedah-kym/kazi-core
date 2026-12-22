@@ -381,6 +381,12 @@ is scheduled.
 | Variable | Default | Purpose |
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | empty | Enables the Telegram bot connector. |
+| `EMAIL_HOST` | empty | Mail server for invites. Empty means no email: the inviter gets a link to copy instead. |
+| `EMAIL_PORT` | `587` | Port of that server. |
+| `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | empty | Its login, if it needs one. |
+| `EMAIL_USE_TLS` | `1` | STARTTLS. Set `0` for a local relay without it. |
+| `DEFAULT_FROM_EMAIL` | the login, or `kazi@localhost` | The sender people see. |
+| `MAILGUN_API_KEY` / `MAILGUN_DOMAIN` | empty | Sends notification and reminder emails, and Kazi's own `send_email` action. Without them nothing is sent, and Kazi says so. Each person chooses which events email them in Settings. |
 
 ## Presence
 

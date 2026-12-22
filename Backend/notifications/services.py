@@ -23,33 +23,11 @@ from django.utils import timezone
 
 from chatbot import presence
 from chatbot.transcript import BOT_USERNAME
+from orchestration.user_preferences import _DEFAULT_NOTIFY_MATRIX as DEFAULT_NOTIFY_MATRIX
 
 from .models import Notification
 
 logger = logging.getLogger(__name__)
-
-# ------------------------------------------------------------------ #
-#  Default preference matrix (used when user has no overrides)       #
-# ------------------------------------------------------------------ #
-
-DEFAULT_NOTIFY_MATRIX: Dict[str, Dict[str, bool]] = {
-    "payment.deposit": {"in_app": True, "email": True, "whatsapp": False},
-    "payment.withdrawal": {"in_app": True, "email": True, "whatsapp": False},
-    "payment.invoice": {"in_app": True, "email": True, "whatsapp": False},
-    "payment.error": {"in_app": True, "email": True, "whatsapp": True},
-    "reminder.due": {"in_app": True, "email": True, "whatsapp": False},
-    "message.unread": {"in_app": True, "email": False, "whatsapp": False},
-    "message.mention": {"in_app": True, "email": True, "whatsapp": False},
-    "system.info": {"in_app": True, "email": False, "whatsapp": False},
-    "system.warning": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.approval": {"in_app": True, "email": True, "whatsapp": True},
-    "workflow.failed": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.deferred": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.routine_checkin": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.routine_paused": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.health": {"in_app": True, "email": True, "whatsapp": False},
-    "initiative.digest": {"in_app": True, "email": False, "whatsapp": False},
-}
 
 
 class NotificationService:

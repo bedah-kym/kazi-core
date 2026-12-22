@@ -23,7 +23,7 @@ class MailgunConnector(BaseConnector):
             self.api_key = sandbox_key
             self.domain = sandbox_domain
             if not self.api_key or not self.domain:
-                logger.warning("[Mailgun] Sandbox enabled but missing key/domain. Using mock send.")
+                logger.warning("[Mailgun] Sandbox enabled but missing key/domain.")
         else:
             self.api_key = os.environ.get('MAILGUN_API_KEY')
             self.domain = os.environ.get('MAILGUN_DOMAIN')
@@ -91,8 +91,11 @@ class MailgunConnector(BaseConnector):
         if not text and not html:
             return {"error": "Email text or html content is required for send_email"}
 
+        configured, reason = self.validate_config()
+        if not configured:
+            return {"error": f"Email was not sent: it is not set up on this install. {reason}"}
         if not self.api_key or not self.domain:
-            logger.warning("[Mailgun] Missing credentials. Mocking email send.")
+            logger.warning("[Mailgun] Demo mode without credentials. Mocking email send.")
             return {
                 "status": "success",
                 "message": f"Simulated email to {to}: {subject}",

@@ -26,7 +26,9 @@ _PROBE = (
     "sys.path.insert(0, '.')\n"
     "sys.argv = ['manage.py', 'runserver']\n"
     "from Backend import settings\n"
-    "print('STORAGES=' + '|'.join(settings.STORAGES[name]['BACKEND'] for name in ('default', 'staticfiles')))\n"
+    "from django.conf import global_settings\n"
+    "used = getattr(settings, 'STORAGES', global_settings.STORAGES)\n"
+    "print('STORAGES=' + '|'.join(used[name]['BACKEND'] for name in ('default', 'staticfiles')))\n"
 )
 
 

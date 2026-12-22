@@ -1,0 +1,78 @@
+{
+  "pr": 511,
+  "branch": "fix/static-files-change-address",
+  "suites": [
+    "tests.test_static_storage",
+    "tests.test_vendored_libs",
+    "chatbot.test_branding",
+    "tests.test_dead_weight"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Every install, with and without R2, uses the compressed hashed storage.",
+      "test": "tests.test_static_storage.InstalledStorageTests.test_every_install_uses_the_compressed_hashed_storage",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "'staticfiles': {'BACKEND': 'Backend.static_storage.StaticStorage'}",
+        "new": "'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "With R2, uploads still go to the bucket.",
+      "test": "tests.test_static_storage.InstalledStorageTests.test_every_install_uses_the_compressed_hashed_storage",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "    STORAGES['default'] = {'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage'}\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A library arrives compressed and is kept long.",
+      "test": "tests.test_static_storage.CollectedFilesTests.test_a_library_arrives_compressed_and_is_kept_long",
+      "mutation": {
+        "file": "Backend/static_storage.py",
+        "old": "from whitenoise.storage import CompressedManifestStaticFilesStorage\n",
+        "new": "from django.contrib.staticfiles.storage import ManifestStaticFilesStorage as CompressedManifestStaticFilesStorage\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A changed file has a new address.",
+      "test": "tests.test_static_storage.CollectedFilesTests.test_a_changed_file_has_a_new_address",
+      "mutation": {
+        "file": "Backend/static_storage.py",
+        "old": "            return super().stored_name(name)\n",
+        "new": "            return name\n"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "An install that did not collect still shows its pages.",
+      "test": "tests.test_static_storage.CollectedFilesTests.test_an_install_that_did_not_collect_still_shows_its_pages",
+      "mutation": {
+        "file": "Backend/static_storage.py",
+        "old": "        except ValueError:\n",
+        "new": "        except KeyError:\n"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "It says once that collectstatic is missing.",
+      "test": "tests.test_static_storage.CollectedFilesTests.test_an_install_that_did_not_collect_still_shows_its_pages",
+      "mutation": {
+        "file": "Backend/static_storage.py",
+        "old": "                self._warned = True\n",
+        "new": ""
+      }
+    }
+  ]
+}

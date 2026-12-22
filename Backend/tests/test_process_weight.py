@@ -496,14 +496,15 @@ class InProcessSchedulerTests(TestCase):
 
 
 class SchedulerThreadPathTests(SimpleTestCase):
-    def _tick_on_the_job_thread(self, during_job=None, before_tick=None):
+    def _tick_on_the_job_thread(self, during_job=None, before_tick=None, after_a_close=None):
         """What the job's thread did right around the job, in order.
 
         ``close_old_connections`` is patched process-wide, so a thread left
         over from an earlier test can call it during the tick. Only the calls
-        on the job's own thread are the tick's. Threads are told apart by the
-        thread object, not ``get_ident()``: Python reuses the ident of a thread
-        that has exited, so a stray call could otherwise look like the job's.
+        on the job's own thread are the tick's. Threads are told apart by a
+        thread-local mark, not ``get_ident()`` or ``current_thread()``: Python
+        reuses the ident of a thread that has exited, and looks the thread
+        object up by that ident.
         """
         from orchestration.in_process_scheduler import InProcessScheduler
 
@@ -513,16 +514,25 @@ class SchedulerThreadPathTests(SimpleTestCase):
             now=timezone.now,
         )
         events = []
+        marks = threading.local()
+
+        def this_thread():
+            if not hasattr(marks, "mark"):
+                marks.mark = object()
+            return marks.mark
+
         real_run_due = scheduler.run_due
 
         def run_due(*args, **kwargs):
-            events.append((threading.current_thread(), "job"))
+            events.append((this_thread(), "job"))
             if during_job is not None:
                 during_job()
             return real_run_due(*args, **kwargs)
 
         def recycle(*args, **kwargs):
-            events.append((threading.current_thread(), "close"))
+            events.append((this_thread(), "close"))
+            if after_a_close is not None:
+                after_a_close()
 
         scheduler.run_due = run_due
         with patch("channels.db.close_old_connections", side_effect=recycle):
@@ -611,6 +621,40 @@ class SchedulerThreadPathTests(SimpleTestCase):
                 self._tick_on_the_job_thread(before_tick=stray_call_then_exit),
                 ["close", "job", "close"],
             )
+
+    def test_a_leftover_thread_that_exits_during_the_tick_does_not_split_the_jobs_thread(self):
+        """#449: CI saw ['job', 'close']. An exiting thread clears its ident's slot in Python's thread table.
+
+        With the ident shared, current_thread() on the job's thread changed halfway through the tick.
+        """
+        from channels.db import database_sync_to_async
+
+        asyncio.run(database_sync_to_async(lambda: None)())
+        before = threading._active.get(1)
+        leave = threading.Event()
+        leftover = threading.Thread(target=leave.wait, args=(10,))
+        self.addCleanup(leave.set)
+
+        def leftover_exits():
+            leave.set()
+            deadline = time.monotonic() + 5
+            while leftover.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.01)
+
+        def restore_the_slot():
+            if before is None:
+                threading._active.pop(1, None)
+            else:
+                threading._active[1] = before
+
+        self.addCleanup(restore_the_slot)
+        with patch.object(threading, "get_ident", return_value=1):
+            leftover.start()
+            self.assertEqual(
+                self._tick_on_the_job_thread(after_a_close=leftover_exits),
+                ["close", "job", "close"],
+            )
+        self.assertFalse(leftover.is_alive())
 
     def test_stop_bounds_the_wait_for_a_running_job(self):
         from orchestration.in_process_scheduler import InProcessScheduler

@@ -41,9 +41,9 @@ its own development loop; and Telegram, with a coach persona. Self-hosters also 
 
 ## Then: v0.10 — one shell, every device
 
-The frontend redesign: one layout for phone and desktop, search, live sub-agent threads,
-and drafts you approve before they replace your copy. Screens that a feature needs don't
-wait for it: they ship plain with the feature, from v0.8 on. Read the
+The rest of the frontend redesign: every page in one layout for phone and desktop, search,
+live sub-agent threads, and drafts you approve before they replace your copy. Each feature
+gets its final design together with its backend, so the new chat arrives in v0.8. Read the
 [redesign proposal](https://github.com/bedah-kym/kazi-core/blob/main/docs/proposals/2026-11-frontend-redesign.md).
 
 ## v1.0 and after

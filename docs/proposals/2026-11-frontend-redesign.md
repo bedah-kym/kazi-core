@@ -1,7 +1,7 @@
 # Proposed release: one shell, every device (frontend redesign)
 
 **Date:** 2026-11-12
-**Status:** draft — not filed. Its own release, **v0.10** (Bedan, 2026-12-19). F-02, F-03 and the token file from F-10 ship early, during v0.8 (see §6).
+**Status:** draft — not filed. Its own release, **v0.10** (Bedan, 2026-12-19), except that each feature's final UI ships with its backend, chat first, in v0.8 (Bedan, 2026-12-22; see §6).
 **Basis labels:** `[Evidence]` = counted or observed in the 2026-11-11 audit (code audit + a local run screenshotted at 390, 820 and 1440 px); `[Analysis]` = design judgment; `[Known]` = general platform knowledge not re-checked for this document.
 
 The design philosophy, colour and type values, component specifications, icon paths, mock-up
@@ -687,13 +687,20 @@ and kit; sign-in links to the docs, not to "request an invite". Acceptance: no i
 
 ## 6. Build order
 
-Split by kind of work (Bedan, 2026-12-19): safety work and the plain screens a backend feature needs ship during v0.8, in
-that feature's phase, on existing styles. Look, layout and navigation ship together in v0.10, in the order below.
+Each feature gets its final UI in the same phase as its backend, and nothing gets UI before its backend exists (Bedan,
+2026-12-22). This replaces the split by kind of work of 2026-12-19, which shipped plain screens first and all of the look
+in v0.10.
 
-| Release | Frontend PRs |
+| When | Frontend work |
 |---|---|
-| v0.8 | FE-1 (F-02, merged); FE-2 and FE-3 (F-03: pinned libraries, then one sanitising path); FE-4 (F-10: one token file); the plain screens backend features need, starting with live replies in today's chat |
-| v0.10 | FE-5 (F-10: theme before first paint); FE-7 (F-11); FE-8 and FE-9 (F-14); FE-10 (F-12); then the rest of this list. FE-6 (F-10: cascade layers) waits for F-21 |
+| v0.8, merged | FE-1 (F-02); FE-2 and FE-3 (F-03); FE-4 (F-10: one token file); live replies in today's chat |
+| v0.8, chat, next: the backend is there | The foundations chat stands on: FE-5 (F-10: theme before first paint), FE-7 (F-11), FE-8 and FE-9 (F-14), FE-10 (F-12). The parts of F-20 and F-21 that chat uses. F-30 (navigation). Then F-40, the rest of F-41, F-42, F-43, F-44 (approval card), F-45, F-46, and F-48's Activity tab with receipts |
+| v0.8, with the backend item named | F-44's verified effects with T-B2; F-53 with T-B4; F-52 with T-C1; F-51's proactive controls with T-C2; F-48's Memory tab with T-C3 and T-D5; the artifact viewer with T-G3 |
+| v0.9 | The setup and first-run screens, with setup itself |
+| v0.10 | What is left: F-47, F-49 with #398's frames, search and team rooms (F-8x), voice (F-85 to F-89) with the voice work, F-31, F-32, the remaining app pages (F-5x) and standalone pages (F-6x), clean-up (F-7x) |
+
+F-13 (type-checking) stays optional and needs an OK for its CI step. FE-6 (F-10: cascade layers) waits for F-21. Until v0.10
+closes, pages outside chat keep today's layout with the new colours and type. Within those rows, the order is:
 
 1. F-01 → F-04 → F-02 → F-06 → F-05 (with F-33) → F-03.
 2. F-10 → F-11 → F-12 → F-13 → F-14. Every later issue ships both themes.

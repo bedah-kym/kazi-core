@@ -108,6 +108,8 @@ class TurnBuffer:
         self._active: "OrderedDict[str, Tuple[Dict[str, str], float]]" = (
             OrderedDict()
         )
+        # Active-part frames that arrived while an earlier update of the same turn is still being written.
+        self._active_waiting: Dict[str, List[Dict[str, Any]]] = {}
         self._lock = threading.Lock()
         self._broken: "OrderedDict[str, float]" = OrderedDict()
         self._pending_marks: "OrderedDict[str, float]" = OrderedDict()
@@ -266,6 +268,28 @@ class TurnBuffer:
     ) -> None:
         if not turn_id or not self._has_active_change(turn_id, frames):
             return
+        if self._lite:
+            self._write_active_part(turn_id, frames)
+            return
+        # An update that timed out keeps running in its thread. A newer one hands its frames to that
+        # thread instead of writing beside it, so an older write never lands last.
+        with self._lock:
+            waiting = self._active_waiting.get(turn_id)
+            if waiting is not None:
+                waiting.extend(frames)
+                return
+            waiting = self._active_waiting[turn_id] = []
+        while frames:
+            self._write_active_part(turn_id, frames)
+            with self._lock:
+                frames = list(waiting)
+                waiting.clear()
+                if not frames:
+                    del self._active_waiting[turn_id]
+
+    def _write_active_part(
+        self, turn_id: str, frames: List[Dict[str, Any]],
+    ) -> None:
         try:
             if self._lite:
                 with self._lock:

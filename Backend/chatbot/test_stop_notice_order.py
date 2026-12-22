@@ -621,6 +621,35 @@ class StopNoticeOrderTests(StreamV2TestCase):
             terminals=["turn.cancelled"],
         )
 
+    def test_a_reply_that_finishes_as_the_stop_lands_releases_the_notice(self):
+        """#483: the turn ends ``completed`` on another worker, so there is no mark and no wake."""
+        turn = self._create_turn("running")
+        ref = turns_mod._ref(turn)
+        polls = []
+        real_check = runner_mod._stop_turn_done
+
+        def counted(turn_id):
+            polls.append(turn_id)
+            return real_check(turn_id)
+
+        async def scenario():
+            self.runner.defer_stop_notice(self.room.pk, STOP_NOTICE, str(turn.pk))
+            self.assertTrue(await self._wait_for(lambda: len(polls) > 1))
+            self.assertEqual(await sync_to_async(self._notice_texts)(), [])
+            await sync_to_async(finish)()
+            self.assertTrue(await self._wait_for(self._notice_texts, timeout=3), "the notice still waits after the reply")
+            await self.runner.drain(timeout=15)
+
+        def finish():
+            committing = turns_mod.advance(ref, "committing")
+            self.assertTrue(turns_mod.finalize_turn(committing.id, committing.version, reply_saved=True))
+
+        with patch.object(runner_mod, "_stop_turn_done", new=counted), patch.object(
+            runner_mod, "STOP_NOTICE_WAIT_SECONDS", 30,
+        ):
+            self._run(scenario())
+        self.assertEqual(self._notice_texts(), [STOP_NOTICE])
+
     def test_a_shutdown_during_the_wait_still_saves_the_notice_once(self):
         for path in ("typed", "cancel"):
             with self.subTest(path=path):

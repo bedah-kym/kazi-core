@@ -116,11 +116,21 @@ def _stop_turn_done(turn_id: str) -> bool:
     return bool(cache.get(STOP_TURN_DONE_KEY.format(turn_id=turn_id)))
 
 
+def _turn_completed(turn_id: str) -> bool:
+    return Turn.objects.filter(pk=turn_id, state="completed").exists()
+
+
 async def _poll_stop_turn_done(turn_id: str) -> None:
     while True:
         try:
             if await sync_to_async(
                 _stop_turn_done, thread_sensitive=False,
+            )(turn_id):
+                return
+            # A reply that finished as the stop landed leaves no mark. Its row turns ``completed`` after
+            # the reply is saved; ``cancelled`` is written before that, so it must not count here.
+            if await sync_to_async(
+                _turn_completed, thread_sensitive=_writes_are_thread_sensitive(),
             )(turn_id):
                 return
         except Exception as exc:

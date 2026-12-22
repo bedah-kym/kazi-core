@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Quick bootstrap for OCI Ampere VM (Ubuntu/Debian). Run as ubuntu user with sudo.
 
-WEB_IMAGE="${WEB_IMAGE:-<region>.ocir.io/<tenancy-namespace>/mathia-web:latest}"
+WEB_IMAGE="${WEB_IMAGE:-<region>.ocir.io/<tenancy-namespace>/kazi-web:latest}"
 
 echo "[1/6] Updating packages & installing Docker"
 sudo apt-get update -y
@@ -29,7 +29,7 @@ if [[ -n "${OCIR_USERNAME:-}" && -n "${OCIR_PASSWORD:-}" ]]; then
 fi
 
 echo "[4/6] Create app directory"
-mkdir -p ~/mathia && cd ~/mathia
+mkdir -p ~/kazi && cd ~/kazi
 
 echo "[5/6] Copy project files here (or git clone). Ensure .env is present and WEB_IMAGE is set."
 echo "WEB_IMAGE env currently: $WEB_IMAGE"

@@ -55,8 +55,9 @@ Execute an action. Must be implemented by subclasses.
 from orchestration.connectors.connector_error import ConnectorError
 ```
 
-Structured error with retry semantics. Raise this instead of returning
-error dicts for automatic retry handling.
+A structured error for your own connector code. **Kazi does not retry by itself.**
+If it leaves `execute`, the action ends as an error with a general message. Catch it
+and return `error.to_response()` when the person should read your message.
 
 ### Constructor
 

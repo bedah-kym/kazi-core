@@ -570,17 +570,3 @@ def export_chat(request, room_id):
     response = StreamingHttpResponse(_stream_lines(), content_type="text/markdown; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
-
-
-def get_last_10messages(chatid):
-    chatroom = get_object_or_404(Chatroom, id=chatid)
-    return chatroom.chats.order_by('-timestamp').all()
-
-
-def get_current_chatroom(chatid):
-    chatroom = get_object_or_404(Chatroom, id=chatid)
-    return chatroom
-
-
-def get_chatroom_participants(chatroom):
-    return chatroom.participants.all()

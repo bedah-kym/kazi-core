@@ -550,9 +550,11 @@ class BookingOrchestratorTests(TestCase):
         )
         self.orchestrator = BookingOrchestrator()
 
-    def test_get_booking_url_affiliate(self):
-        url = async_to_sync(self.orchestrator.get_booking_url)(self.item.id, self.user.id)
-        self.assertIn('aid=Kazi-TRAVEL-2025', url)
+    def test_a_booking_without_a_link_gets_no_made_up_one(self):
+        self.item.metadata = {}
+        self.item.save()
+        booking = async_to_sync(self.orchestrator.record_booking)(self.item.id, 'CONF123', 'REF456')
+        self.assertEqual(booking.booking_url, '')
 
     def test_record_booking_and_status(self):
         booking = async_to_sync(self.orchestrator.record_booking)(self.item.id, 'CONF123', 'REF456')

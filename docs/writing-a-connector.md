@@ -140,7 +140,9 @@ You can override this for custom validation (e.g., test API connectivity).
 
 ### Error Handling
 
-For structured errors with retry semantics, raise `ConnectorError`:
+Return a dict with `"status": "error"` and a `message` the person can read. `ConnectorError`
+carries a code and a `retry_after` through your own code, and `to_response()` turns it into that
+dict. Kazi does not retry by itself; an error that leaves `execute` becomes a general message:
 
 ```python
 from orchestration.connectors.connector_error import ConnectorError
@@ -149,16 +151,16 @@ async def execute(self, parameters, context):
     try:
         result = await call_api(...)
     except RateLimitError:
-        raise ConnectorError(
+        return ConnectorError(
             "Rate limited by Slack API",
             error_code=ConnectorError.RATE_LIMIT,
             retry_after=30,
-        )
+        ).to_response()
     except AuthError:
-        raise ConnectorError(
+        return ConnectorError(
             "Slack token is invalid or expired",
             error_code=ConnectorError.AUTH_FAILED,
-        )
+        ).to_response()
 ```
 
 ## Installing Community Connectors

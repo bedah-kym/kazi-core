@@ -739,9 +739,6 @@ LLM_CACHE_MIN_TEMP = float(os.environ.get('LLM_CACHE_MIN_TEMP', 0.3))
 AGENT_TURN_TOKEN_BUDGET = int(os.environ.get('AGENT_TURN_TOKEN_BUDGET', 100000))
 AGENT_TURN_TOKEN_BUDGET_MAX = int(os.environ.get('AGENT_TURN_TOKEN_BUDGET_MAX', 500000))
 
-# Manager agent LLM fallback
-MANAGER_LLM_ENABLED = os.environ.get('MANAGER_LLM_ENABLED', 'True').lower() in ('1', 'true', 'yes')
-
 # Orchestration startup integrity checks (connector <-> action catalog).
 # Previously only checked via getattr(settings, ..., True) which could never be
 # disabled. Wired to env so CI/dev can skip the eager MCPRouter construction.

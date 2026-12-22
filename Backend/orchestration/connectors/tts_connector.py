@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import os
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -45,7 +46,11 @@ _PROVIDERS: Dict[str, Dict[str, Any]] = {
 }
 
 
-def _setting(name: str, default: Any = None) -> Any:
+def _env_setting(name: str, default: Any = None) -> Any:
+    """The environment first, then Django settings, as ``get_credential`` does."""
+    value = os.environ.get(name)
+    if value:
+        return value
     try:
         from django.conf import settings
         return getattr(settings, name, default)
@@ -85,7 +90,7 @@ class TTSConnector(BaseConnector):
 
     def _resolve_provider(self) -> Dict[str, Any]:
         """Return the resolved provider config or an error dict."""
-        name = str(_setting("TTS_PROVIDER", "openai") or "openai").strip().lower()
+        name = str(_env_setting("TTS_PROVIDER", "openai") or "openai").strip().lower()
         spec = _PROVIDERS.get(name)
         if not spec:
             supported = ", ".join(sorted(_PROVIDERS))
@@ -97,7 +102,7 @@ class TTSConnector(BaseConnector):
         if spec["requires_key"] and not key:
             return {"error": "Voice is not configured (no TTS API key)."}
 
-        url = str(_setting("TTS_URL", "") or spec["url"])
+        url = str(_env_setting("TTS_URL", "") or spec["url"])
         if not url:
             return {"error": f"TTS provider {name!r} needs TTS_URL (no built-in endpoint)."}
 
@@ -105,8 +110,8 @@ class TTSConnector(BaseConnector):
             "name": name,
             "url": url,
             "key": key,
-            "model": str(_setting("TTS_MODEL", "") or spec["model"]),
-            "voice": str(_setting("TTS_VOICE", "") or spec["voice"]),
+            "model": str(_env_setting("TTS_MODEL", "") or spec["model"]),
+            "voice": str(_env_setting("TTS_VOICE", "") or spec["voice"]),
         }
 
     async def execute(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:

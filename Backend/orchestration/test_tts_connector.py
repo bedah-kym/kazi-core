@@ -82,6 +82,26 @@ class TTSConnectorTests(SimpleTestCase):
         self.assertEqual(captured["url"], "http://localhost:8000/v1/audio/speech")
         self.assertNotIn("authorization", captured["headers"])
 
+    @override_settings(OPENAI_API_KEY="")
+    def test_the_environment_alone_sets_up_a_self_hosted_server(self):
+        """#424: only the key was read from the environment, so a self-hosted server could not be used."""
+        sent = {}
+
+        async def fake_post(self, url, headers=None, json=None):
+            sent.update(json, url=url)
+            return httpx.Response(200, content=b"AUDIO")
+
+        with patch.dict("os.environ", {
+            "TTS_PROVIDER": "openai_compatible", "TTS_URL": "http://localhost:8000/v1/audio/speech",
+            "TTS_MODEL": "kokoro", "TTS_VOICE": "amani", "TTS_API_KEY": "", "OPENAI_API_KEY": "",
+        }), patch.object(httpx.AsyncClient, "post", new=fake_post):
+            result = _run(self.connector.execute({"action": "generate_speech", "text": "hi"}, {}))
+        self.assertEqual(result["status"], "success", result)
+        self.assertEqual(
+            (sent["url"], sent["model"], sent["voice"]),
+            ("http://localhost:8000/v1/audio/speech", "kokoro", "amani"),
+        )
+
     @override_settings(TTS_PROVIDER="openai", TTS_API_KEY=_KEY, OPENAI_API_KEY="")
     def test_tts_api_key_overrides_provider_key(self):
         async def fake_post(self, url, headers=None, json=None):

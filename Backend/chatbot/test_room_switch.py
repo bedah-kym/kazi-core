@@ -278,7 +278,8 @@ class RoomSwitchTests(TestCase):
             const micStops = async () => { page.run("recorder.ondataavailable({ data: 'sound' }); recorder.onstop();"); await page.settle(); };
             const record = async () => { await press('voice-record-btn'); await allow(); };
             const stop = () => press('voice-record-btn'), cancel = () => press('cancel-recording');
-            const label = () => page.id('voice-recording-overlay').querySelector('.recording-room').textContent;
+            const label = () => ['.recording-room', '.recording-state'].map((part) => page.id('voice-recording-overlay').querySelector(part).textContent).filter(Boolean).join('. ');
+            const online = (id, yes) => page.run(`activeRooms['${id}'].socket.readyState = ${yes ? 1 : 3};`);
             %s return [page.run('frames'), ...page.run('notes')];""" % steps, boot=["new VoiceAssistant"])
 
     def test_a_cancelled_voice_note_is_never_sent(self):
@@ -320,6 +321,28 @@ class RoomSwitchTests(TestCase):
     def test_the_recording_bar_has_a_place_that_is_read_out(self):
         bar = self.html.split('id="voice-recording-overlay"')[1].split('id="voice-record-btn"')[0]
         self.assertIn('<span class="recording-room" role="status"></span>', bar)
+        self.assertIn('<span class="recording-state" role="status"></span>', bar)
+
+    def test_a_note_whose_room_is_offline_is_kept_and_stop_tries_again(self):
+        said = "page.run('notes').push([page.run('frames').length, label(), page.id('voice-recording-overlay').style.display]);"
+        self.assertEqual(
+            self._record(f"await record(); online('901', false); await stop(); {said} await stop(); {said} online('901', true); await stop(); {said}"),
+            [[["901", "901"]], [0, "Not sent, try again", "flex"], [0, "Not sent, try again", "flex"], [1, "Not sent, try again", "none"]])
+        self.assertEqual(
+            self._record(f"await record(); await page.go('2'); online('901', false); await stop(); {said} online('901', true); await stop();"),
+            [[["901", "901"]], [0, "For Room one. Not sent, try again", "flex"]])
+
+    def test_an_unsent_note_can_be_cancelled_and_the_next_one_starts_clean(self):
+        steps = """await record(); online('901', false); await stop(); await cancel();
+            page.run('notes').push(page.id('voice-recording-overlay').style.display); online('901', true); await record();
+            page.run('notes').push(label()); await stop();"""
+        self.assertEqual(self._record(steps), [[["901", "901"]], "none", ""])
+
+    def test_a_connection_lost_while_the_audio_is_read_keeps_the_note(self):
+        steps = """await record(); page.run(`const read = Blob.prototype.arrayBuffer;
+                Blob.prototype.arrayBuffer = async function () { activeRooms['901'].socket.readyState = 3; return read.call(this); };`);
+            await stop(); page.run('notes').push(label());"""
+        self.assertEqual(self._record(steps), [[], "Not sent, try again"])
 
     def test_a_late_upload_leaves_the_reader_where_they_are(self):
         scenario = """page.run("connectToChat('901'); initFileHandlers();");

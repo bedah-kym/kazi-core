@@ -1760,17 +1760,27 @@
     height: 100%;
 }
 
-#chatApp .recording-room {
-    overflow: hidden;
-    max-width: 50%;
+#chatApp .recording-room,
+#chatApp .recording-state {
     color: var(--ink-2);
     font-size: var(--text-control);
-    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+/* Only the room's name is cut when there is no space: the state beside it must stay readable. */
+#chatApp .recording-room {
+    overflow: hidden;
+    max-width: 50%;
+    text-overflow: ellipsis;
+}
+
+#chatApp .recording-state {
+    flex: none;
+}
+
 /* Kept in the page while empty, so a screen reader hears the text arrive; the margin takes back the gap. */
-#chatApp .recording-room:empty {
+#chatApp .recording-room:empty,
+#chatApp .recording-state:empty {
     margin-left: -12px;
 }
 

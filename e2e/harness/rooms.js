@@ -26,12 +26,6 @@ async function open(browser, room, { hold } = {}) {
         window.answers = [];
         // Messages stop here: a saved one would change the room for the harness steps after this one.
         window.sent = [];
-        window.recordingsEnded = 0;
-        const start = MediaRecorder.prototype.start;
-        MediaRecorder.prototype.start = function (...rest) {
-            this.addEventListener('stop', () => setTimeout(() => { window.recordingsEnded += 1; }, 300)); // time to send it
-            return start.apply(this, rest);
-        };
         const send = WebSocket.prototype.send;
         WebSocket.prototype.send = function (data) {
             const frame = JSON.parse(data);
@@ -249,10 +243,15 @@ check('attach: a file goes to the room it was attached in and does not scroll an
 
 check('voice: a note goes to the room it was started in, says so, and Cancel sends nothing', async (browser) => {
     const page = await open(browser, AI);
-    const label = () => page.evaluate(() => {
-        const el = document.querySelector('.recording-room');
-        return el.getBoundingClientRect().width > 0 ? el.textContent : '';
+    await page.evaluate(() => {
+        // Counts a recording once the page is done with it, its sending included.
+        window.recordingsEnded = 0;
+        const voice = window.voiceAssistant;
+        const done = voice.handleRecordingStop.bind(voice);
+        voice.handleRecordingStop = async (note) => { await done(note); window.recordingsEnded += 1; };
     });
+    const label = () => page.evaluate(() => ['.recording-room', '.recording-state'].map((part) => document.querySelector(part))
+        .filter((el) => el.textContent && el.getBoundingClientRect().width > 0).map((el) => el.textContent).join('. '));
     const record = async () => {
         await page.click('#voice-record-btn');
         await page.waitForSelector('#cancel-recording', { state: 'visible', timeout: 5000 });
@@ -273,16 +272,46 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
     await page.click('#voice-record-btn');
     await ended(2);
     assert.deepStrictEqual(await sent(), [[AI, AI, 'voice_message true']]);
+    const says = (text) => page.waitForFunction((want) => document.querySelector('.recording-state').textContent === want, text, { timeout: 5000 });
+    let count = 2;
     for (const [button, want] of [['#cancel-recording', []], ['#voice-record-btn', [[DIRECT, DIRECT, 'voice_message true']]]]) {
         await record();
         await micStops();
-        await page.waitForFunction(() => document.querySelector('.recording-room').textContent === 'Mic stopped', null, { timeout: 5000 });
-        await page.waitForTimeout(300);
+        await says('Mic stopped');
+        await ended(count += 1);
         assert.deepStrictEqual(await sent(), [], 'nothing goes before Stop');
         await page.click(button);
-        await page.waitForTimeout(300);
+        if (want.length) await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
+        else await page.waitForTimeout(300); // nothing to wait for: time in which a note could wrongly go
         assert.deepStrictEqual(await sent(), want);
     }
+    // The note's room loses its connection: the note is kept, and goes there once it is back.
+    const online = (yes) => page.evaluate(([id, state]) => { activeRooms[id].socket.readyState = state; }, [DIRECT, yes ? 1 : 3]);
+    await record();
+    await page.evaluate(() => { window.voiceAssistant.note.roomName = 'A room with a very long name '.repeat(4); });
+    await go(page, AI);
+    await online(false);
+    await page.click('#voice-record-btn');
+    await says('Not sent, try again');
+    const cut = await page.evaluate(() => {
+        const [room, state] = ['.recording-room', '.recording-state'].map((part) => document.querySelector(part));
+        return [room.scrollWidth > room.clientWidth, state.scrollWidth > state.clientWidth];
+    });
+    assert.deepStrictEqual(cut, [true, false], 'a long room name is cut, never the state');
+    assert.deepStrictEqual(await sent(), []);
+    if (process.env.HARNESS_SHOTS) {
+        const out = require('path').join(__dirname, 'out', 'shots');
+        fs.mkdirSync(out, { recursive: true });
+        await page.screenshot({ path: `${out}/unsent-laptop.png` });
+        await page.setViewportSize({ width: 390, height: 780 });
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: `${out}/unsent-phone.png` });
+        await page.setViewportSize({ width: 1280, height: 800 });
+    }
+    await online(true);
+    await page.click('#voice-record-btn');
+    await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
+    assert.deepStrictEqual(await sent(), [[DIRECT, DIRECT, 'voice_message true']]);
 });
 
 (async () => {

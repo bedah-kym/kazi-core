@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
-- Cancel on a voice note no longer sends it, and a note goes to the room it was started in, which the recording bar names when you are in another one (#496, #495).
+- Cancel on a voice note no longer sends it, and a note goes to the room it was started in, which the recording bar names when you are in another one (#496, #495). If that room has no connection, the note is kept and Stop tries again.
 - The chat page stops following on one upward scroll, opens rooms at the newest message without a sweep, and waits for an upward scroll before loading older pages (#469).
 - `turn.resync` now names the open part, `resume_limited` names the refused turn, provider error logs never include a response body, and the stop notice reflects live replies.
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.

@@ -26,6 +26,7 @@ class VoiceAssistant {
         // Tests and headless pages may have a minimal DOM without the overlay.
         this.timerDisplay = this.overlay ? this.overlay.querySelector('.recording-timer') : null;
         this.roomDisplay = this.overlay ? this.overlay.querySelector('.recording-room') : null;
+        this.stateDisplay = this.overlay ? this.overlay.querySelector('.recording-state') : null;
 
         this.init();
     }
@@ -51,7 +52,7 @@ class VoiceAssistant {
     async startRecording() {
         // The room of the click: the reader may be in another one once the microphone is allowed, or at the end.
         const heading = document.querySelector('.chat-header h6');
-        const note = { roomId: window.currentRoomId, roomName: heading ? heading.textContent.trim() : '', chunks: [], wanted: false, ended: false };
+        const note = { roomId: window.currentRoomId, roomName: heading ? heading.textContent.trim() : '', chunks: [], wanted: false, ended: false, unsent: false };
         this.asking = note;
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -82,11 +83,12 @@ class VoiceAssistant {
         }
     }
 
-    // Says where the note will go when that is not the room on screen, and when the microphone has stopped.
+    // Says where the note will go when that is not the room on screen, and why it is still waiting.
     showStatus() {
-        if (!this.roomDisplay || !this.note) return;
+        if (!this.roomDisplay || !this.stateDisplay || !this.note) return;
         const elsewhere = String(this.note.roomId) !== String(window.currentRoomId);
-        this.roomDisplay.textContent = [elsewhere && `For ${this.note.roomName}`, this.note.ended && 'Mic stopped'].filter(Boolean).join('. ');
+        this.roomDisplay.textContent = elsewhere ? `For ${this.note.roomName}` : '';
+        this.stateDisplay.textContent = this.note.unsent ? 'Not sent, try again' : this.note.ended ? 'Mic stopped' : '';
     }
 
     stopRecording() {
@@ -246,20 +248,33 @@ class VoiceAssistant {
         if (note.chunks.length === 0) return;
 
         const audioBlob = new Blob(note.chunks, { type: 'audio/webm' });
-        await this.uploadVoiceNote(audioBlob, note.roomId);
+        const sent = await this.uploadVoiceNote(audioBlob, note.roomId);
+        if (!sent) this.keepUnsent(note);
     }
 
-    async uploadVoiceNote(blob, roomId) {
-        if (!roomId) return;
+    // The note's room has no connection: the bar comes back, Stop tries again and Cancel lets the note go.
+    keepUnsent(note) {
+        note.wanted = false;
+        note.unsent = true;
+        this.asking = null; // a new recording that is only being asked for must not take this note's place
+        this.note = note;
+        this.isRecording = true;
+        this.recordBtn.classList.add('recording');
+        this.showOverlay();
+        this.showStatus();
+    }
 
+    // Answers whether the note was handed to its room's connection.
+    async uploadVoiceNote(blob, roomId) {
+        const arrayBuffer = await blob.arrayBuffer();
+        const base64 = this.arrayBufferToBase64(arrayBuffer);
+
+        // Asked last: the connection can drop while the audio is read.
         const socket = activeRooms[roomId]?.socket;
         if (!socket || socket.readyState !== WebSocket.OPEN) {
             console.error('Socket not ready for voice upload');
-            return;
+            return false;
         }
-
-        const arrayBuffer = await blob.arrayBuffer();
-        const base64 = this.arrayBufferToBase64(arrayBuffer);
 
         // Route through the WebSocket voice_message path (the working one):
         // it validates, encrypts, persists and echoes the new voice message
@@ -271,6 +286,7 @@ class VoiceAssistant {
             file_data: base64,
             file_name: 'voice_' + Date.now() + '.webm'
         }));
+        return true;
     }
 
     arrayBufferToBase64(buffer) {

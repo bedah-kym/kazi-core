@@ -105,6 +105,50 @@
         "old": "<span class=\"recording-room\" role=\"status\"></span>",
         "new": "<span class=\"recording-room\"></span>"
       }
+    },
+    {
+      "id": "L10",
+      "since": "r3",
+      "rule": "A note whose room has no connection is kept, says so, and Stop sends it to that room later.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_note_whose_room_is_offline_is_kept_and_stop_tries_again",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        if (!sent) this.keepUnsent(note);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r3",
+      "rule": "An unsent note can be cancelled.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_unsent_note_can_be_cancelled_and_the_next_one_starts_clean",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        note.wanted = false;\n        note.unsent = true;\n        this.asking = null; // a new recording that is only being asked for must not take this note's place\n        this.note = note;\n        this.isRecording = true;\n",
+        "new": "        note.wanted = false;\n        note.unsent = true;\n        this.asking = null;\n        this.note = note;\n"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r3",
+      "rule": "A connection lost while the audio is read does not lose the note.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_connection_lost_while_the_audio_is_read_keeps_the_note",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        const arrayBuffer = await blob.arrayBuffer();\n",
+        "new": "        if (activeRooms[roomId]?.socket?.readyState === WebSocket.OPEN) { await blob.arrayBuffer(); return true; }\n        const arrayBuffer = await blob.arrayBuffer();\n"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r3",
+      "rule": "The state of the recording has its own live region, so a long room name cannot hide it.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_recording_bar_has_a_place_that_is_read_out",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "<span class=\"recording-state\" role=\"status\"></span>",
+        "new": "<span class=\"recording-state\"></span>"
+      }
     }
   ]
 }

@@ -1,0 +1,175 @@
+{
+ "pr": 500,
+ "branch": "feat/dark-mode-app-pages",
+ "suites": [
+  "tests.test_theme_js",
+  "tests.test_css_tokens"
+ ],
+ "entries": [
+  {
+   "id": "L01",
+   "since": "r1",
+   "rule": "Bootstrap is told which theme is on.",
+   "test": "tests.test_theme_js.ThemeScriptTests.test_bootstrap_and_the_browsers_bar_follow_the_theme",
+   "mutation": {
+    "file": "chatbot/static/js/theme.js",
+    "old": "        root.setAttribute('data-bs-theme', get()); // Bootstrap's own arrows and close buttons\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L02",
+   "since": "r1",
+   "rule": "The browser's top bar takes the page's surface colour.",
+   "test": "tests.test_theme_js.ThemeScriptTests.test_bootstrap_and_the_browsers_bar_follow_the_theme",
+   "mutation": {
+    "file": "chatbot/static/js/theme.js",
+    "old": "        if (surface) bar.setAttribute('content', surface);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L03",
+   "since": "r1",
+   "rule": "The browser draws its own controls dark on a dark page.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_the_browser_draws_its_own_controls_in_the_theme",
+   "mutation": {
+    "file": "chatbot/static/css/tokens.css",
+    "old": "    color-scheme: dark;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L04",
+   "since": "r1",
+   "rule": "Our Bootstrap colours load straight after Bootstrap on every themed page.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_bootstrap_follows_the_theme_on_every_themed_page",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "    <link href=\"{% static 'css/bootstrap-theme.css' %}\" rel=\"stylesheet\">\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L05",
+   "since": "r1",
+   "rule": "Bootstrap's page, text, dialog and table colours are our tokens.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_bootstrap_follows_the_theme_on_every_themed_page",
+   "mutation": {
+    "file": "chatbot/static/css/bootstrap-theme.css",
+    "old": "    --bs-secondary-color: var(--ink-soft);",
+    "new": "    --bs-secondary-color: #212529;"
+   }
+  },
+  {
+   "id": "L06",
+   "since": "r1",
+   "rule": "Status text is readable on its own tint, on every surface, in dark.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_text_is_readable_on_every_surface_and_on_its_own_tint",
+   "mutation": {
+    "file": "chatbot/static/css/tokens.css",
+    "old": "    --danger-text: #f6a392;",
+    "new": "    --danger-text: #f3907c;"
+   }
+  },
+  {
+   "id": "L07",
+   "since": "r1",
+   "rule": "Grey text is readable on every surface in light.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_text_is_readable_on_every_surface_and_on_its_own_tint",
+   "mutation": {
+    "file": "chatbot/static/css/tokens.css",
+    "old": "    --muted-foreground: 40 8% 40%;",
+    "new": "    --muted-foreground: 40 8% 44%;"
+   }
+  },
+  {
+   "id": "L08",
+   "since": "r1",
+   "rule": "White text is readable on the danger button.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_text_is_readable_on_every_surface_and_on_its_own_tint",
+   "mutation": {
+    "file": "chatbot/static/css/tokens.css",
+    "old": "    --danger-fill: #b3442a;",
+    "new": "    --danger-fill: #c85c3f;"
+   }
+  },
+  {
+   "id": "L09",
+   "since": "r1",
+   "rule": "Bootstrap fields have a visible outline in dark.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_the_outline_of_a_control_is_visible_in_dark",
+   "mutation": {
+    "file": "chatbot/static/css/bootstrap-theme.css",
+    "old": ".input-group-text {\n    border-color: var(--line-strong);",
+    "new": ".input-group-text {\n    border-color: var(--line);"
+   }
+  },
+  {
+   "id": "L10",
+   "since": "r1",
+   "rule": "A field with no class of its own has a visible outline.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_the_outline_of_a_control_is_visible_in_dark",
+   "mutation": {
+    "file": "chatbot/static/css/kazi-theme.css",
+    "old": "    padding: 8px 12px;\n    border: 1px solid var(--line-strong);",
+    "new": "    padding: 8px 12px;\n    border: 1px solid var(--line);"
+   }
+  },
+  {
+   "id": "L11",
+   "since": "r1",
+   "rule": "The upload window, toasts, action window and page styles use no colour outside the tokens.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_these_stylesheets_take_every_colour_from_the_tokens",
+   "mutation": {
+    "file": "chatbot/static/css/message-actions.css",
+    "old": "2px dashed var(--line-strong)",
+    "new": "2px dashed #dee2e6"
+   }
+  },
+  {
+   "id": "L12",
+   "since": "r1",
+   "rule": "Text marked dark by Bootstrap, such as a quota's name, is readable on a dark page.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_bootstrap_follows_the_theme_on_every_themed_page",
+   "mutation": {
+    "file": "chatbot/static/css/bootstrap-theme.css",
+    "old": ".text-dark {\n    color: var(--ink) !important;",
+    "new": ".text-dark {\n    color: #212529 !important;"
+   }
+  },
+  {
+   "id": "L13",
+   "since": "r1",
+   "rule": "Small print stays readable when its button fills with colour.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_bootstrap_follows_the_theme_on_every_themed_page",
+   "mutation": {
+    "file": "chatbot/static/css/bootstrap-theme.css",
+    "old": ".btn-outline-primary:is(:hover, :focus-visible, :active) .text-muted {\n    color: inherit !important;",
+    "new": ".btn-outline-primary:is(:hover, :focus-visible, :active) .text-muted {\n    color: var(--ink-soft) !important;"
+   }
+  },
+  {
+   "id": "L14",
+   "since": "r1",
+   "rule": "No field style anywhere may bring back a faint outline.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_the_outline_of_a_control_is_visible_in_dark",
+   "mutation": {
+    "file": "chatbot/static/css/page-workflows.css",
+    "old": "    min-height: 64px;\n    border: 1px solid var(--line-strong);",
+    "new": "    min-height: 64px;\n    border: 1px solid var(--line);"
+   }
+  },
+  {
+   "id": "L15",
+   "since": "r1",
+   "rule": "Bootstrap's variables are set in one file only.",
+   "test": "tests.test_css_tokens.CssTokenGuardTests.test_each_custom_property_in_static_css_is_defined_in_tokens_only",
+   "mutation": {
+    "file": "chatbot/static/css/kazi-theme.css",
+    "old": ".kazi-mark {\n",
+    "new": ".kazi-mark {\n    --bs-body-bg: #fff;\n"
+   }
+  }
+ ]
+}

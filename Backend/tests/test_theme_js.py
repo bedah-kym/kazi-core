@@ -16,6 +16,9 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const store = {...input.stored};
 const attrs = {};
 const on = {};
+const bar = {setAttribute: (k, v) => { bar[k] = v; }};
+const surfaces = {light: ' #fcfbf8', dark: ' #30302d'};
+global.getComputedStyle = () => ({getPropertyValue: (name) => (name === '--surface' ? surfaces[attrs['data-theme']] : '')});
 const picker = {setAttribute: (k, v) => { picker[k] = v; }};
 const choice = (theme) => ({
     getAttribute: () => theme, classList: {toggle: (name, yes) => { choices[theme] = yes; }},
@@ -28,7 +31,7 @@ global.localStorage = {
 };
 global.document = {
     documentElement: {setAttribute: (k, v) => { attrs[k] = v; }, getAttribute: (k) => attrs[k] || null},
-    querySelector: (s) => (s === 'em-emoji-picker' ? picker : null),
+    querySelector: (s) => ({'em-emoji-picker': picker, 'meta[name="theme-color"]': bar}[s] || null),
     querySelectorAll: () => [choice('light'), choice('dark')],
     addEventListener: (type, fn) => { on[type] = fn; },
 };
@@ -41,7 +44,7 @@ const steps = {
     otherTabLight: () => { store['kazi-theme'] = 'light'; on.storage({key: 'kazi-theme'}); },
 };
 input.steps.forEach((name) => { steps[name](); seen.push(attrs['data-theme']); });
-process.stdout.write(JSON.stringify({seen, store, picker: picker.theme, choices}));
+process.stdout.write(JSON.stringify({seen, store, picker: picker.theme, choices, bar: bar.content, bootstrap: attrs['data-bs-theme']}));
 """
 
 
@@ -81,6 +84,12 @@ class ThemeScriptTests(unittest.TestCase):
         self._run("toggle")
         self.assertEqual(self.out["picker"], "dark")
         self.assertEqual(self.out["choices"], {"light": False, "dark": True})
+
+    def test_bootstrap_and_the_browsers_bar_follow_the_theme(self):
+        self._run()
+        self.assertEqual((self.out["bootstrap"], self.out["bar"]), ("light", "#fcfbf8"))
+        self._run("toggle")
+        self.assertEqual((self.out["bootstrap"], self.out["bar"]), ("dark", "#30302d"))
 
     def test_a_choice_in_another_tab_shows_here(self):
         self.assertEqual(self._run("otherTabLight", system_dark=True)[0], ["dark", "light"])

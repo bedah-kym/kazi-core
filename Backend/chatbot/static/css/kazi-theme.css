@@ -32,6 +32,20 @@ a {
     color: inherit;
 }
 
+/* A field with no class of its own still looks like one. :where() keeps this weaker than any class. */
+:where(.app-main) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"]), select, textarea) {
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background-color: var(--surface);
+    color: var(--ink);
+}
+
+:where(.app-main) ::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
 :focus-visible {
     outline: 2px solid var(--clay-fg);
     outline-offset: 2px;
@@ -57,7 +71,7 @@ a {
     background: hsl(var(--background));
     border-color: hsl(var(--border));
     border-radius: 16px 0 0 16px;
-    box-shadow: -8px 0 32px rgba(40, 35, 25, 0.12);
+    box-shadow: var(--shadow-float);
 }
 
 .context-panel-header {
@@ -82,81 +96,6 @@ a {
     border-color: hsl(var(--primary));
 }
 
-/* ---------- Dark mode: dropdowns ---------- */
-[data-theme="dark"] body .dropdown-menu {
-    background: #2f2f2c;
-    border-color: rgba(237, 234, 226, 0.08);
-    color: #edeae2;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-}
-
-[data-theme="dark"] body .dropdown-menu .dropdown-item {
-    color: #d7d2c6;
-}
-
-[data-theme="dark"] body .dropdown-menu .dropdown-item:hover,
-[data-theme="dark"] body .dropdown-menu .dropdown-item:focus {
-    background: rgba(var(--clay-rgb), 0.16);
-    color: #f0ede6;
-}
-
-[data-theme="dark"] body .dropdown-menu .dropdown-divider {
-    border-color: rgba(237, 234, 226, 0.10);
-}
-
-[data-theme="dark"] body .dropdown-menu .dropdown-header {
-    color: #a5a098;
-}
-
-/* ---------- Dark mode: modals & popups ---------- */
-[data-theme="dark"] body .modal-content {
-    background: #2b2b29;
-    color: #edeae2;
-    border-color: rgba(237, 234, 226, 0.08);
-}
-
-[data-theme="dark"] body .modal-header,
-[data-theme="dark"] body .modal-footer {
-    border-color: rgba(237, 234, 226, 0.08);
-}
-
-[data-theme="dark"] body .modal-title {
-    color: #edeae2;
-}
-
-[data-theme="dark"] body .btn-close {
-    filter: invert(1) grayscale(100%) brightness(190%);
-}
-
-[data-theme="dark"] body .quota-card {
-    background: #30302d;
-}
-
-[data-theme="dark"] body .quota-card .text-dark {
-    color: #edeae2 !important;
-}
-
-/* ---------- Dark mode: inputs & search bars ---------- */
-[data-theme="dark"] body .form-control,
-[data-theme="dark"] body .form-select,
-[data-theme="dark"] body .input-group-text {
-    background: #262624;
-    color: #edeae2;
-    border-color: rgba(237, 234, 226, 0.12);
-}
-
-[data-theme="dark"] body .form-control::placeholder {
-    color: #7a766c;
-}
-
-[data-theme="dark"] body .form-control:focus,
-[data-theme="dark"] body .form-select:focus {
-    background: #262624;
-    color: #edeae2;
-    border-color: var(--clay-fg);
-    box-shadow: 0 0 0 3px rgba(var(--clay-rgb), 0.18);
-}
-
 /* ---------- Moon toggle (sidebar footer) ---------- */
 .dark-mode-toggle {
     position: static !important;
@@ -179,16 +118,6 @@ a {
     transform: none;
 }
 
-[data-theme="dark"] body .dark-mode-toggle {
-    background: transparent;
-    color: #a5a098;
-}
-
-[data-theme="dark"] body .dark-mode-toggle:hover {
-    background: rgba(var(--clay-rgb), 0.18);
-    color: var(--clay-fg-strong);
-}
-
 /* ---------- Quota modal ---------- */
 #quotaModal .modal-title i {
     color: var(--clay-fg);
@@ -200,10 +129,6 @@ a {
 
 #quotaModal .modal-footer small {
     color: var(--ink-soft);
-}
-
-[data-theme="dark"] body #quotaModal .modal-footer small {
-    color: #a5a098;
 }
 
 .kazi-mark {
@@ -258,10 +183,6 @@ a {
     color: var(--clay-fg);
 }
 
-[data-theme="dark"] body .context-section-icon {
-    color: var(--clay-fg);
-}
-
 .context-section-label {
     font-size: 0.78rem;
     font-weight: 600;
@@ -299,12 +220,8 @@ a {
 }
 
 .context-section-content::-webkit-scrollbar-thumb {
-    background: rgba(61, 57, 41, 0.18);
+    background: var(--line-strong);
     border-radius: 3px;
-}
-
-[data-theme="dark"] body .context-section-content::-webkit-scrollbar-thumb {
-    background: rgba(237, 234, 226, 0.18);
 }
 
 .assistant-controls-help {
@@ -442,7 +359,7 @@ a {
     align-items: center;
     justify-content: center;
     font-size: 1rem;
-    box-shadow: 0 4px 12px rgba(var(--clay-rgb), 0.35);
+    box-shadow: var(--shadow-clay);
 }
 
 .app-sidebar-brand-name {
@@ -526,7 +443,7 @@ a {
 }
 
 .app-nav-item.active .app-nav-badge {
-    background: rgba(255, 255, 255, 0.22);
+    background: rgba(0, 0, 0, 0.22);
     color: #fff;
 }
 
@@ -805,7 +722,7 @@ a {
 
 .app-btn-outline {
     background: transparent;
-    border-color: var(--line);
+    border-color: var(--line-strong);
     color: var(--ink);
 }
 
@@ -832,7 +749,7 @@ a {
 }
 
 .app-btn-danger {
-    background: var(--danger-hex);
+    background: var(--danger-fill);
     color: #fff;
 }
 
@@ -882,22 +799,22 @@ a {
 
 .app-pill-info {
     background: color-mix(in srgb, hsl(var(--info)) 14%, transparent);
-    color: hsl(var(--info));
+    color: var(--note-text);
 }
 
 .app-pill-success {
     background: var(--success-soft);
-    color: var(--success-hex);
+    color: var(--success-text);
 }
 
 .app-pill-warning {
     background: var(--warning-soft);
-    color: var(--warning-hex);
+    color: var(--warn-text);
 }
 
 .app-pill-destructive {
     background: var(--danger-soft);
-    color: var(--danger-hex);
+    color: var(--danger-text);
 }
 
 .app-pill-muted {
@@ -1027,43 +944,6 @@ a {
     transform: translateX(-50%) translateY(0);
 }
 
-/* Bootstrap button harmonization (clay) — applies across the app */
-.btn-primary {
-    background: var(--clay);
-    border-color: var(--clay);
-    color: #fff;
-}
-
-.btn-primary:hover,
-.btn-primary:focus,
-.btn-primary:active {
-    background: var(--clay-strong);
-    border-color: var(--clay-strong);
-    color: #fff;
-}
-
-.btn-outline-primary {
-    color: var(--clay-fg);
-    border-color: var(--clay-fg);
-}
-
-.btn-outline-primary:hover {
-    background: var(--clay);
-    border-color: var(--clay);
-    color: #fff;
-}
-
-.btn-outline-secondary {
-    border-color: var(--line);
-    color: var(--ink);
-}
-
-.btn-outline-secondary:hover {
-    background: var(--clay-tint);
-    border-color: var(--clay-fg);
-    color: var(--ink);
-}
-
 /* ============================================================
    DASHBOARD WIDGETS
    ============================================================ */
@@ -1139,7 +1019,7 @@ a {
 a.dash-stat:hover {
     border-color: var(--clay-fg);
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(61, 57, 41, 0.10);
+    box-shadow: var(--shadow-composer);
 }
 
 .dash-stat-top {
@@ -1171,12 +1051,12 @@ a.dash-stat:hover {
 
 .dash-stat-icon.success {
     background: var(--success-soft);
-    color: var(--success-hex);
+    color: var(--success-text);
 }
 
 .dash-stat-icon.warning {
     background: var(--warning-soft);
-    color: var(--warning-hex);
+    color: var(--warn-text);
 }
 
 .dash-stat-value {
@@ -1291,17 +1171,17 @@ a.dash-stat:hover {
 
 .dash-status-success {
     background: var(--success-soft);
-    color: var(--success-hex);
+    color: var(--success-text);
 }
 
 .dash-status-warning {
     background: var(--warning-soft);
-    color: var(--warning-hex);
+    color: var(--warn-text);
 }
 
 .dash-status-error {
     background: var(--danger-soft);
-    color: var(--danger-hex);
+    color: var(--danger-text);
 }
 
 .dash-status-muted {
@@ -1397,7 +1277,7 @@ a.dash-stat:hover {
 .dash-tile:hover {
     border-color: var(--clay-fg);
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(61, 57, 41, 0.10);
+    box-shadow: var(--shadow-composer);
     color: var(--ink);
 }
 

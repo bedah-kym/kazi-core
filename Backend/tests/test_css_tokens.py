@@ -1,6 +1,7 @@
 """Static guards for FE-4: one CSS token file."""
 from __future__ import annotations
 
+import colorsys
 import re
 from pathlib import Path
 
@@ -11,6 +12,7 @@ BACKEND = HERE.parent
 ROOT = BACKEND.parent
 CSS_DIR = BACKEND / "chatbot" / "static" / "css"
 TOKENS = CSS_DIR / "tokens.css"
+BOOTSTRAP_THEME = CSS_DIR / "bootstrap-theme.css"
 JS_DIR = BACKEND / "chatbot" / "static" / "js"
 TEMPLATES = sorted(BACKEND.glob("**/templates/**/*.html"))
 
@@ -26,7 +28,7 @@ REQUIRED_PAGES = {
 # Same value in both themes. Any other token needs a dark value of its own.
 THEME_NEUTRAL_TOKENS = {
     "app-sidebar-width", "app-topbar-height", "bubble-own-text", "chat-font-size",
-    "clay", "clay-glow", "clay-on-clay", "clay-rgb", "clay-strong", "code-fg",
+    "clay", "clay-glow", "clay-on-clay", "clay-rgb", "clay-strong", "code-fg", "danger-fill",
     "font-mono", "font-sans", "radius",
     "text-body", "text-control", "text-eyebrow", "text-heading", "text-hero", "text-meta",
     "text-phone-title", "text-secondary", "text-stat", "text-title",
@@ -209,6 +211,114 @@ def _stylesheet_links(text: str) -> list[str]:
     return links
 
 
+def _rgb(value: str) -> tuple[float, float, float, float]:
+    """A token's colour as red, green, blue (0-255) and alpha."""
+    value = re.sub(r"var\(--clay-rgb\)", "168, 60, 30", value.strip())
+    if value.startswith("#"):
+        return (*(int(value[i:i + 2], 16) for i in (1, 3, 5)), 1.0)
+    if hsl := re.fullmatch(r"([\d.]+) ([\d.]+)% ([\d.]+)%", value):
+        hue, saturation, light = (float(part) for part in hsl.groups())
+        return (*(255 * part for part in colorsys.hls_to_rgb(hue / 360, light / 100, saturation / 100)), 1.0)
+    red, green, blue, alpha = (float(part) for part in re.findall(r"[\d.]+", value))
+    return red, green, blue, alpha
+
+
+def _over(top, under):
+    return tuple(top[i] * top[3] + under[i] * (1 - top[3]) for i in range(3)) + (1.0,)
+
+
+def _contrast(one, two) -> float:
+    def luminance(colour):
+        parts = [part / 255 for part in colour[:3]]
+        parts = [part / 12.92 if part <= 0.03928 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    low, high = sorted((luminance(one), luminance(two)))
+    return (high + 0.05) / (low + 0.05)
+
+
+class CssThemeColourTests(SimpleTestCase):
+    """Dark mode is a theme of its own: readable text and visible controls, by the WCAG formula."""
+
+    def _themes(self):
+        blocks = {theme: dict(pairs) for theme, pairs in _token_blocks().items()}
+        return {"light": blocks["light"], "dark": {**blocks["light"], **blocks["dark"]}}
+
+    def test_text_is_readable_on_every_surface_and_on_its_own_tint(self):
+        plain = ("ink", "ink-2", "ink-soft", "muted-foreground", "clay-fg", "clay-fg-strong", "success-text", "warn-text", "danger-text", "note-text")
+        tinted = {"success-text": "success-soft", "warn-text": "warning-soft", "danger-text": "danger-soft", "clay-fg-strong": "clay-tint"}
+        weak = []
+        for theme, tokens in self._themes().items():
+            for surface in ("paper", "surface", "raised"):
+                under = _rgb(tokens[surface])
+                pairs = [(name, under, surface) for name in plain]
+                pairs += [(name, _over(_rgb(tokens[tint]), under), f"{tint} on {surface}") for name, tint in tinted.items()]
+                pairs += [("muted-foreground", _rgb(tokens["muted"]), "muted"), ("ink", _rgb(tokens["fill-1"]), "fill-1"),
+                          ("ink", _rgb(tokens["fill-2"]), "fill-2"), ("note-text", _rgb(tokens["note-bg"]), "note-bg")]
+                weak += [f"{theme} --{name} on {where}: {_contrast(_rgb(tokens[name]), back):.2f}"
+                         for name, back, where in pairs if _contrast(_rgb(tokens[name]), back) < 4.5]
+            for fill in ("clay", "clay-strong", "danger-fill"):
+                if _contrast((255, 255, 255, 1), _rgb(tokens[fill])) < 4.5:
+                    weak.append(f"{theme} white on --{fill}")
+        self.assertEqual(sorted(set(weak)), [])
+
+    def test_the_outline_of_a_control_is_visible_in_dark(self):
+        tokens = self._themes()["dark"]
+        line = _rgb(tokens["line-strong"])
+        self.assertEqual([s for s in ("paper", "surface", "raised") if _contrast(line, _rgb(tokens[s])) < 3], [])
+        field = re.compile(r"(?:^|[\s>(])(?:input|select|textarea)\b[^\s>]*$|\.(?:form-(?:control|select|input|check-input)|input-group-text"
+                           r"|comment-input|contact-search|linked-room-select)$|^:where\(\.app-main\) :where\(input")
+        outlined, faint = set(), []
+        for path in _first_party(".css"):
+            for prelude, body in _rule_blocks(_source(path)):
+                selectors = [" ".join(part.split()) for part in re.split(r",(?![^(]*\))", prelude)]
+                borders = re.findall(r"border(?:-color)?:\s*([^;]+);", body)
+                for selector in selectors:
+                    if not field.search(selector) or not borders:
+                        continue
+                    outlined.add(selector)
+                    if not re.search(r"var\(--line-strong\)|^(?:0|none|0 !important)$", borders[-1]):
+                        faint.append(f"{path.name}: {selector}: {borders[-1]}")
+        self.assertLessEqual({".form-control", ".form-check-input", ".form-input", ".comment-input", ".contact-search",
+                              ".linked-room-select", ".run-payload textarea"}, outlined)
+        self.assertEqual(faint, [])
+
+    def test_the_browser_draws_its_own_controls_in_the_theme(self):
+        schemes = [re.findall(r"color-scheme:\s*(\w+);", body) for _prelude, body in _rule_blocks(_source(TOKENS))]
+        self.assertEqual(schemes, [["light"], ["dark"]])
+
+    def test_bootstrap_follows_the_theme_on_every_themed_page(self):
+        pages = [path for path in TEMPLATES if "js/theme.js" in _source(path) and "bootstrap.min.css" in _source(path)]
+        self.assertGreaterEqual(len(pages), 3)
+        for path in pages:
+            links = _stylesheet_links(_source(path))
+            at = next(i for i, link in enumerate(links) if "bootstrap.min.css" in link)
+            self.assertIn("css/bootstrap-theme.css", links[at + 1], f"{_rel(path)}: must follow Bootstrap directly")
+        rules = {}
+        for prelude, body in _rule_blocks(_source(BOOTSTRAP_THEME)):
+            rules.setdefault(prelude.strip(), {}).update(re.findall(r"([\w-]+):\s*([^;]+);", body))
+        for selector, name, value in (
+                (":root", "--bs-body-bg", "var(--paper)"), (":root", "--bs-body-color", "var(--ink)"), (":root", "--bs-link-color", "var(--clay-fg)"),
+                (":root", "--bs-secondary-color", "var(--ink-soft)"), (":root", "--bs-border-color", "var(--line)"),
+                (".modal", "--bs-modal-bg", "var(--raised)"), (".dropdown-menu", "--bs-dropdown-bg", "var(--raised)"),
+                (".table", "--bs-table-bg", "transparent"), (".btn-light", "--bs-btn-bg", "var(--fill-1)"),
+                (".bg-light", "background-color", "var(--fill-1) !important"), (".text-dark", "color", "var(--ink) !important"),
+                (".text-secondary", "color", "var(--ink-soft) !important"), (".text-success", "color", "var(--success-text) !important"),
+                (".text-warning", "color", "var(--warn-text) !important"), (".text-danger", "color", "var(--danger-text) !important"),
+                (".btn-outline-primary:is(:hover, :focus-visible, :active) .text-muted", "color", "inherit !important")):
+            self.assertEqual(rules.get(selector, {}).get(name), value, f"{selector} {name}")
+
+    def test_these_stylesheets_take_every_colour_from_the_tokens(self):
+        """The rest join as they are rebuilt. Only white on a filled colour and the black veil over a photo stay raw."""
+        names = ["ai-assistant", "bootstrap-theme", "message-actions", *sorted(path.stem for path in CSS_DIR.glob("page-*.css"))]
+        self.assertGreaterEqual(len(names), 9)
+        raw = {}
+        for name in names:
+            found = re.findall(r"#[0-9a-fA-F]{3,8}\b|(?:rgb|hsl)a?\(\s*[\d.][^)]*\)|(?<=[\s:])(?:white|black)(?=[;\s])", _source(CSS_DIR / f"{name}.css"))
+            if left := sorted(set(found) - {"#fff", "white"}):
+                raw[name] = left
+        self.assertEqual(raw, {"page-settings": ["rgba(0, 0, 0, 0.4)"]})
+
+
 class CssTokenGuardTests(SimpleTestCase):
     def test_each_custom_property_in_static_css_is_defined_in_tokens_only(self):
         sample = """
@@ -233,10 +343,12 @@ class CssTokenGuardTests(SimpleTestCase):
             if path == TOKENS:
                 continue
             for name in _custom_property_definitions(_source(path)):
+                if path == BOOTSTRAP_THEME and name.startswith("bs-"):
+                    continue  # Bootstrap's own variables, pointed at our tokens there and nowhere else
                 offenders.append(f"{_rel(path)} defines --{name}")
         for path in _stylesheet_templates():
             for name in _custom_property_definitions(_source(path)):
-                if name in token_names:
+                if name in token_names or name.startswith("bs-"):
                     offenders.append(f"{_rel(path)} redefines --{name}")
         self.assertEqual(
             offenders, [], f"custom properties defined outside tokens.css: {offenders}"

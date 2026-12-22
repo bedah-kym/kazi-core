@@ -4,7 +4,7 @@
 .kazi-action-modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.45);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -13,13 +13,13 @@
 }
 
 .kazi-action-modal-content {
-    background: rgba(255, 255, 255, 0.92);
+    background: var(--raised);
     border-radius: 14px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--shadow-float);
     padding: 18px;
     width: 420px;
     max-width: 90vw;
-    color: #222;
+    color: var(--ink);
 }
 
 .kazi-action-modal .modal-header {
@@ -36,7 +36,7 @@
     border: none;
     font-size: 20px;
     cursor: pointer;
-    color: #555;
+    color: var(--ink-soft);
 }
 
 .kazi-action-form label {
@@ -50,7 +50,9 @@
 .kazi-action-form input,
 .kazi-action-form select,
 .kazi-action-form textarea {
-    border: 1px solid #d5d5d5;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
     border-radius: 8px;
     padding: 8px 10px;
     font-size: 14px;
@@ -77,13 +79,13 @@
 }
 
 .kazi-action-modal .btn-primary {
-    background: linear-gradient(135deg, #4f8dfd, #7aa8ff);
+    background: var(--clay);
     color: #fff;
 }
 
 .kazi-action-modal .btn-secondary {
-    background: #f2f2f2;
-    color: #444;
+    background: var(--fill-1);
+    color: var(--ink);
 }
 
 .kazi-action-modal .btn-primary:hover {
@@ -91,7 +93,7 @@
 }
 
 .kazi-action-modal .btn-secondary:hover {
-    background: #e7e7e7;
+    background: var(--fill-2);
 }
 
 body.ai-only-room .invite-user-action {

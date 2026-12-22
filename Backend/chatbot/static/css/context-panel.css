@@ -86,15 +86,6 @@
     border-radius: calc(var(--radius) - 2px);
 }
 
-[data-theme="dark"] .context-panel-close {
-    color: rgba(232, 234, 237, 0.85);
-}
-
-[data-theme="dark"] .context-panel-close:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.12);
-}
-
 /* Panel Content */
 .context-panel-content {
     flex: 1;
@@ -406,7 +397,7 @@
 .note-form-card .form-control,
 .note-form-card .form-select {
     background: hsl(var(--background));
-    border-color: hsl(var(--border));
+    border-color: var(--line-strong);
     color: hsl(var(--foreground));
 }
 
@@ -559,7 +550,7 @@
     flex: 1;
     font-size: 0.8rem;
     background: hsl(var(--background));
-    border-color: hsl(var(--border));
+    border-color: var(--line-strong);
     color: hsl(var(--foreground));
 }
 
@@ -623,7 +614,7 @@
 }
 
 .contact-action-btn:hover {
-    color: hsl(var(--destructive));
+    color: var(--danger-text);
 }
 
 /* ================================================================
@@ -664,7 +655,7 @@
     font-size: 0.8rem;
     flex: 1;
     background: hsl(var(--background));
-    border-color: hsl(var(--border));
+    border-color: var(--line-strong);
     color: hsl(var(--foreground));
 }
 

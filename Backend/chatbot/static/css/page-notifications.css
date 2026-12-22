@@ -36,22 +36,22 @@
 
 .notif-icon.severity-info {
     background: color-mix(in srgb, hsl(var(--info)) 14%, transparent);
-    color: hsl(var(--info));
+    color: var(--note-text);
 }
 
 .notif-icon.severity-success {
     background: var(--success-soft);
-    color: var(--success-hex);
+    color: var(--success-text);
 }
 
 .notif-icon.severity-warning {
     background: var(--warning-soft);
-    color: var(--warning-hex);
+    color: var(--warn-text);
 }
 
 .notif-icon.severity-error {
     background: var(--danger-soft);
-    color: var(--danger-hex);
+    color: var(--danger-text);
 }
 
 .notif-body {

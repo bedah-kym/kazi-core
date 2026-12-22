@@ -54,16 +54,16 @@
 
 .reminder-pending {
     background: var(--warning-soft);
-    color: var(--warning-hex);
+    color: var(--warn-text);
 }
 
 .reminder-sent {
     background: var(--success-soft);
-    color: var(--success-hex);
+    color: var(--success-text);
 }
 
 .reminder-failed,
 .reminder-cancelled {
     background: var(--danger-soft);
-    color: var(--danger-hex);
+    color: var(--danger-text);
 }

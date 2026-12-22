@@ -175,6 +175,18 @@ check('rooms: switching rooms changes the name and the picture in the header', a
     assert.deepStrictEqual(await header(), ['demo-amina, demo-otieno +1', false, 'DA']);
 });
 
+check('presence: no dot until we know, then online or offline', async (browser) => {
+    const page = await open(browser, TEAM);
+    const dot = () => page.evaluate(() => {
+        const style = getComputedStyle(document.getElementById('header-presence'));
+        return [style.display !== 'none', document.getElementById('header-lastseen').textContent.trim()];
+    });
+    await page.evaluate(() => { document.getElementById('header-presence').className = 'status-dot'; });
+    assert.strictEqual((await dot())[0], false);
+    await page.evaluate(() => updateUserPresence(window.otherUser, 'online', null));
+    assert.deepStrictEqual(await dot(), [true, 'Online now']);
+});
+
 check('text size: the quick settings slider changes the messages', async (browser) => {
     const page = await open(browser, AI);
     const size = () => page.evaluate(() => getComputedStyle(document.querySelector('.message')).fontSize);

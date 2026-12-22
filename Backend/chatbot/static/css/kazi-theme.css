@@ -518,7 +518,7 @@ a {
     border-radius: 999px;
     background: var(--clay-tint);
     color: var(--clay-fg-strong);
-    font-size: 0.7rem;
+    font-size: var(--text-meta);
     font-weight: 700;
     display: inline-flex;
     align-items: center;

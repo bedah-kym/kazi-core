@@ -166,6 +166,11 @@
     background: var(--line-strong);
 }
 
+/* Nobody has said yet: no dot, since a grey one reads as offline. */
+#chatApp .status-dot:not(.online, .offline) {
+    display: none;
+}
+
 #chatApp .status-dot.online {
     background: var(--success-hex);
 }
@@ -649,8 +654,7 @@
 }
 
 #chatApp .search-highlight.active-match {
-    background: var(--warning-hex);
-    color: #fff;
+    box-shadow: 0 0 0 2px var(--clay-fg);
 }
 
 /* ---------- Messages ---------- */

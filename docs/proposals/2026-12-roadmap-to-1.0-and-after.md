@@ -22,7 +22,7 @@ except nuggets that help self-hosters now without bloating the releases before 1
 | 3 | v0.8 is trimmed: T-F7 (money caps), T-C4 (workflow hands in chat), F-80 (search index), #398 and #400 move out |
 | 4 | "Unknown means confidential" applies only once a local model is set up |
 | 5 | On a one-person install, "two sign-offs" means the owner's sign-off plus a 24-hour wait, recorded as one person |
-| 6 | **UI work is split by kind.** A screen that a backend feature needs ships plain, in that feature's phase. FE-2, FE-3 and FE-4 stay in v0.8. Look, layout and navigation (FE-5, FE-7 to FE-10, then the redesign) ship together in v0.10 |
+| 6 | **UI ships with its backend** (Bedan, 2026-12-22; replaces the split by kind of 2026-12-19). Each feature gets its final UI in the same phase as its backend, and nothing gets UI before its backend exists. Chat is first, in v0.8. The rest of the redesign stays in v0.10 |
 
 **Where the trimmed items land (lead's proposal):** #398 goes to v0.10 by decision 2. F-80 joins it there, because the search
 screens need it. T-F7, T-C4 and #400 go to v0.9. Only searching old message text (FU-43) waits for that index. "What did I
@@ -134,7 +134,7 @@ No engine was run. Not checked: the reports' own claims, Univer's prices, ONLYOF
 |---|---|---|
 | v0.8 | **50 open** (49 plus epic #227); 9 closed | Some setup steps, which sit under #382, and the plain screens that come with each feature |
 | v0.9 | **3 open** (#382, #400, #401) | Dev loop, Telegram bridge, about 11 coach PRs, N1b, N2, N4, the lookup tool (FU-16), T-F7 and T-C4 |
-| v0.10 | **1 open** (#398) | The redesign from FE-5 on, N3, F-49 and F-80 |
+| v0.10 | **1 open** (#398) | The redesign without the chat pieces, which moved to v0.8 on 2026-12-22, N3, F-49 and F-80 |
 | v1.0 | **0** | Undefined until T-H11 (#429) |
 
 Issue counts are not effort: one issue can take one PR or twenty.
@@ -153,6 +153,9 @@ stretch (Oct 26 to Nov 29).
 | v0.9 | 35–55 | Mid Mar to mid May 2027 | Low |
 | v0.10 | 49–74 | Mid Apr to mid Jul 2027 | Low |
 | v1.0 | 30–60, a placeholder | May to Aug 2027 | Very low until T-H11 defines it |
+
+**Changed 2026-12-22 by decision 6 (rough, not measured).** About 20 to 28 PRs move from v0.10 to v0.8: 15 to 20 for chat now,
+and 5 to 8 later with their backend items. That is about 2 to 3 more weeks for v0.8, taken off v0.10. The total is unchanged.
 
 "Likely" assumes 8.5 to 10 code PRs a week, one release after another, with no long breaks. At the slowest pace, v0.8 alone
 runs to about the end of May.

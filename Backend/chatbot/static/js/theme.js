@@ -30,12 +30,17 @@
 
     function show() {
         root.setAttribute('data-theme', chosen || (system && system.matches ? 'dark' : 'light'));
+        root.setAttribute('data-bs-theme', get()); // Bootstrap's own arrows and close buttons
         syncControls();
     }
 
     function syncControls() {
         var icon = document.querySelector('#darkModeToggle i');
         if (icon) icon.className = get() === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+        // The browser's own bar takes the colour of our top bar.
+        var bar = document.querySelector('meta[name="theme-color"]');
+        var surface = bar && getComputedStyle(root).getPropertyValue('--surface').trim();
+        if (surface) bar.setAttribute('content', surface);
         var picker = document.querySelector('em-emoji-picker');
         if (picker) picker.setAttribute('theme', get());
         document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(function (button) {

@@ -118,14 +118,10 @@ body.chat-page {
 .upload-progress {
     height: 4px;
     width: 100%;
-    background: #eee;
+    background: var(--line);
     border-radius: 2px;
     overflow: hidden;
     margin-top: 8px;
-}
-
-[data-theme="dark"] .upload-progress {
-    background: var(--line);
 }
 
 .upload-progress-bar {
@@ -216,7 +212,7 @@ body.chat-page {
 }
 
 .turn-cutoff {
-    color: var(--danger-hex);
+    color: var(--danger-text);
     font-size: 0.8em;
     font-style: italic;
     margin-top: 0.35rem;

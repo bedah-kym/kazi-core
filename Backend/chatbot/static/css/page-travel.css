@@ -13,7 +13,7 @@
     border: 1px solid var(--line);
     border-radius: 12px;
     padding: 28px;
-    box-shadow: 0 10px 24px rgba(61, 57, 41, 0.06);
+    box-shadow: var(--shadow-card);
 }
 
 .travel-btn {
@@ -106,7 +106,7 @@
 
 .interest-card:hover {
     border-color: var(--clay);
-    box-shadow: 0 8px 18px rgba(61, 57, 41, 0.08);
+    box-shadow: var(--shadow-card);
     transform: translateY(-2px);
 }
 
@@ -150,7 +150,7 @@
     border: 1px solid var(--line);
     border-radius: 12px;
     padding: 16px;
-    box-shadow: 0 8px 20px rgba(61, 57, 41, 0.05);
+    box-shadow: var(--shadow-card);
 }
 
 .metric-label {
@@ -171,7 +171,7 @@
     border-radius: 12px;
     padding: 20px;
     background: var(--raised);
-    box-shadow: 0 8px 20px rgba(61, 57, 41, 0.05);
+    box-shadow: var(--shadow-card);
     margin-bottom: 16px;
 }
 

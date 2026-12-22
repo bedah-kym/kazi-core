@@ -1,0 +1,141 @@
+/* Bootstrap in Kazi's colours, in both themes. Loaded straight after Bootstrap.
+   Bootstrap draws everything from its own --bs-* variables; here they point at
+   the tokens, so a table, dialog or field needs no dark rule of its own.
+   Remove this file when Bootstrap goes. */
+:root {
+    --bs-body-bg: var(--paper);
+    --bs-body-color: var(--ink);
+    --bs-emphasis-color: var(--ink);
+    --bs-secondary-color: var(--ink-soft);
+    --bs-tertiary-color: var(--ink-soft);
+    --bs-secondary-bg: var(--fill-2);
+    --bs-tertiary-bg: var(--fill-1);
+    --bs-border-color: var(--line);
+    --bs-border-color-translucent: var(--line);
+    --bs-code-color: var(--clay-fg-strong);
+
+    --bs-primary-bg-subtle: var(--clay-tint);
+    --bs-primary-border-subtle: var(--clay-line);
+    --bs-primary-text-emphasis: var(--clay-fg-strong);
+    --bs-success-bg-subtle: var(--success-soft);
+    --bs-success-border-subtle: var(--success-soft);
+    --bs-success-text-emphasis: var(--success-text);
+    --bs-warning-bg-subtle: var(--warning-soft);
+    --bs-warning-border-subtle: var(--warning-soft);
+    --bs-warning-text-emphasis: var(--warn-text);
+    --bs-danger-bg-subtle: var(--danger-soft);
+    --bs-danger-border-subtle: var(--danger-soft);
+    --bs-danger-text-emphasis: var(--danger-text);
+    --bs-info-bg-subtle: var(--note-bg);
+    --bs-info-border-subtle: var(--note-bg);
+    --bs-info-text-emphasis: var(--note-text);
+}
+
+/* Surfaces */
+.card {
+    --bs-card-bg: var(--raised);
+}
+
+.modal {
+    --bs-modal-bg: var(--raised);
+    --bs-modal-color: var(--ink);
+}
+
+.table {
+    --bs-table-bg: transparent;
+}
+
+.dropdown-menu {
+    --bs-dropdown-bg: var(--raised);
+    --bs-dropdown-link-hover-bg: var(--clay-tint);
+    --bs-dropdown-link-active-bg: var(--clay);
+    --bs-dropdown-header-color: var(--ink-soft);
+    box-shadow: var(--shadow-float);
+}
+
+/* Fields. The outline of a control must be visible: 3:1 in dark. */
+.form-control,
+.form-select,
+.input-group-text {
+    border-color: var(--line-strong);
+    background-color: var(--surface);
+    color: var(--ink);
+}
+
+.form-control::placeholder {
+    color: var(--ink-soft);
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: var(--clay-fg);
+    background-color: var(--surface);
+    box-shadow: 0 0 0 3px var(--clay-tint);
+    color: var(--ink);
+}
+
+.form-check-input {
+    border-color: var(--line-strong);
+    background-color: var(--surface);
+}
+
+.form-check-input:checked {
+    border-color: var(--clay-fg);
+    background-color: var(--clay);
+}
+
+.form-check-input:focus {
+    border-color: var(--clay-fg);
+    box-shadow: 0 0 0 3px var(--clay-tint);
+}
+
+/* Buttons whose colours Bootstrap writes as fixed values */
+.btn-light {
+    --bs-btn-bg: var(--fill-1);
+    --bs-btn-border-color: var(--line);
+    --bs-btn-color: var(--ink);
+    --bs-btn-hover-bg: var(--fill-2);
+    --bs-btn-hover-border-color: var(--line-strong);
+    --bs-btn-hover-color: var(--ink);
+    --bs-btn-active-bg: var(--fill-2);
+    --bs-btn-active-border-color: var(--line-strong);
+    --bs-btn-active-color: var(--ink);
+}
+
+.btn-outline-danger {
+    --bs-btn-border-color: var(--danger-hex);
+    --bs-btn-color: var(--danger-text);
+    --bs-btn-hover-bg: var(--danger-fill);
+    --bs-btn-hover-border-color: var(--danger-fill);
+    --bs-btn-active-bg: var(--danger-fill);
+    --bs-btn-active-border-color: var(--danger-fill);
+}
+
+/* Utilities: Bootstrap marks these !important, so the replacement must too. */
+.text-primary {
+    color: var(--clay-fg) !important;
+}
+
+.text-success {
+    color: var(--success-text) !important;
+}
+
+.text-warning {
+    color: var(--warn-text) !important;
+}
+
+.text-danger {
+    color: var(--danger-text) !important;
+}
+
+.text-dark {
+    color: var(--ink) !important;
+}
+
+.bg-light {
+    background-color: var(--fill-1) !important;
+}
+
+.alert.bg-secondary {
+    background-color: var(--fill-2) !important;
+}

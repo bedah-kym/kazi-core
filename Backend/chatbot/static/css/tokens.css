@@ -9,6 +9,8 @@
 /*  Design tokens (light)                                              */
 /* ------------------------------------------------------------------ */
 :root {
+    color-scheme: light;
+
     --clay: #a83c1e;
     --clay-strong: #8a3016;
     --clay-rgb: 168, 60, 30;
@@ -56,6 +58,7 @@
     --warning-soft: rgba(217, 150, 60, 0.14);
     --danger-hex: #c85c3f;
     --danger-text: #ae3f24;
+    --danger-fill: #b3442a;
     /* Callouts in a message: solid, so they read the same on any bubble. */
     --note-bg: #e6eef4;
     --note-text: #2b5b84;
@@ -78,7 +81,7 @@
     --secondary: 40 20% 93%;
     --secondary-foreground: 45 20% 20%;
     --muted: 40 20% 94%;
-    --muted-foreground: 40 8% 44%;
+    --muted-foreground: 40 8% 40%;
     --accent: 13 45% 92%;
     --accent-foreground: 13 70% 30%;
     --destructive: 12 70% 50%;
@@ -119,6 +122,8 @@
 [data-theme="dark"],
 .dark-mode,
 body.dark-mode {
+    color-scheme: dark;
+
     --clay-tint: rgba(var(--clay-rgb), 0.18);
     --clay-fg: #f08a68;
     --clay-fg-strong: #f6a685;
@@ -163,7 +168,7 @@ body.dark-mode {
     --secondary: 40 5% 24%;
     --secondary-foreground: 40 20% 92%;
     --muted: 40 5% 24%;
-    --muted-foreground: 40 8% 62%;
+    --muted-foreground: 40 8% 66%;
     --accent: 13 25% 22%;
     --accent-foreground: 15 80% 66%;
     --destructive: 12 60% 45%;
@@ -175,12 +180,12 @@ body.dark-mode {
     --warning: 38 80% 55%;
     --info: 210 60% 62%;
     --success-hex: #63b581;
-    --success-text: #63b581;
+    --success-text: #8fd0a6;
     --success-soft: rgba(72, 150, 101, 0.22);
     --warning-hex: #d9a63c;
     --warning-soft: rgba(217, 150, 60, 0.20);
     --danger-hex: #e5664f;
-    --danger-text: #f3907c;
+    --danger-text: #f6a392;
     --note-bg: #2a3640;
     --note-text: #9cc4e6;
     --tip-bg: #29382e;

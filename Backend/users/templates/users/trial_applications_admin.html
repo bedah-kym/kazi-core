@@ -10,6 +10,7 @@
     <link href="{% static 'css/tokens.css' %}" rel="stylesheet">
     {% include "brand/fonts.html" %}
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="{% static 'css/bootstrap-theme.css' %}" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="{% static 'css/chatbase.css' %}" rel="stylesheet">
     {% include "brand/head_icons.html" %}
@@ -58,18 +59,10 @@
             font-weight: 600;
             text-transform: capitalize;
         }
-        .badge-pending { background: hsl(40,100%,95%); color: hsl(40,100%,30%); }
-        .badge-approved { background: hsl(140,60%,95%); color: hsl(140,60%,30%); }
-        .badge-rejected { background: hsl(0,70%,95%); color: hsl(0,70%,40%); }
-        .badge-sent { background: hsl(210,100%,95%); color: hsl(210,100%,35%); }
-        .badge-activated { background: hsl(140,60%,95%); color: hsl(140,60%,30%); }
-        .badge-expired { background: hsl(0,70%,95%); color: hsl(0,70%,40%); }
-        [data-theme="dark"] .badge-pending { background: hsl(40,100%,15%); color: hsl(40,100%,75%); }
-        [data-theme="dark"] .badge-approved { background: hsl(140,60%,15%); color: hsl(140,60%,75%); }
-        [data-theme="dark"] .badge-rejected { background: hsl(0,70%,15%); color: hsl(0,70%,75%); }
-        [data-theme="dark"] .badge-sent { background: hsl(210,100%,15%); color: hsl(210,100%,75%); }
-        [data-theme="dark"] .badge-activated { background: hsl(140,60%,15%); color: hsl(140,60%,75%); }
-        [data-theme="dark"] .badge-expired { background: hsl(0,70%,15%); color: hsl(0,70%,75%); }
+        .badge-pending { background: var(--warning-soft); color: var(--warn-text); }
+        .badge-approved, .badge-activated { background: var(--success-soft); color: var(--success-text); }
+        .badge-rejected, .badge-expired { background: var(--danger-soft); color: var(--danger-text); }
+        .badge-sent { background: var(--note-bg); color: var(--note-text); }
         .invite-link-box {
             display: flex;
             align-items: center;

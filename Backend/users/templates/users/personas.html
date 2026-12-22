@@ -35,7 +35,7 @@
                 {% if persona.avatar %}
                 <img src="{{ persona.avatar.url }}" alt="{{ persona.name }}" style="width: 40px; height: 40px; border-radius: 50%; object-fit: cover;">
                 {% else %}
-                <span style="width: 40px; height: 40px; border-radius: 50%; background: #4f8cff; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700;">
+                <span style="width: 40px; height: 40px; border-radius: 50%; background: var(--clay); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700;">
                     {{ persona.name|slice:":2" }}
                 </span>
                 {% endif %}

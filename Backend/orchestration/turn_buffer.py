@@ -279,13 +279,20 @@ class TurnBuffer:
                 waiting.extend(frames)
                 return
             waiting = self._active_waiting[turn_id] = []
-        while frames:
-            self._write_active_part(turn_id, frames)
+        try:
+            while frames:
+                self._write_active_part(turn_id, frames)
+                with self._lock:
+                    frames = list(waiting)
+                    waiting.clear()
+                    if not frames:
+                        del self._active_waiting[turn_id]
+        except BaseException:
+            # A task killed mid-write must not leave later updates waiting for nobody.
             with self._lock:
-                frames = list(waiting)
-                waiting.clear()
-                if not frames:
+                if self._active_waiting.get(turn_id) is waiting:
                     del self._active_waiting[turn_id]
+            raise
 
     def _write_active_part(
         self, turn_id: str, frames: List[Dict[str, Any]],

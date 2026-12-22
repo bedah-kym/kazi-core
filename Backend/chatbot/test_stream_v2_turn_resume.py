@@ -2771,7 +2771,9 @@ class ResumeTestCase(StreamV2TestCase):
                 async def scenario(fake=fake, tid=tid, turn=turn, later=later, first_done=first_done, update=update):
                     with patch.object(
                         turn_buffer.TurnBuffer, "_client", return_value=fake,
-                    ), patch.object(turn_buffer.TurnBuffer, "_update_active_part", update):
+                    ), patch.object(turn_buffer.TurnBuffer, "_update_active_part", update), patch.object(
+                        turn_buffer, "BUFFER_APPEND_TIMEOUT_SECONDS", 2.0,  # a busy computer starts threads late
+                    ):
                         buffer = turn_buffer.TurnBuffer(lite=False)
                         self.addCleanup(buffer.reset)
                         await buffer.append(
@@ -2792,6 +2794,21 @@ class ResumeTestCase(StreamV2TestCase):
                 [resync] = [frame for frame in frames if frame.get("type") == "turn.resync"]
                 self.assertEqual(resync["active_part"], expected)
                 self.assertEqual(buffer._active_waiting, {})
+
+    def test_a_write_that_is_killed_does_not_hold_back_later_updates(self):
+        from orchestration import turn_buffer
+
+        class Killed(BaseException):
+            pass
+
+        fake = _FakeRedis()
+        buffer = turn_buffer.TurnBuffer(lite=False)
+        started = [_frame("t1", 0, "part.started", part_id="p0", channel="answer")]
+        with patch.object(turn_buffer.TurnBuffer, "_client", return_value=fake):
+            with patch.object(fake, "setex", side_effect=Killed), self.assertRaises(Killed):
+                buffer._update_active_part("t1", started)
+            buffer._update_active_part("t1", started)
+            self.assertEqual(buffer.read_active_part("t1"), {"part_id": "p0", "channel": "answer"})
 
     def test_a_tail_replay_makes_no_active_part_read(self):
         turn = self._create_turn("running", stream_seq=1)

@@ -27,8 +27,8 @@
       "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_stalled_older_update_never_brings_back_an_ended_part",
       "mutation": {
         "file": "orchestration/turn_buffer.py",
-        "old": "                frames = list(waiting)\n",
-        "new": "                frames = []\n"
+        "old": "                    frames = list(waiting)\n",
+        "new": "                    frames = []\n"
       }
     },
     {
@@ -84,6 +84,28 @@
         "file": "orchestration/turn_buffer.py",
         "old": "                or turn_id in self._overflow_marks\n",
         "new": "                or bool(self._overflow_marks)\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "The check of a stopped turn's row closes the connection its worker thread opened.",
+      "test": "chatbot.test_stop_notice_order.CompletedReadClosesItsConnectionTests.test_the_connection_is_closed_after_a_result_and_after_an_error",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        if not _writes_are_thread_sensitive():\n            connection.close()\n",
+        "new": "        pass\n"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A write that is killed does not hold back later updates of the turn.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_write_that_is_killed_does_not_hold_back_later_updates",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                if self._active_waiting.get(turn_id) is waiting:\n",
+        "new": "                if False:\n"
       }
     }
   ]

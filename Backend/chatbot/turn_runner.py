@@ -117,7 +117,14 @@ def _stop_turn_done(turn_id: str) -> bool:
 
 
 def _turn_completed(turn_id: str) -> bool:
-    return Turn.objects.filter(pk=turn_id, state="completed").exists()
+    """Read one turn's state and close the connection: on Postgres this runs on a worker thread."""
+    from django.db import connection
+
+    try:
+        return Turn.objects.filter(pk=turn_id, state="completed").exists()
+    finally:
+        if not _writes_are_thread_sensitive():
+            connection.close()
 
 
 async def _poll_stop_turn_done(turn_id: str) -> None:

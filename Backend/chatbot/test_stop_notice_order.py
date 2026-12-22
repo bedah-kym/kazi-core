@@ -9,15 +9,17 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
 from django.core.cache import cache
+from django.db import connection
 from django.db.models import F
 from django.db.models.query import QuerySet
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 import chatbot.turn_runner as runner_mod
@@ -992,3 +994,23 @@ class StopNoticeOrderTests(StreamV2TestCase):
                     frames, turn_id=turn.pk, types=TERMINAL_TYPES,
                 )), 1,
             )
+
+
+class CompletedReadClosesItsConnectionTests(SimpleTestCase):
+    """On Postgres the poll reads the row on a loop executor thread; its connection must not outlive the read."""
+
+    def _read(self, *, sqlite, **exists):
+        with patch.object(runner_mod, "_writes_are_thread_sensitive", return_value=sqlite), patch.object(
+            QuerySet, "exists", **exists,
+        ), patch.object(connection, "close") as close:
+            try:
+                return runner_mod._turn_completed(str(uuid.uuid4())), close.call_count
+            except RuntimeError:
+                return "error", close.call_count
+
+    def test_the_connection_is_closed_after_a_result_and_after_an_error(self):
+        self.assertEqual(self._read(sqlite=False, return_value=True), (True, 1))
+        self.assertEqual(self._read(sqlite=False, side_effect=RuntimeError("down")), ("error", 1))
+
+    def test_the_shared_sqlite_connection_stays_open(self):
+        self.assertEqual(self._read(sqlite=True, return_value=False), (False, 0))

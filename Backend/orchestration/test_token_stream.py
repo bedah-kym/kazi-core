@@ -187,7 +187,7 @@ class ModelStepTests(SimpleTestCase):
         self.assertEqual(seen.step.provider_tool_calls, 1)
 
     def test_a_tool_kazi_runs_is_not_counted_as_the_providers(self):
-        for sent in ({"id": "c1"}, {}):  # OpenAI's inputs carry no id
+        for sent in ({"id": "c1"}, {}):  # with the call's id, and without
             with self.subTest(sent=sent):
                 seen = self._read([
                     {"type": "tool_use_start", "id": "c1", "name": "write"},

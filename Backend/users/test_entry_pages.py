@@ -1,4 +1,4 @@
-"""The pages outside the app shell: sign in, sign up, signed out, setup and chat export."""
+"""The pages outside the app shell: sign in (also where signing out ends), sign up, setup and chat export."""
 from __future__ import annotations
 
 import re
@@ -47,7 +47,7 @@ class EntryPageTests(TestCase):
         self.client.force_login(self.user)
         pages["setup"] = self.client.get(reverse("users:onboarding"))
         pages["export"] = self._export_page()
-        pages["signed out"] = self.client.post(reverse("users:logout"))
+        self.assertRedirects(self.client.post(reverse("users:logout")), reverse("users:login"))
         for name, response in pages.items():
             with self.subTest(name):
                 self.assertEqual(response.status_code, 200)

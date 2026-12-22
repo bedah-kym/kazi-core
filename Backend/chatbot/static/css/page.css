@@ -1,4 +1,4 @@
-/* Pages outside the app: sign in, sign up, signed out, setup, chat export.
+/* Pages outside the app: sign in, sign up, setup, chat export.
    No Bootstrap here. Colours and sizes come from tokens.css. */
 .page,
 .page *,
@@ -127,10 +127,6 @@
     box-shadow: var(--shadow-composer);
 }
 
-.page-card.is-centred {
-    text-align: center;
-}
-
 .page .lead,
 .page .page-foot {
     color: var(--ink-soft);
@@ -140,22 +136,6 @@
     margin-top: 18px;
     font-size: var(--text-control);
     text-align: center;
-}
-
-.page-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 48px;
-    height: 48px;
-    margin-bottom: 16px;
-    border-radius: 14px;
-    background: var(--clay-tint);
-    color: var(--clay-fg-strong);
-}
-
-.page-card.is-centred .btn {
-    margin-top: 24px;
 }
 
 .page .notice {

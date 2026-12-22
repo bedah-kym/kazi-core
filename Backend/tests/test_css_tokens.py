@@ -331,11 +331,19 @@ class CssTokenGuardTests(SimpleTestCase):
         self.assertEqual(offenders, [], f"use [data-theme=\"dark\"], not .dark-mode: {offenders}")
 
     def test_the_theme_script_runs_before_any_stylesheet_and_owns_the_theme(self):
-        for name in ("chatbot/templates/chatbot/chatbase.html", "users/templates/users/base_app.html"):
-            text = _source(BACKEND / name)
+        # Found from the files, so a standalone page that needs the theme is not missed.
+        needs = re.compile(r"""js/(?:main|search|app-shell)\.js|id=["']darkModeToggle["']""")
+        pages = [path for path in TEMPLATES if needs.search(_source(path))]
+        self.assertGreaterEqual({_rel(path) for path in pages}, {
+            "Backend/chatbot/templates/chatbot/chatbase.html",
+            "Backend/users/templates/users/base_app.html",
+            "Backend/users/templates/users/trial_applications_admin.html",
+        })
+        for path in pages:
+            text = _source(path)
             tag = "<script src=\"{% static 'js/theme.js' %}\"></script>"
-            self.assertEqual(text.count(tag), 1, name)
-            self.assertLess(text.index(tag), text.index('rel="stylesheet"'), name)
+            self.assertEqual(text.count(tag), 1, _rel(path))
+            self.assertLess(text.index(tag), text.index('rel="stylesheet"'), _rel(path))
         setters = [
             _rel(path) for path in _first_party(".js")
             if re.search(r"""setAttribute\(\s*['"]data-theme['"]|classList\.\w+\(\s*['"]dark-mode""", _source(path))

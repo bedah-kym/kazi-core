@@ -113,6 +113,19 @@ async function main() {
                 assertTheme(await look(page), 'dark');
             });
         }
+        await check('theme, chat: the quick settings buttons change and save the theme', pages[1][1], { system: 'light' }, async (page) => {
+            await page.addStyleTag({ content: '* { transition: none !important; }' });
+            for (const theme of ['dark', 'light']) {
+                await page.evaluate((t) => document.querySelector(`.theme-btn[data-theme-choice="${t}"]`).click(), theme);
+                const seen = await look(page);
+                assertTheme(seen, theme);
+                assert.strictEqual(seen.saved, theme);
+                assert.deepStrictEqual(await page.evaluate(() => [
+                    document.querySelector('.theme-btn.active').textContent.toLowerCase(),
+                    document.querySelector('em-emoji-picker').getAttribute('theme'),
+                ]), [theme, theme]);
+            }
+        });
     } finally {
         await browser.close();
     }

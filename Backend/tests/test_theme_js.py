@@ -16,6 +16,11 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const store = {...input.stored};
 const attrs = {};
 const on = {};
+const picker = {setAttribute: (k, v) => { picker[k] = v; }};
+const choice = (theme) => ({
+    getAttribute: () => theme, classList: {toggle: (name, yes) => { choices[theme] = yes; }},
+});
+const choices = {};
 const media = {matches: input.systemDark, addEventListener: (type, fn) => { on.system = fn; }};
 global.localStorage = {
     getItem: (k) => { if (input.storageBroken) throw new Error('denied'); return k in store ? store[k] : null; },
@@ -23,8 +28,8 @@ global.localStorage = {
 };
 global.document = {
     documentElement: {setAttribute: (k, v) => { attrs[k] = v; }, getAttribute: (k) => attrs[k] || null},
-    querySelector: () => null,
-    querySelectorAll: () => [],
+    querySelector: (s) => (s === 'em-emoji-picker' ? picker : null),
+    querySelectorAll: () => [choice('light'), choice('dark')],
     addEventListener: (type, fn) => { on[type] = fn; },
 };
 global.window = {matchMedia: () => media, addEventListener: (type, fn) => { on[type] = fn; }};
@@ -36,7 +41,7 @@ const steps = {
     otherTabLight: () => { store['kazi-theme'] = 'light'; on.storage({key: 'kazi-theme'}); },
 };
 input.steps.forEach((name) => { steps[name](); seen.push(attrs['data-theme']); });
-process.stdout.write(JSON.stringify({seen, store}));
+process.stdout.write(JSON.stringify({seen, store, picker: picker.theme, choices}));
 """
 
 
@@ -52,7 +57,7 @@ class ThemeScriptTests(unittest.TestCase):
             "stored": {key.replace("_", "-"): value for key, value in stored.items()},
         }), 20)
         self.assertEqual(done.returncode, 0, done.stderr)
-        out = json.loads(done.stdout)
+        out = self.out = json.loads(done.stdout)
         return out["seen"], out["store"]
 
     def test_a_saved_choice_beats_the_system(self):
@@ -71,6 +76,11 @@ class ThemeScriptTests(unittest.TestCase):
         seen, store = self._run("toggle", "toggle", "systemDark")
         self.assertEqual(seen, ["light", "dark", "light", "light"])
         self.assertEqual(store, {"kazi-theme": "light"})
+
+    def test_the_emoji_picker_and_quick_settings_show_the_theme_in_use(self):
+        self._run("toggle")
+        self.assertEqual(self.out["picker"], "dark")
+        self.assertEqual(self.out["choices"], {"light": False, "dark": True})
 
     def test_a_choice_in_another_tab_shows_here(self):
         self.assertEqual(self._run("otherTabLight", system_dark=True)[0], ["dark", "light"])

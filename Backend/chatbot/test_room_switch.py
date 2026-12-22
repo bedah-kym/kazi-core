@@ -50,7 +50,7 @@ Object.assign(document, {
 const asked = [], timers = [], log = { alerts: [], opened: [], closed: 0 };
 const sandbox = {
     document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: { OPEN: 1 },
-    FormData: class { append() {} }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
+    FormData: class { constructor() { this.sent = []; } append(name, value) { this.sent.push([name, value]); } }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
     localStorage: { getItem: () => null, setItem() {} }, history: { pushState() {} }, location: { host: 'test', protocol: 'http:' }, NodeFilter: {},
     CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
     bootstrap: { Modal: class { show() {} static getInstance() { return { hide() { log.closed += 1; } }; } } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
@@ -259,6 +259,21 @@ class RoomSwitchTests(TestCase):
             await page.answer('/uploads/', { content: 'the file' });
             return [page.run('frames').map(([id, f]) => [id, String(f.chatid), f.message, f.reply_to]), page.run('replyToMessageId')];""")
         self.assertEqual(seen, [[["901", "901", "the file", 77]], 88])
+
+    def test_an_upload_names_the_room_it_was_attached_in(self):
+        seen = self._run("""page.run('initFileHandlers()'); await page.go('2');
+            page.id('fileInput').files = [{ name: 'a.txt', type: 'text/plain' }]; page.id('fileInput').dispatchEvent({ type: 'change' });
+            return page.asked.find((r) => r.url === '/uploads/').body.sent.map(([name, value]) => [name, value.name || String(value)]);""")
+        self.assertEqual(seen, [["room_id", "2"], ["file", "a.txt"]])
+
+    def test_a_voice_note_is_played_from_the_uploads_address(self):
+        seen = self._run("""page.run(`played = []; WaveSurfer = { create: (o) => { played.push(o.url); return { on() {} }; } };
+                getComputedStyle = () => ({ getPropertyValue: () => '' }); KAZI_MEDIA_URL = '/uploads/';`);
+            for (const url of ['/uploads/voice/2/a.webm', 'https://files.example/a.webm', 'ai_speech/2/a.mp3']) {
+                page.run(`renderVoiceBubble(document.createElement('li'), { id: 5, audio_url: '${url}' })`); page.timers.pop()();
+            }
+            return page.run('played');""")
+        self.assertEqual(seen, ["/uploads/voice/2/a.webm", "https://files.example/a.webm", "/uploads/ai_speech/2/a.mp3"])
 
     def test_a_late_upload_leaves_the_reader_where_they_are(self):
         scenario = """page.run("connectToChat('901'); initFileHandlers();");

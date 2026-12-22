@@ -1339,7 +1339,7 @@ function renderVoiceBubble(container, data) {
             barRadius: 3,
             responsive: true,
             height: 25,
-            url: audioUrl.startsWith('/') ? audioUrl : `/media/${audioUrl}`,
+            url: /^(\/|https?:)/.test(audioUrl) ? audioUrl : window.KAZI_MEDIA_URL + audioUrl,
         });
 
         const playBtn = document.getElementById(`play-${data.id}`);
@@ -1625,10 +1625,11 @@ function initFileHandlers() {
         }
 
         const formData = new FormData();
-        formData.append('file', file);
         const csrfToken = getCookie('csrftoken');
         // The upload may finish after the reader has moved to another room.
         const uploadRoomId = window.currentRoomId;
+        formData.append('room_id', uploadRoomId);
+        formData.append('file', file);
         const uploadReplyTo = window.replyToMessageId || null;
 
         let progress = 0;

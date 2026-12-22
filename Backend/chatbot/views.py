@@ -10,6 +10,7 @@ from django.http import JsonResponse, StreamingHttpResponse
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.core.cache import cache
+from django.core.files.storage import default_storage
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from datetime import datetime, time
@@ -198,7 +199,7 @@ def upload_file(request):
     - File type whitelist validation
     - File size limit enforcement
     - Secure random filename generation (prevents path traversal)
-    - Checks upload directory exists/is writable
+    - The room is in the path, and only its people can open the file (chatbot/uploads.py)
     """
     if request.method != 'POST':
         return JsonResponse({'error': 'Invalid request method'}, status=405)
@@ -229,30 +230,22 @@ def upload_file(request):
         # user-supplied string reaches the filesystem path.
         safe_ext = _CANONICAL_EXTENSIONS[ext]
 
-        # Generate safe random filename to prevent path traversal attacks
-        safe_filename = f"{uuid.uuid4()}{safe_ext}"
-
-        # Determine upload directory (user-specific or type-specific)
-        resolved_media_root = os.path.realpath(settings.MEDIA_ROOT)
-        upload_dir = os.path.join(resolved_media_root, 'documents')
-        os.makedirs(upload_dir, exist_ok=True)
-
-        # Construct and verify the path stays within MEDIA_ROOT
-        file_path = os.path.realpath(os.path.join(upload_dir, safe_filename))
-        if not file_path.startswith(resolved_media_root + os.sep):
-            logger.error(f"Path traversal attempt detected: {file_path}")
-            return JsonResponse({'error': 'Invalid file path'}, status=400)
-
-        # Save file in chunks (safer for large files)
-        with open(file_path, 'wb+') as destination:
-            for chunk in uploaded_file.chunks():
-                destination.write(chunk)
+        # Nothing of the person's own in the path: the room's id from the database, and a random name.
+        folder = 'documents'
+        asked_room = request.POST.get('room_id')
+        if asked_room:
+            rooms = Chatroom.objects.filter(participants__User=request.user).values_list('id', flat=True)
+            room_id = next((room_id for room_id in rooms if str(room_id) == asked_room), None)
+            if room_id is None:
+                return JsonResponse({'error': 'You are not in this room'}, status=403)
+            folder = f'documents/{room_id}'
+        stored = default_storage.save(f'{folder}/{uuid.uuid4()}{safe_ext}', uploaded_file)
 
         # Log successful upload
         logger.info(f"File uploaded successfully: user={request.user.id}, size={uploaded_file.size}, type={ext}")
 
         # Construct file URL
-        file_url = f"{settings.MEDIA_URL.rstrip('/')}/documents/{safe_filename}"
+        file_url = default_storage.url(stored)
 
         from .consumers import _markdown_file_link, _markdown_image
         display_name = _upload_display_name(original_filename)

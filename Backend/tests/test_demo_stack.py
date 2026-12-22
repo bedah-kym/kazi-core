@@ -1,7 +1,6 @@
 """scripts/demo.sh: its settings reach every service that runs Kazi, and nothing else changes."""
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import yaml
@@ -37,7 +36,15 @@ class DemoStackTests(SimpleTestCase):
 
     def test_every_printed_request_logs_in(self):
         script = (REPO_ROOT / "scripts/demo.sh").read_text(encoding="utf-8")
-        requests = re.findall(r"^ +curl .*/api/workflows/.*\n(?:.*\\\\?\n)*.*$", script, re.M)
+        requests, open_request = [], False
+        for line in script.splitlines():
+            if open_request:
+                requests[-1] += line
+            elif line.strip().startswith("curl ") and "/api/workflows/" in line:
+                requests.append(line)
+            else:
+                continue
+            open_request = line.endswith("\\")
         self.assertEqual(len(requests), 4)
         for request in requests:
             self.assertIn("Authorization: Token", request)

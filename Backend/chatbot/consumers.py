@@ -19,7 +19,7 @@ from base64 import b64encode, b64decode
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidKey
 from users.encryption import TokenEncryption
-from users.socket_login import LoginBoundSocket
+from users.socket_login import LoginBoundSocket, really_cancelled
 import logging
 import asyncio
 from .models import Message, Member, Chatroom, RoomReadState
@@ -430,10 +430,11 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             keep_going = True
             try:
                 keep_going = await self._presence_tick(room_id, user_id, connection_id)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logger.warning("Presence tick skipped: %s", exc)
+            except (Exception, asyncio.CancelledError) as exc:
+                # Only a real cancel ends the beat: without it nothing checks the login or the room.
+                if really_cancelled(exc):
+                    raise
+                logger.warning("Presence tick skipped: %r", exc)
             if keep_going is False:
                 return
             await asyncio.sleep(presence.beat_interval_seconds())
@@ -563,7 +564,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
 
     async def _close_removed(self, *, from_beat: bool = False) -> None:
         """Leave both room groups and close 4003; the beat task stops itself."""
-        if getattr(self, "_membership_closed", False):
+        if getattr(self, "_membership_closed", False) or self._login_over:
             return
         self._membership_closed = True
         if not from_beat:

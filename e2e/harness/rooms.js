@@ -248,7 +248,7 @@ check('sign out: another tab says so once, and its link leads back to the room',
         await page.fill('input[name="username"]', seed.username);
         await page.fill('input[name="password"]', 'harness-pass-not-secret');
         await page.press('input[name="password"]', 'Enter');
-        await page.waitForURL('**/chatbot/home/**');
+        await page.waitForURL((url) => url.pathname.startsWith('/chatbot/home/'));
         await onScreen(page, TEAM);
     };
     const reader = await context.newPage(); // its own login: the seeded one serves the steps after this
@@ -263,7 +263,11 @@ check('sign out: another tab says so once, and its link leads back to the room',
     await line.waitFor({ timeout: 40000 });
     assert.strictEqual(await line.count(), 1);
     assert.strictEqual(await line.textContent(), 'You are signed out. Sign in to keep chatting.');
-    await line.locator('a').click();
+    // A room opened after that must say it too, not load for ever (a trial click fails while covered).
+    await reader.click(`#room-li-${AI} a`);
+    await reader.locator(`#messages-room-${AI} [data-access-lost="1"] a`).click({ trial: true, timeout: 5000 });
+    await reader.click(`#room-li-${TEAM} a`);
+    await reader.locator(`#messages-room-${TEAM} [data-access-lost="1"] a`).click();
     await signIn(reader);
     assert.strictEqual(new URL(reader.url()).pathname, `/chatbot/home/${TEAM}/`);
 });

@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from datetime import timedelta
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from asgiref.sync import async_to_sync, sync_to_async
 from channels.auth import AuthMiddleware, get_user
@@ -23,6 +23,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from Backend.asgi import application
+from chatbot.consumers import ChatConsumer
 from chatbot.models import Message
 from chatbot.stream_v2_testkit import StreamV2TestCase
 from users import socket_login
@@ -37,10 +38,11 @@ def short_cache():
     return patch("users.socket_login.CACHE_SECONDS", 1)
 
 
-def broken_cache():
+def broken_cache(error):
+    """Redis down: every call raises ``error``, or returns None as django_redis does in production."""
     down = MagicMock()
     for name in ("get", "add", "set"):
-        getattr(down, name).side_effect = ConnectionError("redis down")
+        setattr(down, name, MagicMock(side_effect=error, return_value=None))
     return patch("users.socket_login.cache", down)
 
 
@@ -188,12 +190,26 @@ class SocketLoginTests(StreamV2TestCase):
             async def scenario(path=self._paths()[name], target=target):
                 client = await sync_to_async(self._sign_in)()
                 comm = await self._open(client, path)
-                await sync_to_async(self._sign_out)(client)
-                with patch(target, side_effect=asyncio.CancelledError):
-                    return await self._close_code(comm)
+                with patch(target, side_effect=asyncio.CancelledError) as leave:
+                    await sync_to_async(self._sign_out)(client)
+                    code = await self._close_code(comm)
+                    await asyncio.sleep(1.5)  # a further beat would close it again
+                    return code, leave.await_count
 
             with self.subTest(name):
-                self.assertEqual(self._run(scenario()), 4001)
+                self.assertEqual(self._run(scenario()), (4001, 1))
+
+    def test_a_removal_during_the_close_does_not_close_twice(self):
+        async def scenario():
+            consumer = ChatConsumer()
+            consumer.scope = {"user": self.user}
+            consumer._login_over = True
+            consumer.leave_groups = consumer._leave_room_groups = AsyncMock()
+            consumer.close = AsyncMock()
+            await consumer.membership_revoked({"user_ids": [self.user.id]})
+            return consumer.close.await_count
+
+        self.assertEqual(async_to_sync(scenario)(), 0)
 
     def test_the_notifications_beat_ends_with_its_socket(self):
         def beats():
@@ -225,6 +241,34 @@ class SocketLoginTests(StreamV2TestCase):
             with self.subTest(name), short_cache():
                 self.assertEqual(self._run(scenario(path)), (1011, False))
 
+    def test_a_check_cancelled_by_nobody_closes_1011(self):
+        async def scenario(path):
+            client = await sync_to_async(self._sign_in)()
+            comm = await self._open(client, path)
+            with patch("users.socket_login.login_is_live", side_effect=asyncio.CancelledError):
+                return await self._close_code(comm)
+
+        for name, path in self._paths().items():
+            with self.subTest(name):
+                self.assertEqual(self._run(scenario(path)), 1011)
+
+    def test_a_cancel_from_the_channel_layer_does_not_end_the_chat_beat(self):
+        async def scenario():
+            client = await sync_to_async(self._sign_in)()
+            comm = await self._open(client, self._paths()["chat"])
+            cancelled = asyncio.Event()
+
+            async def layer_cancels(consumer):
+                cancelled.set()
+                raise asyncio.CancelledError
+
+            with patch.object(ChatConsumer, "_rejoin_room_groups", layer_cancels):
+                await asyncio.wait_for(cancelled.wait(), 5)
+            await sync_to_async(self._sign_out)(client)
+            return await self._close_code(comm)
+
+        self.assertEqual(self._run(scenario()), 4001)
+
     def test_a_check_that_hangs_closes_1011(self):
         release = threading.Event()
         self.addCleanup(release.set)
@@ -245,11 +289,12 @@ class SocketLoginTests(StreamV2TestCase):
             self.assertEqual(self._run(scenario()), 1011)
 
     def test_without_a_cache_the_database_decides(self):
-        with broken_cache():
-            self.assertEqual(
-                self._codes_after(lambda client: None, timeout=STAYS_OPEN), {"chat": None, "notifications": None},
-            )
-            self.assertEqual(self._codes_after(self._sign_out), {"chat": 4001, "notifications": 4001})
+        for error in (ConnectionError("redis down"), None):
+            with self.subTest(error), broken_cache(error):
+                self.assertEqual(
+                    self._codes_after(lambda client: None, timeout=STAYS_OPEN), {"chat": None, "notifications": None},
+                )
+                self.assertEqual(self._codes_after(self._sign_out), {"chat": 4001, "notifications": 4001})
 
     # --- the cached answer --------------------------------------------------
 

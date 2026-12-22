@@ -68,6 +68,7 @@ const element = () => ({
 const out = { sockets: 0, closed: 0, fetches: 0, scrolled: 0 };
 const document = { createElement: element, getElementById: element };
 if (mode === 'line') {
+    globalThis.hideRoomLoader = (id) => { out.uncovered = id; };
     globalThis.chatScroll = { isFollowing: () => room !== '6' };
     const { handleClose } = require(file);
     const container = Object.assign(element(), { id: `messages-room-${room}` });
@@ -105,10 +106,18 @@ class SignedOutClientTests(SimpleTestCase):
     def test_4001_stops_the_chat_and_says_so_once_with_a_link_back_to_the_room(self):
         page = self._page("line", 4001, ACCESS_CLOSE)
         self.assertEqual((page["final"], page["closed"]), ([True, True], 2))
-        link = f"{reverse('users:login')}?next={reverse('chatbot:bot-home', args=[5])}"
+        room = reverse("chatbot:bot-home", args=[5])
         self.assertEqual(page["lines"], [
-            {"text": "You are signed out. Sign in to keep chatting.", "links": [["Sign in", link]]},
+            {"text": "You are signed out. Sign in to keep chatting.", "links": [["Sign in", room]]},
         ])
+        self.assertRedirects(
+            self.client.get(room), f"{reverse('users:login')}?next={room}", fetch_redirect_response=False,
+        )
+
+    def test_a_final_close_takes_the_loading_cover_off_the_room(self):
+        for code in (4001, 4003):
+            self.assertEqual(self._page("line", code, ACCESS_CLOSE)["uncovered"], "5")
+        self.assertNotIn("uncovered", self._page("line", 1011, ACCESS_CLOSE))
 
     def test_the_line_scrolls_into_view_only_for_a_reader_at_the_end(self):
         self.assertEqual(self._page("line", 4001, ACCESS_CLOSE)["scrolled"], 1)

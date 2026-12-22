@@ -78,6 +78,11 @@ async def login_is_live(scope) -> bool:
     return user.is_authenticated and _remember_live(key)
 
 
+def really_cancelled(exc) -> bool:
+    """Whether ``exc`` is this task being cancelled, not a cancel some dependency raised by itself (#328)."""
+    return isinstance(exc, asyncio.CancelledError) and asyncio.current_task().cancelling() > 0
+
+
 class LoginBoundSocket:
     """Mixin for a consumer whose socket must not outlive its login.
 
@@ -107,7 +112,9 @@ class LoginBoundSocket:
         """
         try:
             code = None if await asyncio.wait_for(login_is_live(self.scope), CHECK_TIMEOUT_SECONDS) else LOGIN_ENDED
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
+            if really_cancelled(exc):
+                raise
             logger.warning("Socket login check failed (%s); closing the socket", type(exc).__name__)
             code = CHECK_FAILED
         if code is None:
@@ -115,8 +122,11 @@ class LoginBoundSocket:
         self._login_over = True
         try:
             await self.leave_groups()
-        finally:
-            await self.close(code=code)
+        except (Exception, asyncio.CancelledError) as exc:
+            if really_cancelled(exc):
+                raise
+            logger.warning("Leaving the groups failed (%s); closing the socket anyway", type(exc).__name__)
+        await self.close(code=code)
         return True
 
     async def websocket_receive(self, message):

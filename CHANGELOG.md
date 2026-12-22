@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Scripts, styles and fonts are sent compressed and kept by the browser until they change, on every install; before, only with R2. `collectstatic` takes about 10 seconds longer. Run it after each update, as before (#432).
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
 - The chat page stops following on one upward scroll, opens rooms at the newest message without a sweep, and waits for an upward scroll before loading older pages (#469).

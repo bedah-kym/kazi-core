@@ -54,7 +54,9 @@ profile uses it unchanged.
 
 With `DJANGO_DEBUG=False`, static files are served only from the collected
 folder. Skip `collectstatic` and the chat page loads without its styles and
-scripts, so messages cannot be sent. Run it again after each update.
+scripts, so messages cannot be sent. Run it again after each update. It also
+compresses the files and puts a short code in each name, so a browser never pairs
+a new page with an old script.
 
 If you have the repository dependencies in `.venv`, `./kazi up` runs migrate,
 collectstatic and the two processes for you (web plus sidecar; no worker or

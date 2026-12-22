@@ -411,8 +411,29 @@ async function caseWheelUpStopsFollowing(browser, args, seed, check, gap) {
         }, gap);
         await page.waitForFunction(() => window.__scrollProbe.frames >= 4,
             null, { timeout: 10000 });
-        const box = await page.locator('#chat-rooms-container').boundingBox();
-        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+        const point = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const rect = el.getBoundingClientRect();
+            const left = Math.max(rect.left, 0);
+            const right = Math.min(rect.right, window.innerWidth);
+            const top = Math.max(rect.top, 0);
+            const bottom = Math.min(rect.bottom, window.innerHeight);
+            const spots = [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
+            for (const [fx, fy] of spots) {
+                const x = Math.round(left + (right - left) * fx);
+                const y = Math.round(top + (bottom - top) * fy);
+                const hit = document.elementFromPoint(x, y);
+                if (hit && el.contains(hit)) {
+                    return { x, y, inside: true };
+                }
+            }
+            return {
+                x: Math.round(left + (right - left) * 0.5),
+                y: Math.round(top + (bottom - top) * 0.5),
+                inside: false,
+            };
+        });
+        await page.mouse.move(point.x, point.y);
         const before = await page.evaluate(() => {
             const el = document.getElementById('chat-rooms-container');
             return {
@@ -421,9 +442,10 @@ async function caseWheelUpStopsFollowing(browser, args, seed, check, gap) {
                 frames: window.__scrollProbe.frames,
             };
         });
+        before.inside = point.inside;
         await page.mouse.wheel(0, -120);
-        await page.waitForFunction(() => window.__scrollProbe.wheelEvents > 0,
-            null, { timeout: 5000 });
+        const wheelArrived = await page.waitForFunction(() => window.__scrollProbe.wheelEvents > 0,
+            null, { timeout: 5000 }).then(() => true, () => false);
         await page.waitForFunction((target) => window.__scrollProbe.frames >= target,
             before.frames + 2, { timeout: 10000 });
         const after = await page.evaluate(() => {
@@ -438,10 +460,12 @@ async function caseWheelUpStopsFollowing(browser, args, seed, check, gap) {
                 frames: probe.frames,
             };
         });
+        after.wheelArrived = wheelArrived;
         await check(`scroll: one wheel notch up stops following at ${gap} ms frames`, () => {
+            assert.ok(before.inside, 'no point inside the chat history was under the mouse target');
             assert.ok(before.distance <= 2,
                 `the room was not at the bottom before the wheel (distance ${before.distance}px)`);
-            assert.ok(after.wheelEvents > 0, 'the wheel event never arrived');
+            assert.ok(after.wheelEvents > 0 && after.wheelArrived, 'the wheel event never arrived');
             assert.ok(after.scrollTop < before.scrollTop - 40,
                 `outer scrollTop went from ${before.scrollTop} to ${after.scrollTop} after one upward wheel`);
             assert.ok(after.distance > 40,

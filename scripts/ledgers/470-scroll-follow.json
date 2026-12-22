@@ -174,8 +174,8 @@
       "mutation": [
         {
           "file": "chatbot/static/js/main.js",
-          "old": "    if (scroller.scrollTop <= 0) return;",
-          "new": "    if (false) return;"
+          "old": "    if (scroller.scrollTop <= 0) {\n        requestOlderFromTop(scroller, target);\n        return;\n    }",
+          "new": "    if (scroller.scrollTop <= 0) {\n        setChatFollowing(false);\n        return;\n    }"
         },
         {
           "file": "chatbot/static/js/main.js",
@@ -193,6 +193,61 @@
           "new": "    scroller.addEventListener('mousedown', function (event) {\n        if (event && event.target === scroller && event.offsetX >= scroller.clientWidth) setChatFollowing(false);\n    }, { passive: true });\n    scroller.addEventListener('keydown', handleChatKeydown);\n    document.addEventListener('keydown', handleChatKeydown, { passive: true });"
         }
       ]
+    },
+    {
+      "id": "L16",
+      "since": "r3",
+      "rule": "An upward wheel, touch drag or scroll key at the top with more history requests one older page per input burst (3 sites).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_upward_input_at_top_requests_older_history",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (scroller.scrollTop <= 0) {\n        requestOlderFromTop(scroller, target);\n        return;\n    }",
+        "new": "    if (scroller.scrollTop <= 0) {\n        return;\n    }"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r3",
+      "rule": "After an older page loads at the top, the reader's place holds and the next live frame does not jump to the bottom.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_page_preserves_reader_place_and_next_live_frame_does_not_jump",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    setChatFollowing(false);\n    loadOlderMessages(roomId);",
+        "new": "    loadOlderMessages(roomId);"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r3",
+      "rule": "When the page still fits, the next upward input loads the next older page using the updated oldest id.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_next_upward_input_loads_next_older_page_when_page_still_fits",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (data.oldest_id) room.oldestMsgId = data.oldest_id;",
+        "new": "        void 0;"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r3",
+      "rule": "A fetch_failed error removes the request it answers and clears that older page's loading state so scrolling up can retry, while other error codes change nothing.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_fetch_failed_clears_older_loading_and_removes_its_request",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const request = room.pendingFetches.shift();",
+        "new": "    const request = null;"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r3",
+      "rule": "When fetch_failed answers a latest request, an older request behind it keeps its loading state.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_fetch_failed_keeps_older_request_loading_when_latest_fails",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    const request = room.pendingFetches.shift();\n    if (!request || request.kind !== 'older') return;\n    const restore = room.scrollRestoreData;\n    const ownsState = restore && restore.token === request.token;",
+        "new": "    const request = room.pendingFetches.shift();\n    if (!request) return;\n    const restore = room.scrollRestoreData;\n    const ownsState = Boolean(restore);"
+      }
     }
   ]
 }

@@ -1057,6 +1057,19 @@ function runFollowCases() {
             part_id: 'p0', text: text });
     }
 
+    function topRoom() {
+        const p = bootMain();
+        p.run("activateRoomUI('1')");
+        p.run("activeRooms['1'].messagesLoaded = true;" +
+            "activeRooms['1'].oldestMsgId = 900; activeRooms['1'].hasMore = true;");
+        p.scroller.scrollHeight = 500;
+        p.scroller.clientHeight = 500;
+        p.scroller.clientWidth = 1000;
+        p.scroller.scrollTop = 0;
+        dispatchFake(p.scroller, 'scroll', { type: 'scroll', target: p.scroller });
+        return p;
+    }
+
     function inputStops(kind) {
         const p = openRoom();
         startTurn(p, 't-' + kind);
@@ -1379,6 +1392,170 @@ function runFollowCases() {
             validInserted: Boolean(p.doc.getElementById('message-601')),
             order: order,
             pendingAfterClose: pendingAfterClose,
+        };
+    }
+
+    {
+        function topRequestSite(kind) {
+            const p = topRoom();
+            const before = p.socket.sent.length;
+            if (kind === 'wheel') {
+                for (let i = 0; i < 4; i += 1) {
+                    dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+                }
+            } else if (kind === 'touch') {
+                dispatchFake(p.scroller, 'touchstart', {
+                    touches: [{ clientY: 200 }], target: p.scroller,
+                });
+                for (let i = 0; i < 4; i += 1) {
+                    dispatchFake(p.scroller, 'touchmove', {
+                        touches: [{ clientY: 240 + i * 40 }], target: p.scroller,
+                    });
+                }
+            } else if (kind === 'keyboard') {
+                for (let i = 0; i < 4; i += 1) {
+                    dispatchFake(p.doc, 'keydown', { key: 'ArrowUp', target: p.scroller });
+                }
+            }
+            const sent = p.socket.sent.slice(before).filter(function (m) {
+                return m.command === 'fetch_messages';
+            });
+            return {
+                count: sent.length,
+                beforeId: sent.length ? sent[0].before_id : null,
+                loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+                following: p.run("isChatFollowing()"),
+                queue: p.run("activeRooms['1'].pendingFetches.map(function (r) { return r.kind; })"),
+            };
+        }
+        out.topRequests = {
+            wheel: topRequestSite('wheel'),
+            touch: topRequestSite('touch'),
+            keyboard: topRequestSite('keyboard'),
+        };
+    }
+
+    {
+        const p = topRoom();
+        Object.defineProperty(p.scroller, 'scrollHeight', {
+            configurable: true,
+            get() {
+                const text = p.list.textContent;
+                if (text.indexOf('LIVE AFTER OLDER') !== -1) return 1000;
+                if (text.indexOf('OLDER PAGE MARKER') !== -1) return 900;
+                return 500;
+            },
+            set() {},
+        });
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        const afterRequest = {
+            sent: p.socket.sent.filter(function (m) { return m.command === 'fetch_messages'; }).length,
+            following: p.run("isChatFollowing()"),
+        };
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 601, member: 'bob', content: 'OLDER PAGE MARKER', turn_id: null,
+            timestamp: '2026-12-20T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 601 });
+        const afterOlder = {
+            scrollTop: p.scroller.scrollTop,
+            inserted: Boolean(p.doc.getElementById('message-601')),
+            following: p.run("isChatFollowing()"),
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+        };
+        startTurn(p, 't-after-older');
+        textFrame(p, 't-after-older', 2, 'LIVE AFTER OLDER');
+        const afterLive = {
+            scrollTop: p.scroller.scrollTop,
+            following: p.run("isChatFollowing()"),
+        };
+        out.olderPlace = { afterRequest: afterRequest, afterOlder: afterOlder, afterLive: afterLive };
+    }
+
+    {
+        const p = topRoom();
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.emit({ v: 2, type: 'messages', messages: [{
+            id: 601, member: 'bob', content: 'older still fits', turn_id: null,
+            timestamp: '2026-12-20T10:00:00Z', parent_id: null }],
+            has_more: true, oldest_id: 601 });
+        const afterFirst = {
+            scrollTop: p.scroller.scrollTop,
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+            oldest: p.run("activeRooms['1'].oldestMsgId"),
+        };
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        out.nextOlderPage = {
+            afterFirst: afterFirst,
+            sent: p.socket.sent.filter(function (m) { return m.command === 'fetch_messages'; })
+                .map(function (m) { return m.before_id; }),
+        };
+    }
+
+    function loadedRoomWithOlderLoading(loadLatestBeforeOlder) {
+        const p = openRoom();
+        p.run("activeRooms['1'].messagesLoaded = true;" +
+            "activeRooms['1'].oldestMsgId = 900; activeRooms['1'].hasMore = true;");
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        if (loadLatestBeforeOlder) {
+            p.run("FetchMessages('1')");
+            p.run("loadOlderMessages('1')");
+        } else {
+            p.run("loadOlderMessages('1')");
+            p.run("FetchMessages('1')");
+        }
+        return p;
+    }
+
+    {
+        const p = loadedRoomWithOlderLoading(false);
+        const beforeErr = p.socket.sent.length;
+        p.emit({ v: 2, type: 'error', code: 'fetch_failed', message: 'Messages could not be loaded.' });
+        const failed = {
+            queue: p.run("activeRooms['1'].pendingFetches.map(function (r) { return r.kind; })"),
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+            restore: Boolean(p.run("activeRooms['1'].scrollRestoreData")),
+            loader: p.doc.getElementById('history-loader-1').style.display,
+        };
+        p.run("loadOlderMessages('1')");
+        const afterRetry = {
+            queue: p.run("activeRooms['1'].pendingFetches.map(function (r) { return r.kind; })"),
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+            restore: Boolean(p.run("activeRooms['1'].scrollRestoreData")),
+            sentBeforeId: p.socket.sent.slice(beforeErr).filter(function (m) {
+                return m.command === 'fetch_messages' && m.before_id === 900;
+            }).length,
+        };
+        const q = loadedRoomWithOlderLoading(false);
+        q.emit({ v: 2, type: 'error', code: 'server_error', message: 'boom' });
+        const otherError = {
+            queue: q.run("activeRooms['1'].pendingFetches.map(function (r) { return r.kind; })"),
+            loading: Boolean(q.run("activeRooms['1'].isLoadingHistory")),
+            restore: Boolean(q.run("activeRooms['1'].scrollRestoreData")),
+            loader: q.doc.getElementById('history-loader-1').style.display,
+        };
+        q.emit({ v: 2, type: 'error', code: 'fetch_failed', message: 'Messages could not be loaded.' });
+        const afterOtherThenFail = {
+            queue: q.run("activeRooms['1'].pendingFetches.map(function (r) { return r.kind; })"),
+            loading: Boolean(q.run("activeRooms['1'].isLoadingHistory")),
+            restore: Boolean(q.run("activeRooms['1'].scrollRestoreData")),
+            loader: q.doc.getElementById('history-loader-1').style.display,
+        };
+        out.fetchFailed = {
+            failed: failed,
+            afterRetry: afterRetry,
+            otherError: otherError,
+            afterOtherThenFail: afterOtherThenFail,
+        };
+    }
+
+    {
+        const p = loadedRoomWithOlderLoading(true);
+        p.emit({ v: 2, type: 'error', code: 'fetch_failed', message: 'Messages could not be loaded.' });
+        out.fetchFailedLatest = {
+            queue: p.run("activeRooms['1'].pendingFetches.map(function (r) { return r.kind; })"),
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+            restore: Boolean(p.run("activeRooms['1'].scrollRestoreData")),
+            loader: p.doc.getElementById('history-loader-1').style.display,
         };
     }
 
@@ -2160,6 +2337,67 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["sent"], 0)
         self.assertFalse(result["loading"])
         self.assertFalse(result["snapshot"])
+
+    def test_upward_input_at_top_requests_older_history(self):
+        result = self._follow()["topRequests"]
+        for kind in ("wheel", "touch", "keyboard"):
+            with self.subTest(site=kind):
+                self.assertEqual(
+                    result[kind]["count"], 1,
+                    "%s burst sent %s older requests" % (kind, result[kind]["count"]),
+                )
+                self.assertEqual(result[kind]["beforeId"], 900)
+                self.assertTrue(result[kind]["loading"])
+                self.assertFalse(result[kind]["following"])
+                self.assertEqual(result[kind]["queue"], ["older"])
+
+    def test_older_page_preserves_reader_place_and_next_live_frame_does_not_jump(self):
+        result = self._follow()["olderPlace"]
+        self.assertEqual(result["afterRequest"]["sent"], 1)
+        self.assertFalse(result["afterRequest"]["following"])
+        self.assertEqual(result["afterOlder"]["scrollTop"], 400)
+        self.assertTrue(result["afterOlder"]["inserted"])
+        self.assertFalse(result["afterOlder"]["loading"])
+        self.assertFalse(result["afterOlder"]["following"])
+        self.assertEqual(result["afterLive"]["scrollTop"], 400)
+        self.assertFalse(result["afterLive"]["following"])
+
+    def test_next_upward_input_loads_next_older_page_when_page_still_fits(self):
+        result = self._follow()["nextOlderPage"]
+        self.assertEqual(result["afterFirst"]["scrollTop"], 0)
+        self.assertFalse(result["afterFirst"]["loading"])
+        self.assertEqual(result["afterFirst"]["oldest"], 601)
+        self.assertEqual(result["sent"], [900, 601])
+
+    def test_fetch_failed_clears_older_loading_and_removes_its_request(self):
+        result = self._follow()["fetchFailed"]
+        failed = result["failed"]
+        self.assertEqual(failed["queue"], ["latest"])
+        self.assertFalse(failed["loading"])
+        self.assertFalse(failed["restore"])
+        self.assertEqual(failed["loader"], "none")
+        retry = result["afterRetry"]
+        self.assertEqual(retry["queue"], ["latest", "older"])
+        self.assertTrue(retry["loading"])
+        self.assertTrue(retry["restore"])
+        self.assertEqual(retry["sentBeforeId"], 1)
+        other = result["otherError"]
+        self.assertEqual(other["queue"], ["older", "latest"])
+        self.assertTrue(other["loading"])
+        self.assertTrue(other["restore"])
+        self.assertEqual(other["loader"], "flex")
+        after = result["afterOtherThenFail"]
+        self.assertEqual(after["queue"], ["latest"])
+        self.assertFalse(after["loading"])
+        self.assertFalse(after["restore"])
+        self.assertEqual(after["loader"], "none")
+
+    def test_fetch_failed_keeps_older_request_loading_when_latest_fails(self):
+        result = self._follow()["fetchFailedLatest"]
+        self.assertEqual(result["queue"], ["older"])
+        self.assertTrue(result["loading"])
+        self.assertTrue(result["restore"])
+        self.assertEqual(result["loader"], "flex")
 
     def test_stale_older_response_does_not_clear_a_newer_older_request(self):
         result = self._follow()["newerOlder"]

@@ -19,6 +19,7 @@ const CHAT_BOTTOM_SLACK_PX = 2;
 
 let chatFollowing = true;
 let chatLastScrollTop = null;
+let chatRestoreScrollTop = null;
 const chatFollowingSubscribers = [];
 
 function getChatScrollContainer() {
@@ -71,6 +72,12 @@ function handleChatScroll() {
     const scroller = getChatScrollContainer();
     if (!scroller) return;
     const top = scroller.scrollTop;
+    if (chatRestoreScrollTop !== null && Math.abs(top - chatRestoreScrollTop) <= 1) {
+        chatRestoreScrollTop = null;
+        chatLastScrollTop = top;
+        return;
+    }
+    chatRestoreScrollTop = null;
     if (getChatDistanceFromBottom(scroller) <= CHAT_BOTTOM_SLACK_PX) {
         setChatFollowing(true);
     } else if (chatLastScrollTop !== null && top < chatLastScrollTop) {
@@ -110,11 +117,27 @@ function isInsideNestedVerticalScroller(target, scroller) {
     return false;
 }
 
+function requestOlderFromTop(scroller, target) {
+    if (!scroller || isInsideNestedVerticalScroller(target, scroller)) return false;
+    if (scroller.scrollTop > 0) return false;
+    const roomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
+    const room = roomId ? activeRooms[roomId] : null;
+    if (!room || !room.hasMore || room.isLoadingHistory) return false;
+    if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return false;
+    setChatFollowing(false);
+    loadOlderMessages(roomId);
+    return true;
+}
+
 function stopChatFollowingForUpwardInput(target) {
     const scroller = getChatScrollContainer();
     if (!scroller) return;
-    if (scroller.scrollTop <= 0) return;
     if (isInsideNestedVerticalScroller(target, scroller)) return;
+    chatRestoreScrollTop = null;
+    if (scroller.scrollTop <= 0) {
+        requestOlderFromTop(scroller, target);
+        return;
+    }
     setChatFollowing(false);
 }
 
@@ -422,6 +445,21 @@ function consumeMessagesRequest(room, data) {
     return queue.splice(index, 1)[0];
 }
 
+function handleFailedFetch(roomId) {
+    const room = activeRooms[roomId];
+    if (!room || !Array.isArray(room.pendingFetches) || !room.pendingFetches.length) return;
+    const request = room.pendingFetches.shift();
+    if (!request || request.kind !== 'older') return;
+    const restore = room.scrollRestoreData;
+    const ownsState = restore && restore.token === request.token;
+    if (ownsState) {
+        room.isLoadingHistory = false;
+        room.scrollRestoreData = null;
+        const loader = document.getElementById(`history-loader-${roomId}`);
+        if (loader) loader.style.display = 'none';
+    }
+}
+
 function handleMessagesFrame(data, roomId, wasNear) {
     const room = activeRooms[roomId];
     const restore = room && room.scrollRestoreData;
@@ -462,8 +500,12 @@ function handleMessagesFrame(data, roomId, wasNear) {
         for (let i = 0; i < data.messages.length; i++) {
             createMessage(data.messages[i], roomId, true);
         }
+        const restoreCurrent = scroller && String(window.currentRoomId) === String(roomId);
         if (scroller && String(window.currentRoomId) === String(roomId)) {
             scroller.scrollTop = prevScrollTop + (scroller.scrollHeight - prevScrollHeight);
+        }
+        if (restoreCurrent) {
+            chatRestoreScrollTop = scroller.scrollTop;
         }
     } else {
         for (let i = data.messages.length - 1; i >= 0; i--) {
@@ -634,6 +676,7 @@ function handleV2Frame(data, roomId) {
     }
     if (type === 'voice_transcription_ready') { applyVoiceTranscript(data); return; }
     if (type === 'error') {
+        if (data.code === 'fetch_failed') handleFailedFetch(roomId);
         console.error('Error from server:', data.message || data.code, data.code);
         if (window.kaziAssistant) window.kaziAssistant.hideAIThinking();
         if (result && result.dropTurn && room.turnView) {
@@ -818,6 +861,7 @@ function connectToChat(roomId) {
             return;
         }
         if (data.command === 'error') {
+            if (data.code === 'fetch_failed') handleFailedFetch(rId);
             console.error('Error from server:', data.message);
             return;
         }

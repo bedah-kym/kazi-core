@@ -63,7 +63,7 @@ async function openLiveRoom(browser, args, seed, options = {}) {
     const minMessages = options.minMessages || 20;
     const base = new URL(args.baseUrl);
     const context = await browser.newContext({
-        viewport: { width: 1100, height: 820 },
+        viewport: options.viewport || { width: 1100, height: 820 },
         locale: 'en-US',
         timezoneId: 'Africa/Nairobi',
     });
@@ -495,6 +495,126 @@ async function caseShortRoomWheelKeepsFollowing(browser, args, seed, check) {
     }
 }
 
+async function caseFittingPageLoadsOlderOnWheel(browser, args, seed, check) {
+    const { context, page, errors } = await openLiveRoom(browser, args, seed);
+    try {
+        await page.evaluate(() => {
+            document.querySelectorAll('#chat-rooms-container .room-view').forEach((el) => {
+                el.style.setProperty('height', 'auto', 'important');
+                el.style.setProperty('min-height', '0', 'important');
+            });
+            const style = document.createElement('style');
+            // Freeze only the decorative background transform so it cannot add
+            // scroll overflow to a page that otherwise fits its box.
+            style.textContent = '#chat-rooms-container::before { animation: none !important; '
+                + 'transform: none !important; }';
+            document.head.appendChild(style);
+        });
+        const contentHeight = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return el ? Math.ceil(el.scrollHeight) : 0;
+        });
+        await page.setViewportSize({
+            width: 1100,
+            height: Math.max(820, contentHeight),
+        });
+        await page.waitForFunction(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return el && document.querySelectorAll('.message').length >= 20
+                && el.scrollHeight <= el.clientHeight + 1;
+        }, null, { timeout: 15000 });
+        await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            el.scrollTop = 0;
+            el.dispatchEvent(new Event('scroll'));
+        });
+        const point = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            const rect = el.getBoundingClientRect();
+            const left = Math.max(rect.left, 0);
+            const right = Math.min(rect.right, window.innerWidth);
+            const top = Math.max(rect.top, 0);
+            const bottom = Math.min(rect.bottom, window.innerHeight);
+            const spots = [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5]];
+            for (const [fx, fy] of spots) {
+                const x = Math.round(left + (right - left) * fx);
+                const y = Math.round(top + (bottom - top) * fy);
+                const hit = document.elementFromPoint(x, y);
+                if (hit && el.contains(hit)) {
+                    return { x, y, inside: true };
+                }
+            }
+            return {
+                x: Math.round(left + (right - left) * 0.5),
+                y: Math.round(top + (bottom - top) * 0.5),
+                inside: false,
+            };
+        });
+        const state = (anchorId) => page.evaluate((wantedId) => {
+            const el = document.getElementById('chat-rooms-container');
+            const probe = window.__scrollProbe;
+            const messages = document.querySelectorAll('#chat-rooms-container .message');
+            const first = messages[0] || null;
+            const anchorRow = wantedId ? document.getElementById(wantedId) : (first ? first.closest('li') : null);
+            const anchor = anchorRow
+                ? (anchorRow.classList.contains('message') ? anchorRow : anchorRow.querySelector('.message'))
+                : null;
+            return {
+                count: messages.length,
+                firstText: first ? first.textContent.trim() : '',
+                anchorId: anchorRow ? anchorRow.id : '',
+                anchorTop: anchor ? anchor.getBoundingClientRect().top - el.getBoundingClientRect().top : null,
+                scrollTop: el.scrollTop,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+                wheelEvents: probe.wheelEvents,
+                olderFetches: probe.sent.filter((m) => m.hasBefore).length,
+            };
+        }, anchorId || null);
+        await page.mouse.move(point.x, point.y);
+        await page.evaluate(() => {
+            const probe = window.__scrollProbe;
+            probe.wheelEvents = 0;
+            document.getElementById('chat-rooms-container').addEventListener('wheel', () => {
+                probe.wheelEvents += 1;
+            }, { passive: true });
+        });
+        const beforeState = await state();
+        await page.mouse.wheel(0, -120);
+        const wheelArrived = await page.waitForFunction(() => window.__scrollProbe.wheelEvents > 0,
+            null, { timeout: 5000 }).then(() => true, () => false);
+        const olderArrived = await page.waitForFunction(
+            (count) => document.querySelectorAll('#chat-rooms-container .message').length > count,
+            beforeState.count, { timeout: 15000 },
+        ).then(() => true, () => false);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const after = await state(beforeState.anchorId);
+        await check('scroll: wheel on a fitting page loads older history above and holds place', () => {
+            assert.ok(point.inside, 'no point inside the chat history was under the mouse target');
+            assert.ok(beforeState.scrollHeight <= beforeState.clientHeight + 1);
+            assert.strictEqual(beforeState.scrollTop, 0, `the fitting page started at scrollTop ${beforeState.scrollTop}`);
+            assert.ok(wheelArrived && after.wheelEvents > 0, 'the wheel event never arrived');
+            assert.ok(olderArrived, `older messages did not arrive (count stayed ${after.count})`);
+            assert.ok(after.count > beforeState.count,
+                `message count stayed at ${after.count}`);
+            assert.notStrictEqual(after.firstText, beforeState.firstText,
+                'no older message appeared above the previous first message');
+            assert.strictEqual(after.anchorId, beforeState.anchorId);
+            assert.ok(after.anchorTop !== null, 'the reader anchor message is gone');
+            assert.ok(Math.abs(after.anchorTop - beforeState.anchorTop) <= 3,
+                `the reader's message moved from ${beforeState.anchorTop}px to ${after.anchorTop}px`);
+            assert.ok(after.olderFetches > beforeState.olderFetches,
+                'no older-history fetch was sent');
+        });
+        await check('scroll: fitting page older load throws no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
 async function caseWheelUpStopsFollowing(browser, args, seed, check, gap) {
     const { context, page, errors } = await openLiveRoom(browser, args, seed);
     try {
@@ -625,6 +745,7 @@ async function main() {
         await caseObserverFollows(browser, args, seed, check);
         await caseOpensAtNewestWithoutSweep(browser, args, seed, check);
         await caseShortRoomWheelKeepsFollowing(browser, args, seed, check);
+        await caseFittingPageLoadsOlderOnWheel(browser, args, seed, check);
         await caseWheelUpStopsFollowing(browser, args, seed, check, 90);
         await caseWheelUpStopsFollowing(browser, args, seed, check, 250);
     } finally {

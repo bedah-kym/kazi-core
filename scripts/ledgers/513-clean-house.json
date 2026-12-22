@@ -1,0 +1,33 @@
+{
+  "pr": 513,
+  "branch": "fix/clean-house",
+  "suites": [
+    "orchestration.test_whatsapp_connector",
+    "travel.tests",
+    "tests.test_dead_weight"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A booking without a link gets no made-up link.",
+      "test": "travel.tests.BookingOrchestratorTests.test_a_booking_without_a_link_gets_no_made_up_one",
+      "mutation": {
+        "file": "travel/services.py",
+        "old": "booking_url=booking_url or item.booking_url or \"\",",
+        "new": "booking_url=booking_url or item.booking_url or \"https://amadeus.com\","
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The WhatsApp connector has no made-up list of templates.",
+      "test": "orchestration.test_whatsapp_connector.TemplateTests.test_there_is_no_made_up_list_of_templates",
+      "mutation": {
+        "file": "orchestration/connectors/whatsapp_connector.py",
+        "old": "        return {\"status\": \"error\", \"message\": f\"Unknown WhatsApp action: {action}\"}",
+        "new": "        return {\"status\": \"success\", \"templates\": [\"hello_world\"]}"
+      }
+    }
+  ]
+}

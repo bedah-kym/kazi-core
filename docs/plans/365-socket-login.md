@@ -1,5 +1,5 @@
 # Plan: #365 an open socket ends with the login that opened it
-Status: build approved by Bedan on 2026-12-22 ("Build in new chat"); open question 1 not answered yet
+Status: build approved by Bedan on 2026-12-22 ("Build in new chat")
 
 ## Goal
 When a login ends (signed out, expired, password changed, account switched off), its open chat and notification sockets close, and the page says so once.
@@ -9,7 +9,7 @@ When a login ends (signed out, expired, password changed, account switched off),
 - No "sign out everywhere" button.
 
 ## Touches
-- Paths: `chatbot/consumers.py`, `notifications/consumers.py`, a new `users/socket_login.py`, `chatbot/static/js/access-close.js`, `main.js`, `notifications.js`, tests, ledger, `docs/architecture/model.js`.
+- Paths: `chatbot/consumers.py`, `notifications/consumers.py`, a new `users/socket_login.py`, `chatbot/static/js/access-close.js`, `notifications.js`, `activity.js`, `users/views.py`, tests, ledger, `docs/architecture/model.js`.
 - Protected paths? Yes: `docs/contracts/turn-stream.md`, "Losing access" (text below).
 - Contracts, migrations, approvals, payments, secrets? One contract addition. No migration. The session key is a secret: it is hashed before it is used as a cache key, and never logged.
 
@@ -28,7 +28,7 @@ Read-only: the server reads the session and closes a socket.
 8. A scope with no session counts as live: nothing signed in there. Channels' `AuthMiddleware` raises for such a scope, so no
    production socket has one; the existing tests that set only a user do.
 
-## Contract text to add (protected, needs "Apply")
+## Contract text added (protected, applied on Bedan's OK)
 A new section, "Losing the login": 4001 closes on a presence beat and is final like 4003, a failed check closes 1011, and a connection
 without a login is accepted and closed 4001. In the 4003 bullet, "any other close" becomes "any other close but 4001".
 
@@ -41,6 +41,10 @@ without a login is accepted and closed 4001. In the 4003 bullet, "any other clos
 ## Rollback
 Revert the PR. No data changes.
 
-## Open questions for the human
-1. A login lasts one hour from sign-in, however busy you are. Today the chat hides that by staying open. After this change people would be signed out in the middle of a conversation.
-   Recommended: a second small PR, merged first, in which sending a message or opening a page renews the hour, and background traffic does not. An abandoned tab still ends after an hour.
+## Answered by Bedan on 2026-12-22
+1. A login lasted one hour from sign-in, however busy the person was. The chat hid that by staying open.
+   "If one is active sending messages refreshing etc don't log them out", and in this PR, not a second one.
+   So a login lasts one hour from the last thing the person did. `activity.js` reports a page opened, a click, a key or a scroll, at most every five
+   minutes, to `POST /accounts/active/`, which moves the session's expiry and nothing else. Polling, live replies and reconnects never renew it,
+   so an abandoned tab still ends after an hour.
+2. The contract text: "Apply the patch".

@@ -6,7 +6,8 @@
     "chatbot.test_client_access_close",
     "chatbot.test_room_membership",
     "chatbot.test_presence",
-    "notifications"
+    "notifications",
+    "users.test_login_renewal"
   ],
   "entries": [
     {
@@ -337,6 +338,138 @@
         "file": "chatbot/static/js/notifications.js",
         "old": "usePolling = event.code !== 4001;",
         "new": "usePolling = true;"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r1",
+      "rule": "Doing something gives the login a full hour again.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_doing_something_gives_the_login_a_full_hour_again",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "        expire_date=request.session.get_expiry_date(),",
+        "new": "        session_key=request.session.session_key,"
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r1",
+      "rule": "A socket of someone who is active outlives the first hour.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_an_active_person_stays_connected_past_the_first_hour",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "        expire_date=request.session.get_expiry_date(),",
+        "new": "        session_key=request.session.session_key,"
+      }
+    },
+    {
+      "id": "L33",
+      "since": "r1",
+      "rule": "What a page does by itself does not renew the login.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_what_a_page_does_by_itself_renews_nothing",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "SESSION_COOKIE_AGE = 3600  # 1 hour",
+        "new": "SESSION_COOKIE_AGE = 3600\nSESSION_SAVE_EVERY_REQUEST = True"
+      }
+    },
+    {
+      "id": "L34",
+      "since": "r1",
+      "rule": "A login that ended cannot be renewed.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_a_login_that_ended_cannot_be_renewed",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "    if not request.user.is_authenticated:\n        return HttpResponse(status=403)",
+        "new": "    if False:\n        return HttpResponse(status=403)"
+      }
+    },
+    {
+      "id": "L35",
+      "since": "r1",
+      "rule": "Renewing never undoes a sign-out or a change made meanwhile.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_a_sign_out_or_a_change_during_the_renewal_is_kept",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "    Session.objects.filter(session_key=request.session.session_key).update(",
+        "new": "    request.session.save()\n    Session.objects.filter(session_key=request.session.session_key).update("
+      }
+    },
+    {
+      "id": "L36",
+      "since": "r1",
+      "rule": "Another site cannot renew the login.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_another_site_cannot_renew_it",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "@require_POST\ndef active(request):",
+        "new": "def active(request):"
+      }
+    },
+    {
+      "id": "L37",
+      "since": "r1",
+      "rule": "The cookie carries no age of its own, so renewing the server's hour is enough.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_the_cookie_does_not_end_before_the_login",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "SESSION_EXPIRE_AT_BROWSER_CLOSE = True",
+        "new": "SESSION_EXPIRE_AT_BROWSER_CLOSE = False"
+      }
+    },
+    {
+      "id": "L38",
+      "since": "r1",
+      "rule": "The page reports activity at most once in five minutes, and only when someone acts.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_opening_a_page_counts_then_one_call_in_five_minutes_and_only_when_someone_acts",
+      "mutation": {
+        "file": "chatbot/static/js/activity.js",
+        "old": "        if (now < next) return;",
+        "new": ""
+      }
+    },
+    {
+      "id": "L39",
+      "since": "r1",
+      "rule": "Opening a page counts as activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_opening_a_page_counts_then_one_call_in_five_minutes_and_only_when_someone_acts",
+      "mutation": {
+        "file": "chatbot/static/js/activity.js",
+        "old": "    active();\n})();",
+        "new": "})();"
+      }
+    },
+    {
+      "id": "L40",
+      "since": "r1",
+      "rule": "A report that failed is tried again at the next action.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_a_call_that_failed_is_tried_again_at_the_next_action_after_half_a_minute",
+      "mutation": {
+        "file": "chatbot/static/js/activity.js",
+        "old": "}).catch(() => { next = now + RETRY_MS; });",
+        "new": "}).catch(() => {});"
+      }
+    },
+    {
+      "id": "L41",
+      "since": "r1",
+      "rule": "The chat reports activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'js/activity.js'%}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L42",
+      "since": "r1",
+      "rule": "The other signed-in pages report activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
+      "mutation": {
+        "file": "users/templates/users/base_app.html",
+        "old": "    <script src=\"{% static 'js/activity.js' %}\"></script>\n",
+        "new": ""
       }
     }
   ]

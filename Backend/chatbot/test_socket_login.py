@@ -140,6 +140,21 @@ class SocketLoginTests(StreamV2TestCase):
             self._codes_after(lambda client: None, timeout=STAYS_OPEN), {"chat": None, "notifications": None},
         )
 
+    def test_an_active_person_stays_connected_past_the_first_hour(self):
+        """The hour is nearly over for both sockets; only one person does something."""
+        async def scenario(path):
+            busy, away = await sync_to_async(self._sign_in)(), await sync_to_async(self._sign_in)()
+            comms = [await self._open(client, path) for client in (busy, away)]
+            soon = timezone.now() + timedelta(seconds=1.5)
+            await sync_to_async(Session.objects.update)(expire_date=soon)
+            await sync_to_async(busy.post)("/accounts/active/")
+            codes = [await self._close_code(comms[1]), await self._close_code(comms[0], timeout=STAYS_OPEN)]
+            return codes
+
+        for name, path in self._paths().items():
+            with self.subTest(name), short_cache():
+                self.assertEqual(self._run(scenario(path)), [4001, None])
+
     # --- whose sockets ------------------------------------------------------
 
     def test_both_tabs_of_a_login_close_and_another_login_stays(self):

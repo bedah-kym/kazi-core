@@ -253,7 +253,9 @@ check('sign out: another tab says so once, and its link leads back to the room',
     };
     const reader = await context.newPage(); // its own login: the seeded one serves the steps after this
     await reader.goto(`${base}/accounts/login/?next=/chatbot/home/${TEAM}/`);
+    const renewed = reader.waitForResponse('**/accounts/active/'); // opening the page renews the login
     await signIn(reader);
+    assert.strictEqual((await renewed).status(), 204);
     const other = await context.newPage();
     await other.goto(`${base}/chatbot/home/${AI}/`);
     assert.strictEqual(await other.evaluate(async () => (await fetch('/accounts/logout/', {

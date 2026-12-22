@@ -56,7 +56,7 @@
       "id": "L05",
       "since": "r1",
       "rule": "A real count is kept as it is.",
-      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_full_token_count_is_kept_as_it_is",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_without_a_token_count_is_never_free",
       "mutation": {
         "file": "orchestration/llm_client.py",
         "old": "            if name not in usage:",

@@ -4,7 +4,8 @@
   "suites": [
     "chatbot.test_room_switch",
     "chatbot.test_today_page_v2",
-    "chatbot.test_render_paths"
+    "chatbot.test_render_paths",
+    "chatbot.test_text_sinks"
   ],
   "entries": [
     {
@@ -203,6 +204,116 @@
         "file": "chatbot/static/js/main.js",
         "old": "reply_to: uploadReplyTo",
         "new": "reply_to: window.replyToMessageId"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "An upload that ends after a switch does not scroll the room on screen.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_upload_leaves_the_reader_where_they_are",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": " && roomId === window.currentRoomId) followChatAfterSend();",
+        "new": ") followChatAfterSend();"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r1",
+      "rule": "A reply target does not follow the reader to another room.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_reply_target_does_not_follow_to_another_room",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    window.replyToMessageId = null; // it named a message in the last room\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r1",
+      "rule": "Clicking the room already on screen switches nothing.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_room_already_on_screen_is_not_switched_to",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "roomName !== null ? String(roomName) : null;",
+        "new": "roomName !== null ? roomName : null;"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r1",
+      "rule": "An invite's answer leaves another room's form alone.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_invite_answer_stays_out_of_another_rooms_form",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "                if (roomLeft()) return;\n                if (data.status",
+        "new": "                if (data.status"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r1",
+      "rule": "An invite that went through does not close another room's form.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_invite_answer_stays_out_of_another_rooms_form",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "                        if (roomLeft()) return;\n                        var modal",
+        "new": "                        var modal"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r1",
+      "rule": "An invite message goes when the room changes.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_invite_message_goes_when_the_room_changes",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "document.getElementById('inviteMessage').textContent = '';",
+        "new": ""
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r1",
+      "rule": "A note saved late leaves another room's form open.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_note_save_leaves_another_rooms_form_open",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "throw new Error('Failed to save note');\n            if (roomId !== this.roomId) return;",
+        "new": "throw new Error('Failed to save note');\n"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r1",
+      "rule": "A contact saved late leaves another room's form open.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_contact_save_leaves_another_rooms_form_open",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "throw new Error('Failed to save contact');\n            if (roomId !== this.roomId) return;",
+        "new": "throw new Error('Failed to save contact');\n"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r1",
+      "rule": "The server refuses an invite into an AI-only room.",
+      "test": "chatbot.test_room_switch.InviteGuardTests.test_an_ai_only_room_refuses_an_invite",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "        if _is_ai_only_room_members(members):",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r1",
+      "rule": "The server refuses an invite into a room you are not in.",
+      "test": "chatbot.test_room_switch.InviteGuardTests.test_a_room_you_are_not_in_refuses_an_invite",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "        # Security Check: Ensure requester is in the room\n        room = get_object_or_404(Chatroom, id=room_id, participants__User=request.user)",
+        "new": "        # Security Check: Ensure requester is in the room\n        room = get_object_or_404(Chatroom, id=room_id)"
       }
     }
   ]

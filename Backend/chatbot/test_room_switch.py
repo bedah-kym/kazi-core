@@ -44,18 +44,18 @@ Object.assign(document, {
     getElementById: (id) => (byId[id] = byId[id] || new El(id)),
     querySelector: (s) => (/^#[\w-]+$/.test(s) ? document.getElementById(s.slice(1)) : El.prototype.querySelector.call(document, s)),
     querySelectorAll: (s) => lists[s] || [],
-    createElement: () => new El(),
+    createElement: () => new El(), createTextNode: () => new El(),
     createTreeWalker: () => ({ nextNode: () => null }),
 });
-const asked = [], log = { alerts: [], opened: [], sent: [] };
+const asked = [], timers = [], log = { alerts: [], opened: [], closed: 0 };
 const sandbox = {
     document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: { OPEN: 1 },
-    FormData: class { append() {} }, AbortController, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
+    FormData: class { append() {} }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
     localStorage: { getItem: () => null, setItem() {} }, history: { pushState() {} }, location: { host: 'test', protocol: 'http:' }, NodeFilter: {},
     CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
-    bootstrap: { Modal: class { show() {} } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
+    bootstrap: { Modal: class { show() {} static getInstance() { return { hide() { log.closed += 1; } }; } } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
     fetch: (url, options) => new Promise((resolve, reject) => asked.push({ url, method: (options && options.method) || 'GET', body: options && options.body, resolve, reject })),
-    addEventListener() {},
+    addEventListener() {}, ReconnectingWebSocket: class { constructor() { this.readyState = 1; } send() {} },
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
@@ -72,7 +72,7 @@ const answer = async (part, json, status = 200) => {
 const labels = [new El()], menus = [new El()];
 lists['.model-selector-label'] = labels; lists['.model-selector-menu'] = menus;
 const page = {
-    id: (id) => document.getElementById(id), run, settle, answer, asked, log, lists, El,
+    id: (id) => document.getElementById(id), run, settle, answer, asked, log, lists, timers, El,
     // `#room-li-<id>` as the page draws it, then the click on it.
     go: async (id, peer = '') => {
         const row = page.id(`room-li-${id}`);
@@ -119,11 +119,12 @@ class RoomSwitchTests(TestCase):
 
     def _run(self, scenario, boot=(), peer=""):
         """Opens the page in room FIRST, runs the DOMContentLoaded handlers named in `boot`, then the scenario."""
-        inline = [s for s in re.findall(r"<script>(.*?)</script>", self.html, re.S) if "model-selector-menu" in s]
-        self.assertEqual(len(inline), 1)
+        scripts = re.findall(r"<script\b[^>]*>(.*?)</script\b[^>]*>", self.html, re.I | re.S)
+        inline = [s for s in scripts if "handleInviteUser" in s or "model-selector-menu" in s]
+        self.assertEqual(len(inline), 2)
         first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
         shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js")]
-        payload = {"scripts": [first, inline[0], *shipped], "scenario": scenario, "boot": list(boot)}
+        payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot)}
         proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
         return json.loads(proc.stdout)
@@ -208,7 +209,7 @@ class RoomSwitchTests(TestCase):
     def test_a_failed_calendar_says_nothing_after_the_switch(self):
         scenario = """await page.answer('booking-link', { isConnected: true });
             page.id('profileScheduleBtn').dispatchEvent({ type: 'click' }); await page.settle();
-            %s page.asked.pop().reject(new Error('offline')); await page.settle(); return page.log.alerts;"""
+            %s page.asked.filter((r) => r.url.includes('booking-link')).pop().reject(new Error('offline')); await page.settle(); return page.log.alerts;"""
         self.assertEqual(self._run(scenario % "", peer="amina"), ["Failed to load calendar"])
         self.assertEqual(self._run(scenario % "await page.go('2');", peer="amina"), [])
 
@@ -243,3 +244,71 @@ class RoomSwitchTests(TestCase):
             await page.answer('/uploads/', { content: 'the file' });
             return [page.run('frames').map(([id, f]) => [id, String(f.chatid), f.message, f.reply_to]), page.run('replyToMessageId')];""")
         self.assertEqual(seen, [[["901", "901", "the file", 77]], 88])
+
+    def test_a_late_upload_leaves_the_reader_where_they_are(self):
+        scenario = """page.run("connectToChat('901'); initFileHandlers();");
+            page.id('fileInput').files = [{ name: 'a.txt', type: 'text/plain' }]; page.id('fileInput').dispatchEvent({ type: 'change' });
+            %s page.run('setChatFollowing(false)'); await page.answer('/uploads/', { content: 'the file' });
+            return page.run('isChatFollowing()');"""
+        self.assertIs(self._run(scenario % ""), True)
+        self.assertIs(self._run(scenario % "await page.go('2');"), False)
+
+    def test_a_reply_target_does_not_follow_to_another_room(self):
+        self.assertIsNone(self._run("page.run('replyToMessageId = 77'); await page.go('2'); return page.run('replyToMessageId');"))
+
+    def test_the_room_already_on_screen_is_not_switched_to(self):
+        seen = self._run("""page.run("window.switches = 0; document.addEventListener('kazi:room-changed', () => { switches += 1; })");
+            await page.go('901'); const own = page.run('switches'); await page.go('2'); return [own, page.run('switches')];""")
+        self.assertEqual(seen, [0, 1])
+
+    def test_an_invite_answer_stays_out_of_another_rooms_form(self):
+        scenario = """const email = page.id('inviteEmail'); email.value = 'first@example.com'; page.run('handleInviteUser({ preventDefault() {} })');
+            %s await page.answer('invite', { status: 'success', message: 'Done' }); %s
+            page.timers.forEach((fn) => fn()); return [email.value, page.log.closed, page.asked.find((r) => r.url.includes('invite')).body];"""
+        body = f"room_id={FIRST}&email=first%40example.com"
+        switch = "await page.go('2'); email.value = 'second@example.com';"
+        self.assertEqual(self._run(scenario % ("", "")), ["", 1, body])
+        self.assertEqual(self._run(scenario % (switch, "")), ["second@example.com", 0, body])
+        self.assertEqual(self._run(scenario % ("", switch)), ["second@example.com", 0, body])
+
+    def test_an_invite_message_goes_when_the_room_changes(self):
+        seen = self._run("page.id('inviteMessage').textContent = 'No such user'; await page.go('2'); return page.id('inviteMessage').textContent;")
+        self.assertEqual(seen, "")
+
+    def _late_save(self, method, field, flag, url):
+        return self._run("""page.id('%s').value = 'text'; page.run("contextPanel.%s = true; contextPanel.%s(new (document.body.constructor)())");
+            page.run("contextPanel.updateRoom('2'); contextPanel.%s = true;"); await page.answer('%s', {});
+            return [page.run('contextPanel.%s'), page.asked.filter((r) => r.url.includes('/context/')).length];"""
+                         % (field, flag, method, flag, url, flag), boot=["new ContextPanel"])
+
+    def test_a_late_note_save_leaves_another_rooms_form_open(self):
+        self.assertEqual(self._late_save("submitNote", "noteContent", "isAddingNote", "rooms/901/notes"), [True, 1])
+
+    def test_a_late_contact_save_leaves_another_rooms_form_open(self):
+        self.assertEqual(self._late_save("submitContact", "contactName", "isAddingContact", "api/contacts/"), [True, 1])
+
+
+class InviteGuardTests(TestCase):
+    """The page shows or hides the invite button by CSS; the server is what refuses."""
+
+    def setUp(self):
+        users = get_user_model().objects
+        self.owner = users.create_user("invite-owner", "invite-owner@example.com", "fake-pass")
+        self.guest = users.create_user("invite-guest", "invite-guest@example.com", "fake-pass")
+        self.kazi, _ = users.get_or_create(username="kazi", defaults={"email": "kazi@example.com"})
+
+    def _invite(self, *people):
+        room = Chatroom.objects.create()
+        room.participants.add(*(Member.objects.get_or_create(User=person)[0] for person in people))
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("chatbot:invite_user"), {"room_id": room.id, "email": self.guest.email})
+        return response.json()["status"], room.participants.filter(User=self.guest).exists()
+
+    def test_a_room_with_people_takes_an_invite(self):
+        self.assertEqual(self._invite(self.owner), ("success", True))
+
+    def test_an_ai_only_room_refuses_an_invite(self):
+        self.assertEqual(self._invite(self.owner, self.kazi), ("error", False))
+
+    def test_a_room_you_are_not_in_refuses_an_invite(self):
+        self.assertEqual(self._invite(self.kazi), ("error", False))

@@ -582,6 +582,8 @@
             var email = document.getElementById('inviteEmail').value.trim();
             var msgEl = document.getElementById('inviteMessage');
             if (!email) return;
+            var roomId = window.currentRoomId;
+            function roomLeft() { return window.currentRoomId !== roomId; }
 
             msgEl.innerHTML = '<span class="text-muted">Sending invite...</span>';
             var csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
@@ -592,10 +594,11 @@
                     'Content-Type': 'application/x-www-form-urlencoded',
                     'X-CSRFToken': csrfToken
                 },
-                body: 'room_id=' + encodeURIComponent(window.currentRoomId) + '&email=' + encodeURIComponent(email)
+                body: 'room_id=' + encodeURIComponent(roomId) + '&email=' + encodeURIComponent(email)
             })
             .then(function(r) { return r.json(); })
             .then(function(data) {
+                if (roomLeft()) return;
                 if (data.status === 'success') {
                     msgEl.textContent = '';
                     var successSpan = document.createElement('span');
@@ -607,6 +610,7 @@
                     msgEl.appendChild(successSpan);
                     document.getElementById('inviteEmail').value = '';
                     setTimeout(function() {
+                        if (roomLeft()) return;
                         var modal = bootstrap.Modal.getInstance(document.getElementById('inviteUserModal'));
                         if (modal) modal.hide();
                         msgEl.textContent = '';
@@ -623,9 +627,12 @@
                 }
             })
             .catch(function() {
-                msgEl.innerHTML = '<span class="text-danger">Network error. Please try again.</span>';
+                if (!roomLeft()) msgEl.innerHTML = '<span class="text-danger">Network error. Please try again.</span>';
             });
         }
+        document.addEventListener('kazi:room-changed', function () {
+            document.getElementById('inviteMessage').textContent = '';
+        });
     </script>
 
     <script>

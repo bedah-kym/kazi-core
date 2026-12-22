@@ -1,7 +1,8 @@
 // Global variables
 // MULTI-ROOM ARCHITECTURE
 const activeRooms = {}; // { roomId: { socket, initialized, oldestMsgId, hasMore, isLoadingHistory } }
-window.currentRoomId = typeof roomName !== 'undefined' ? roomName : null;
+// Always a string, like the ids switchRoom is given, so the two compare.
+window.currentRoomId = typeof roomName !== 'undefined' && roomName !== null ? String(roomName) : null;
 window.usernameGlobal = typeof username !== 'undefined' ? username : null;
 window.replyToMessageId = null;
 const userPresenceMap = new Map();
@@ -755,7 +756,7 @@ function connectToChat(roomId) {
         const result = originalSend(payload);
         try {
             const sent = JSON.parse(payload);
-            if (sent && sent.command === 'new_message') followChatAfterSend();
+            if (sent && sent.command === 'new_message' && roomId === window.currentRoomId) followChatAfterSend();
         } catch (err) {
             // non-JSON payloads still go through unchanged
         }
@@ -918,8 +919,9 @@ function switchRoom(event, roomId, roomDisplayName) {
 
     // 3. Multi-Room Switch
     window.currentRoomId = roomId;
+    window.replyToMessageId = null; // it named a message in the last room
     document.getElementById('exportChatLink').setAttribute('href', `/chatbot/rooms/${roomId}/export/`);
-    // The model picker, the meeting button and the search follow the room through this.
+    // The model picker, the meeting button, the search and the invite form follow the room through this.
     document.dispatchEvent(new CustomEvent('kazi:room-changed'));
     initRoom(roomId);
 }

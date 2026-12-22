@@ -362,8 +362,8 @@
 
     // Schedule with a specific user
     async function scheduleWithUser(username) {
-        const roomId = String(window.currentRoomId)
-        const roomLeft = () => String(window.currentRoomId) !== roomId
+        const roomId = window.currentRoomId
+        const roomLeft = () => window.currentRoomId !== roomId
         try {
             const res = await fetch(`/api/calendly/user/username/${encodeURIComponent(username)}/booking-link/`)
             const data = await res.json()

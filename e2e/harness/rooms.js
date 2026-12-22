@@ -20,7 +20,31 @@ const CHOSEN = { [AI]: 'openai/one', [TEAM]: 'deepseek/two', [DIRECT]: null };
 async function open(browser, room, { hold } = {}) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await context.addCookies([{ name: seed.session_cookie, value: seed.session_key, url: base }]);
-    await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));
+    await context.addInitScript(() => {
+        localStorage.setItem('kazi_tour_seen', 'true');
+        // Notes each answer once the page's own code has dealt with it.
+        window.answers = [];
+        // Messages stop here: a saved one would change the room for the harness steps after this one.
+        window.sent = [];
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+            const frame = JSON.parse(data);
+            if (frame.command !== 'new_message') return send.call(this, data);
+            window.sent.push([Number(this.url.match(/chat\/(\d+)/)[1]), Number(frame.chatid), frame.message]);
+            return undefined;
+        };
+        const real = window.fetch;
+        window.fetch = async (url, options) => {
+            const response = await real(url, options);
+            const json = response.json.bind(response);
+            response.json = async () => {
+                const data = await json();
+                setTimeout(() => window.answers.push(String(url)));
+                return data;
+            };
+            return response;
+        };
+    });
     const page = await context.newPage();
     const held = {};
     page.hold = (name) => {
@@ -49,11 +73,6 @@ async function open(browser, room, { hold } = {}) {
         return answer(route, `link-${who}`, { isConnected, bookingLink: isConnected ? `https://calendly.test/${who}` : null });
     });
     await page.route('**/uploads/', (route) => answer(route, 'upload', { content: 'the attached file' }));
-    page.sent = [];
-    page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => {
-        const frame = JSON.parse(payload);
-        if (frame.command === 'new_message') page.sent.push([Number(ws.url().match(/chat\/(\d+)/)[1]), Number(frame.chatid), frame.message]);
-    }));
     await page.goto(`${base}/chatbot/home/${room}/`, { waitUntil: 'load' });
     await onScreen(page, room);
     return page;
@@ -71,8 +90,14 @@ const offered = (page, selector) => page.evaluate((s) => {
 }, selector);
 const MEET = '#profileScheduleBtn';
 const INVITE = '.invite-user-action';
-// Everything already answered has been handled once a round trip through the page is done.
-const settle = (page) => page.evaluate(() => new Promise((r) => { setTimeout(r, 100); }));
+const answered = (page, part, times = 1) => page.waitForFunction(([p, n]) => window.answers.filter((url) => url.includes(p)).length >= n,
+    [part, times], { timeout: 5000 });
+// Lets a held answer go and waits until the page has dealt with it.
+const late = async (page, release, part) => {
+    const before = await page.evaluate((p) => window.answers.filter((url) => url.includes(p)).length, part);
+    release();
+    await answered(page, part, before + 1);
+};
 
 const CHECKS = [];
 const check = (name, fn) => CHECKS.push([name, fn]);
@@ -109,8 +134,7 @@ check('model: a late answer for the old room changes nothing on screen', async (
     const page = await open(browser, AI, { hold: `model-${AI}` });
     await go(page, TEAM);
     await labelIs(page, 'Model Two');
-    page.release();
-    await settle(page);
+    await late(page, page.release, `rooms/${AI}/model`);
     assert.deepStrictEqual(await label(page), ['Model Two', 'Model Two']);
     await go(page, AI);
     await labelIs(page, 'Model One');
@@ -129,7 +153,7 @@ check('model: a reply that lands in a hidden room is labelled with that room\'s 
 
 check('meeting: the button shows for the person on screen only', async (browser) => {
     const page = await open(browser, AI);
-    await settle(page);
+    await answered(page, 'booking-link');
     assert.strictEqual(await offered(page, MEET), false);
     await go(page, DIRECT);
     await page.waitForFunction((s) => document.querySelector(s).style.display !== 'none', MEET, { timeout: 5000 });
@@ -140,8 +164,7 @@ check('meeting: the button shows for the person on screen only', async (browser)
 check('meeting: a late answer about the old person changes nothing', async (browser) => {
     const page = await open(browser, DIRECT, { hold: 'link-demo-amina' });
     await go(page, TEAM);
-    page.release();
-    await settle(page);
+    await late(page, page.release, 'booking-link');
     assert.strictEqual(await offered(page, MEET), false);
 });
 
@@ -158,8 +181,7 @@ check('meeting: a calendar that arrives after the switch does not open', async (
     await page.click(MEET);
     await page.keyboard.press('Escape');
     await go(page, TEAM);
-    release();
-    await settle(page);
+    await late(page, release, 'booking-link');
     assert.deepStrictEqual(await page.evaluate(() => window.opened), []);
     await go(page, DIRECT);
     await page.waitForFunction((s) => document.querySelector(s).style.display !== 'none', MEET, { timeout: 5000 });
@@ -203,14 +225,20 @@ check('memory panel: opened after a switch, it loads the room on screen', async 
     await page.waitForFunction(() => document.querySelector('#contextPanelContent .context-section'), null, { timeout: 5000 });
 });
 
-check('attach: a file goes to the room it was attached in', async (browser) => {
+check('attach: a file goes to the room it was attached in and does not scroll another', async (browser) => {
     const page = await open(browser, AI);
     const release = page.hold('upload');
     await page.setInputFiles('#fileInput', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a') });
-    await go(page, TEAM);
-    release();
-    await settle(page);
-    assert.deepStrictEqual(page.sent, [[AI, AI, 'the attached file']]);
+    await go(page, DIRECT);
+    const top = () => page.evaluate(() => Math.round(document.getElementById('chat-rooms-container').scrollTop));
+    await page.hover('#chat-rooms-container');
+    await page.mouse.wheel(0, -400);
+    await page.waitForFunction(() => !window.chatScroll.isFollowing(), null, { timeout: 5000 });
+    const reading = await top();
+    await late(page, release, '/uploads/');
+    assert.deepStrictEqual(await page.evaluate(() => window.sent), [[AI, AI, 'the attached file']]);
+    assert.strictEqual(await page.evaluate(() => window.chatScroll.isFollowing()), false);
+    assert.ok(await top() <= reading, 'the reader stays where they were');
 });
 
 (async () => {

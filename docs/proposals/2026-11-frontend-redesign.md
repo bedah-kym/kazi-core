@@ -394,17 +394,19 @@ A blocked piece waits and ships with its backend, in its final look (§6, 2026-1
   marked partial text; queued count in the composer; reconnect resumes by turn and sequence.
 - Acceptance: the T-A3 adversarial fixtures (duplicate, reordered, dropped, disconnect,
   cancel race) replayed against the renderer yield exactly one bubble and one terminal state
-  per turn.
+  per turn. After an approval pause, the live order matches a reload: question, answer, rest of the reply (#473).
 
 **F-42 — Reading and touch** `[Evidence]`
 - Build: message actions reachable by touch and keyboard; "jump to latest" with unread
   count; position held when history loads; per-room drafts.
 - Acceptance: Playwright touch test opens actions without hover; loading history does not
-  move the first visible message.
+  move the first visible message, even if the reader scrolls while it loads or the socket is reconnecting; one
+  scroll gesture loads one page (#477, #406). Code with no language is readable in both themes (#474).
 
 **F-43 — Composer** `[Analysis]`
 - Build: drag-and-drop and paste for files; a `/` menu for skills and routines.
-- Acceptance: paste and drop tests reach the existing upload endpoint; `/` menu is keyboard-operable.
+- Acceptance: paste and drop tests reach the existing upload endpoint; `/` menu is keyboard-operable; the
+  placeholder fits on one line at 320 and 360 wide (#474).
 
 **F-44 — Approval card and verified effects** `[Analysis]` *(effects slot blocked on T-B2)*
 - Build: one approval card used in chat, dashboard and Inbox; resolving in one place updates
@@ -702,6 +704,9 @@ in v0.10.
 **Backend feature work pauses while the chat row is built** (Bedan, 2026-12-22), so the UI is built as one piece on correct
 foundations. The order in that row is fixed: foundations, kit parts, navigation, then the chat screens. Security fixes and
 bugs that break chat still go first. Backend work resumes when the chat row is done.
+
+**No patches on parts about to be replaced** (Bedan, 2026-12-22). A bug in a screen the chat row rebuilds is fixed by the
+rebuild and listed in that item's acceptance. Patch it earlier only if it loses data, breaks security or stops chat working.
 
 F-13 (type-checking) stays optional and needs an OK for its CI step. FE-6 (F-10: cascade layers) waits for F-21. Until v0.10
 closes, pages outside chat keep today's layout with the new colours and type. Within those rows, the order is:

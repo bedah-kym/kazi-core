@@ -138,6 +138,9 @@ async function openLiveRoom(browser, args, seed) {
         requestAnimationFrame(record);
     });
     await page.goto(`${args.baseUrl}/chatbot/home/${seed.scroll_room}/`, { waitUntil: 'load' });
+    // The harness blocks the Bootstrap CDN, so the sidebar stacks above the chat
+    // instead of beside it; hide it only to put the chat history under the mouse.
+    await page.addStyleTag({ content: '.people-list { display: none !important; }' });
     await page.waitForFunction(() => document.querySelectorAll('.message').length >= 20,
         null, { timeout: 15000 });
     return { context, page, errors };

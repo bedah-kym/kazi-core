@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — the theme is right from the first paint
+
+- Dark mode no longer flashes light while a page loads, and one script
+  (`theme.js`) owns the theme on chat and app pages.
+- With no choice made, pages follow the device's light or dark setting. Older
+  versions saved "light" for everyone, so if you chose light and your device is
+  set to dark, pick light once more. A saved dark choice is kept.
+
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - The chat page stops following on one upward scroll, opens rooms at the newest message without a sweep, and waits for an upward scroll before loading older pages (#469).
 - `turn.resync` now names the open part, `resume_limited` names the refused turn, provider error logs never include a response body, and the stop notice reflects live replies.

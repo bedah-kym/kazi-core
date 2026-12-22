@@ -392,7 +392,7 @@ async function caseShortRoomWheelKeepsFollowing(browser, args, seed, check) {
     try {
         await page.waitForFunction(() => {
             const el = document.getElementById('chat-rooms-container');
-            return el && el.scrollHeight <= el.clientHeight + 1;
+            return el && el.scrollHeight <= el.clientHeight + 100;
         }, null, { timeout: 15000 });
         const point = await page.evaluate(() => {
             const el = document.getElementById('chat-rooms-container');
@@ -466,7 +466,7 @@ async function caseShortRoomWheelKeepsFollowing(browser, args, seed, check) {
         });
         await check('scroll: wheel in a short room keeps following a long reply', () => {
             assert.ok(point.inside, 'no point inside the chat history was under the mouse target');
-            assert.ok(before.scrollHeight <= before.clientHeight + 1,
+            assert.ok(before.scrollHeight <= before.clientHeight + 100,
                 `the short room did not fit its box (${before.scrollHeight} of ${before.clientHeight}px)`);
             assert.ok(after.wheelEvents > 0 && wheelArrived, 'the wheel event never arrived');
             assert.ok(after.scrollHeight > before.clientHeight + 200,

@@ -171,6 +171,17 @@
         "old": "            console.error('Voice note not sent:', err);\n",
         "new": "            sent = true;\n"
       }
+    },
+    {
+      "id": "L16",
+      "since": "r4",
+      "rule": "An unsent note shows a send button in place of Stop, and the next recording does not.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_unsent_note_shows_send_in_place_of_stop_until_it_is_gone",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        [this.overlay, this.recordBtn].forEach((el) => el.classList.toggle('unsent', this.note.unsent));\n",
+        "new": ""
+      }
     }
   ]
 }

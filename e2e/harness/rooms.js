@@ -299,15 +299,21 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
     });
     assert.deepStrictEqual(cut, [true, false], 'a long room name is cut, never the state');
     assert.deepStrictEqual(await sent(), []);
-    if (process.env.HARNESS_SHOTS) {
+    const shot = async (name) => {
+        if (!process.env.HARNESS_SHOTS) return;
         const out = require('path').join(__dirname, 'out', 'shots');
         fs.mkdirSync(out, { recursive: true });
-        await page.screenshot({ path: `${out}/unsent-laptop.png` });
-        await page.setViewportSize({ width: 390, height: 780 });
-        await page.waitForTimeout(300);
-        await page.screenshot({ path: `${out}/unsent-phone.png` });
-        await page.setViewportSize({ width: 1280, height: 800 });
-    }
+        await page.screenshot({ path: `${out}/${name}.png` });
+    };
+    await shot('unsent-laptop');
+    await page.setViewportSize({ width: 390, height: 780 });
+    const shown = await page.evaluate(() => {
+        const width = (part) => document.querySelector(part).getBoundingClientRect().width;
+        return [width('.recording-room') > 100, ...['.when-unsent', '.when-recording', '.recording-timer', '.recording-pulse'].map((part) => width(part) > 0)];
+    });
+    assert.deepStrictEqual(shown, [true, true, false, false, false], 'on a phone: a readable room, a send button, no dead recorder parts');
+    await shot('unsent-phone');
+    await page.setViewportSize({ width: 1280, height: 800 });
     await online(true);
     await page.click('#voice-record-btn');
     await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });

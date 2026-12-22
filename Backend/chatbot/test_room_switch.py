@@ -338,6 +338,12 @@ class RoomSwitchTests(TestCase):
             page.run('notes').push(label()); await stop();"""
         self.assertEqual(self._record(steps), [[["901", "901"]], ["Not sent, try again", "flex"], ["Not sent, try again", "none"], ""])
 
+    def test_an_unsent_note_shows_send_in_place_of_stop_until_it_is_gone(self):
+        steps = """const look = () => page.run('notes').push(['voice-recording-overlay', 'voice-record-btn'].map((id) => page.id(id).classList.contains('unsent')));
+            await record(); look(); online('901', false); await stop(); look(); await cancel(); await record(); look();"""
+        self.assertEqual(self._record(steps), [[], [False, False], [True, True], [False, False]])
+        self.assertIn('class="when-unsent"', self.html.split('id="voice-record-btn"')[1].split("</button>")[0])
+
     def test_a_connection_lost_while_the_audio_is_read_keeps_the_note(self):
         steps = """await record(); page.run(`const read = Blob.prototype.arrayBuffer;
                 Blob.prototype.arrayBuffer = async function () { activeRooms['901'].socket.readyState = 3; return read.call(this); };`);

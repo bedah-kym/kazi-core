@@ -1707,12 +1707,15 @@
 }
 
 #chatApp .when-idle,
-#chatApp .recording .when-recording {
+#chatApp .recording .when-recording,
+#chatApp .recording.unsent .when-unsent {
     display: inline-flex;
 }
 
 #chatApp .when-recording,
-#chatApp .recording .when-idle {
+#chatApp .when-unsent,
+#chatApp .recording .when-idle,
+#chatApp .recording.unsent .when-recording {
     display: none;
 }
 
@@ -1776,6 +1779,16 @@
 
 #chatApp .recording-state {
     flex: none;
+}
+
+/* Nothing is being recorded any more: the room's name gets the space of the dot, the level and the time. */
+#chatApp .recording-overlay.unsent > :is(.recording-pulse, #recording-waveform, .recording-timer) {
+    display: none;
+}
+
+#chatApp .unsent .recording-room {
+    flex: 1;
+    max-width: none;
 }
 
 /* Kept in the page while empty, so a screen reader hears the text arrive; the margin takes back the gap. */

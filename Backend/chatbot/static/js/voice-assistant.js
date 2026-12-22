@@ -89,6 +89,8 @@ class VoiceAssistant {
         if (!this.roomDisplay || !this.stateDisplay || !this.note) return;
         const elsewhere = String(this.note.roomId) !== String(window.currentRoomId);
         this.roomDisplay.textContent = elsewhere ? `For ${this.note.roomName}` : '';
+        // The styles then show a send button in place of Stop, and no timer or sound level.
+        [this.overlay, this.recordBtn].forEach((el) => el.classList.toggle('unsent', this.note.unsent));
         this.stateDisplay.textContent = this.note.unsent ? 'Not sent, try again' : this.note.ended ? 'Mic stopped' : '';
     }
 

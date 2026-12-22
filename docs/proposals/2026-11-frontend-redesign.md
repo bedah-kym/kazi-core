@@ -699,6 +699,10 @@ in v0.10.
 | v0.9 | The setup and first-run screens, with setup itself |
 | v0.10 | What is left: F-47, F-49 with #398's frames, search and team rooms (F-8x), voice (F-85 to F-89) with the voice work, F-31, F-32, the remaining app pages (F-5x) and standalone pages (F-6x), clean-up (F-7x) |
 
+**Backend feature work pauses while the chat row is built** (Bedan, 2026-12-22), so the UI is built as one piece on correct
+foundations. The order in that row is fixed: foundations, kit parts, navigation, then the chat screens. Security fixes and
+bugs that break chat still go first. Backend work resumes when the chat row is done.
+
 F-13 (type-checking) stays optional and needs an OK for its CI step. FE-6 (F-10: cascade layers) waits for F-21. Until v0.10
 closes, pages outside chat keep today's layout with the new colours and type. Within those rows, the order is:
 

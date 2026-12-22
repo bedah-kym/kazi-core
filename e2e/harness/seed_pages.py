@@ -63,7 +63,7 @@ for status, _ in WorkflowExecution.STATUS_CHOICES:
         error_message="The mail server said no." if failed else None, failure_summary="Step draft failed" if failed else None,
         recovery_suggestion="Reconnect Gmail, then run it again." if failed else None)
 
-persona = Persona.objects.create(user=demo, name="Asha", slug="asha", description="Keeps the books.", instructions="Be brief.")
+persona = Persona.objects.create(user=demo, name="Asha", description="Keeps the books.")
 
 trips = [
     Itinerary.objects.create(user=demo, title=f"Mombasa ({status})", description="Beach and meetings", start_date=now,

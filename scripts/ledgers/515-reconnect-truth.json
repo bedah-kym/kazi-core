@@ -46,7 +46,7 @@
       "id": "L04",
       "since": "r1",
       "rule": "A cancelled row alone does not release the notice: the cut reply is saved after it.",
-      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_turn_owned_by_another_worker_keeps_the_order",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_cancelled_row_alone_does_not_release_the_notice",
       "mutation": {
         "file": "chatbot/turn_runner.py",
         "old": "state=\"completed\").exists()",

@@ -650,6 +650,35 @@ class StopNoticeOrderTests(StreamV2TestCase):
             self._run(scenario())
         self.assertEqual(self._notice_texts(), [STOP_NOTICE])
 
+    def test_a_cancelled_row_alone_does_not_release_the_notice(self):
+        """The row says ``cancelled`` before the cut reply is saved; the mark comes after it."""
+        turn = self._create_turn("running")
+        checks = []
+        real_check = runner_mod._turn_completed
+
+        def counted(turn_id):
+            checks.append(turn_id)
+            return real_check(turn_id)
+
+        async def scenario():
+            self.runner.defer_stop_notice(self.room.pk, STOP_NOTICE, str(turn.pk))
+            self.assertTrue(await sync_to_async(turns_mod.advance)(
+                turns_mod._ref(turn), "cancelled", end_reason=USER_CANCEL,
+            ))
+            seen = len(checks)
+            self.assertTrue(await self._wait_for(
+                lambda: len(checks) > seen + 1 or self._notice_texts(), timeout=5,
+            ))
+            self.assertEqual(await sync_to_async(self._notice_texts)(), [])
+            await sync_to_async(runner_mod._mark_stop_turns_done)({str(turn.pk)})
+            await self.runner.drain(timeout=15)
+
+        with patch.object(runner_mod, "_turn_completed", new=counted), patch.object(
+            runner_mod, "STOP_NOTICE_WAIT_SECONDS", 30,
+        ):
+            self._run(scenario())
+        self.assertEqual(self._notice_texts(), [STOP_NOTICE])
+
     def test_a_shutdown_during_the_wait_still_saves_the_notice_once(self):
         for path in ("typed", "cancel"):
             with self.subTest(path=path):

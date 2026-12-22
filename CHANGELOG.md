@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line on small phones, the text-size slider in quick settings works, and "Copy"
   on a code block copies only the code.
 
+### Added — each kind of content in a message has its own look
+
+- Terminal commands, command output, file changes and other code are told apart and
+  labelled. Notes, tips, warnings and errors become callouts, tables get a frame with
+  number columns on the right, and checklists get real boxes. Uploaded files show as a
+  chip, a link on its own names its site, and a few emoji alone are shown large. It
+  works for Kazi's replies and for messages people send, from ordinary Markdown.
+
 ### Changed — the theme is right from the first paint
 
 - Dark mode no longer flashes light while a page loads, and one script

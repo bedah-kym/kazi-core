@@ -143,6 +143,40 @@ check('live reply: dots until the first word, then code with colours and a Copy 
     assert.strictEqual((await page.evaluate(() => navigator.clipboard.readText())).trim(), 'def add(a, b):\n    return a + b');
 });
 
+const KINDS = [
+    'Text with `code`.\n\n```bash\nkazi export --month 2026-11 --out a-rather-long-file-name-for-a-phone.csv\n```',
+    '```output\nwrote 1592 rows\n```\n\n```diff\n- a\n+ b\n```',
+    '| Item | KES | Notes about this row |\n|---|---|---|\n| Search | 1,240 | none so far |\n| Voice | 90 | none so far |',
+    '> [!WARNING]\n> Replaces the old file.\n\n**Tip:** use `--json`.\n\n- [x] rent\n- [ ] power',
+];
+for (const theme of ['light', 'dark']) {
+    check(`formatting, ${theme}: every kind of content has its look, for Kazi and for you`, async (browser) => {
+        const page = await open(browser, AI, { width: 390, height: 844, theme });
+        for (const who of ['kazi', 'demo']) for (const text of KINDS) await say(page, who, text);
+        const seen = await page.evaluate(() => ['.kazi-message', '.my-message'].map((who) => {
+            const look = (sel) => [...document.querySelectorAll(`#chatApp ${who} ${sel}`)].map((el) => getComputedStyle(el));
+            const bubbles = [...document.querySelectorAll(`#chatApp ${who}`)];
+            return {
+                kinds: [...document.querySelectorAll(`#chatApp ${who} pre[data-kind]`)].map((el) => el.dataset.kind),
+                codeAndOutputDiffer: look('pre[data-kind="shell"]')[0].backgroundColor !== look('pre[data-kind="output"]')[0].backgroundColor,
+                callouts: new Set(look('.callout').map((s) => s.backgroundColor)).size,
+                icons: [...document.querySelectorAll(`#chatApp ${who} .callout > .icon use`)].map((el) => el.getAttribute('href').split('#')[1]),
+                numbers: look('td.num').map((s) => s.textAlign),
+                boxes: look('.task-box').length,
+                sideways: bubbles.some((b) => b.scrollWidth > b.clientWidth + 1),
+            };
+        }));
+        const want = { kinds: ['shell', 'output', 'diff'], codeAndOutputDiffer: true, callouts: 2, icons: ['triangle-alert', 'lightbulb'], numbers: ['right', 'right'], boxes: 2, sideways: false };
+        assert.deepStrictEqual(seen, [want, want]);
+        for (const who of ['.kazi-message', '.my-message']) {
+            for (const block of ['pre[data-kind="shell"]', 'pre[data-kind="output"]', 'pre[data-kind="diff"]']) {
+                const ratio = await page.evaluate(worstContrast, `#chatApp ${who} ${block}`);
+                assert.ok(ratio >= 4.5, `${who} ${block} ${ratio.toFixed(2)}`);
+            }
+        }
+    });
+}
+
 check('icons: every icon on the page is in the sprite we serve', async (browser) => {
     const page = await open(browser, AI);
     const seen = await page.evaluate(async () => {

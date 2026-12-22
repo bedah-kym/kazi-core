@@ -19,8 +19,9 @@ TEXT_PAIRS = [
     for back in ("paper", "surface", "raised", "fill-1")
 ] + [
     ("ink-2", "fill-2"), ("success-text", "surface"), ("success-text", "fill-1"),
-    ("code-fg", "code-bg"), ("code-dim", "code-bg"),
-]
+    ("code-fg", "code-bg"), ("code-dim", "code-bg"), ("code-add", "code-bg"), ("code-del", "code-bg"),
+    ("note-text", "note-bg"), ("success-text", "tip-bg"), ("warn-text", "warn-bg"), ("danger-text", "danger-bg"),
+] + [("ink", back) for back in ("note-bg", "tip-bg", "warn-bg", "danger-bg")]
 
 
 def _luminance(colour: str) -> float:

@@ -567,6 +567,7 @@
         window.roomName = {{ room_name }};
         window.usernameGlobal = {{ username }};
         window.KAZI_MEDIA_URL = "{{ media_base_url|escapejs }}";
+        window.KAZI_ICONS_URL = "{% static 'img/icons.svg' %}";
         window.currentRoomId = window.roomName || null;
         window.otherUser = '{{ room_member|default:""|escapejs }}';
         window.isAiOnlyRoom = {{ is_ai_room|yesno:"true,false" }};
@@ -765,6 +766,7 @@
         })();
     </script>
 
+    <script src="{% static 'js/message-format.js'%}"></script>
     <script src="{% static 'js/kazi-render.js'%}"></script>
     <script src="{% static 'js/access-close.js'%}"></script>
     <script src="{% static 'js/turn-store.js'%}"></script>

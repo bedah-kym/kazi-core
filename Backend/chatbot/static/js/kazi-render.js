@@ -52,6 +52,10 @@
         return url.replace(/</g, '\\<').replace(/>/g, '\\>');
     }
 
+    function isUpload(href) {
+        return safeUploadDestination(href) !== null;
+    }
+
     function legacyUploadMarkdown(text) {
         var match = LEGACY_FILE_LINK.exec(text) || LEGACY_FILE_LINK_DOUBLE.exec(text);
         if (match) {
@@ -224,6 +228,13 @@
             container.innerHTML = clean;
         } catch (error) {
             plainText(container, original);
+            return;
+        }
+        if (!global.KaziFormat) return;
+        try {
+            global.KaziFormat.dress(container, isUpload);
+        } catch (error) {
+            console.warn('Message formatting skipped:', error); // the clean text is already shown
         }
     }
 

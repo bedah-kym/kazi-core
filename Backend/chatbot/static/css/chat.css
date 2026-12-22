@@ -25,6 +25,18 @@
     color-scheme: dark;
 }
 
+/* What the screen needs from Bootstrap to hold together when its CDN cannot be reached. */
+#chatApp *,
+#chatApp ::before,
+#chatApp ::after {
+    box-sizing: border-box;
+}
+
+#chatApp .dropdown-menu:not(.show),
+.chat-page .modal:not(.show, [style*="display: block"]) {
+    display: none;
+}
+
 #chatApp h2,
 #chatApp h6,
 #chatApp p,

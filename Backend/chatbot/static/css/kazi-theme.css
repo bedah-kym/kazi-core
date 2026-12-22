@@ -1480,3 +1480,8 @@ a.dash-stat:hover {
         transition-duration: 0.01ms !important;
     }
 }
+
+/* As Bootstrap does it, so a wide table scrolls even when its CDN cannot be reached. */
+.table-responsive {
+    overflow-x: auto;
+}

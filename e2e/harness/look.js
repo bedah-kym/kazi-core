@@ -79,6 +79,7 @@ for (const width of [320, 360, 390, 820, 1280]) {
                     return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden';
                 });
                 return {
+                    looked: shown.length > 40 && scale.size === 7 && !scale.has(NaN),
                     pastEdge: shown.filter((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest('table')).map((el) => el.className),
                     offScale: shown.filter((el) => !el.closest('code, i')
                         && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
@@ -88,7 +89,7 @@ for (const width of [320, 360, 390, 820, 1280]) {
                     pageScrolls: document.documentElement.scrollHeight > innerHeight || document.body.scrollHeight > innerHeight,
                 };
             });
-            assert.deepStrictEqual(seen, { pastEdge: [], offScale: [], composerCut: false, nameWidth: true, pageScrolls: false }, path);
+            assert.deepStrictEqual(seen, { looked: true, pastEdge: [], offScale: [], composerCut: false, nameWidth: true, pageScrolls: false }, path);
             await page.context().close();
         }
     });

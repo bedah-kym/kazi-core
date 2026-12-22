@@ -321,6 +321,27 @@ class CssTokenGuardTests(SimpleTestCase):
             [":root", '[data-theme="dark"], .dark-mode, body.dark-mode'],
         )
 
+    def test_dark_styles_hang_on_the_root_attribute_only(self):
+        """The body class does not exist at the first paint, so no rule may wait for it."""
+        paths = [path for path in _first_party(".css") if path != TOKENS] + TEMPLATES
+        self.assertTrue(any('[data-theme="dark"]' in _source(path) for path in paths))
+        offenders = [
+            _rel(path) for path in paths if re.search(r"\.dark-mode(?![\w-])", _source(path))
+        ]
+        self.assertEqual(offenders, [], f"use [data-theme=\"dark\"], not .dark-mode: {offenders}")
+
+    def test_the_theme_script_runs_before_any_stylesheet_and_owns_the_theme(self):
+        for name in ("chatbot/templates/chatbot/chatbase.html", "users/templates/users/base_app.html"):
+            text = _source(BACKEND / name)
+            tag = "<script src=\"{% static 'js/theme.js' %}\"></script>"
+            self.assertEqual(text.count(tag), 1, name)
+            self.assertLess(text.index(tag), text.index('rel="stylesheet"'), name)
+        setters = [
+            _rel(path) for path in _first_party(".js")
+            if re.search(r"""setAttribute\(\s*['"]data-theme['"]|classList\.\w+\(\s*['"]dark-mode""", _source(path))
+        ]
+        self.assertEqual(setters, ["Backend/chatbot/static/js/theme.js"])
+
     def test_chat_font_size_token_is_in_tokens_and_read_by_search(self):
         tokens_text = TOKENS.read_text(encoding="utf-8") if TOKENS.is_file() else ""
         self.assertRegex(

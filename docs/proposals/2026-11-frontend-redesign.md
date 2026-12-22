@@ -156,7 +156,7 @@ responsive page.
 
 Phases 0–3 do not depend on v0.8. F-40 (chat layout) does not either. F-41 is blocked on the
 T-A3 contract; F-44's verified-effects slot on T-B2; F-51 and F-52's new controls on Phase C, F-53's on T-B4.
-Each blocked issue ships its layout first and its v0.8 behaviour when the backend lands.
+A blocked piece waits and ships with its backend, in its final look (§6, 2026-12-22).
 
 ## 4. Target architecture
 
@@ -394,17 +394,19 @@ Each blocked issue ships its layout first and its v0.8 behaviour when the backen
   marked partial text; queued count in the composer; reconnect resumes by turn and sequence.
 - Acceptance: the T-A3 adversarial fixtures (duplicate, reordered, dropped, disconnect,
   cancel race) replayed against the renderer yield exactly one bubble and one terminal state
-  per turn.
+  per turn. After an approval pause, the live order matches a reload: question, answer, rest of the reply (#473).
 
 **F-42 — Reading and touch** `[Evidence]`
 - Build: message actions reachable by touch and keyboard; "jump to latest" with unread
   count; position held when history loads; per-room drafts.
 - Acceptance: Playwright touch test opens actions without hover; loading history does not
-  move the first visible message.
+  move the first visible message, even if the reader scrolls while it loads or the socket is reconnecting; one
+  scroll gesture loads one page (#477, #406). Code with no language is readable in both themes (#474).
 
 **F-43 — Composer** `[Analysis]`
 - Build: drag-and-drop and paste for files; a `/` menu for skills and routines.
-- Acceptance: paste and drop tests reach the existing upload endpoint; `/` menu is keyboard-operable.
+- Acceptance: paste and drop tests reach the existing upload endpoint; `/` menu is keyboard-operable; the
+  placeholder fits on one line at 320 and 360 wide (#474).
 
 **F-44 — Approval card and verified effects** `[Analysis]` *(effects slot blocked on T-B2)*
 - Build: one approval card used in chat, dashboard and Inbox; resolving in one place updates
@@ -694,14 +696,17 @@ in v0.10.
 | When | Frontend work |
 |---|---|
 | v0.8, merged | FE-1 (F-02); FE-2 and FE-3 (F-03); FE-4 (F-10: one token file); live replies in today's chat |
-| v0.8, chat, next: the backend is there | The foundations chat stands on: FE-5 (F-10: theme before first paint), FE-7 (F-11), FE-8 and FE-9 (F-14), FE-10 (F-12). The parts of F-20 and F-21 that chat uses. F-30 (navigation). Then F-40, the rest of F-41, F-42, F-43, F-44 (approval card), F-45, F-46, and F-48's Activity tab with receipts |
-| v0.8, with the backend item named | F-44's verified effects with T-B2; F-53 with T-B4; F-52 with T-C1; F-51's proactive controls with T-C2; F-48's Memory tab with T-C3 and T-D5; the artifact viewer with T-G3 |
+| v0.8, chat, next: the backend is there | The foundations chat stands on: FE-5 (F-10: theme before first paint), FE-7 (F-11), FE-8 and FE-9 (F-14), FE-10 (F-12). The parts of F-20 and F-21 that chat uses. F-30 (navigation). Then F-40, the parts of F-41 that today's stream contract covers, F-42, F-43, F-44 (approval card), F-45, F-46, and F-48's Activity tab with receipts |
+| v0.8, with the backend item named | The rest of F-41 with T-A3 (#218); F-44's verified effects with T-B2; F-53 with T-B4; F-52 with T-C1; F-51's proactive controls with T-C2; F-48's Memory tab with T-C3 and T-D5; the artifact viewer with T-G3 |
 | v0.9 | The setup and first-run screens, with setup itself |
 | v0.10 | What is left: F-47, F-49 with #398's frames, search and team rooms (F-8x), voice (F-85 to F-89) with the voice work, F-31, F-32, the remaining app pages (F-5x) and standalone pages (F-6x), clean-up (F-7x) |
 
 **Backend feature work pauses while the chat row is built** (Bedan, 2026-12-22), so the UI is built as one piece on correct
 foundations. The order in that row is fixed: foundations, kit parts, navigation, then the chat screens. Security fixes and
 bugs that break chat still go first. Backend work resumes when the chat row is done.
+
+**No patches on parts about to be replaced** (Bedan, 2026-12-22). A bug in a screen the chat row rebuilds is fixed by the
+rebuild and listed in that item's acceptance. Patch it earlier only if it loses data, breaks security or stops chat working.
 
 F-13 (type-checking) stays optional and needs an OK for its CI step. FE-6 (F-10: cascade layers) waits for F-21. Until v0.10
 closes, pages outside chat keep today's layout with the new colours and type. Within those rows, the order is:

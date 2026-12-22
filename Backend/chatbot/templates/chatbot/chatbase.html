@@ -632,6 +632,7 @@
         }
         document.addEventListener('kazi:room-changed', function () {
             document.getElementById('inviteMessage').textContent = '';
+            document.getElementById('inviteEmail').value = '';
         });
     </script>
 
@@ -751,7 +752,14 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
                     body: JSON.stringify({ model: modelId })
-                }).catch(function () {});
+                }).then(function (r) {
+                    if (!r.ok) throw new Error('model not saved');
+                }).catch(function () {
+                    // Not saved: ask what the room really has, unless another model was picked since.
+                    if (chosen[roomId] !== (modelId || null)) return;
+                    delete chosen[roomId];
+                    if (roomId === window.currentRoomId) showRoom();
+                });
             }
 
             function init() {

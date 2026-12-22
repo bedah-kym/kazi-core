@@ -315,6 +315,50 @@
         "old": "        # Security Check: Ensure requester is in the room\n        room = get_object_or_404(Chatroom, id=room_id, participants__User=request.user)",
         "new": "        # Security Check: Ensure requester is in the room\n        room = get_object_or_404(Chatroom, id=room_id)"
       }
+    },
+    {
+      "id": "L29",
+      "since": "r2",
+      "rule": "A reply that is ready after a switch leaves another room's message box alone.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_reply_answer_leaves_another_rooms_message_box_alone",
+      "mutation": {
+        "file": "chatbot/static/js/message-actions.js",
+        "old": "            if (roomId !== window.currentRoomId) return;",
+        "new": ""
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r2",
+      "rule": "An invite address does not follow the reader to another room.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_invite_address_goes_when_the_room_changes",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "            document.getElementById('inviteEmail').value = '';\n        });",
+        "new": "        });"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r2",
+      "rule": "A model the server did not save is not shown as the room's choice.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_model_the_server_did_not_save_is_not_kept",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "                    delete chosen[roomId];\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r2",
+      "rule": "A model save that was refused does not undo a newer pick.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_save_does_not_undo_a_newer_pick",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "                    if (chosen[roomId] !== (modelId || null)) return;\n",
+        "new": ""
+      }
     }
   ]
 }

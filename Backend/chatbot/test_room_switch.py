@@ -1,7 +1,7 @@
 """After a room switch, every room control acts on the room on screen (#485).
 
 Runs the inline script of the served page with the shipped ``main.js``, ``calendar.js``,
-``search.js`` and ``context-panel.js`` on a small DOM. The network's answers are held until a
+``search.js``, ``context-panel.js`` and ``message-actions.js`` on a small DOM. The network's answers are held until a
 scenario gives them. The same promises are checked in a real browser by ``e2e/harness/rooms.js``.
 """
 from __future__ import annotations
@@ -106,8 +106,8 @@ const says = (selected) => ({ models, selected });
 class RoomSwitchTests(TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.node = _require_node()  # first: a skip after super() would leave its transaction open
         super().setUpClass()
-        cls.node = _require_node()
 
     def setUp(self):
         user = get_user_model().objects.create_user("room-switch", "room-switch@example.com", "fake-pass")
@@ -123,7 +123,7 @@ class RoomSwitchTests(TestCase):
         inline = [s for s in scripts if "handleInviteUser" in s or "model-selector-menu" in s]
         self.assertEqual(len(inline), 2)
         first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
-        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js")]
+        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js")]
         payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot)}
         proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
@@ -171,6 +171,21 @@ class RoomSwitchTests(TestCase):
             await page.go('901'); const back = page.model(); await page.go('2');
             await page.answer('rooms/2/model', says('deepseek/two')); return [back, page.model()];""")
         self.assertEqual(seen, ["Model One", "Model Two"])
+
+    def test_a_model_the_server_did_not_save_is_not_kept(self):
+        scenario = """await page.answer('rooms/901/model', says('openai/one')); await page.go('2');
+            await page.answer('rooms/2/model', says('openai/one')); page.pick('deepseek/two'); const picked = page.model(); %s
+            await page.answer('rooms/2/model', says('openai/one')); return [picked, page.model()];"""
+        refused = "await page.answer('rooms/2/model', { error: 'unknown model' }, 400);"
+        offline = "const save = page.asked.find((r) => r.method === 'POST'); save.done = true; save.reject(new Error('offline')); await page.settle();"
+        for name, failure in (("refused", refused), ("offline", offline), ("refused, then left and back", refused + "await page.go('901'); await page.go('2');")):
+            with self.subTest(name):
+                self.assertEqual(self._models(scenario % failure), ["Model Two", "Model One"])
+
+    def test_a_refused_save_does_not_undo_a_newer_pick(self):
+        seen = self._models("""await page.answer('rooms/901/model', says(null)); page.pick('openai/one'); page.pick('deepseek/two');
+            await page.answer('rooms/901/model', { error: 'unknown model' }, 400); return page.model();""")
+        self.assertEqual(seen, "Model Two")
 
     def test_a_reply_is_labelled_with_its_own_rooms_model(self):
         seen = self._models("""await page.answer('rooms/901/model', says('openai/one')); await page.go('2');
@@ -256,6 +271,13 @@ class RoomSwitchTests(TestCase):
     def test_a_reply_target_does_not_follow_to_another_room(self):
         self.assertIsNone(self._run("page.run('replyToMessageId = 77'); await page.go('2'); return page.run('replyToMessageId');"))
 
+    def test_a_late_reply_answer_leaves_another_rooms_message_box_alone(self):
+        scenario = """page.run("MessageActions.prototype.replyToMessage.call({ closeDropdown() {}, showToast() {} }, 77, 'text')");
+            const box = page.id('chat-message-input'); box.value = 'my words'; %s
+            await page.answer('rooms/901/messages/77/reply', { reply_prefix: '> text' }); return [box.value, page.run('replyToMessageId')];"""
+        self.assertEqual(self._run(scenario % ""), ["> text", 77])
+        self.assertEqual(self._run(scenario % "await page.go('2');"), ["my words", None])
+
     def test_the_room_already_on_screen_is_not_switched_to(self):
         seen = self._run("""page.run("window.switches = 0; document.addEventListener('kazi:room-changed', () => { switches += 1; })");
             await page.go('901'); const own = page.run('switches'); await page.go('2'); return [own, page.run('switches')];""")
@@ -273,6 +295,10 @@ class RoomSwitchTests(TestCase):
 
     def test_an_invite_message_goes_when_the_room_changes(self):
         seen = self._run("page.id('inviteMessage').textContent = 'No such user'; await page.go('2'); return page.id('inviteMessage').textContent;")
+        self.assertEqual(seen, "")
+
+    def test_an_invite_address_goes_when_the_room_changes(self):
+        seen = self._run("page.id('inviteEmail').value = 'first@example.com'; await page.go('2'); return page.id('inviteEmail').value;")
         self.assertEqual(seen, "")
 
     def _late_save(self, method, field, flag, url):

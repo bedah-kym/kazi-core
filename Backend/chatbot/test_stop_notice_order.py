@@ -455,18 +455,28 @@ class StopNoticeOrderTests(StreamV2TestCase):
         self._queue_long_reply()
         provider = _provider_gate(self)
         reply_gate = _save_gate()
-        with patch.object(token_stream, "LIVE_CHECK_SECONDS", 1.0), \
+        # The reply looks for a stop at every new word, when held text is due and
+        # every LIVE_CHECK_SECONDS. With these values only a new word is left, so
+        # the turn cannot end before both stops are registered (#518).
+        with patch.object(token_stream, "LIVE_CHECK_SECONDS", 30), \
+                patch.object(token_stream, "STREAM_WINDOW_SECONDS", 0), \
                 _gated_layer(reply_gate):
             comm, _ = await self._connect(hello=True)
             await self._send(comm, "@kazi tell me")
             await asyncio.wait_for(provider.reached.wait(), timeout=5)
+            self.assertTrue(await self._wait_for_socket(
+                comm,
+                lambda f: f.get("type") == "text.delta"
+                and "The" in (f.get("text") or ""),
+            ))
             turn = await self._running_turn()
             await self._send_stop(comm, path, turn)
             await self._send_stop(comm, path, turn)
             self.assertTrue(await self._wait_for(
                 lambda: len(self.runner._notice_tasks) == 2,
-                timeout=3,
+                timeout=8,
             ), "the second stop did not register its notice")
+            provider.go.set()
             try:
                 await asyncio.wait_for(reply_gate.entered.wait(), timeout=6)
                 self.assertEqual(
@@ -474,7 +484,6 @@ class StopNoticeOrderTests(StreamV2TestCase):
                 )
             finally:
                 reply_gate.release.set()
-                provider.go.set()
             self.assertTrue(await self._wait_for(
                 lambda: len(self._notice_texts()) == 2, timeout=6,
             ))

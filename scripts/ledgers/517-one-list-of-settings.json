@@ -3,7 +3,8 @@
   "branch": "fix/one-list-of-settings",
   "suites": [
     "tests.test_configuration_page",
-    "orchestration.test_tts_connector"
+    "orchestration.test_tts_connector",
+    "chatbot.test_voice_models"
   ],
   "entries": [
     {
@@ -70,6 +71,61 @@
         "file": "orchestration/connectors/tts_connector.py",
         "old": " and url == spec[\"url\"]",
         "new": ""
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A voice note is transcribed by the model that is set, and by one OpenAI keeps when none is.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_voice_note_is_sent_to_the_model_that_is_set",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "os.environ.get(\"STT_MODEL\", \"gpt-transcribe\")",
+        "new": "\"whisper-1\""
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A spoken reply uses the voice service set by TTS_*, and its sound is saved and announced.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_spoken_reply_uses_the_voice_service_that_is_set",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "b64decode(speech[\"data\"][\"audio_base64\"])",
+        "new": "b\"\""
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A reply that cannot be spoken stays text, without retries, and the log says why.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_reply_that_cannot_be_spoken_stays_text_and_the_log_says_why",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "if reason in (\"not_configured\", \"model_missing\", \"limit_reached\"):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A passing fault of the voice service is tried again.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_passing_fault_is_tried_again",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "raise RuntimeError(speech[\"message\"])",
+        "new": "return {\"status\": \"skipped\", \"reason\": reason}"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A model the voice service no longer has is named, with the setting to change.",
+      "test": "orchestration.test_tts_connector.TTSConnectorTests.test_a_removed_model_is_named_with_the_setting_to_change",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "    404: (\"model_missing\"",
+        "new": "    499: (\"model_missing\""
       }
     }
   ]

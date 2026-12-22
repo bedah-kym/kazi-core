@@ -46,6 +46,16 @@ _PROVIDERS: Dict[str, Dict[str, Any]] = {
 }
 
 
+_REFUSALS = {
+    404: ("model_missing", "The voice service does not have the model {model!r}. Set TTS_MODEL, or TTS_URL for another service."),
+    429: ("limit_reached", "The voice service's limit is reached. Try again later."),
+}
+
+
+def _error(reason: str, message: str) -> Dict[str, Any]:
+    return {"status": "error", "message": message, "reason": reason}
+
+
 def _env_setting(name: str, default: Any = None) -> Any:
     """The environment first, then Django settings, as ``get_credential`` does."""
     value = os.environ.get(name)
@@ -126,7 +136,7 @@ class TTSConnector(BaseConnector):
 
         provider = self._resolve_provider()
         if provider.get("error"):
-            return {"status": "error", "message": provider["error"]}
+            return _error("not_configured", provider["error"])
 
         fmt = str(parameters.get("format") or "mp3").lower()
         if fmt not in _VALID_FORMATS:
@@ -151,7 +161,11 @@ class TTSConnector(BaseConnector):
             return {"status": "error", "message": "The voice provider is unreachable."}
 
         if response.status_code != 200:
-            return {"status": "error", "message": f"The voice provider returned status {response.status_code}."}
+            reason, message = _REFUSALS.get(
+                response.status_code, ("failed", f"The voice provider returned status {response.status_code}."),
+            )
+            logger.warning("TTS provider refused: status=%s model=%s", response.status_code, provider["model"])
+            return _error(reason, message.format(model=provider["model"]))
 
         audio = response.content or b""
         if not audio:

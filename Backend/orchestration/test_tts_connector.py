@@ -59,6 +59,18 @@ class TTSConnectorTests(SimpleTestCase):
         self.assertEqual(result["status"], "error")
 
     @override_settings(OPENAI_API_KEY=_KEY)
+    def test_a_removed_model_is_named_with_the_setting_to_change(self):
+        """OpenAI removes its speech models on 2027-01-06."""
+        async def gone(self, url, headers=None, json=None):
+            return httpx.Response(404, json={"error": {"code": "model_not_found"}})
+
+        with patch.object(httpx.AsyncClient, "post", new=gone):
+            result = _run(self.connector.execute({"action": "generate_speech", "text": "x"}, {}))
+        self.assertEqual((result["status"], result["reason"]), ("error", "model_missing"))
+        self.assertIn("'gpt-4o-mini-tts'", result["message"])
+        self.assertIn("TTS_URL", result["message"])
+
+    @override_settings(OPENAI_API_KEY=_KEY)
     def test_provider_unreachable_is_normalized(self):
         async def boom(self, url, headers=None, json=None):
             raise httpx.ConnectError("down")

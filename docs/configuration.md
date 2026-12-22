@@ -213,8 +213,8 @@ default model unless the room chose one.
 **OpenAI is used only when named**: a room's model choice (`openai/...`) or
 `LLM_DEFAULT_PROVIDER=openai`. Adding `OPENAI_API_KEY` alone never makes OpenAI
 a chat fallback, because that key is also the credential for voice. It does,
-however, send voice notes to OpenAI for transcription (`whisper-1`) and enable
-OpenAI speech in voice mode (`tts-1`); the existing providers are unchanged.
+however, send voice notes to OpenAI for transcription (`STT_MODEL`) and enable
+OpenAI speech in voice mode (`TTS_*`); the existing providers are unchanged.
 Once a room (or the default) names OpenAI, that turn's prompt, tool results and
 reply are processed on OpenAI's servers (V-4).
 
@@ -509,7 +509,11 @@ note.
 The connector is **provider-agnostic**: it speaks the OpenAI-compatible
 `/audio/speech` shape, so OpenAI, a self-hosted Llama/Kokoro/LocalAI server, or
 any compatible endpoint all work. Pick a provider and (for self-hosted) point
-`TTS_URL` at it.
+`TTS_URL` at it. The spoken replies people turn on in Settings use the same settings.
+
+> **OpenAI removes its speech models on 6 January 2027**, and their replacement does not
+> work on this endpoint. From that day, set `TTS_URL` to another service to keep Kazi's
+> voice. Without one, replies stay text and the log says why.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -518,6 +522,7 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 | `TTS_API_KEY` | empty | Key for the speech server. Without it, OpenAI's own address gets `OPENAI_API_KEY`. Optional for a self-hosted server that needs no key. |
 | `TTS_MODEL` | provider default | TTS model. |
 | `TTS_VOICE` | provider default | Default voice. |
+| `STT_MODEL` | `gpt-transcribe` | OpenAI model that turns a voice note into text. Uses `OPENAI_API_KEY`. |
 
 ## Object storage (Cloudflare R2 / S3)
 

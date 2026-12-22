@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Voice notes are transcribed with `gpt-transcribe`, because OpenAI removes `whisper-1` on 26 February 2027; `STT_MODEL` changes it. Spoken replies now follow the `TTS_*` settings. **OpenAI also removes its speech models on 6 January 2027: set `TTS_URL` to another voice service to keep spoken replies** (#519).
 - `TTS_PROVIDER`, `TTS_URL`, `TTS_MODEL` and `TTS_VOICE` work from the environment, as the docs said. Until now only the key was read, so a self-hosted voice server could not be used. `docs/configuration.md` lists every variable the code reads, and a test keeps it that way. `MANAGER_LLM_ENABLED` did nothing and is gone (#424).
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).

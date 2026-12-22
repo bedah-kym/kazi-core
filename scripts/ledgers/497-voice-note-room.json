@@ -1,5 +1,5 @@
 {
-  "pr": 0,
+  "pr": 497,
   "branch": "fix/495-voice-note-room",
   "suites": [
     "chatbot.test_room_switch",
@@ -14,8 +14,8 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_cancelled_voice_note_is_never_sent",
       "mutation": {
         "file": "chatbot/static/js/voice-assistant.js",
-        "old": "if (note.cancelled || note.chunks.length === 0) return;",
-        "new": "if (note.chunks.length === 0) return;"
+        "old": "        if (note.wanted) return this.sendNote(note);\n",
+        "new": "        return this.sendNote(note);\n"
       }
     },
     {
@@ -47,7 +47,7 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_recording_says_which_room_it_is_for_only_in_another_room",
       "mutation": {
         "file": "chatbot/static/js/voice-assistant.js",
-        "old": "        document.addEventListener('kazi:room-changed', () => this.showRoom());\n",
+        "old": "        document.addEventListener('kazi:room-changed', () => this.showStatus());\n",
         "new": ""
       }
     },
@@ -58,8 +58,52 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_second_press_while_the_microphone_is_asked_for_starts_nothing_more",
       "mutation": {
         "file": "chatbot/static/js/voice-assistant.js",
-        "old": "        if (this.starting) return; // the browser may still be asking for the microphone\n",
+        "old": "            if (this.asking !== note) {\n",
+        "new": "            if (false) {\n"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r2",
+      "rule": "A note whose microphone stops halfway is not sent until Stop is pressed, and the bar says the microphone stopped.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_note_whose_microphone_stops_waits_for_stop_or_cancel",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        if (note.ended) this.sendNote(note); // the microphone had stopped before\n",
         "new": ""
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r2",
+      "rule": "A microphone question left unanswered does not block the next press.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_ignored_microphone_question_does_not_block_the_next_press",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        this.asking = note;\n",
+        "new": "        if (this.asking) return; this.asking = note;\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r2",
+      "rule": "A refused microphone says so, and record can be pressed again.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_microphone_says_so_and_can_be_asked_for_again",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "            alert(\"Please allow microphone access to record voice notes.\");\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r2",
+      "rule": "The recording bar has a live region for its room.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_recording_bar_has_a_place_that_is_read_out",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "<span class=\"recording-room\" role=\"status\"></span>",
+        "new": "<span class=\"recording-room\"></span>"
       }
     }
   ]

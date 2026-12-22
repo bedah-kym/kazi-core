@@ -6,8 +6,8 @@
 class VoiceAssistant {
     constructor() {
         this.mediaRecorder = null;
-        this.note = null; // the recording under way: its room, its audio, whether it was cancelled
-        this.starting = false;
+        this.note = null; // the latest recording: its room, its audio, whether Stop was pressed
+        this.asking = null; // the note the microphone was last asked for
         this.isRecording = false;
         this.recordingTimer = null;
         this.startTime = 0;
@@ -37,7 +37,7 @@ class VoiceAssistant {
         if (this.cancelBtn) {
             this.cancelBtn.addEventListener('click', () => this.cancelRecording());
         }
-        document.addEventListener('kazi:room-changed', () => this.showRoom());
+        document.addEventListener('kazi:room-changed', () => this.showStatus());
     }
 
     async toggleRecording() {
@@ -49,22 +49,26 @@ class VoiceAssistant {
     }
 
     async startRecording() {
-        if (this.starting) return; // the browser may still be asking for the microphone
-        this.starting = true;
         // The room of the click: the reader may be in another one once the microphone is allowed, or at the end.
         const heading = document.querySelector('.chat-header h6');
-        const note = { roomId: window.currentRoomId, roomName: heading ? heading.textContent.trim() : '', chunks: [], cancelled: false };
+        const note = { roomId: window.currentRoomId, roomName: heading ? heading.textContent.trim() : '', chunks: [], wanted: false, ended: false };
+        this.asking = note;
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            // Record was pressed again while the browser was asking: only the last press records.
+            if (this.asking !== note) {
+                stream.getTracks().forEach(track => track.stop());
+                return;
+            }
             this.mediaRecorder = new MediaRecorder(stream);
-            // The last piece of audio comes after stop(), so a cancelled note is marked, not emptied.
+            // The last piece of audio comes after stop(), so a note is marked as wanted, not emptied when it is not.
             this.mediaRecorder.ondataavailable = (event) => note.chunks.push(event.data);
             this.mediaRecorder.onstop = () => this.handleRecordingStop(note);
 
             this.mediaRecorder.start();
             this.note = note;
             this.isRecording = true;
-            this.showRoom();
+            this.showStatus();
             this.showOverlay();
             this.startTimer();
             this.startWaveform(stream);
@@ -72,37 +76,40 @@ class VoiceAssistant {
             // Visual feedback
             this.recordBtn.classList.add('recording');
         } catch (err) {
+            if (this.asking !== note) return;
             console.error("Error accessing microphone:", err);
             alert("Please allow microphone access to record voice notes.");
-        } finally {
-            this.starting = false;
         }
     }
 
-    // Says where the note will go when that is not the room on screen.
-    showRoom() {
+    // Says where the note will go when that is not the room on screen, and when the microphone has stopped.
+    showStatus() {
         if (!this.roomDisplay || !this.note) return;
         const elsewhere = String(this.note.roomId) !== String(window.currentRoomId);
-        this.roomDisplay.textContent = elsewhere ? `For ${this.note.roomName}` : '';
+        this.roomDisplay.textContent = [elsewhere && `For ${this.note.roomName}`, this.note.ended && 'Mic stopped'].filter(Boolean).join('. ');
     }
 
     stopRecording() {
-        if (this.mediaRecorder && this.isRecording) {
-            this.mediaRecorder.stop();
-            this.mediaRecorder.stream.getTracks().forEach(track => track.stop());
-            this.isRecording = false;
-            this.hideOverlay();
-            this.stopTimer();
-            this.stopWaveform();
-
-            this.recordBtn.classList.remove('recording');
-        }
+        if (!this.isRecording) return;
+        const note = this.note;
+        note.wanted = true;
+        this.endRecording();
+        if (note.ended) this.sendNote(note); // the microphone had stopped before
     }
 
     cancelRecording() {
-        if (!this.isRecording) return;
-        this.note.cancelled = true;
-        this.stopRecording();
+        if (this.isRecording) this.endRecording();
+    }
+
+    endRecording() {
+        if (!this.note.ended) this.mediaRecorder.stop();
+        this.mediaRecorder.stream.getTracks().forEach(track => track.stop());
+        this.isRecording = false;
+        this.hideOverlay();
+        this.stopTimer();
+        this.stopWaveform();
+
+        this.recordBtn.classList.remove('recording');
     }
 
     showOverlay() {
@@ -225,8 +232,18 @@ class VoiceAssistant {
         if (this.timerDisplay) this.timerDisplay.textContent = '0:00';
     }
 
-    async handleRecordingStop(note) {
-        if (note.cancelled || note.chunks.length === 0) return;
+    // Also runs when the microphone is unplugged or refused halfway: the note then waits for Stop or Cancel.
+    handleRecordingStop(note) {
+        note.ended = true;
+        if (note.wanted) return this.sendNote(note);
+        if (this.isRecording && this.note === note) {
+            clearInterval(this.recordingTimer);
+            this.showStatus();
+        }
+    }
+
+    async sendNote(note) {
+        if (note.chunks.length === 0) return;
 
         const audioBlob = new Blob(note.chunks, { type: 'audio/webm' });
         await this.uploadVoiceNote(audioBlob, note.roomId);

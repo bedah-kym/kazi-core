@@ -1769,8 +1769,9 @@
     white-space: nowrap;
 }
 
+/* Kept in the page while empty, so a screen reader hears the text arrive; the margin takes back the gap. */
 #chatApp .recording-room:empty {
-    display: none;
+    margin-left: -12px;
 }
 
 #chatApp .recording-timer {

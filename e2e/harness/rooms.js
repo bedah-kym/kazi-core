@@ -26,6 +26,12 @@ async function open(browser, room, { hold } = {}) {
         window.answers = [];
         // Messages stop here: a saved one would change the room for the harness steps after this one.
         window.sent = [];
+        window.recordingsEnded = 0;
+        const start = MediaRecorder.prototype.start;
+        MediaRecorder.prototype.start = function (...rest) {
+            this.addEventListener('stop', () => setTimeout(() => { window.recordingsEnded += 1; }, 300)); // time to send it
+            return start.apply(this, rest);
+        };
         const send = WebSocket.prototype.send;
         WebSocket.prototype.send = function (data) {
             const frame = JSON.parse(data);
@@ -253,18 +259,30 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
         await page.waitForTimeout(400); // some sound to send
     };
     const sent = () => page.evaluate(() => window.sent.splice(0));
+    const ended = (count) => page.waitForFunction((n) => window.recordingsEnded === n, count, { timeout: 5000 });
+    const micStops = () => page.evaluate(() => window.voiceAssistant.mediaRecorder.stream.getTracks().forEach((track) => track.stop()));
     await record();
     assert.strictEqual(await label(), '');
     await page.click('#cancel-recording');
-    await page.waitForTimeout(600); // the browser hands over the audio after the click
+    await ended(1); // the browser hands over the audio after the click
     assert.deepStrictEqual(await sent(), []);
     await record();
     const name = await page.evaluate(() => document.querySelector('.chat-header h6').textContent.trim());
     await go(page, DIRECT);
     assert.strictEqual(await label(), `For ${name}`);
     await page.click('#voice-record-btn');
-    await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
+    await ended(2);
     assert.deepStrictEqual(await sent(), [[AI, AI, 'voice_message true']]);
+    for (const [button, want] of [['#cancel-recording', []], ['#voice-record-btn', [[DIRECT, DIRECT, 'voice_message true']]]]) {
+        await record();
+        await micStops();
+        await page.waitForFunction(() => document.querySelector('.recording-room').textContent === 'Mic stopped', null, { timeout: 5000 });
+        await page.waitForTimeout(300);
+        assert.deepStrictEqual(await sent(), [], 'nothing goes before Stop');
+        await page.click(button);
+        await page.waitForTimeout(300);
+        assert.deepStrictEqual(await sent(), want);
+    }
 });
 
 (async () => {

@@ -82,6 +82,11 @@ async function openLiveRoom(browser, args, seed) {
     const errors = [];
     page.on('pageerror', (err) => errors.push(String(err.message).split('\n')[0]));
     await page.addInitScript(() => {
+        try {
+            localStorage.setItem('kazi_tour_seen', 'true');
+        } catch (err) {
+            // storage is unavailable on about:blank; the page origin sets it
+        }
         window.__scrollProbe = {
             wheelEvents: 0,
             frames: 0,

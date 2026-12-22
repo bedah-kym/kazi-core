@@ -36,7 +36,18 @@
       "mutation": {
         "file": "users/migrations/0019_index_names_and_choices.py",
         "old": "        migrations.RenameIndex(\n            model_name='correctionsignal',\n            new_name='users_corre_correct_6de1ad_idx',\n            old_name='users_corre_correction_type_idx',\n        ),\n",
-        "new": ""
+        "new": "        migrations.AddIndex(\n            model_name='correctionsignal',\n            index=models.Index(fields=['correction_type'], name='users_corre_correct_6de1ad_idx'),\n        ),\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "After the upgrade the database still refuses an edit of a receipt.",
+      "test": "tests.test_migrations_match_models.UpgradeTests.test_an_older_database_gets_the_indexes_and_keeps_its_receipts",
+      "mutation": {
+        "file": "orchestration/migrations/0009_receipt_indexes.py",
+        "old": "    operations = [\n",
+        "new": "    operations = [\n        migrations.RunSQL('DROP TRIGGER IF EXISTS kazi_receipt_append_only', migrations.RunSQL.noop),\n"
       }
     }
   ]

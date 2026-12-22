@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - Run `migrate` after this update: five apps had model changes without a migration. They rename 12 indexes, add one on action receipts and change no data. A test now fails when a model changes without its migration (#380).
+  - **Docker Compose:** run `docker compose run --rm web true` before `docker compose up -d`. Every container migrates at start, and two at once can fail on a rename.
+  - **If you ran `makemigrations` yourself** for notifications, travel, users, workflows or orchestration: delete the files it made, then run `migrate <app> --fake` for each of those apps where you had applied them.
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
 - The chat page stops following on one upward scroll, opens rooms at the newest message without a sweep, and waits for an upward scroll before loading older pages (#469).

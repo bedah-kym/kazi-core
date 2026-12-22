@@ -24,7 +24,7 @@ The migrations describe the models again, and a test fails when they stop doing 
 
 **Which side is right for the indexes?** The model. The older migrations carry names written by hand, and the models give no name, so Django makes its own. Naming 12 indexes in the models to match would keep the hand-written names for no gain.
 
-**The new receipts index** has been in the model since the first migration, which forgot it. It speeds up "this person's receipts for this action". Receipts stay append-only: an index does not touch rows, and the test checks that the trigger still refuses an edit.
+**The new receipts index** has been in the model since 2026-02-28 (`ebfecbb`), but nobody wrote its migration. It speeds up "this person's receipts for this action". Receipts stay append-only: an index does not touch rows, and the test checks that the trigger still refuses an edit.
 
 ## Risk class of any new action
 None added.

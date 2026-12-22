@@ -5,7 +5,8 @@
     "chatbot.test_message_format",
     "chatbot.test_render_paths",
     "tests.test_chat_look",
-    "tests.test_css_tokens"
+    "tests.test_css_tokens",
+    "chatbot.test_today_page_v2"
   ],
   "entries": [
     {
@@ -147,7 +148,7 @@
       "test": "chatbot.test_message_format.MessageFormatTests.test_a_file_is_a_chip_and_a_lone_link_names_the_site_it_really_goes_to",
       "mutation": {
         "file": "chatbot/static/js/message-format.js",
-        "old": "                if (!extension(words) || extension(words) !== extension(href)) return;\n",
+        "old": "                if (!extension(words) || extension(words) !== extension(href.split(/[?#]/)[0])) return;\n",
         "new": ""
       }
     },
@@ -182,6 +183,61 @@
         "file": "chatbot/static/js/message-format.js",
         "old": "LANGUAGES[name] : 'Code';",
         "new": "LANGUAGES[name] : match[1];"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "Only the assistant's exact name gets Kazi's badge; anyone else keeps their own name on the message.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_only_the_exact_name_kazi_is_shown_as_kazi",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    return String(name || '').toLowerCase() === 'kazi';",
+        "new": "    return String(name || '').toLowerCase().includes('kazi');"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "A long run of emoji can't freeze the page for everyone who reads the room.",
+      "test": "chatbot.test_message_format.MessageFormatTests.test_a_long_run_of_emoji_never_freezes_the_page",
+      "mutation": {
+        "file": "chatbot/static/js/message-format.js",
+        "old": "words.length <= 100 && ",
+        "new": ""
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "A callout that holds only a picture keeps it.",
+      "test": "chatbot.test_message_format.MessageFormatTests.test_a_callout_keeps_every_word_and_never_contradicts_its_emoji",
+      "mutation": {
+        "file": "chatbot/static/js/message-format.js",
+        "old": " && !all(first, 'img').length",
+        "new": ""
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "A file chip goes by the real path, not by what follows ? or #.",
+      "test": "chatbot.test_message_format.MessageFormatTests.test_a_file_is_a_chip_and_a_lone_link_names_the_site_it_really_goes_to",
+      "mutation": {
+        "file": "chatbot/static/js/message-format.js",
+        "old": "extension(href.split(/[?#]/)[0])",
+        "new": "extension(href)"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "Code and table heads in your own bubble read at 4.5 to 1 in both themes.",
+      "test": "tests.test_chat_look.ChatLookTests.test_code_and_table_heads_in_your_own_bubble_read_at_4_5_to_1",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --bubble-own-inset: rgba(0, 0, 0, 0.22);",
+        "new": "    --bubble-own-inset: rgba(255, 255, 255, 0.13);"
       }
     }
   ]

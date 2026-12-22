@@ -573,12 +573,16 @@ function handleMessagesFrame(data, roomId, wasNear) {
     if (historyLoader) historyLoader.style.display = 'none';
 }
 
+// The whole name, never a part of it: registration reserves only "kazi", so anyone may be called "kazi-helper".
+function isKaziName(name) {
+    return String(name || '').toLowerCase() === 'kazi';
+}
+
 function handleMessageCreated(data, roomId, wasNear) {
     if (!data || !data.message) return;
     const owned = data.message.member === (window.usernameGlobal || username);
     createMessage(data.message, roomId);
-    const member = String(data.message.member || '').toLowerCase();
-    if (!owned && member.indexOf('kazi') !== -1 && window.kaziAssistant) {
+    if (!owned && isKaziName(data.message.member) && window.kaziAssistant) {
         window.kaziAssistant.hideAIThinking();
     }
     if (owned && window.kaziAssistant) {
@@ -1038,11 +1042,7 @@ function createMessage(data, roomId, prepend = false) {
     }
 
     // SPECIAL STYLING FOR KAZI
-    const isKazi = data.member && (
-        data.member.toLowerCase().includes('kazi')
-    );
-
-    if (isKazi) {
+    if (isKaziName(data.member)) {
         msgTextTag.classList.add('kazi-message');
         msgdivtag.classList.add('visually-hidden');
         // kaziBadgeHtml returns the whole badge element; wrapping it again doubles .kazi-badge styles.
@@ -1259,7 +1259,7 @@ function createMessage(data, roomId, prepend = false) {
 
     // Add dropdown menu to AI messages
     if (window.messageActions && data.id) {
-        const isAIMessage = data.member && (data.member.toLowerCase() === 'kazi' || data.member.toLowerCase() === '@kazi');
+        const isAIMessage = isKaziName(data.member);
         const isFailed = data.status === 'failed' || data.error === true;
 
         if (isAIMessage) {

@@ -286,12 +286,30 @@ for (const width of [390, 820, 1280]) {
         await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-settings-overlay')).visibility === 'hidden');
     });
 
+    check(`authors, ${width}px: a person called kazi-helper is not shown as Kazi`, async (browser) => {
+        const page = await open(browser, TEAM, { width });
+        const seen = [];
+        for (const who of ['kazi', 'kazi-helper']) {
+            await say(page, who, 'Ok');
+            seen.push(await page.evaluate(() => {
+                const row = [...document.querySelectorAll('.message-data')].pop();
+                return [Boolean(row.querySelector('.kazi-badge')), row.querySelector('.message-author').getBoundingClientRect().width > 20];
+            }));
+        }
+        assert.deepStrictEqual(seen, [[true, false], [false, true]]);
+    });
+
     check(`message menu, ${width}px: all of it is on screen, on a short reply too`, async (browser) => {
         const page = await open(browser, AI, { width, height: 700 });
         for (const who of ['kazi', 'demo']) {
             await say(page, who, 'Ok');
-            const button = page.locator(`${who === 'kazi' ? '.kazi-message' : '.my-message'} .message-actions-btn`).last();
-            if (!await button.count()) continue;
+            const button = page.locator(who === 'kazi' ? '.kazi-message' : '.my-message').last().locator('.message-actions-btn');
+            if (who === 'demo') {
+                await page.waitForTimeout(150); // a menu would be added a moment after the message
+                assert.strictEqual(await button.count(), 0);
+                continue;
+            }
+            await button.waitFor({ state: 'attached' });
             await button.click({ force: true });
             const cut = await page.evaluate(() => [...document.querySelectorAll('.message-actions-menu.show')].map((menu) => {
                 const r = menu.getBoundingClientRect();

@@ -96,7 +96,7 @@
         text.textContent = text.textContent.slice(match[0].length);
         if (!text.textContent) first.removeChild(text);
         if (isTag(first.firstChild, 'BR')) first.removeChild(first.firstChild);
-        if (!first.textContent.trim()) quote.removeChild(first);
+        if (!first.textContent.trim() && !all(first, 'img').length) quote.removeChild(first);
         var word = match[1].toLowerCase();
         callout(quote, word, word.charAt(0).toUpperCase() + word.slice(1));
         return true;
@@ -199,7 +199,7 @@
             var words = a.textContent.trim();
             // Named as the file it is, so a chip can't be labelled like one of our buttons.
             if (isUpload && isUpload(href)) {
-                if (!extension(words) || extension(words) !== extension(href)) return;
+                if (!extension(words) || extension(words) !== extension(href.split(/[?#]/)[0])) return;
                 var name = make('span', 'file-name');
                 while (a.firstChild) name.appendChild(a.firstChild);
                 a.classList.add('file-chip');
@@ -223,7 +223,9 @@
         tasks(container);
         links(container, isUpload);
         var only = container.firstChild;
-        if (isTag(only, 'P') && ONLY_EMOJI.test(container.textContent)) only.classList.add('only-emoji');
+        var words = container.textContent.trim();
+        // The length first: on a long run of skin tones the pattern alone would freeze the page.
+        if (isTag(only, 'P') && words.length <= 100 && ONLY_EMOJI.test(words)) only.classList.add('only-emoji');
     }
 
     global.KaziFormat = { dress: dress };

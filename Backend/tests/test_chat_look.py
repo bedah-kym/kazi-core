@@ -107,3 +107,22 @@ class ChatLookTests(SimpleTestCase):
             for text, back in TEXT_PAIRS:
                 with self.subTest(theme=theme, text=text, back=back):
                     self.assertGreaterEqual(round(_contrast(values[text], values[back]), 2), 4.5)
+
+    def test_code_and_table_heads_in_your_own_bubble_read_at_4_5_to_1(self):
+        blocks = _token_blocks()
+        light = dict(blocks["light"])
+        for theme, values in (("light", light), ("dark", {**light, **dict(blocks["dark"])})):
+            *tint, alpha = [float(part) for part in re.findall(r"[\d.]+", values["bubble-own-inset"])]
+            stops = re.findall(r"#[0-9a-f]{6}", values["bubble-own"])
+            self.assertEqual(len(stops), 2)
+            for stop in stops:
+                mixed = "#" + "".join(
+                    f"{round(over * alpha + int(stop[at:at + 2], 16) * (1 - alpha)):02x}"
+                    for over, at in zip(tint, (1, 3, 5))
+                )
+                with self.subTest(theme=theme, stop=stop):
+                    self.assertGreaterEqual(round(_contrast(values["bubble-own-text"], mixed), 2), 4.5)
+        sheet = {part.strip(): body for prelude, body in _rules(_rule_blocks(_source(CHAT_CSS)))
+                 for part in prelude.split(",")}
+        for selector in ("#chatApp .my-message th", "#chatApp .my-message code"):
+            self.assertIn("background: var(--bubble-own-inset)", sheet[selector])

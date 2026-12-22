@@ -57,7 +57,10 @@ if (input.render) {
     const box = {}; sandbox.KaziRender.renderInto(box, 'kept'); process.stdout.write(JSON.stringify(input.found || box));
 } else {
     const root = new Node(1, 'DIV'); input.blocks.forEach((b) => root.appendChild(build(b)));
-    sandbox.KaziFormat.dress(root, (href) => href.startsWith('/uploads/')); process.stdout.write(JSON.stringify(root.childNodes.map(show)));
+    const began = process.hrtime.bigint();
+    sandbox.KaziFormat.dress(root, (href) => href.startsWith('/uploads/'));
+    const ms = Number(process.hrtime.bigint() - began) / 1e6;
+    process.stdout.write(JSON.stringify(input.timed ? { ms } : root.childNodes.map(show)));
 }
 """
 
@@ -131,6 +134,9 @@ class MessageFormatTests(SimpleTestCase):
             ["p", {}, "\u2705 ", ["strong", {}, "Success:"], " 5 of 5 jobs"],
         ), [("tip", "Tip", ":wq saves and quits"), ("warn", "Warning", "npm is case sensitive"),
             None, ("tip", "Success", "5 of 5 jobs")])
+        picture = ["img", {"src": "/uploads/chat_uploads/a.png"}]
+        shown = self._dress(["blockquote", {}, ["p", {}, "[!NOTE]", ["br", {}], picture]])[0][3]
+        self.assertEqual(shown[3:], [["p", {}, picture]])
         body = self._dress(["p", {}, ["strong", {}, "Note:"], ["br", {}], "the text"])[0][3]
         self.assertEqual(body[3], ["p", {}, "the text"])
 
@@ -155,8 +161,11 @@ class MessageFormatTests(SimpleTestCase):
     def test_a_file_is_a_chip_and_a_lone_link_names_the_site_it_really_goes_to(self):
         def link(href, words):
             return ["p", {}, ["a", {"href": href}, words]]
-        files = self._dress(link("/uploads/documents/a.pdf", "a.pdf"), link("/uploads/documents/a.pdf", "Approve"))
-        self.assertEqual([block[2][1].get("class") for block in files], ["file-chip", None])
+        files = self._dress(
+            link("/uploads/documents/a.pdf", "a.pdf"), link("/uploads/documents/a.pdf", "Approve"),
+            link("/uploads/documents/a.html?.pdf", "a.pdf"), link("/uploads/documents/a.html#.pdf", "a.pdf"),
+        )
+        self.assertEqual([block[2][1].get("class") for block in files], ["file-chip", None, None, None])
         lone = {
             ("https://www.example.com@evil.test/x", "example.com"): "evil.test",
             ("https://ank.com", "https://www.mybank.com"): "ank.com",
@@ -191,3 +200,8 @@ class MessageFormatTests(SimpleTestCase):
         fake = ["/uploads/documents/%2e%2e/%2E%2e/accounts/settings/a.pdf", "/uploads/documents/../a.pdf",
                 "/uploads/a.pdf", "https://evil.test/uploads/documents/a.pdf"]
         self.assertEqual(self._node(render=render, hrefs=real + fake), real)
+
+    def test_a_long_run_of_emoji_never_freezes_the_page(self):
+        # Unbounded, 1,600 skin tones take the pattern several seconds, for everyone who opens the room.
+        hostile = "\U0001f44d" + "\U0001f3fd" * 1600 + "x"
+        self.assertLess(self._node(blocks=[["p", {}, hostile]], timed=True)["ms"], 1000)

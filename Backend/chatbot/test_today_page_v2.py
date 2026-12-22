@@ -514,7 +514,7 @@ function runViewCases() {
         t.feed([{ v: 2, type: 'turn.started', turn_id: 't-next', seq: 0, request_message_id: 2, model: 'm', user: 'alice', persona: null }]);
         result.live_code = {
             waiting, writing, ended: t.list.children[0].querySelectorAll('.thinking-dots').length,
-            code: pre.querySelector('code').className, copies: Boolean(button && button.dataset.copyTarget === pre.id),
+            code: pre.querySelector('code').className, copies: Boolean(button && pre.id && button.dataset.copyTarget === pre.id),
             kept: t.list.querySelectorAll('.turn-answer pre')[0] === pre,
         };
     }
@@ -974,6 +974,16 @@ function runScrollCases() {
     run("createMessage({ id: 502, member: 'bob', content: 'up', timestamp: '2026-12-21T10:00:00Z' }, '1')");
     result.staysUp = scroller.scrollTop;
     result.staysUpInner = list.scrollTop;
+
+    // who a message says it is from
+    result.authors = ['kazi', 'KAZI', 'kazi-helper', '@kazi', 'mykazi', 'bob'].map(function (member, at) {
+        const id = 520 + at;
+        sandbox.__made = { id: id, member: member, content: 'hi', timestamp: '2026-12-21T10:00:00Z' };
+        run("createMessage(window.__made, '1')");
+        const row = doc.getElementById('message-' + id);
+        const author = row.querySelector('.message-author');
+        return [member, Boolean(row.querySelector('.kazi-message')), !author.classList.contains('visually-hidden')];
+    });
 
     // older messages keep the reader's place on the outer box
     scroller.scrollHeight = 2000;
@@ -2286,6 +2296,13 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["farTimeline"], 0)
         self.assertEqual(result["farThinking"], 0)
         self.assertEqual(result["savedFar"], 0)
+
+    def test_only_the_exact_name_kazi_is_shown_as_kazi(self):
+        # [name, has Kazi's badge look, the sender's own name is visible]
+        self.assertEqual(self._scroll()["authors"], [
+            ["kazi", True, False], ["KAZI", True, False], ["kazi-helper", False, True],
+            ["@kazi", False, True], ["mykazi", False, True], ["bob", False, True],
+        ])
 
     def test_a_live_message_follows_near_the_bottom_and_stays_put_when_scrolled_up(self):
         result = self._scroll()

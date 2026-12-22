@@ -1056,7 +1056,7 @@
 }
 
 #chatApp .my-message th {
-    background: rgba(255, 255, 255, 0.14);
+    background: var(--bubble-own-inset);
 }
 
 #chatApp .message .num {
@@ -1074,7 +1074,7 @@
 }
 
 #chatApp .my-message code {
-    background: rgba(255, 255, 255, 0.14);
+    background: var(--bubble-own-inset);
 }
 
 #chatApp .message .callout :not(pre) > code {

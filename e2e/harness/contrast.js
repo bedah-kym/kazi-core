@@ -11,9 +11,10 @@ const { launchBrowser } = require('./browser');
 
 const SIZES = { laptop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
 const STILL = '*, *::before, *::after { transition: none !important; animation: none !important; }';
-// Shows what a click would show: dialogs, menus, panels, tabs, the steps of a form.
-const HIDDEN = ['.modal', '.dropdown-menu', '.collapse', '.tab-pane', '.upload-modal', '.wizard-step', '#chatApp .search-panel',
-    '#chatApp .message-actions-menu', '#chatApp .kazi-quick-prompts'];
+// Shows what a click would show: dialogs, menus, panels, badges, the steps of a form.
+const HIDDEN = ['.modal', '.dropdown-menu', '.upload-modal', '.wizard-step', '#chatApp .search-panel', '#searchNavigation',
+    '#chatApp .message-actions-menu', '#chatApp .kazi-quick-prompts', '#voice-recording-overlay', '#calendarConnected',
+    '#navUnreadNotifications', '#topbarUnreadBadge'];
 const OPENED = `${HIDDEN.join(', ')} {
     display: block !important; position: static !important; opacity: 1 !important; transform: none !important; visibility: visible !important;
 }

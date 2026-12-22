@@ -392,6 +392,14 @@ async function caseShortRoomWheelKeepsFollowing(browser, args, seed, check) {
         minMessages: 3,
     });
     try {
+        // Without Bootstrap the room wrapper keeps height: 100% and overflows the
+        // padded pinned box by 48 px; let a short room actually fit its box.
+        await page.evaluate(() => {
+            document.querySelectorAll('#chat-rooms-container .room-view').forEach((el) => {
+                el.style.setProperty('height', 'auto', 'important');
+                el.style.setProperty('min-height', '0', 'important');
+            });
+        });
         await page.waitForFunction(() => {
             const el = document.getElementById('chat-rooms-container');
             return el && el.scrollHeight <= el.clientHeight + 1;

@@ -1,0 +1,301 @@
+{
+  "pr": 510,
+  "branch": "fix/uploads-need-the-room",
+  "suites": [
+    "chatbot.test_uploads",
+    "chatbot.test_room_switch",
+    "chatbot.tests",
+    "chatbot.test_render_paths",
+    "chatbot.test_message_format",
+    "chatbot.test_stream_v2_message_created",
+    "tests.test_csp"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A room's files, of every kind, open with debug off for someone in the room.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_every_kind_of_room_file_opens_for_the_room_and_only_for_the_room",
+      "mutation": {
+        "file": "Backend/urls.py",
+        "old": " + [path('uploads/<path:name>', open_upload, name='open_upload')]",
+        "new": ""
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "Someone outside the room gets the 404 of a file that does not exist.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_every_kind_of_room_file_opens_for_the_room_and_only_for_the_room",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "    if path is None or not _may_open(request.user, name, path):",
+        "new": "    if path is None:"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The room is checked now, against the person asking.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_someone_who_left_the_room_loses_its_files_at_once",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "Chatroom.objects.filter(id=room_id, participants__User=user).exists()",
+        "new": "Chatroom.objects.filter(id=room_id).exists()"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A signed-out browser gets the login page, never a file.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_a_signed_out_browser_is_sent_to_the_login_page",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "@login_required\n@require_safe",
+        "new": "@require_safe"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "A room check that fails opens nothing.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_a_check_that_fails_opens_nothing",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "    return Chatroom.objects.filter(id=room_id, participants__User=user).exists()\n",
+        "new": "    try:\n        return Chatroom.objects.filter(id=room_id, participants__User=user).exists()\n    except RuntimeError:\n        return True\n"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A name with a way out of its folder finds nothing.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_no_address_leads_out_of_the_room_or_the_uploads_folder",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "any(part in ('', '.', '..') for part in name.split('/'))",
+        "new": "False"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "Only the known folders are served.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_no_address_leads_out_of_the_room_or_the_uploads_folder",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "    if folder not in ROOM_FOLDERS:\n        return False\n",
+        "new": "    if folder not in ROOM_FOLDERS:\n        return True\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A person's picture opens for anyone signed in.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_faces_open_for_the_people_who_see_them",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "        return len(rest) == 1\n",
+        "new": "        return False\n"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A persona's picture opens for its owner and its room only.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_faces_open_for_the_people_who_see_them",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "        return (user.personas.filter(avatar=name).exists()\n",
+        "new": "        return (True\n"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "The people in a persona's room see its picture.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_faces_open_for_the_people_who_see_them",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "Chatroom.objects.filter(persona__avatar=name, participants__User=user).exists())",
+        "new": "False)"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "An older file opens for the room it was sent in, not for a room its link was repeated in.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_an_older_file_belongs_to_the_room_it_was_sent_in",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "near.order_by('timestamp', 'id')",
+        "new": "near.order_by('-timestamp', '-id')"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "Posting an older file's link later opens nothing.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_an_older_file_cannot_be_claimed_by_posting_its_link_later",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "Message.objects.filter(timestamp__range=(saved - timedelta(minutes=1), saved + OLD_FILE_WINDOW))",
+        "new": "Message.objects.all()"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "An older voice note opens for its message's room.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_an_older_voice_note_belongs_to_its_message",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "    if name.startswith('voice/'):",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "An uploaded page or SVG is a download.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_only_harmless_kinds_are_shown_and_the_rest_are_downloads",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "        response['Content-Disposition'] = 'attachment'\n",
+        "new": "        pass\n"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "The browser may not guess another type.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_only_harmless_kinds_are_shown_and_the_rest_are_downloads",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "content_type=kind or 'application/octet-stream'",
+        "new": "content_type=kind or 'text/html'"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "A player can ask for a part of a file.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_a_player_can_ask_for_a_part",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "    if part:  #",
+        "new": "    if False:  #"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "A part past the end is a 416.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_a_player_can_ask_for_a_part",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "        if start > end:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "A long file arrives whole.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_a_file_longer_than_one_read_arrives_whole",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "            length -= len(data)\n",
+        "new": "            length = 0\n"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "The browser asks again each time it shows a file.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_the_browser_asks_again_each_time_and_a_removed_member_gets_nothing_from_its_copy",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "'private, no-cache'",
+        "new": "'private, max-age=3600'"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r1",
+      "rule": "A file the browser already has is not sent twice.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_the_browser_asks_again_each_time_and_a_removed_member_gets_nothing_from_its_copy",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "        return HttpResponseNotModified()\n",
+        "new": "        pass\n"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r1",
+      "rule": "An upload from the page is kept under its room.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_an_upload_from_the_page_belongs_to_the_room",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "            folder = f'documents/{room_id}'\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r1",
+      "rule": "Nobody can upload into a room they are not in.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_nobody_can_upload_into_a_room_they_are_not_in",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "Chatroom.objects.filter(participants__User=request.user).values_list('id', flat=True)",
+        "new": "Chatroom.objects.values_list('id', flat=True)"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r1",
+      "rule": "A file sent through the socket is kept under its room.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_files_and_voice_notes_sent_through_the_socket_belong_to_the_room",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "f\"chat_uploads/{current_chat.id}/",
+        "new": "f\"chat_uploads/"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r1",
+      "rule": "A voice note sent through the socket is kept under its room.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_files_and_voice_notes_sent_through_the_socket_belong_to_the_room",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "f\"voice/{current_chat.id}/",
+        "new": "f\"voice/"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r1",
+      "rule": "The page names the room the file was attached in.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_upload_names_the_room_it_was_attached_in",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        formData.append('room_id', uploadRoomId);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r1",
+      "rule": "The page plays a voice note from the uploads address.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_voice_note_is_played_from_the_uploads_address",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "window.KAZI_MEDIA_URL + audioUrl",
+        "new": "`/media/${audioUrl}`"
+      }
+    }
+  ]
+}

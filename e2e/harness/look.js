@@ -1,0 +1,202 @@
+// What a person sees on the chat screen: our own font, sizes from the scale,
+// nothing cut off, readable code, a room list that opens. Run through run.sh.
+const assert = require('assert');
+const fs = require('fs');
+
+const { launchBrowser } = require('./browser');
+
+const args = Object.fromEntries([0, 2].map((i) => process.argv.slice(2 + i, 4 + i)));
+const base = (args['--base-url'] || 'http://127.0.0.1:8765').replace(/\/$/, '');
+const seed = JSON.parse(fs.readFileSync(args['--seed'], 'utf8'));
+const AI = `/chatbot/home/${seed.ai_room}/`;
+const TEAM = `/chatbot/home/${seed.team_room}/`;
+
+async function open(browser, path, { width = 1280, height = 800, theme = 'light', signedOut = false } = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, permissions: ['clipboard-read', 'clipboard-write'] });
+    if (!signedOut) await context.addCookies([{ name: seed.session_cookie, value: seed.session_key, url: base }]);
+    await context.addInitScript((t) => {
+        localStorage.setItem('kazi_tour_seen', 'true');
+        localStorage.setItem('kazi-theme', t);
+    }, theme);
+    const page = await context.newPage();
+    page.asked = [];
+    page.on('request', (r) => page.asked.push(r.url()));
+    await page.goto(base + path, { waitUntil: 'load' });
+    if (path === AI || path === TEAM) {
+        await page.waitForFunction(() => document.querySelectorAll('.message').length >= 3
+            && !document.querySelector('.room-loader-overlay'), null, { timeout: 15000 });
+    }
+    return page;
+}
+
+const CODE = 'Run this:\n\n```\nkazi export --month 2026-11\nplain words with no language\n```';
+const say = (page, member, content) => page.evaluate(([m, c]) => createMessage(
+    { id: `look-${Math.random()}`, member: m, content: c, timestamp: new Date().toISOString() }, window.currentRoomId), [member, content]);
+
+// Contrast of every piece of text inside `selector` against the block's own background.
+const worstContrast = (selector) => {
+    const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+    const light = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const block = document.querySelector(selector);
+    const back = light(rgb(getComputedStyle(block).backgroundColor));
+    return Math.min(...[block, ...block.querySelectorAll('code, code *')].map((el) => {
+        const front = light(rgb(getComputedStyle(el).color));
+        return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+    }));
+};
+
+const CHECKS = [];
+const check = (name, fn) => CHECKS.push([name, fn]);
+
+for (const [name, path, signedOut] of [['chat', AI], ['dashboard', '/accounts/dashboard/'], ['sign-in', '/accounts/login/', true]]) {
+    check(`font, ${name}: Inter comes from our own server`, async (browser) => {
+        const page = await open(browser, path, { signedOut });
+        await page.evaluate(() => document.fonts.ready);
+        const font = await page.evaluate(() => ({
+            family: getComputedStyle(document.body).fontFamily.split(',')[0].replace(/"/g, ''),
+            loaded: [...document.fonts].some((f) => /Inter/.test(f.family) && f.status === 'loaded'),
+        }));
+        assert.deepStrictEqual(font, { family: 'Inter', loaded: true });
+        assert.deepStrictEqual(page.asked.filter((u) => /fonts\.(googleapis|gstatic)\.com|ui-avatars\.com/.test(u)), []);
+    });
+}
+
+for (const width of [320, 360, 390, 820, 1280]) {
+    check(`layout, ${width}px: nothing is cut off and every text size is on the scale`, async (browser) => {
+        for (const path of [AI, TEAM]) {
+            const page = await open(browser, path, { width, height: 700 });
+            await say(page, 'kazi', `${CODE}\n\n| Item | KES |\n|---|---|\n| Messages | 1,240 |\n\n${'long'.repeat(60)}`);
+            const seen = await page.evaluate(() => {
+                const root = getComputedStyle(document.documentElement);
+                const px = (value) => (value.endsWith('rem') ? parseFloat(value) * 16 : parseFloat(value));
+                const scale = new Set(['eyebrow', 'meta', 'secondary', 'control', 'body', 'title', 'heading']
+                    .map((step) => px(root.getPropertyValue(`--text-${step}`).trim())));
+                const input = document.getElementById('chat-message-input');
+                const name = document.querySelector('.chat-header h6').getBoundingClientRect();
+                const shown = [...document.querySelectorAll('#chatApp *')].filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden';
+                });
+                return {
+                    pastEdge: shown.filter((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest('table')).map((el) => el.className),
+                    offScale: shown.filter((el) => !el.closest('code, i')
+                        && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
+                        && !scale.has(parseFloat(getComputedStyle(el).fontSize))).map((el) => `${el.className} ${getComputedStyle(el).fontSize}`),
+                    composerCut: input.scrollHeight > input.clientHeight,
+                    nameWidth: name.width >= 64,
+                    pageScrolls: document.documentElement.scrollHeight > innerHeight || document.body.scrollHeight > innerHeight,
+                };
+            });
+            assert.deepStrictEqual(seen, { pastEdge: [], offScale: [], composerCut: false, nameWidth: true, pageScrolls: false }, path);
+            await page.context().close();
+        }
+    });
+}
+
+check('composer: a long message still grows the box', async (browser) => {
+    const page = await open(browser, AI, { width: 360, height: 700 });
+    const height = () => page.evaluate(() => document.getElementById('chat-message-input').offsetHeight);
+    assert.strictEqual(await height(), 44);
+    await page.fill('#chat-message-input', 'one\ntwo\nthree\nfour');
+    assert.ok(await height() > 90, `grew to ${await height()}`);
+});
+
+for (const theme of ['light', 'dark']) {
+    check(`code with no language is readable, ${theme}`, async (browser) => {
+        const page = await open(browser, AI, { theme });
+        await say(page, 'kazi', CODE);
+        await say(page, 'demo', CODE);
+        for (const who of ['.kazi-message', '.my-message']) {
+            const ratio = await page.evaluate(worstContrast, `#chatApp ${who} pre`);
+            assert.ok(ratio >= 4.5, `${who} ${ratio.toFixed(2)}`);
+        }
+    });
+}
+
+check('copy: the button copies the code and not its own label', async (browser) => {
+    const page = await open(browser, AI);
+    await say(page, 'kazi', CODE);
+    await page.click('.kazi-message .copy-btn');
+    await page.waitForFunction(() => /Copied/.test(document.querySelector('.kazi-message .copy-btn').textContent));
+    assert.strictEqual((await page.evaluate(() => navigator.clipboard.readText())).trim(),
+        'kazi export --month 2026-11\nplain words with no language');
+});
+
+check('icons: every drawn icon has a shape', async (browser) => {
+    const page = await open(browser, AI);
+    await page.click('#moreMenuButton');
+    await page.waitForFunction(() => document.querySelector('.chat-header .icon use').getBBox().width > 0);
+    const empty = await page.evaluate(() => [...document.querySelectorAll('#chatApp .icon')]
+        .filter((el) => el.getClientRects().length && !el.querySelector('use').getBBox().width)
+        .map((el) => el.querySelector('use').getAttribute('href')));
+    assert.deepStrictEqual(empty, []);
+});
+
+check('phone: the room list opens over the chat, closes, and takes no focus while closed', async (browser) => {
+    const page = await open(browser, TEAM, { width: 390, height: 844 });
+    const visible = () => page.evaluate(() => {
+        const list = document.querySelector('.people-list');
+        return getComputedStyle(list).visibility === 'visible' && list.getBoundingClientRect().left === 0;
+    });
+    assert.strictEqual(await visible(), false);
+    await page.evaluate(() => document.getElementById('search').focus());
+    assert.notStrictEqual(await page.evaluate(() => document.activeElement.id), 'search');
+    await page.click('#menuToggle');
+    await page.waitForFunction(() => document.querySelector('.people-list').getBoundingClientRect().left === 0);
+    assert.strictEqual(await visible(), true);
+    await page.mouse.click(380, 400);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.people-list')).visibility === 'hidden');
+});
+
+check('names: a teammate is named above the message, you and Kazi are not named twice', async (browser) => {
+    const page = await open(browser, TEAM);
+    await say(page, 'kazi', 'On it.');
+    const rows = await page.evaluate(() => [...document.querySelectorAll('.message-data')].map((row) => {
+        const author = row.querySelector('.message-author');
+        const bubble = row.querySelector('.message');
+        return [author.textContent, author.offsetHeight > 1, author.offsetHeight > 1 && author.getBoundingClientRect().bottom <= bubble.getBoundingClientRect().top];
+    }));
+    assert.deepStrictEqual(rows, [['demo-amina', true, true], ['demo-otieno', true, true], ['demo', false, false], ['kazi', false, false]]);
+});
+
+check('rooms: switching rooms changes the name and the picture in the header', async (browser) => {
+    const page = await open(browser, AI);
+    const header = () => page.evaluate(() => [document.querySelector('.chat-header h6').textContent,
+        Boolean(document.querySelector('#headerAvatar img')), document.getElementById('headerAvatar').textContent.trim()]);
+    assert.deepStrictEqual(await header(), ['General (AI)', true, '']);
+    await page.click(`#room-li-${seed.team_room} a`);
+    assert.deepStrictEqual(await header(), ['demo-amina, demo-otieno +1', false, 'DA']);
+});
+
+check('text size: the quick settings slider changes the messages', async (browser) => {
+    const page = await open(browser, AI);
+    const size = () => page.evaluate(() => getComputedStyle(document.querySelector('.message')).fontSize);
+    assert.strictEqual(await size(), '15px');
+    await page.evaluate(() => {
+        const range = document.querySelector('.mini-font');
+        range.value = '20';
+        range.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.strictEqual(await size(), '21px');
+});
+
+(async () => {
+    const browser = await launchBrowser();
+    let failed = 0;
+    const run = async ([name, fn]) => {
+        const contexts = new Set(browser.contexts());
+        try {
+            await fn(browser);
+            console.log(`ok   look, ${name}`);
+        } catch (err) {
+            failed += 1;
+            console.log(`FAIL look, ${name}\n  ${String(err.message).split('\n').slice(0, 24).join('\n  ')}`);
+        }
+        await Promise.all(browser.contexts().filter((c) => !contexts.has(c)).map((c) => c.close()));
+    };
+    for (const one of CHECKS) await run(one);
+    await browser.close();
+    console.log(`${CHECKS.length - failed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+})().catch((err) => { console.error(err); process.exit(1); });

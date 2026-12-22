@@ -106,6 +106,7 @@ def _room_face(room, members, user):
         profile = getattr(others[0], 'profile', None)
         picture = profile.avatar.url if profile and profile.avatar else ''
         return _face(others[0].username, "Direct chat", picture)
+    others.sort(key=lambda other: other.username == 'kazi')  # people first
     name = ", ".join(other.username for other in others[:2])
     if len(others) > 2:
         name += f" +{len(others) - 2}"

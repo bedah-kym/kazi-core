@@ -28,7 +28,7 @@
     --fill-2: #e9e4d8;
     --bar: rgba(252, 251, 248, 0.92);
     --scrim: rgba(38, 38, 36, 0.40);
-    --brick: url("../img/brick-wall.svg");
+    --brick: linear-gradient(rgba(246, 243, 236, 0.62), rgba(246, 243, 236, 0.62)), url("../img/brick-wall.svg");
 
     --clay-line: rgba(var(--clay-rgb), 0.25);
     --clay-on-clay: #f6c9b6;
@@ -109,7 +109,7 @@
 .dark-mode,
 body.dark-mode {
     --clay-tint: rgba(var(--clay-rgb), 0.18);
-    --clay-fg: #ef8460;
+    --clay-fg: #f08a68;
     --clay-fg-strong: #f6a685;
     --paper: #262624;
     --surface: #30302d;
@@ -123,7 +123,7 @@ body.dark-mode {
     --fill-2: #44423d;
     --bar: rgba(48, 48, 45, 0.92);
     --scrim: rgba(0, 0, 0, 0.55);
-    --brick: url("../img/brick-wall-dark.svg");
+    --brick: linear-gradient(rgba(38, 38, 36, 0.62), rgba(38, 38, 36, 0.62)), url("../img/brick-wall-dark.svg");
 
     --clay-line: rgba(239, 132, 96, 0.35);
     --bubble-own: linear-gradient(135deg, #57513f, #665f4a);

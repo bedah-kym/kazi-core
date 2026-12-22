@@ -62,4 +62,5 @@ fi
 
 node e2e/harness/scroll.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
 node e2e/harness/theme.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
+node e2e/harness/look.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
 node e2e/harness/run.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json" "$@"

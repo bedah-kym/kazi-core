@@ -68,7 +68,12 @@ modest hardware.
 ## 1. Decisions already made (2026-11-12, maintainer)
 
 - Keep the chat room's look and theme; redesign everything else to match it.
-- No new frameworks: Django templates, CSS and vanilla JS only.
+- Django templates, CSS and vanilla JS stay the base. Since 2026-12-22 (maintainer) any UI
+  library that helps may be used if it is safe and fits with the rest: maintained, a permissive
+  licence, no open advisory, pinned and served from our own `vendor/` folder, no build step.
+  Screens are built fresh to the design; old UI code is replaced, not repaired. Picked so far:
+  Inter (font), Lucide (icons, as our own small sprite), and Web Awesome for menus, dialogs and
+  drawers when F-20 needs them.
 - Bootstrap and Font Awesome are removed, last (Phase 7).
 - Auth, onboarding and the remaining standalone pages move to the warm theme.
 - Phones get a bottom tab bar; tablets an icon rail; desktops the full sidebar.
@@ -729,7 +734,7 @@ failing without the change.
 
 ## 7. Anti-patterns (what we refuse)
 
-- **No framework, bundler or CSS preprocessor.** Not Tailwind, not a component library.
+- **No bundler or CSS preprocessor, so not Tailwind.** Libraries follow the rule in section 1.
 - **No new override file on top of the old ones.** Each migrated selector is deleted from
   its old home in the same PR.
 - **No redesign of the chat identity.** Section 2 is fixed.

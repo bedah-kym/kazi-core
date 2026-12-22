@@ -1844,6 +1844,64 @@ class DeepSeekParityTests(SimpleTestCase):
         )
         self.assertEqual(usage["output_tokens"], client._estimate_tokens("Hello world"))
 
+    def test_a_reply_without_a_token_count_is_never_free(self):
+        """#402: the whole reply and the stream charge the same, whatever part of the count is missing."""
+        call = {"id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": '{"city": "Nairobi"}'}}
+        reply = "Hello world" + call["function"]["arguments"]
+        for name, sent, real in (
+            ("none", None, {}),
+            ("empty", {}, {}),
+            ("zeros", {"prompt_tokens": 0, "completion_tokens": 0}, {}),
+            ("prompt only", {"prompt_tokens": 12}, {"input_tokens": 12}),
+            ("reply only", {"prompt_tokens": None, "completion_tokens": 9}, {"output_tokens": 9}),
+        ):
+            with self.subTest(usage=name):
+                asked = []
+
+                def handler(request, sent=sent, asked=asked):
+                    body = json.loads(request.content)
+                    asked.append(body["messages"])
+                    message = {"content": "Hello world", "tool_calls": [call]}
+                    if not body.get("stream"):
+                        choice = {"message": message, "finish_reason": "tool_calls"}
+                        return httpx.Response(200, json={"id": "r", "choices": [choice], "usage": sent})
+                    delta = dict(message, tool_calls=[dict(call, index=0)])
+                    return _sse_response([
+                        {"id": "r", "choices": [{"index": 0, "delta": delta, "finish_reason": "tool_calls"}]},
+                        {"id": "r", "choices": [], "usage": sent},
+                    ])
+
+                client = _client(deepseek="fake-deepseek-key")  # nosec B106 - test fixture
+                request = dict(messages=MESSAGES, system="sys", tools=[TOOL], provider="deepseek")
+
+                async def scenario():
+                    whole = await client.create_message(**request)
+                    return whole, [event async for event in client.stream_message(**request)]
+
+                whole, events = _run(_with_transport(httpx.MockTransport(handler), scenario))
+                expected = {
+                    "input_tokens": client._estimate_tokens(json.dumps(asked[0])),
+                    "output_tokens": client._estimate_tokens(reply),
+                    "estimated": True,
+                    **real,
+                }
+                self.assertEqual(whole["usage"], expected)
+                self.assertEqual(events[-1]["usage"], expected)
+
+    def test_a_full_token_count_is_kept_as_it_is(self):
+        def handler(request):
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": "Hello"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 3},
+            })
+
+        client = _client(deepseek="fake-deepseek-key")  # nosec B106 - test fixture
+        result = _run(_with_transport(
+            httpx.MockTransport(handler),
+            lambda: client.create_message(messages=MESSAGES, system="sys", provider="deepseek"),
+        ))
+        self.assertEqual(result["usage"], {"input_tokens": 12, "output_tokens": 3})
+
     def test_partial_usage_estimates_only_missing_fields(self):
         probes = [
             ("prompt_only", {"prompt_tokens": 12, "completion_tokens": None}, 12),

@@ -788,7 +788,19 @@ class LLMClient:
         data = response.json()
 
         result = self._openai_response_to_anthropic(data)
+        self._estimate_missing_usage(result["usage"], body, data)
         return result
+
+    def _estimate_missing_usage(self, usage: Dict[str, Any], body: Dict[str, Any], data: Dict[str, Any]) -> None:
+        """Without a count from the provider the reply would be free: the quota would never see it."""
+        message = (data.get("choices") or [{}])[0].get("message") or {}
+        reply = message.get("content") or ""
+        for call in message.get("tool_calls") or []:
+            reply += (call.get("function") or {}).get("arguments") or ""
+        for name, text in (("input_tokens", json.dumps(body["messages"], default=str)), ("output_tokens", reply)):
+            if not usage[name]:
+                usage[name] = self._estimate_tokens(text)
+                usage["estimated"] = True
 
     async def _create_openai_responses(
         self,
@@ -2366,6 +2378,7 @@ class LLMClient:
             }
             if raw_tool_calls:
                 message["tool_calls"] = raw_tool_calls
+            usage = {name: count for name, count in usage.items() if count}  # a 0 is a missing count too
             prompt_tokens = usage.get("prompt_tokens")
             completion_tokens = usage.get("completion_tokens")
             if prompt_tokens is None or completion_tokens is None:

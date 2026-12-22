@@ -214,12 +214,17 @@ check('presence: no dot until we know, then online or offline', async (browser) 
     const page = await open(browser, AI);
     const direct = await page.evaluate(() => document.querySelector('[data-peer="demo-amina"] a').getAttribute('href'));
     await page.goto(base + direct, { waitUntil: 'load' });
-    const dot = () => page.evaluate(() => [getComputedStyle(document.getElementById('header-presence')).display !== 'none',
-        document.getElementById('header-lastseen').textContent.trim()]);
-    await page.evaluate(() => { document.getElementById('header-presence').className = 'status-dot'; });
-    assert.strictEqual((await dot())[0], false);
-    await page.evaluate(() => updateUserPresence('demo-amina', 'online', null));
-    assert.deepStrictEqual(await dot(), [true, 'Online now']);
+    // Set and read in one step: the server's own presence message may land between two.
+    const [before, after] = await page.evaluate(() => {
+        const dot = document.getElementById('header-presence');
+        const read = () => [getComputedStyle(dot).display !== 'none', document.getElementById('header-lastseen').textContent.trim()];
+        dot.className = 'status-dot';
+        const unknown = read();
+        updateUserPresence('demo-amina', 'online', null);
+        return [unknown, read()];
+    });
+    assert.strictEqual(before[0], false);
+    assert.deepStrictEqual(after, [true, 'Online now']);
 });
 
 for (const width of [390, 820, 1280]) {

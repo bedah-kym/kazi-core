@@ -12,22 +12,29 @@ const { launchBrowser } = require('./browser');
 const SIZES = { laptop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
 const STILL = '*, *::before, *::after { transition: none !important; animation: none !important; }';
 // Shows what a click would show: dialogs, menus, panels, tabs, the steps of a form.
-const OPENED = `.modal, .dropdown-menu, .collapse:not(.show), .tab-pane, .upload-modal, .wizard-step, #chatApp .search-panel,
-#chatApp .message-actions-menu, #chatApp .kazi-quick-prompts {
+const HIDDEN = ['.modal', '.dropdown-menu', '.collapse', '.tab-pane', '.upload-modal', '.wizard-step', '#chatApp .search-panel',
+    '#chatApp .message-actions-menu', '#chatApp .kazi-quick-prompts'];
+const OPENED = `${HIDDEN.join(', ')} {
     display: block !important; position: static !important; opacity: 1 !important; transform: none !important; visibility: visible !important;
 }
 .fade, .notif-actions { opacity: 1 !important; }`;
 
 // Runs in the page. What the stylesheet above cannot show: closed details, and dialogs a script builds on a click.
-function openAll() {
+// Answers which of the hidden parts this page has.
+function openAll(hidden) {
     document.querySelectorAll('details').forEach((el) => { el.open = true; });
-    const settings = document.getElementById('openSettings');
-    if (settings) settings.click();
-    if (window.kaziAssistant) {
+    if (document.getElementById('chatApp')) { // fails here if the button or the assistant is gone
+        document.getElementById('openSettings').click();
         window.kaziAssistant.openActionForm({ label: 'Sample', fields: [
             { label: 'To', name: 'to', placeholder: 'A hint' }, { label: 'Kind', name: 'kind', type: 'select', options: ['One', 'Two'] },
             { label: 'Note', name: 'note', type: 'textarea', placeholder: 'A hint' }] }, document.body);
     }
+    return hidden.filter((selector) => document.querySelector(selector));
+}
+
+async function openEverything(page) {
+    await page.addStyleTag({ content: OPENED });
+    return page.evaluate(openAll, HIDDEN);
 }
 
 // Runs in the page. WCAG 2.1 AA: 4.5:1, or 3:1 for large text and icons.
@@ -93,11 +100,11 @@ function findUnreadable({ dark }) {
         const style = getComputedStyle(el);
         compare('text', el, style.color, opacity(el), enough(style), el.textContent);
     }
-    // What a person typed or chose is not a text node.
+    // What a person typed or chose is not a text node. An empty field counts too: its colour is waiting for the typing.
     for (const el of document.querySelectorAll('input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea')) {
         const text = el.tagName === 'SELECT' ? (el.selectedOptions[0] || {}).textContent : el.value;
         const style = getComputedStyle(el);
-        if (text && text.trim() && !el.closest(exempt) && shown(el)) compare('value', el, style.color, opacity(el), enough(style), text);
+        if (!el.closest(exempt) && shown(el)) compare('value', el, style.color, opacity(el), enough(style), text || el.name || '');
     }
     // Words and signs a stylesheet writes.
     for (const el of document.querySelectorAll('body *')) {
@@ -167,16 +174,13 @@ async function openPage(page, url, theme, patience = 15000) {
     await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {}); // a page that polls never idles
 }
 
-async function look(context, base, target, theme, shots) {
+async function look(context, base, target, theme, shots, opened) {
     const page = await context.newPage();
     try {
         await openPage(page, base + target.path, theme);
         const found = [];
         for (const state of ['', ' opened']) {
-            if (state) {
-                await page.addStyleTag({ content: OPENED });
-                await page.evaluate(openAll);
-            }
+            if (state) (await openEverything(page)).forEach((selector) => opened.add(selector));
             for (const [size, viewport] of Object.entries(SIZES)) {
                 await page.setViewportSize(viewport);
                 await page.waitForTimeout(150);
@@ -220,6 +224,7 @@ async function main() {
     const total = jobs.length;
     const found = [];
     const broken = [];
+    const opened = new Set();
     const browser = await launchBrowser();
     // One per person and theme, so a library from a CDN is fetched a few times and not once a page.
     const contexts = new Map();
@@ -235,7 +240,7 @@ async function main() {
             try {
                 const key = `${target.session} ${theme}`;
                 if (!contexts.has(key)) contexts.set(key, contextFor(target.session, theme));
-                found.push(...await look(await contexts.get(key), base, target, theme, shots));
+                found.push(...await look(await contexts.get(key), base, target, theme, shots, opened));
             } catch (err) {
                 broken.push(`${target.name} ${theme}: ${String(err.message).split('\n')[0]}`);
             }
@@ -243,6 +248,8 @@ async function main() {
     };
     await Promise.all([worker(), worker(), worker()]);
     await browser.close();
+    // A renamed class would leave a dialog closed, and nobody would know.
+    if (!only.length) HIDDEN.filter((selector) => !opened.has(selector)).forEach((selector) => broken.push(`${selector}: no page has one`));
     const lines = report(found);
     lines.forEach((line) => console.log(`FAIL ${line}`));
     broken.forEach((line) => console.log(`FAIL could not look at ${line}`));
@@ -257,4 +264,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { findUnreadable, openPage, report, tooWide };
+module.exports = { findUnreadable, openEverything, openPage, report, tooWide };

@@ -1,9 +1,9 @@
-# The pages contrast.js opens, and rows for the statuses they can show. Run through run.sh, after seed.py, on the
+# The pages contrast.js opens, and rows in every status. Run through run.sh, after seed.py, on the
 # harness's throwaway database. It opens each page itself and stops on any error, and also when a page of ours with a
 # theme is not in PAGES: a page nobody opens is a page nobody checks.
 import json
 import os
-import re
+import sys
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -24,6 +24,9 @@ from workflows.models import (
     DeferredWorkflowExecution, Persona, StandingGrant, UserWorkflow, WorkflowApprovalRecord, WorkflowExecution,
     WorkflowImprovementSuggestion, WorkflowTrigger, WorkflowVersion,
 )
+
+sys.path.insert(0, str(Path(settings.BASE_DIR).parent / "e2e" / "harness"))
+from themed_pages import themed_pages  # noqa: E402
 
 _dir = os.environ.get("HARNESS_DB_DIR", "")
 _db = settings.DATABASES["default"]
@@ -160,18 +163,7 @@ for person, pages in PAGES.items():
         rendered |= {template.name for template in response.templates}
         seed["pages"].append({"name": name, "path": path, "session": session})
 
-sources = {
-    file.as_posix().split("/templates/")[-1]: file.read_text(encoding="utf-8")
-    for file in Path(settings.BASE_DIR).glob("*/templates/**/*.html")
-}
-parents = {name: found.group(1) for name, text in sources.items() if (found := re.search(r"""{%\s*extends\s+['"]([^'"]+)""", text))}
-
-
-def themed(name):
-    return name in sources and ("js/theme.js" in sources[name] or themed(parents.get(name)))
-
-
-unopened = sorted(name for name in sources if themed(name) and name not in parents.values() and name not in rendered)
+unopened = sorted(themed_pages(Path(settings.BASE_DIR)) - rendered)
 if unopened:
     raise SystemExit(f"seed_pages.py: no page in PAGES shows {', '.join(unopened)}")
 seed_path.write_text(json.dumps(seed, indent=2))

@@ -6,11 +6,12 @@ const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const vm = require('vm');
 
 const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
-const { findUnreadable, openPage, report, tooWide } = require('./contrast');
+const { findUnreadable, openEverything, openPage, report, tooWide } = require('./contrast');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
 const { parseArgs } = require('./run');
 let accessClose = null;
@@ -177,13 +178,28 @@ async function main() {
             assert.deepStrictEqual(found.map((item) => `${item.kind}: ${item.id}`).sort(), [
                 'icon: bad-icon', 'light box: bad-box', 'light box: bad-sheen', 'placeholder: bad-placeholder',
                 'text: bad-faded', 'text: bad-gradient', 'text: bad-text', 'text: bad-tint',
-                'value: bad-choice', 'value: bad-value', 'written by css: bad-letter', 'written by css: bad-written',
+                'value: bad-choice', 'value: bad-empty', 'value: bad-value', 'written by css: bad-letter', 'written by css: bad-written',
             ]);
             assert.match(found.find((item) => item.id === 'bad-text').detail, /^4\.\d\d:1, #8a867c on #262624$/);
         });
         await check('contrast does not call a light box wrong on a light page', async () => {
             const found = await unreadableIn(browser, 'contrast.html', false);
             assert.deepStrictEqual(found.filter((item) => item.kind === 'light box'), []);
+        });
+        await check('contrast finds what is wrong inside closed details, a dialog and a form step', async () => {
+            const page = await browser.newPage();
+            await page.goto(pathToFileURL(path.join(__dirname, 'fixtures', 'contrast.html')).href);
+            const hidden = async () => (await page.evaluate(findUnreadable, { dark: true })).map((item) => item.id).filter((id) => id.startsWith('hidden-')).sort();
+            assert.deepStrictEqual(await hidden(), []);
+            assert.deepStrictEqual(await openEverything(page), ['.modal', '.wizard-step']);
+            assert.deepStrictEqual(await hidden(), ['hidden-details', 'hidden-modal', 'hidden-step']);
+            await page.close();
+        });
+        await check('contrast fails on a chat whose dialogs it cannot open', async () => {
+            const page = await browser.newPage();
+            await page.setContent('<div id="chatApp"></div>');
+            await assert.rejects(openEverything(page), /null/);
+            await page.close();
         });
         const answers = {
             '/right/': [200, '<html data-theme="dark"><link rel="stylesheet" href="/here.css">'],

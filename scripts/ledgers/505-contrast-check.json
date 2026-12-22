@@ -38,6 +38,39 @@
     "old": "rooms run contrast}",
     "new": "rooms run}"
    }
+  },
+  {
+   "id": "L04",
+   "since": "r1",
+   "rule": "run.sh refuses a check it does not know, instead of passing without checking.",
+   "test": "tests.test_ui_harness.UiHarnessTests.test_run_sh_refuses_what_would_check_nothing",
+   "mutation": {
+    "file": "../e2e/harness/run.sh",
+    "old": "echo \"run.sh: no such check: $step\" >&2; exit 2",
+    "new": ":"
+   }
+  },
+  {
+   "id": "L05",
+   "since": "r1",
+   "rule": "run.sh refuses an argument that none of the chosen checks would read.",
+   "test": "tests.test_ui_harness.UiHarnessTests.test_run_sh_refuses_what_would_check_nothing",
+   "mutation": {
+    "file": "../e2e/harness/run.sh",
+    "old": "if [ $# -gt 0 ]; then",
+    "new": "if false; then"
+   }
+  },
+  {
+   "id": "L06",
+   "since": "r1",
+   "rule": "A page counts as themed also through what it extends or includes, so the contrast check cannot miss it.",
+   "test": "tests.test_ui_harness.UiHarnessTests.test_a_page_with_a_theme_is_found_however_it_gets_it",
+   "mutation": {
+    "file": "../e2e/harness/themed_pages.py",
+    "old": "(?:extends|include)",
+    "new": "(?:extends)"
+   }
   }
  ]
 }

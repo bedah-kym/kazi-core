@@ -369,8 +369,9 @@
                                 </td>
                                 {% for channel in notify_channels %}
                                     <td class="text-center">
-                                        <input type="checkbox" class="form-check-input"
+                                        <input type="checkbox" class="form-check-input notify-check"
                                             name="notif__{{ event_type }}__{{ channel }}"
+                                            aria-label="{% for key, val in notify_event_labels.items %}{% if key == event_type %}{{ val }}{% endif %}{% endfor %}: {% if channel == 'in_app' %}in the app{% elif channel == 'email' %}by email{% else %}by WhatsApp{% endif %}"
                                             {% for ch_name, ch_val in channels.items %}
                                                 {% if ch_name == channel and ch_val %}checked{% endif %}
                                             {% endfor %}

@@ -85,18 +85,18 @@ class NotificationEmailTests(TestCase):
     def test_text_a_person_wrote_stays_in_the_app(self):
         cache.clear()  # one @admin message per five minutes
         self.addCleanup(cache.clear)
-        secret = "my key is sk-123"
+        private = "my salary is 90,000"
         get_user_model().objects.filter(pk=self.user.pk).update(is_superuser=True)
         room = Chatroom.objects.create()
-        reminder = Reminder.objects.create(user=self.user, room=room, content=secret,
+        reminder = Reminder.objects.create(user=self.user, room=room, content=private,
                                            scheduled_time=timezone.now() + timedelta(hours=1))
 
         def workflow_waits():
-            async_to_sync(notify_workflow_event)(self.user.id, "workflow.approval", "Approval required", secret)
+            async_to_sync(notify_workflow_event)(self.user.id, "workflow.approval", "Approval required", private)
 
         cases = {
             "message.mention": lambda: async_to_sync(_handle_admin_escalation)(
-                room, room.id, f"@admin {secret}", self.user, None,
+                room, room.id, f"@admin {private}", self.user, None,
             ),
             "system.warning": lambda: _finalize_failed_delivery(reminder, 1, "in_app"),
             "workflow.approval": workflow_waits,
@@ -107,7 +107,7 @@ class NotificationEmailTests(TestCase):
                     happen()
                 self.assertEqual([email.event for email in emails], [event])
                 self.assertTrue(emails[0].body.startswith("Open Kazi to "), emails[0].body)
-                self.assertIn(secret, Notification.objects.get(event_type=event).body)
+                self.assertIn(private, Notification.objects.get(event_type=event).body)
 
     def test_the_weekly_routine_digest_stays_in_the_app(self):
         UserWorkflow.objects.create(user=self.user, name="Backup", status="active", definition={})

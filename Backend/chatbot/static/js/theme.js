@@ -1,0 +1,72 @@
+/* The one owner of the light/dark theme. Load it in <head> before any
+   stylesheet, without defer: it must run before the first paint. */
+(function () {
+    'use strict';
+
+    var KEY = 'kazi-theme';
+    // Older pages saved "light" here on every load, chosen or not, so only a
+    // saved "dark" is known to be the user's choice.
+    var OLD_KEY = 'theme';
+    var root = document.documentElement;
+    var system = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    var chosen = readChoice();
+
+    function valid(theme) {
+        return theme === 'dark' || theme === 'light' ? theme : null;
+    }
+
+    function readChoice() {
+        try {
+            return valid(localStorage.getItem(KEY))
+                || (localStorage.getItem(OLD_KEY) === 'dark' ? 'dark' : null);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function get() {
+        return root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    }
+
+    function show() {
+        root.setAttribute('data-theme', chosen || (system && system.matches ? 'dark' : 'light'));
+        syncControls();
+    }
+
+    function syncControls() {
+        var icon = document.querySelector('#darkModeToggle i');
+        if (icon) icon.className = get() === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+        var picker = document.querySelector('em-emoji-picker');
+        if (picker) picker.setAttribute('theme', get());
+        document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(function (button) {
+            button.classList.toggle('active', button.getAttribute('data-theme-choice') === get());
+        });
+    }
+
+    function set(theme) {
+        if (!valid(theme)) return;
+        chosen = theme;
+        try {
+            localStorage.setItem(KEY, theme);
+        } catch (e) {
+            /* storage unavailable: the choice lasts for this page */
+        }
+        show();
+    }
+
+    show();
+    if (system && system.addEventListener) system.addEventListener('change', show);
+    window.addEventListener('storage', function (event) {
+        if (event.key !== KEY && event.key !== null) return;
+        chosen = readChoice();
+        show();
+    });
+    document.addEventListener('DOMContentLoaded', syncControls);
+    document.addEventListener('click', function (event) {
+        if (event.target.closest && event.target.closest('#darkModeToggle')) {
+            set(get() === 'dark' ? 'light' : 'dark');
+        }
+    });
+
+    window.KaziTheme = { get: get, set: set };
+})();

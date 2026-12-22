@@ -68,9 +68,7 @@
 /* ------------------------------------------------------------------ */
 /*  Design tokens (dark)                                               */
 /* ------------------------------------------------------------------ */
-[data-theme="dark"],
-.dark-mode,
-body.dark-mode {
+[data-theme="dark"] {
     --clay-tint: rgba(var(--clay-rgb), 0.18);
     --clay-fg: #ef8460;
     --clay-fg-strong: #f6a685;

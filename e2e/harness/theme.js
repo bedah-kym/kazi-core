@@ -1,0 +1,126 @@
+'use strict';
+// F-10 real-browser checks: the theme is right at the first paint and has one owner.
+// Run through run.sh after the seed writes seed.json.
+const assert = require('assert');
+const fs = require('fs');
+
+const { launchBrowser } = require('./browser');
+
+const DARK_MAX = 90; // a dark page background has every channel below this
+const LIGHT_MIN = 200;
+
+function parseArgs(argv) {
+    const args = { baseUrl: 'http://127.0.0.1:8765', seed: null };
+    for (let i = 0; i < argv.length; i += 2) {
+        const value = argv[i + 1];
+        if (!value || value.startsWith('--')) throw new Error(`${argv[i]} needs a value`);
+        if (argv[i] === '--base-url') args.baseUrl = value.replace(/\/$/, '');
+        else if (argv[i] === '--seed') args.seed = value;
+        else throw new Error(`unknown argument: ${argv[i]}`);
+    }
+    if (!args.seed) throw new Error('--seed is required');
+    return args;
+}
+
+// firstPaint: only theme.js may run, so the page shows what it shows before any later script.
+async function open(browser, args, seed, path, { system, stored = {}, firstPaint = false, signedOut = false }) {
+    const base = new URL(args.baseUrl);
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: system });
+    if (!signedOut) {
+        await context.addCookies([{ name: seed.session_cookie, value: seed.session_key, url: args.baseUrl }]);
+    }
+    await context.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        const late = route.request().resourceType() === 'script' && !/\/js\/theme(\.[0-9a-f]+)?\.js$/.test(url.pathname);
+        return url.host !== base.host || (firstPaint && late) ? route.abort('blockedbyclient') : route.continue();
+    });
+    const page = await context.newPage();
+    // Seed the storage once, from a page of this origin that runs no script.
+    await page.goto(`${args.baseUrl}/static/css/tokens.css`);
+    await page.evaluate((items) => Object.entries(items).forEach(([k, v]) => localStorage.setItem(k, v)), stored);
+    await page.goto(`${args.baseUrl}${path}`, { waitUntil: 'load' });
+    return { context, page };
+}
+
+function look(page) {
+    return page.evaluate(() => {
+        const rgb = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g).map(Number);
+        return { rgb: rgb.slice(0, 3), alpha: rgb.length > 3 ? rgb[3] : 1, saved: localStorage.getItem('kazi-theme') };
+    });
+}
+
+function assertTheme(seen, theme) {
+    assert.strictEqual(seen.alpha, 1, 'the page body has no background of its own');
+    const ok = theme === 'dark' ? seen.rgb.every((c) => c < DARK_MAX) : seen.rgb.every((c) => c > LIGHT_MIN);
+    assert.ok(ok, `expected a ${theme} page, its background is rgb(${seen.rgb.join(', ')})`);
+}
+
+const FIRST_PAINT = [
+    ['a saved dark choice beats a light system', { system: 'light', stored: { 'kazi-theme': 'dark' } }, 'dark'],
+    ['a saved light choice beats a dark system', { system: 'dark', stored: { 'kazi-theme': 'light' } }, 'light'],
+    ['no choice follows a dark system', { system: 'dark' }, 'dark'],
+    ['no choice follows a light system', { system: 'light' }, 'light'],
+    ['dark chosen on an older version is kept', { system: 'light', stored: { theme: 'dark' } }, 'dark'],
+    ['light saved by an older version was no choice', { system: 'dark', stored: { theme: 'light' } }, 'dark'],
+];
+
+async function main() {
+    const args = parseArgs(process.argv.slice(2));
+    const seed = JSON.parse(fs.readFileSync(args.seed, 'utf8'));
+    const pages = [['dashboard', '/accounts/dashboard/'], ['chat', `/chatbot/home/${seed.ai_room}/`]];
+    const browser = await launchBrowser();
+    let passed = 0;
+    let failed = 0;
+    async function check(name, path, options, fn) {
+        let opened;
+        try {
+            opened = await open(browser, args, seed, path, options);
+            await fn(opened.page);
+            passed += 1;
+            console.log(`ok   ${name}`);
+        } catch (err) {
+            failed += 1;
+            console.log(`FAIL ${name}\n  ${String(err.message).split('\n').join('\n  ')}`);
+        } finally {
+            if (opened) await opened.context.close();
+        }
+    }
+    try {
+        for (const [pageName, path] of pages) {
+            for (const [name, options, theme] of FIRST_PAINT) {
+                await check(`theme first paint, ${pageName}: ${name}`, path, { ...options, firstPaint: true },
+                    async (page) => assertTheme(await look(page), theme));
+            }
+            await check(`theme, ${pageName}: opening a page saves no choice`, path, { system: 'dark' }, async (page) => {
+                const seen = await look(page);
+                assertTheme(seen, 'dark');
+                assert.strictEqual(seen.saved, null);
+            });
+            await check(`theme, ${pageName}: the button switches once and the choice stays`, path, { system: 'light' }, async (page) => {
+                await page.evaluate(() => document.getElementById('darkModeToggle').click());
+                await page.addStyleTag({ content: '* { transition: none !important; }' });
+                const clicked = await look(page);
+                assertTheme(clicked, 'dark');
+                assert.strictEqual(clicked.saved, 'dark');
+                assert.strictEqual(await page.evaluate(() => document.querySelector('#darkModeToggle i').className), 'fas fa-sun');
+                await page.reload({ waitUntil: 'load' });
+                assertTheme(await look(page), 'dark');
+            });
+            await check(`theme, ${pageName}: an open page follows the system until a choice is made`, path, { system: 'light' }, async (page) => {
+                await page.addStyleTag({ content: '* { transition: none !important; }' });
+                await page.emulateMedia({ colorScheme: 'dark' });
+                await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark', null, { timeout: 3000 });
+                assertTheme(await look(page), 'dark');
+            });
+        }
+    } finally {
+        await browser.close();
+    }
+    console.log(`${passed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+    console.error(err);
+    process.exit(2);
+});

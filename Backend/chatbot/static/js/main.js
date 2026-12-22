@@ -1966,22 +1966,6 @@ function escapeRegex(string) {
 
 // Emoji & init
 function initEmojiPicker() {
-    const applyTheme = (theme) => {
-        document.body.setAttribute('data-theme', theme);
-        document.documentElement.setAttribute('data-theme', theme);
-        // Sync body.dark-mode class so CSS using either selector convention works
-        document.body.classList.toggle('dark-mode', theme === 'dark');
-        localStorage.setItem('theme', theme);
-        document.querySelector('em-emoji-picker')?.setAttribute('theme', theme);
-        // Update dark mode toggle icon
-        const toggleIcon = document.querySelector('#darkModeToggle i');
-        if (toggleIcon) {
-            toggleIcon.className = theme === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
-        }
-    };
-
-    const savedTheme = localStorage.getItem('theme') || 'light';
-    applyTheme(savedTheme);
     const pickerOptions = {
         data: function () {
             return fetch(window.KAZI_EMOJI_DATA_URL).then(function (response) { return response.json(); });
@@ -1991,7 +1975,7 @@ function initEmojiPicker() {
             if (input) input.value += emoji.native;
             toggleEmojiPicker();
         },
-        theme: savedTheme
+        theme: window.KaziTheme.get()
     };
     try {
         const picker = new EmojiMart.Picker(pickerOptions);
@@ -2001,11 +1985,6 @@ function initEmojiPicker() {
         console.log('Emoji picker not loaded');
     }
     document.getElementById('emoji')?.addEventListener('click', toggleEmojiPicker);
-    document.getElementById('darkModeToggle')?.addEventListener('click', () => {
-        const currentTheme = document.body.getAttribute('data-theme');
-        const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-        applyTheme(newTheme);
-    });
 }
 
 document.addEventListener('DOMContentLoaded', function () {

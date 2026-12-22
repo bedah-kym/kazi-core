@@ -52,21 +52,18 @@
     color: hsl(var(--accent-foreground));
 }
 
-[data-theme="dark"] .context-panel-toggle,
-.dark-mode .context-panel-toggle {
+[data-theme="dark"] .context-panel-toggle {
     background: rgba(255, 255, 255, 0.08);
     color: #e8eaed;
     border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
-[data-theme="dark"] .context-panel-toggle:hover,
-.dark-mode .context-panel-toggle:hover {
+[data-theme="dark"] .context-panel-toggle:hover {
     background: rgba(255, 255, 255, 0.16);
     border-color: rgba(255, 255, 255, 0.22);
 }
 
-[data-theme="dark"] .context-panel-toggle.active,
-.dark-mode .context-panel-toggle.active {
+[data-theme="dark"] .context-panel-toggle.active {
     background: rgba(58, 110, 165, 0.28);
     border-color: rgba(58, 110, 165, 0.45);
     color: #e8eaed;
@@ -141,13 +138,11 @@
     border-radius: calc(var(--radius) - 2px);
 }
 
-[data-theme="dark"] .context-panel-close,
-.dark-mode .context-panel-close {
+[data-theme="dark"] .context-panel-close {
     color: rgba(232, 234, 237, 0.85);
 }
 
-[data-theme="dark"] .context-panel-close:hover,
-.dark-mode .context-panel-close:hover {
+[data-theme="dark"] .context-panel-close:hover {
     color: #ffffff;
     background: rgba(255, 255, 255, 0.12);
 }
@@ -253,15 +248,15 @@
     border-color: hsl(30, 90%, 70%);
 }
 
-.dark-mode .receipt-item.receipt-success {
+[data-theme="dark"] .receipt-item.receipt-success {
     border-color: hsl(140, 50%, 40%);
 }
 
-.dark-mode .receipt-item.receipt-pending {
+[data-theme="dark"] .receipt-item.receipt-pending {
     border-color: hsl(30, 60%, 45%);
 }
 
-.dark-mode .receipt-item.receipt-error {
+[data-theme="dark"] .receipt-item.receipt-error {
     border-color: hsl(0, 50%, 45%);
 }
 
@@ -391,22 +386,22 @@
     color: hsl(280, 60%, 30%);
 }
 
-.dark-mode .note-type-decision {
+[data-theme="dark"] .note-type-decision {
     background: hsl(210, 100%, 15%);
     color: hsl(210, 100%, 75%);
 }
 
-.dark-mode .note-type-action_item {
+[data-theme="dark"] .note-type-action_item {
     background: hsl(30, 100%, 15%);
     color: hsl(30, 100%, 75%);
 }
 
-.dark-mode .note-type-insight {
+[data-theme="dark"] .note-type-insight {
     background: hsl(140, 60%, 15%);
     color: hsl(140, 60%, 75%);
 }
 
-.dark-mode .note-type-reminder {
+[data-theme="dark"] .note-type-reminder {
     background: hsl(280, 60%, 15%);
     color: hsl(280, 60%, 75%);
 }

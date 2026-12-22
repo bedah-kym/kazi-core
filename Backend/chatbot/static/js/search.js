@@ -376,7 +376,6 @@
 
     function loadMiniSettings() {
         const defaults = {
-            theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light',
             fontSize: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--chat-font-size')) || 14,
             density: document.body.getAttribute('data-message-density') || 'comfortable'
         };
@@ -400,11 +399,6 @@
     }
 
     function applyMiniSettings(s) {
-        if (s.theme === 'dark') {
-            document.documentElement.setAttribute('data-theme', 'dark');
-        } else {
-            document.documentElement.removeAttribute('data-theme');
-        }
         document.documentElement.style.setProperty('--chat-font-size', (s.fontSize || 14) + 'px');
         document.body.setAttribute('data-message-density', s.density || 'comfortable');
     }
@@ -422,8 +416,8 @@
                     <div class="form-group">
                         <label>Theme</label>
                         <div>
-                            <button type="button" class="btn btn-sm btn-outline-secondary theme-btn" data-theme="light">Light</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary theme-btn" data-theme="dark">Dark</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary theme-btn" data-theme-choice="light">Light</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary theme-btn" data-theme-choice="dark">Dark</button>
                         </div>
                     </div>
                     <div class="form-group">
@@ -464,18 +458,14 @@
         fontRange.value = initial.fontSize || 14;
         fontValue.textContent = (initial.fontSize || 14) + 'px';
         densitySelect.value = initial.density || 'comfortable';
-        themeBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-theme') === initial.theme));
+        themeBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-theme-choice') === window.KaziTheme.get()));
 
         closeBtn.addEventListener('click', () => closeMini(overlay, panel));
         overlay.addEventListener('click', (e) => { if (e.target === overlay) closeMini(overlay, panel); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && overlay.classList.contains('open')) closeMini(overlay, panel); });
 
         themeBtns.forEach(b => b.addEventListener('click', () => {
-            const theme = b.getAttribute('data-theme');
-            initial.theme = theme;
-            applyMiniSettings(initial);
-            saveMiniSettings(initial);
-            themeBtns.forEach(btn => btn.classList.toggle('active', btn === b));
+            window.KaziTheme.set(b.getAttribute('data-theme-choice'));
         }));
 
         fontRange.addEventListener('input', (e) => {

@@ -1561,6 +1561,30 @@ function runFollowCases() {
 
     {
         const p = openRoom();
+        p.run("activeRooms['1'].messagesLoaded = true;" +
+            "activeRooms['1'].oldestMsgId = 900; activeRooms['1'].hasMore = true;");
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        p.run("loadOlderMessages('1')");
+        p.run("reloadRoomMessages('1')");
+        p.emit({ v: 2, type: 'error', code: 'fetch_failed', message: 'Messages could not be loaded.' });
+        const afterOlderFail = {
+            queue: p.run("activeRooms['1'].pendingFetches.map(function (r) { return r.kind; })"),
+            loading: Boolean(p.run("activeRooms['1'].isLoadingHistory")),
+            restore: Boolean(p.run("activeRooms['1'].scrollRestoreData")),
+            loader: p.doc.getElementById('history-loader-1').style.display,
+        };
+        p.emit({ v: 2, type: 'error', code: 'fetch_failed', message: 'Messages could not be loaded.' });
+        out.fetchFailedReload = {
+            afterOlderFail: afterOlderFail,
+            afterLatestFail: {
+                queue: p.run("activeRooms['1'].pendingFetches.map(function (r) { return r.kind; })"),
+                loader: p.doc.getElementById('history-loader-1').style.display,
+            },
+        };
+    }
+
+    {
+        const p = openRoom();
         const nearBefore = p.run(
             "var sharedA = Object.create(window.KaziAssistant.prototype);" +
             "sharedA.username = 'alice';" +
@@ -2398,6 +2422,17 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertTrue(result["loading"])
         self.assertTrue(result["restore"])
         self.assertEqual(result["loader"], "flex")
+
+    def test_fetch_failed_after_reload_does_not_leave_history_loader_visible(self):
+        result = self._follow()["fetchFailedReload"]
+        older = result["afterOlderFail"]
+        self.assertEqual(older["queue"], ["latest"])
+        self.assertFalse(older["loading"])
+        self.assertFalse(older["restore"])
+        self.assertEqual(older["loader"], "none")
+        latest = result["afterLatestFail"]
+        self.assertEqual(latest["queue"], [])
+        self.assertEqual(latest["loader"], "none")
 
     def test_stale_older_response_does_not_clear_a_newer_older_request(self):
         result = self._follow()["newerOlder"]

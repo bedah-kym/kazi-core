@@ -402,6 +402,8 @@ function reloadRoomMessages(roomId) {
         }));
     }
     if (room) {
+        const historyLoader = document.getElementById(loaderId);
+        if (historyLoader) historyLoader.style.display = 'none';
         room.messagesLoaded = false;
         room.oldestMsgId = null;
         room.hasMore = true;
@@ -455,6 +457,9 @@ function handleFailedFetch(roomId) {
     if (ownsState) {
         room.isLoadingHistory = false;
         room.scrollRestoreData = null;
+        const loader = document.getElementById(`history-loader-${roomId}`);
+        if (loader) loader.style.display = 'none';
+    } else if (!restore && !room.isLoadingHistory) {
         const loader = document.getElementById(`history-loader-${roomId}`);
         if (loader) loader.style.display = 'none';
     }

@@ -1,0 +1,76 @@
+{
+  "pr": 527,
+  "branch": "docs/truth-pass",
+  "suites": [
+    "tests.test_prepare_app",
+    "tests.test_demo_stack"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Containers that start together prepare the database one at a time.",
+      "test": "tests.test_prepare_app.PrepareAppTests.test_the_lock_is_held_from_the_first_step_to_the_last",
+      "mutation": {
+        "file": "../prepare_app.py",
+        "old": "        connection.execute(\"SELECT pg_advisory_xact_lock(%s)\", (LOCK_KEY,))\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A start-up step that fails stops the container.",
+      "test": "tests.test_prepare_app.PrepareAppTests.test_a_failed_step_stops_the_container_and_frees_the_lock",
+      "mutation": {
+        "file": "../prepare_app.py",
+        "old": "            if done.returncode:\n",
+        "new": "            if False:\n"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A database URL with options for other tools does not stop the start.",
+      "test": "tests.test_prepare_app.PrepareAppTests.test_the_lock_is_held_from_the_first_step_to_the_last",
+      "mutation": {
+        "file": "../prepare_app.py",
+        "old": "urlsplit(database_url)._replace(query=\"\").geturl()",
+        "new": "urlsplit(database_url).geturl()"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "Every container's start goes through the one-at-a-time step.",
+      "test": "tests.test_prepare_app.PrepareAppTests.test_every_container_goes_through_it",
+      "mutation": {
+        "file": "../entrypoint.sh",
+        "old": "    python /app/prepare_app.py\n",
+        "new": "    python manage.py migrate --no-input\n"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "The demo's settings reach every service that runs Kazi.",
+      "test": "tests.test_demo_stack.DemoStackTests.test_every_service_that_runs_kazi_gets_the_demo_settings",
+      "mutation": {
+        "file": "../scripts/demo.compose.yml",
+        "old": "  celery_beat:\n    volumes:\n      - ./scripts/demo.settings:/app/.env:ro\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The demo runs its workflow on the Temporal server it starts.",
+      "test": "tests.test_demo_stack.DemoStackTests.test_the_demo_settings_point_at_the_temporal_the_script_starts",
+      "mutation": {
+        "file": "../scripts/demo.settings",
+        "old": "TEMPORAL_DISABLED=0\n",
+        "new": "TEMPORAL_DISABLED=1\n"
+      }
+    }
+  ]
+}

@@ -20,10 +20,34 @@
     --surface: #fcfbf8;
     --raised: #ffffff;
     --ink: #3d3929;
+    --ink-2: #57513f;
     --ink-soft: #6e6a5e;
     --line: #e5e0d5;
+    --line-strong: #cfc8b8;
+    --fill-1: #efeae0;
+    --fill-2: #e9e4d8;
+    --bar: rgba(252, 251, 248, 0.92);
+    --scrim: rgba(38, 38, 36, 0.40);
+    --brick: url("../img/brick-wall.svg");
+
+    --clay-line: rgba(var(--clay-rgb), 0.25);
+    --clay-on-clay: #f6c9b6;
+    --bubble-own: linear-gradient(135deg, #4a463c, #57513f);
+    --bubble-own-text: #f6f3ec;
+    --bubble-own-line: transparent;
+    --code-bg: #2f2d28;
+    --code-fg: #edeae2;
+    --code-dim: #b9b3a6;
+
+    --shadow-card: 0 2px 8px rgba(61, 57, 41, 0.06);
+    --shadow-composer: 0 6px 20px rgba(61, 57, 41, 0.10);
+    --shadow-own: 0 4px 14px rgba(61, 57, 41, 0.22);
+    --shadow-assistant: 0 4px 16px rgba(var(--clay-rgb), 0.10);
+    --shadow-clay: 0 4px 12px rgba(var(--clay-rgb), 0.32);
+    --shadow-float: 0 12px 32px rgba(61, 57, 41, 0.22);
 
     --success-hex: #2f855a;
+    --success-text: #2f6b4a;
     --success-soft: rgba(72, 150, 101, 0.14);
     --warning-hex: #b57a1f;
     --warning-soft: rgba(217, 150, 60, 0.14);
@@ -63,6 +87,19 @@
     --app-sidebar-width: 260px;
     --app-topbar-height: 60px;
     --chat-font-size: 14px;
+
+    /* Type scale: the only sizes new styles may use. rem, so the
+       reader's own browser text size still counts. */
+    --text-eyebrow: 0.6875rem;
+    --text-meta: 0.75rem;
+    --text-secondary: 0.8125rem;
+    --text-control: 0.875rem;
+    --text-body: 0.9375rem;
+    --text-title: 1rem;
+    --text-heading: 1.25rem;
+    --text-phone-title: 1.5rem;
+    --text-stat: 1.75rem;
+    --text-hero: 1.875rem;
 }
 
 /* ------------------------------------------------------------------ */
@@ -78,8 +115,28 @@ body.dark-mode {
     --surface: #30302d;
     --raised: #383733;
     --ink: #edeae2;
+    --ink-2: #c9c4b8;
     --ink-soft: #a5a098;
     --line: #3e3d38;
+    --line-strong: #8a877c;
+    --fill-1: #3a3935;
+    --fill-2: #44423d;
+    --bar: rgba(48, 48, 45, 0.92);
+    --scrim: rgba(0, 0, 0, 0.55);
+    --brick: url("../img/brick-wall-dark.svg");
+
+    --clay-line: rgba(239, 132, 96, 0.35);
+    --bubble-own: linear-gradient(135deg, #57513f, #665f4a);
+    --bubble-own-line: rgba(255, 255, 255, 0.08);
+    --code-bg: #1e1e1c;
+    --code-dim: #a5a098;
+
+    --shadow-card: none;
+    --shadow-composer: none;
+    --shadow-own: none;
+    --shadow-assistant: none;
+    --shadow-clay: none;
+    --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45);
 
     --background: 40 4% 15%;
     --foreground: 40 20% 92%;
@@ -104,6 +161,7 @@ body.dark-mode {
     --warning: 38 80% 55%;
     --info: 210 60% 62%;
     --success-hex: #63b581;
+    --success-text: #63b581;
     --success-soft: rgba(72, 150, 101, 0.22);
     --warning-hex: #d9a63c;
     --warning-soft: rgba(217, 150, 60, 0.20);

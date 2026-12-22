@@ -486,13 +486,7 @@
     }
 
     function hookGearButton(overlay) {
-        const listbottom = document.querySelector('.listbottom');
-        if (!listbottom) return;
-        const btns = listbottom.querySelectorAll('button, a');
-        let gear = null;
-        for (const b of btns) {
-            if (b.querySelector && b.querySelector('.fa-cog')) { gear = b; break; }
-        }
+        const gear = document.getElementById('openSettings');
         if (!gear) return;
         gear.addEventListener('click', (e) => {
             e.preventDefault();

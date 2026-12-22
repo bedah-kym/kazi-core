@@ -6,6 +6,10 @@ function kaziIconHtml() {
     return window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt="">' : '';
 }
 
+function clockNow() {
+    return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
 class KaziAssistant {
     constructor(username) {
         this.username = username;
@@ -325,7 +329,7 @@ class KaziAssistant {
         thinkingIndicator.className = 'clearfix kazi-thinking';
         thinkingIndicator.innerHTML = `
             <div class="message-data">
-                <div class="time-label">${new Date().toLocaleTimeString()}</div>
+                <div class="time-label">${clockNow()}</div>
             </div>
             <div class="message other-message kazi-message">
                 <div class="ai-thinking-animation">
@@ -622,7 +626,7 @@ class KaziAssistant {
 
             msgListTag.innerHTML = `
             <div class="message-data">
-                <div class="time-label">${new Date().toLocaleTimeString()}</div>
+                <div class="time-label">${clockNow()}</div>
             </div>
             <div class="message other-message kazi-message">
                 ${window.kaziBadgeHtml ? window.kaziBadgeHtml() : '<div class="kazi-badge">' + kaziIconHtml() + '<span>Kazi</span></div>'}

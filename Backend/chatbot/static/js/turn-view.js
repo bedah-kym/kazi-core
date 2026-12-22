@@ -246,7 +246,7 @@
             var data = make('div', 'message-data');
             var time = make('div', 'time-label');
             try {
-                time.textContent = new Date().toLocaleTimeString();
+                time.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
             } catch (err) {
                 time.textContent = '';
             }

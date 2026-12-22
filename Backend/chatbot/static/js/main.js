@@ -888,6 +888,11 @@ function switchRoom(event, roomId, roomDisplayName) {
 
     // Update Header
     document.querySelector('.chat-header h6').textContent = roomDisplayName;
+    const rowAvatar = document.querySelector(`#room-li-${roomId} .avatar`);
+    const headerAvatar = document.getElementById('headerAvatar');
+    if (rowAvatar && headerAvatar) {
+        headerAvatar.replaceChildren(...Array.from(rowAvatar.childNodes, (node) => node.cloneNode(true)));
+    }
 
     // 2. Update URL (without reload)
     const newUrl = `/chatbot/home/${roomId}/`;
@@ -974,7 +979,7 @@ function createMessage(data, roomId, prepend = false) {
     }
     const wasNearBottom = isChatNearBottom();
 
-    const formattedTime = new Date(data.timestamp).toLocaleTimeString();
+    const formattedTime = new Date(data.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const time = `<span class="time-label">${formattedTime}</span>`;
 
     const msgListTag = document.createElement('li');
@@ -1014,10 +1019,13 @@ function createMessage(data, roomId, prepend = false) {
         safeHtml = msgTextTag.innerHTML;
     }
     msgdivtag.textContent = data.member;
+    // Your side and Kazi's badge already say who wrote it; a screen reader still gets the name.
+    msgdivtag.className = 'message-author';
     msgpTag.innerHTML = time;
 
     if (data.member === username) {
         msgDivTag.className = 'message-data text-end';
+        msgdivtag.classList.add('visually-hidden');
         msgTextTag.className = 'message my-message';
     } else {
         msgDivTag.className = 'message-data';
@@ -1035,6 +1043,7 @@ function createMessage(data, roomId, prepend = false) {
 
     if (isKazi) {
         msgTextTag.classList.add('kazi-message');
+        msgdivtag.classList.add('visually-hidden');
         // kaziBadgeHtml returns the whole badge element; wrapping it again doubles .kazi-badge styles.
         const icon = window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt=""> ' : '';
         msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml())
@@ -1043,9 +1052,9 @@ function createMessage(data, roomId, prepend = false) {
 
     msgListTag.appendChild(msgDivTag);
     msgDivTag.appendChild(msgpTag);
+    msgDivTag.appendChild(msgdivtag);
     msgDivTag.appendChild(msgSpanTag);
     msgSpanTag.appendChild(msgTextTag);
-    msgTextTag.appendChild(msgdivtag);
 
     if (targetRoomId === window.currentRoomId &&
         window.notificationCenter &&
@@ -1070,7 +1079,6 @@ function createMessage(data, roomId, prepend = false) {
                 const btn = document.createElement('button');
                 btn.className = 'copy-btn';
                 btn.innerHTML = '<i class="fas fa-copy"></i> Copy';
-                btn.style.cssText = 'position: absolute; top: 5px; right: 5px; padding: 4px 8px; font-size: 12px; border: none; border-radius: 4px; cursor: pointer; background: rgba(255,255,255,0.1); color: #fff; z-index: 10;';
 
                 // Ensure the <pre> has an id so the delegated handler can find it
                 if (!pre.id) {
@@ -1304,6 +1312,7 @@ function createMessage(data, roomId, prepend = false) {
  * Render a premium voice bubble with WaveSurfer
  */
 function renderVoiceBubble(container, data) {
+    const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     const audioUrl = data.audio_url || '';
     const currentUname = window.usernameGlobal || (typeof username !== 'undefined' ? username : null);
     const transcript = data.voice_transcript || (data.member === currentUname ? 'Transcribing...' : '');
@@ -1340,8 +1349,8 @@ function renderVoiceBubble(container, data) {
     setTimeout(() => {
         const wavesurfer = WaveSurfer.create({
             container: `#waveform-${data.id}`,
-            waveColor: '#667eea',
-            progressColor: '#5a3a82',
+            waveColor: themeColor('--line-strong'),
+            progressColor: themeColor('--clay-fg'),
             cursorColor: 'transparent',
             barWidth: 2,
             barRadius: 3,
@@ -1552,7 +1561,8 @@ document.addEventListener('click', function (e) {
     if (!targetId) return;
     const src = document.getElementById(targetId);
     if (!src) return;
-    const text = src.textContent || src.innerText || '';
+    // The button sits inside the <pre>, so its own label must not be copied.
+    const text = (src.querySelector('code') || src).textContent || '';
     navigator.clipboard.writeText(text).then(() => {
         const old = cb.innerHTML;
         cb.innerHTML = '<i class="fas fa-check"></i> Copied!';
@@ -1744,13 +1754,10 @@ function updateHeaderPresence(user, status, lastSeen) {
     if (headerLast) {
         if (status === 'online') {
             headerLast.textContent = 'Online now';
-            headerLast.style.color = '#4caf50';
         } else if (lastSeen) {
             headerLast.textContent = humanizeLastSeen(new Date(lastSeen));
-            headerLast.style.color = '#999';
         } else {
             headerLast.textContent = 'Offline';
-            headerLast.style.color = '#999';
         }
     }
 }
@@ -1803,10 +1810,8 @@ function updateGroupChatHeader() {
 
     if (onlineCount > 0) {
         headerLast.textContent = `${onlineCount} of ${totalCount} members online`;
-        headerLast.style.color = '#4caf50';
     } else {
         headerLast.textContent = `${totalCount} members`;
-        headerLast.style.color = '#999';
     }
 }
 

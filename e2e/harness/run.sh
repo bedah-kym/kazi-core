@@ -13,6 +13,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PORT="${HARNESS_PORT:-8765}"
 OUT_LOG="$ROOT/e2e/harness/out/server.log"
+STEPS="${HARNESS_STEPS:-scroll theme look rooms run contrast}"
+for step in $STEPS; do
+    case $step in
+        scroll | theme | look | rooms | run | contrast) ;;
+        *) echo "run.sh: no such check: $step" >&2; exit 2 ;;
+    esac
+done
+case " $STEPS " in
+    *" run "*) ;;
+    *) if [ $# -gt 0 ]; then echo "run.sh: $* is for the run check, which HARNESS_STEPS leaves out" >&2; exit 2; fi ;;
+esac
 
 if [ -e "$ROOT/.env" ]; then
     echo "run.sh refuses to run: $ROOT/.env exists and would override the throwaway database." >&2
@@ -61,10 +72,12 @@ if [ -z "$ready" ]; then
     exit 1
 fi
 
-for step in ${HARNESS_STEPS:-scroll theme look rooms run contrast}; do
-    extra=()
-    if [ "$step" = run ]; then extra=("$@"); fi
+for step in $STEPS; do
     # Last by default: these rows would change what the steps before it measure.
     if [ "$step" = contrast ]; then python Backend/manage.py shell < e2e/harness/seed_pages.py; fi
-    node "e2e/harness/$step.js" --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json" "${extra[@]}"
+    if [ "$step" = run ]; then
+        node e2e/harness/run.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json" "$@"
+    else
+        node "e2e/harness/$step.js" --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
+    fi
 done

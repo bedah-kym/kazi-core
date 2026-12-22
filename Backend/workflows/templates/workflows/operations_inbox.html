@@ -95,7 +95,7 @@
                     </form>
                     <form method="post" action="{% url 'workflows:reject_execution' approval.execution_id %}">
                         {% csrf_token %}
-                        <button class="app-btn app-btn-outline app-btn-sm" type="submit" style="border-color: var(--danger-hex); color: var(--danger-hex);">
+                        <button class="app-btn app-btn-danger app-btn-sm" type="submit">
                             <i class="fas fa-xmark"></i> Reject
                         </button>
                     </form>

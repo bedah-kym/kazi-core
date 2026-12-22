@@ -9,7 +9,7 @@ const vm = require('vm');
 
 const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
-const { findUnreadable, report } = require('./contrast');
+const { findUnreadable, openPage, report } = require('./contrast');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
 const { parseArgs } = require('./run');
 let accessClose = null;
@@ -174,8 +174,9 @@ async function main() {
         await check('contrast finds each kind of unreadable thing, and nothing readable', async () => {
             const found = await unreadableIn(browser, 'contrast.html', true);
             assert.deepStrictEqual(found.map((item) => `${item.kind}: ${item.id}`).sort(), [
-                'icon: bad-icon', 'light box: bad-box', 'placeholder: bad-placeholder',
+                'icon: bad-icon', 'light box: bad-box', 'light box: bad-sheen', 'placeholder: bad-placeholder',
                 'text: bad-faded', 'text: bad-gradient', 'text: bad-text', 'text: bad-tint',
+                'value: bad-choice', 'value: bad-value', 'written by css: bad-letter', 'written by css: bad-written',
             ]);
             assert.match(found.find((item) => item.id === 'bad-text').detail, /^4\.\d\d:1, #8a867c on #262624$/);
         });
@@ -183,6 +184,27 @@ async function main() {
             const found = await unreadableIn(browser, 'contrast.html', false);
             assert.deepStrictEqual(found.filter((item) => item.kind === 'light box'), []);
         });
+        for (const [name, answer, refused] of [
+            ['a page that is right', { body: '<html data-theme="dark"><link rel="stylesheet" href="/here.css">' }, null],
+            ['a page that answers 500', { status: 500, body: '<html data-theme="dark">' }, /answered 500/],
+            ['a page sent somewhere else', { status: 302, headers: { location: '/login/' } }, /answered 200 at \/login\//],
+            ['a page that lost a stylesheet', { body: '<html data-theme="dark"><link rel="stylesheet" href="/lost.css">' }, /did not load.*lost\.css/],
+            ['a page in the other theme', { body: '<html data-theme="light">' }, /is light, not dark/],
+            ['a chat whose messages never come', { body: '<html data-theme="dark"><div id="chatApp"></div><div id="contextPanel"></div>' }, /never came/],
+        ]) {
+            await check(`contrast ${refused ? 'refuses' : 'looks at'} ${name}`, async () => {
+                const page = await browser.newPage();
+                await page.route('**/*', (route) => {
+                    const at = new URL(route.request().url()).pathname;
+                    if (at === '/lost.css') return route.abort();
+                    if (at === '/here.css') return route.fulfill({ contentType: 'text/css', body: 'p { color: red; }' });
+                    return route.fulfill({ contentType: 'text/html', ...(at === '/page/' ? answer : { body: '<html data-theme="dark">' }) });
+                });
+                const opened = openPage(page, 'http://fixture.test/page/', 'dark');
+                await (refused ? assert.rejects(opened, refused) : opened);
+                await page.close();
+            });
+        }
         await check('contrast reports one line for the same thing on many pages', () => {
             const item = { kind: 'text', where: 'p > a', detail: '2.00:1', text: 'Hi' };
             const lines = report([{ ...item, at: 'wallet dark laptop' }, { ...item, at: 'trips dark laptop' }]);

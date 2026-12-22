@@ -1,7 +1,8 @@
 'use strict';
-// Can a person read it? Opens every app page in both themes, on a laptop and a phone size, with its dialogs
-// and menus opened too, and fails on faint text, a faint placeholder, or a light box on a dark page.
-// Run through run.sh, which seeds a sample of every status first (seed_pages.py). For one page and its picture:
+// Can a person read it? Opens the pages seed_pages.py lists, in both themes, on a laptop and a phone size, first as
+// they load and then with dialogs, menus and closed details shown. Fails on faint text, a faint placeholder, or a
+// light box on a dark page. Not seen: text over a photo, hover colours, and what only a live answer draws.
+// Run through run.sh, which seeds the pages first. For one page and its picture:
 //   HARNESS_STEPS=contrast HARNESS_ONLY=wallet,settings HARNESS_SHOTS=1 bash e2e/harness/run.sh
 const fs = require('fs');
 const path = require('path');
@@ -10,28 +11,23 @@ const { launchBrowser } = require('./browser');
 
 const SIZES = { laptop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
 const STILL = '*, *::before, *::after { transition: none !important; animation: none !important; }';
-// Shows what a click would show: dialogs, menus, panels, tabs.
-const OPENED = `.modal, .dropdown-menu, .collapse:not(.show), .tab-pane {
+// Shows what a click would show: dialogs, menus, panels, tabs, the steps of a form.
+const OPENED = `.modal, .dropdown-menu, .collapse:not(.show), .tab-pane, .upload-modal, .wizard-step, #chatApp .search-panel,
+#chatApp .message-actions-menu, #chatApp .kazi-quick-prompts {
     display: block !important; position: static !important; opacity: 1 !important; transform: none !important; visibility: visible !important;
 }
-.fade { opacity: 1 !important; }`;
+.fade, .notif-actions { opacity: 1 !important; }`;
 
-// Marketing pages are not here: they have no dark theme until they are rebuilt.
-function pagesOf(seed) {
-    const room = `/chatbot/rooms/${seed.ai_room}/export/`;
-    const as = { new: 'new_session_key' };
-    return [
-        ['chat', `/chatbot/home/${seed.ai_room}/`], ['team-chat', `/chatbot/home/${seed.team_room}/`],
-        ['dashboard', '/accounts/dashboard/'], ['settings', '/accounts/settings/'], ['reminders', '/accounts/reminders/'],
-        ['personas', '/accounts/personas/'], ['skills', '/accounts/skills/'], ['trial-applications', '/accounts/trial/applications/'],
-        ['notifications', '/notifications/'], ['workflows', '/workflows/'], ['inbox', '/workflows/inbox/'],
-        ['plan-trip', '/travel/plan/'], ['trips', '/travel/itineraries/'], ['wallet', '/payments/wallet/'],
-        ['transactions', '/payments/transactions/'], ['invoice-new', '/payments/invoice/create/'],
-        ['export', room], ['export-dates', `${room}?range=custom`],
-        ...Object.entries(seed.pages),
-        ...[1, 2, 3, 4, 5].map((step) => [`setup-${step}`, `/accounts/onboarding/?step=${step}`, as.new]),
-        ['sign-in', '/accounts/login/', null], ['sign-up', `/accounts/register/?invite=${encodeURIComponent(seed.invite_token)}`, null],
-    ].map(([name, url, who = 'session_key']) => ({ name, url, session: who && seed[who] }));
+// Runs in the page. What the stylesheet above cannot show: closed details, and dialogs a script builds on a click.
+function openAll() {
+    document.querySelectorAll('details').forEach((el) => { el.open = true; });
+    const settings = document.getElementById('openSettings');
+    if (settings) settings.click();
+    if (window.kaziAssistant) {
+        window.kaziAssistant.openActionForm({ label: 'Sample', fields: [
+            { label: 'To', name: 'to', placeholder: 'A hint' }, { label: 'Kind', name: 'kind', type: 'select', options: ['One', 'Two'] },
+            { label: 'Note', name: 'note', type: 'textarea', placeholder: 'A hint' }] }, document.body);
+    }
 }
 
 // Runs in the page. WCAG 2.1 AA: 4.5:1, or 3:1 for large text and icons.
@@ -59,12 +55,14 @@ function findUnreadable({ dark }) {
         return box.width > 1 && box.height > 1 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
     };
     const opacity = (el) => (el ? Number(getComputedStyle(el).opacity) * opacity(el.parentElement) : 1);
+    const stopsOf = (style) => [...style.backgroundImage.matchAll(/(?:rgba?|color)\([^)]+\)/g)].map((m) => parse(m[0]));
     // Every colour that can lie behind an element: each stop of a gradient counts.
-    const behind = (el) => {
+    const behind = (el, pseudo) => {
         const layers = [];
-        for (let at = el; at; at = at.parentElement) {
-            const style = getComputedStyle(at);
-            const stops = [...style.backgroundImage.matchAll(/(?:rgba?|color)\([^)]+\)/g)].map((m) => parse(m[0]));
+        const styles = pseudo ? [pseudo] : [];
+        for (let at = el; at; at = at.parentElement) styles.push(getComputedStyle(at));
+        for (const style of styles) {
+            const stops = stopsOf(style);
             if (stops.length) layers.push(stops);
             const colour = parse(style.backgroundColor);
             if (colour && colour[3] > 0) layers.push([colour]);
@@ -74,13 +72,17 @@ function findUnreadable({ dark }) {
             [dark ? [18, 18, 18, 1] : [255, 255, 255, 1]]);
     };
     const found = [];
-    const compare = (kind, el, colour, alpha, needed, text) => {
+    const compare = (kind, el, colour, alpha, needed, text, pseudo) => {
         const ink = parse(colour);
-        const [ratio, ground] = behind(el).map((b) => [contrast(over([ink[0], ink[1], ink[2], ink[3] * alpha], b), b), b])
+        const [ratio, ground] = behind(el, pseudo).map((b) => [contrast(over([ink[0], ink[1], ink[2], ink[3] * alpha], b), b), b])
             .sort((a, b) => a[0] - b[0])[0];
         if (ratio < needed) {
             found.push({ kind, id: el.id, where: where(el), detail: `${ratio.toFixed(2)}:1, ${hex(ink)} on ${hex(ground)}`, text: text.trim().slice(0, 40) });
         }
+    };
+    const enough = (style) => {
+        const size = parseFloat(style.fontSize);
+        return size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5;
     };
     const exempt = '[disabled], .disabled, .crumb-sep, .leaflet-container'; // switched off, decoration, or a map's own
     const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -89,11 +91,25 @@ function findUnreadable({ dark }) {
     for (const el of holders) {
         if (/^(SCRIPT|STYLE|NOSCRIPT|OPTION|TEMPLATE)$/.test(el.tagName) || el.closest(exempt) || !shown(el)) continue;
         const style = getComputedStyle(el);
-        const size = parseFloat(style.fontSize);
-        const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
-        compare('text', el, style.color, opacity(el), large ? 3 : 4.5, el.textContent);
+        compare('text', el, style.color, opacity(el), enough(style), el.textContent);
     }
-    for (const el of document.querySelectorAll('i[class*="fa-"], svg.icon')) {
+    // What a person typed or chose is not a text node.
+    for (const el of document.querySelectorAll('input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea')) {
+        const text = el.tagName === 'SELECT' ? (el.selectedOptions[0] || {}).textContent : el.value;
+        const style = getComputedStyle(el);
+        if (text && text.trim() && !el.closest(exempt) && shown(el)) compare('value', el, style.color, opacity(el), enough(style), text);
+    }
+    // Words and signs a stylesheet writes.
+    for (const el of document.querySelectorAll('body *')) {
+        for (const part of ['::before', '::after']) {
+            const style = getComputedStyle(el, part);
+            const text = (style.content.match(/"((?:[^"\\]|\\.)*)"/) || [])[1] || (/^attr\(([\w-]+)\)$/.test(style.content) ? el.getAttribute(style.content.slice(5, -1)) : '');
+            if (!text || !text.trim() || style.display === 'none' || style.visibility === 'hidden' || el.closest(exempt) || !shown(el)) continue;
+            const drawing = /^[^\p{L}\p{N}]+$/u.test(text); // an icon font's glyph, a tick, a bullet
+            compare('written by css', el, style.color, opacity(el) * Number(style.opacity), drawing ? 3 : enough(style), text, style);
+        }
+    }
+    for (const el of document.querySelectorAll('svg.icon')) {
         if (!el.closest(exempt) && shown(el)) compare('icon', el, getComputedStyle(el).color, opacity(el), 3, '');
     }
     for (const el of document.querySelectorAll('input[placeholder], textarea[placeholder]')) {
@@ -102,8 +118,9 @@ function findUnreadable({ dark }) {
     }
     for (const el of dark ? document.querySelectorAll('body, body *') : []) {
         const box = el.getBoundingClientRect();
-        const colour = parse(getComputedStyle(el).backgroundColor);
-        if (!colour || colour[3] <= 0.6 || luminance(colour) <= 0.4 || box.width * box.height < 300) continue;
+        const style = getComputedStyle(el);
+        const colour = [parse(style.backgroundColor), ...stopsOf(style)].find((c) => c && c[3] > 0.6 && luminance(c) > 0.4);
+        if (!colour || box.width * box.height < 300) continue;
         if (!el.closest('svg, .leaflet-container') && shown(el)) {
             found.push({ kind: 'light box', id: el.id, where: where(el), detail: hex(colour), text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) });
         }
@@ -111,45 +128,53 @@ function findUnreadable({ dark }) {
     return found;
 }
 
-// A page that was redirected, or lost a stylesheet, would pass without having been looked at.
-async function openPage(page, base, target, theme) {
+// A page that was redirected, lost a stylesheet or is still loading would pass without having been looked at.
+async function openPage(page, url, theme) {
     for (let attempt = 1; ; attempt += 1) {
-        const answer = await page.goto(base + target.url, { waitUntil: 'load', timeout: 40000 });
-        const at = new URL(page.url());
-        const wanted = new URL(base + target.url);
-        if (answer.status() !== 200 || at.pathname !== wanted.pathname) throw new Error(`answered ${answer.status()} at ${at.pathname}`);
-        const missing = await page.evaluate(() => [...document.querySelectorAll('link[rel="stylesheet"]')].filter((l) => !l.sheet).map((l) => l.href));
-        if (!missing.length) break;
-        if (attempt === 3) throw new Error(`a stylesheet did not load: ${missing.join(', ')}`);
+        try {
+            const answer = await page.goto(url, { waitUntil: 'load', timeout: 20000 });
+            const at = new URL(page.url());
+            if (answer.status() !== 200 || at.pathname !== new URL(url).pathname) throw new Error(`answered ${answer.status()} at ${at.pathname}`);
+            const missing = await page.evaluate(() => [...document.querySelectorAll('link[rel="stylesheet"]')].filter((l) => !l.sheet).map((l) => l.href));
+            if (missing.length) throw new Error(`a stylesheet did not load: ${missing.join(', ')}`);
+            break;
+        } catch (err) {
+            if (attempt === 2) throw err;
+        }
     }
     const shows = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
     if (shows !== theme) throw new Error(`the page is ${shows}, not ${theme}`);
     await page.addStyleTag({ content: STILL });
+    if (await page.$('#chatApp')) { // its messages and side panel arrive after the page
+        await page.waitForFunction(() => document.querySelectorAll('.message').length >= 3 && !document.querySelector('.room-loader-overlay')
+            && document.getElementById('contextPanel').dataset.loaded === 'true', null, { timeout: 15000 })
+            .catch(() => { throw new Error('the messages or the side panel never came'); });
+    }
     await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {}); // a page that polls never idles
 }
 
-async function look(browser, base, seed, target, theme, shots) {
-    const context = await browser.newContext({ viewport: SIZES.laptop, colorScheme: theme });
+async function look(context, base, target, theme, shots) {
+    const page = await context.newPage();
     try {
-        if (target.session) await context.addCookies([{ name: seed.session_cookie, value: target.session, url: base }]);
-        await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));
-        const page = await context.newPage();
-        await openPage(page, base, target, theme);
+        await openPage(page, base + target.path, theme);
         const found = [];
-        const collect = async (state) => (await page.evaluate(findUnreadable, { dark: theme === 'dark' }))
-            .forEach((item) => found.push({ ...item, at: `${target.name} ${theme} ${state}` }));
-        for (const [size, viewport] of Object.entries(SIZES)) {
-            await page.setViewportSize(viewport);
-            await page.waitForTimeout(150);
-            await collect(size);
-            if (shots) await page.screenshot({ path: path.join(shots, `${target.name}-${theme}-${size}.png`), fullPage: !/chat$/.test(target.name) });
+        for (const state of ['', ' opened']) {
+            if (state) {
+                await page.addStyleTag({ content: OPENED });
+                await page.evaluate(openAll);
+            }
+            for (const [size, viewport] of Object.entries(SIZES)) {
+                await page.setViewportSize(viewport);
+                await page.waitForTimeout(150);
+                (await page.evaluate(findUnreadable, { dark: theme === 'dark' }))
+                    .forEach((item) => found.push({ ...item, at: `${target.name} ${theme} ${size}${state}` }));
+                const file = `${target.name}-${theme}-${size}${state.replace(' ', '-')}.png`;
+                if (shots) await page.screenshot({ path: path.join(shots, file), fullPage: Boolean(state) || !/chat$/.test(target.name) });
+            }
         }
-        await page.setViewportSize(SIZES.laptop);
-        await page.addStyleTag({ content: OPENED });
-        await collect('opened');
         return found;
     } finally {
-        await context.close();
+        await page.close();
     }
 }
 
@@ -169,7 +194,7 @@ async function main() {
     const base = args['--base-url'].replace(/\/$/, '');
     const seed = JSON.parse(fs.readFileSync(args['--seed'], 'utf8'));
     const only = (process.env.HARNESS_ONLY || '').split(',').filter(Boolean);
-    const all = pagesOf(seed);
+    const all = seed.pages;
     const unknown = only.filter((name) => !all.some((p) => p.name === name));
     if (unknown.length) throw new Error(`no such page: ${unknown.join(', ')}. Pages: ${all.map((p) => p.name).join(' ')}`);
     const shots = process.env.HARNESS_SHOTS ? path.join(__dirname, 'out', 'shots') : null;
@@ -180,11 +205,21 @@ async function main() {
     const found = [];
     const broken = [];
     const browser = await launchBrowser();
+    // One per person and theme, so a library from a CDN is fetched a few times and not once a page.
+    const contexts = new Map();
+    const contextFor = async (session, theme) => {
+        const context = await browser.newContext({ viewport: SIZES.laptop, colorScheme: theme });
+        if (session) await context.addCookies([{ name: seed.session_cookie, value: session, url: base }]);
+        await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));
+        return context;
+    };
     const worker = async () => {
         while (jobs.length) {
             const [target, theme] = jobs.shift();
             try {
-                found.push(...await look(browser, base, seed, target, theme, shots));
+                const key = `${target.session} ${theme}`;
+                if (!contexts.has(key)) contexts.set(key, contextFor(target.session, theme));
+                found.push(...await look(await contexts.get(key), base, target, theme, shots));
             } catch (err) {
                 broken.push(`${target.name} ${theme}: ${String(err.message).split('\n')[0]}`);
             }
@@ -206,4 +241,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { findUnreadable, report };
+module.exports = { findUnreadable, openPage, report };

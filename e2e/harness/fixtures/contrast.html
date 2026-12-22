@@ -10,6 +10,11 @@
     .light { background: #ffffff; color: #262624; width: 200px; height: 40px; }
     #ok-placeholder::placeholder { color: #c9c4b8; opacity: 1; }
     #bad-placeholder::placeholder { color: #c9c4b8; opacity: 0.4; }
+    .written { color: #8a867c; }
+    .written::before { content: "Written by the stylesheet"; }
+    .letter { color: #8a867c; }
+    .letter::before { content: attr(data-letter); }
+    .tick::before { content: "\2713"; color: #8a867c; }
     input { background: #30302d; color: #f5f1e8; }
 </style>
 </head>
@@ -26,7 +31,15 @@
     <p id="ok-gradient" style="background: linear-gradient(to right, #262624, #30302d)">Readable at both ends</p>
     <div id="bad-box" class="light">A light box, though its text is readable</div>
     <span id="ok-dot" style="display: inline-block; width: 10px; height: 10px; background: #ffffff"></span>
-    <i id="bad-icon" class="fa-solid" style="display: inline-block; width: 16px; height: 16px; color: #5c5a54"></i>
+    <svg id="bad-icon" class="icon" width="16" height="16" style="color: #5c5a54"></svg>
+    <input id="ok-value" value="Readable">
+    <input id="bad-value" value="Dark on dark" style="color: #212529">
+    <select id="bad-choice" style="background: #30302d; color: #212529"><option>Dark on dark</option></select>
+    <div id="bad-written" class="written"></div>
+    <div id="bad-letter" class="letter" data-letter="A"></div>
+    <div id="ok-written" class="written" style="color: #f5f1e8"></div>
+    <div id="ok-tick" class="tick"></div>
+    <div id="bad-sheen" style="width: 200px; height: 40px; background: linear-gradient(#ffffff, #f5f1e8)"></div>
     <input id="ok-placeholder" placeholder="A readable hint">
     <input id="bad-placeholder" placeholder="A faint hint">
 </body>

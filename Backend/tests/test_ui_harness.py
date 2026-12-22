@@ -4,7 +4,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404 - runs our own script
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,7 +31,7 @@ class UiHarnessTests(unittest.TestCase):
             with self.subTest(steps=steps):
                 # Without the refusal it would go on to migrate and serve: the stand-in for python stops it there.
                 command = 'python() { return 3; }; export -f python; HARNESS_STEPS="$0" exec bash e2e/harness/run.sh "$@"'
-                ran = subprocess.run(
+                ran = subprocess.run(  # nosec B603 - fixed command, our own script
                     [shutil.which("bash"), "-c", command, steps, *arguments],
                     cwd=HARNESS.parents[1], capture_output=True, text=True, timeout=30,
                 )

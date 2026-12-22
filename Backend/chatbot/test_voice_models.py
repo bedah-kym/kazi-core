@@ -39,6 +39,7 @@ class VoiceModelTests(TestCase):
         for context in (
             self.settings(MEDIA_ROOT=self.media, OPENAI_API_KEY="", TTS_API_KEY=""),
             patch("channels.layers.get_channel_layer", return_value=self.layer),
+            patch("orchestration.connectors.tts_connector._RETRY_PAUSES", (0, 0)),
         ):
             self.enterContext(context)
 
@@ -94,12 +95,16 @@ class VoiceModelTests(TestCase):
         self.layer.group_send.assert_not_awaited()
 
     def test_a_passing_fault_is_tried_again(self):
-        for answer in (httpx.Response(503), httpx.ConnectError("down")):
+        for answer, fault in (
+            (httpx.Response(503), "The voice provider returned status 503."),
+            (httpx.ConnectError("down"), "The voice provider is unreachable."),
+        ):
             with self.subTest(answer=answer), \
                     patch.object(generate_voice_response, "retry", side_effect=Retry()) as retry:
                 with self.assertRaises(Retry):
                     self._speak(answer)
-                retry.assert_called_once()
+                [call] = retry.call_args_list
+                self.assertEqual(str(call.kwargs["exc"]), fault)
 
     def test_a_voice_note_is_sent_to_the_model_that_is_set(self):
         """The real OpenAI client sends a real request, to a server in this process."""
@@ -126,14 +131,15 @@ class VoiceModelTests(TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
         environment = {
-            "OPENAI_API_KEY": "fake-token", "OPENAI_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1", "NO_PROXY": "127.0.0.1",
+            "OPENAI_API_KEY": "fake-token", "OPENAI_BASE_URL": "http://127.0.0.1:9/unused", "NO_PROXY": "127.0.0.1",
         }
-        for chosen, model in ((None, b"gpt-transcribe"), ("my-model", b"my-model")):
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1/responses"
+        for chosen, model in ((None, b"gpt-transcribe"), ("", b"gpt-transcribe"), ("my-model", b"my-model")):
             sent.clear()
             message = self._message(is_voice=True, audio_url="voice_notes/note.webm")
-            with self.subTest(model=model), patch.dict(os.environ, environment):
+            with self.subTest(chosen=chosen), patch.dict(os.environ, environment), self.settings(OPENAI_BASE_URL=endpoint):
                 os.environ.pop("STT_MODEL", None)
-                if chosen:
+                if chosen is not None:
                     os.environ["STT_MODEL"] = chosen
                 self.assertEqual(transcribe_voice_note(message.id), "Habari yako")
                 [(path, body)] = sent

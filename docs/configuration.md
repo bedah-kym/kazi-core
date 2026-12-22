@@ -512,8 +512,9 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 `TTS_URL` at it. The spoken replies people turn on in Settings use the same settings.
 
 > **OpenAI removes its speech models on 6 January 2027**, and their replacement does not
-> work on this endpoint. From that day, set `TTS_URL` to another service to keep Kazi's
-> voice. Without one, replies stay text and the log says why.
+> work on this endpoint. To keep Kazi's voice from that day, use another service:
+> set `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`, and `TTS_API_KEY` if it needs a
+> key. Without one, replies stay text and the log says why.
 
 | Variable | Default | Purpose |
 |---|---|---|

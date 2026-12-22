@@ -1629,10 +1629,9 @@ low- and medium-risk actions from your phone.
   `model_catalog.py:30-31` lists `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp`,
   legacy names DeepSeek now routes to `deepseek-flash`. `deepseek-v4-pro` (`:29`) is
   current.
-- **Move off OpenAI audio models before they are removed.** `whisper-1`
-  (`chatbot/tasks.py:264`, removed 2027-02-26) and `tts-1` / `gpt-4o-mini-tts`
-  (`chatbot/tasks.py:334-340`, `tts_connector.py`, removed 2027-01-06). The web voice
-  features break on those dates even without the bridge.
+- **Choose a speech service before 2027-01-06**, when OpenAI removes `gpt-4o-mini-tts`,
+  the default in `tts_connector.py`. Since #517 both speech paths follow `TTS_*`, and
+  voice notes already use `gpt-transcribe` (`STT_MODEL`).
 - **TTS settings come from the environment** since #517: `TTS_PROVIDER`, `TTS_URL`,
   `TTS_MODEL` and `TTS_VOICE`.
 

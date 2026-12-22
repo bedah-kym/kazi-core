@@ -263,11 +263,13 @@ def transcribe_voice_note(self, message_id):
         openai = _get_openai_module()
         if not openai:
             return "OpenAI not installed"
-        client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'))
+        # The setting names the chat endpoint; without this the client would read it as its base address.
+        base_url = settings.OPENAI_BASE_URL.rstrip("/").removesuffix("/responses")
+        client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'), base_url=base_url)
 
         with open(file_path, "rb") as audio_file:
             transcript = client.audio.transcriptions.create(
-                model=os.environ.get("STT_MODEL", "gpt-transcribe"),
+                model=os.environ.get("STT_MODEL", "gpt-transcribe") or "gpt-transcribe",
                 file=audio_file
             )
 

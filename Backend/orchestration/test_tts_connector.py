@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from django.test import SimpleTestCase, override_settings
@@ -20,8 +20,10 @@ class TTSConnectorTests(SimpleTestCase):
         self.connector = TTSConnector()
         names = ("TTS_PROVIDER", "TTS_URL", "TTS_MODEL", "TTS_VOICE", "TTS_API_KEY", "OPENAI_API_KEY")
         environment = patch.dict("os.environ", dict.fromkeys(names, ""))
-        environment.start()
-        self.addCleanup(environment.stop)
+        pauses = patch("orchestration.connectors.tts_connector._RETRY_PAUSES", (0, 0))
+        for patcher in (environment, pauses):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     @override_settings(OPENAI_API_KEY=_KEY)
     def test_generates_audio(self):
@@ -68,7 +70,22 @@ class TTSConnectorTests(SimpleTestCase):
             result = _run(self.connector.execute({"action": "generate_speech", "text": "x"}, {}))
         self.assertEqual((result["status"], result["reason"]), ("error", "model_missing"))
         self.assertIn("'gpt-4o-mini-tts'", result["message"])
-        self.assertIn("TTS_URL", result["message"])
+        for setting in ("TTS_MODEL", "TTS_PROVIDER=openai_compatible", "TTS_URL"):
+            self.assertIn(setting, result["message"])
+
+    @override_settings(OPENAI_API_KEY=_KEY)
+    def test_a_short_fault_is_tried_again_at_once(self):
+        ok = httpx.Response(200, content=b"AUDIO")
+        busy, broken, down = httpx.Response(429), httpx.Response(503), httpx.ConnectError("down")
+        for answers, status, asked in (
+            ([busy, ok], "success", 2), ([broken, down, ok], "success", 3), ([busy] * 4, "error", 3),
+            ([down] * 4, "error", 3), ([httpx.Response(400), ok], "error", 1), ([httpx.ReadTimeout("slow"), ok], "error", 1),
+        ):
+            with self.subTest(answers=answers), patch.object(
+                httpx.AsyncClient, "post", new=AsyncMock(side_effect=answers),
+            ) as post:
+                result = _run(self.connector.execute({"action": "generate_speech", "text": "x"}, {}))
+                self.assertEqual((result["status"], post.await_count), (status, asked))
 
     @override_settings(OPENAI_API_KEY=_KEY)
     def test_provider_unreachable_is_normalized(self):

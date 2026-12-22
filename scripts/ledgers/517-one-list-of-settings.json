@@ -80,7 +80,7 @@
       "test": "chatbot.test_voice_models.VoiceModelTests.test_a_voice_note_is_sent_to_the_model_that_is_set",
       "mutation": {
         "file": "chatbot/tasks.py",
-        "old": "os.environ.get(\"STT_MODEL\", \"gpt-transcribe\")",
+        "old": "os.environ.get(\"STT_MODEL\", \"gpt-transcribe\") or \"gpt-transcribe\"",
         "new": "\"whisper-1\""
       }
     },
@@ -126,6 +126,28 @@
         "file": "orchestration/connectors/tts_connector.py",
         "old": "    404: (\"model_missing\"",
         "new": "    499: (\"model_missing\""
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A short fault of the voice service is tried again at once, at most twice.",
+      "test": "orchestration.test_tts_connector.TTSConnectorTests.test_a_short_fault_is_tried_again_at_once",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "for pause in _RETRY_PAUSES:",
+        "new": "for pause in ():"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "A voice note goes to OpenAI's address for audio, also when OPENAI_BASE_URL names the chat endpoint.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_voice_note_is_sent_to_the_model_that_is_set",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": ".removesuffix(\"/responses\")",
+        "new": ""
       }
     }
   ]

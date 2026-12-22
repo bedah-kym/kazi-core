@@ -1,7 +1,7 @@
 'use strict';
 // Can a person read it? Opens the pages seed_pages.py lists, in both themes, on a laptop and a phone size, first as
-// they load and then with dialogs, menus and closed details shown. Fails on faint text, a faint placeholder, or a
-// light box on a dark page. Not seen: text over a photo, hover colours, and what only a live answer draws.
+// they load and then with dialogs, menus and closed details shown. Fails on faint text, a faint placeholder, a
+// light box on a dark page, or a page that scrolls sideways. Not seen: text over a photo, hover colours, and what only a live answer draws.
 // Run through run.sh, which seeds the pages first. For one page and its picture:
 //   HARNESS_STEPS=contrast HARNESS_ONLY=wallet,settings HARNESS_SHOTS=1 bash e2e/harness/run.sh
 const fs = require('fs');
@@ -128,6 +128,16 @@ function findUnreadable({ dark }) {
     return found;
 }
 
+// Runs in the page. What sticks out past the screen's edge, when the page scrolls sideways because of it.
+function tooWide() {
+    const edge = document.documentElement.clientWidth;
+    const over = document.documentElement.scrollWidth - edge;
+    if (over <= 0) return [];
+    const widest = [...document.querySelectorAll('body *')].reduce((a, b) => (b.getBoundingClientRect().right > a.getBoundingClientRect().right ? b : a));
+    return [{ kind: 'too wide', id: widest.id, where: `${widest.tagName.toLowerCase()}.${widest.classList[0] || ''}`, detail: `${over}px past the edge`,
+        text: widest.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) }];
+}
+
 // A page that was redirected, lost a stylesheet or is still loading would pass without having been looked at.
 async function openPage(page, url, theme, patience = 15000) {
     const lost = new Set(); // asked from the network: a stylesheet that failed still has a sheet, an empty one
@@ -170,7 +180,9 @@ async function look(context, base, target, theme, shots) {
             for (const [size, viewport] of Object.entries(SIZES)) {
                 await page.setViewportSize(viewport);
                 await page.waitForTimeout(150);
-                (await page.evaluate(findUnreadable, { dark: theme === 'dark' }))
+                // Shown side by side, opened dialogs can be wider than any click makes them.
+                const wide = state ? [] : await page.evaluate(tooWide);
+                [...wide, ...await page.evaluate(findUnreadable, { dark: theme === 'dark' })]
                     .forEach((item) => found.push({ ...item, at: `${target.name} ${theme} ${size}${state}` }));
                 const file = `${target.name}-${theme}-${size}${state.replace(' ', '-')}.png`;
                 if (shots) await page.screenshot({ path: path.join(shots, file), fullPage: Boolean(state) || !/chat$/.test(target.name) });
@@ -245,4 +257,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { findUnreadable, openPage, report };
+module.exports = { findUnreadable, openPage, report, tooWide };

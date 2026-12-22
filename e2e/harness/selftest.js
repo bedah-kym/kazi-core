@@ -10,7 +10,7 @@ const vm = require('vm');
 
 const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
-const { findUnreadable, openPage, report } = require('./contrast');
+const { findUnreadable, openPage, report, tooWide } = require('./contrast');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
 const { parseArgs } = require('./run');
 let accessClose = null;
@@ -217,6 +217,14 @@ async function main() {
             });
         }
         server.close();
+        await check('contrast names what is wider than the screen, and nothing when all fits', async () => {
+            const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
+            await page.setContent('<body style="margin: 0"><p>Fits</p><div style="overflow: auto"><div style="width: 900px">Scrolls in its own box</div></div>');
+            assert.deepStrictEqual(await page.evaluate(tooWide), []);
+            await page.setContent('<body style="margin: 0"><p>Fits</p><div id="wide" style="width: 441px">Hangs off</div>');
+            assert.deepStrictEqual((await page.evaluate(tooWide)).map((f) => [f.id, f.detail]), [['wide', '51px past the edge']]);
+            await page.close();
+        });
         await check('contrast reports one line for the same thing on many pages', () => {
             const item = { kind: 'text', where: 'p > a', detail: '2.00:1', text: 'Hi' };
             const lines = report([{ ...item, at: 'wallet dark laptop' }, { ...item, at: 'trips dark laptop' }]);

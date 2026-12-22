@@ -1,0 +1,245 @@
+"""After a room switch, every room control acts on the room on screen (#485).
+
+Runs the inline script of the served page with the shipped ``main.js``, ``calendar.js``,
+``search.js`` and ``context-panel.js`` on a small DOM. The network's answers are held until a
+scenario gives them. The same promises are checked in a real browser by ``e2e/harness/rooms.js``.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from chatbot.models import Chatroom, Member
+from chatbot.test_today_page_v2 import _require_node
+from tests.turn_store_node import run_node
+
+JS = Path(__file__).resolve().parent / "static" / "js"
+
+RUNNER = r"""
+const vm = require('vm');
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+class El {
+    constructor(id) { Object.assign(this, { id: id || '', dataset: {}, style: {}, attrs: {}, childNodes: [], files: [], on: {}, value: '', innerHTML: '', textContent: '', parts: {}, names: new Set() });
+        const names = this.names;
+        this.classList = { add: (...n) => n.forEach((x) => names.add(x)), remove: (...n) => n.forEach((x) => names.delete(x)), contains: (n) => names.has(n),
+            toggle: (n, want) => { if (want === undefined ? !names.has(n) : want) names.add(n); else names.delete(n); } }; }
+    addEventListener(type, fn) { (this.on[type] = this.on[type] || []).push(fn); }
+    dispatchEvent(event) { event.target = event.target || this; event.preventDefault = event.preventDefault || (() => {}); (this.on[event.type] || []).forEach((fn) => fn(event)); }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
+    querySelectorAll() { return []; }
+    replaceChildren() {} focus() {} appendChild(el) { return el; } scrollIntoView() {}
+}
+const document = new El('document');
+const byId = {}, lists = {};
+Object.assign(document, {
+    body: new El('body'), documentElement: new El('html'), cookie: '',
+    getElementById: (id) => (byId[id] = byId[id] || new El(id)),
+    querySelector: (s) => (/^#[\w-]+$/.test(s) ? document.getElementById(s.slice(1)) : El.prototype.querySelector.call(document, s)),
+    querySelectorAll: (s) => lists[s] || [],
+    createElement: () => new El(),
+    createTreeWalker: () => ({ nextNode: () => null }),
+});
+const asked = [], log = { alerts: [], opened: [], sent: [] };
+const sandbox = {
+    document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: { OPEN: 1 },
+    FormData: class { append() {} }, AbortController, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
+    localStorage: { getItem: () => null, setItem() {} }, history: { pushState() {} }, location: { host: 'test', protocol: 'http:' }, NodeFilter: {},
+    CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
+    bootstrap: { Modal: class { show() {} } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
+    fetch: (url, options) => new Promise((resolve, reject) => asked.push({ url, method: (options && options.method) || 'GET', body: options && options.body, resolve, reject })),
+    addEventListener() {},
+};
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+const run = (code) => vm.runInContext(code, sandbox);
+const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
+// Answers the oldest open request whose url holds `part`.
+const answer = async (part, json, status = 200) => {
+    const at = asked.findIndex((r) => !r.done && r.url.includes(part));
+    if (at < 0) throw new Error(`nothing asked for ${part}: ${asked.map((r) => r.url)}`);
+    asked[at].done = true;
+    asked[at].resolve({ ok: status < 400, status, json: async () => json });
+    await settle();
+};
+const labels = [new El()], menus = [new El()];
+lists['.model-selector-label'] = labels; lists['.model-selector-menu'] = menus;
+const page = {
+    id: (id) => document.getElementById(id), run, settle, answer, asked, log, lists, El,
+    // `#room-li-<id>` as the page draws it, then the click on it.
+    go: async (id, peer = '') => {
+        const row = page.id(`room-li-${id}`);
+        Object.assign(row.dataset, { peer, ai: 'false' });
+        run(`switchRoom({ preventDefault() {} }, '${id}', 'Room ${id}')`);
+        await settle();
+    },
+    model: () => labels[0].textContent,
+    pick: (id) => { const option = new El(); option.setAttribute('data-model', id); menus[0].dispatchEvent({ type: 'click', target: { closest: () => option } }); },
+    meeting: () => page.id('profileScheduleBtn').style.display !== 'none',
+};
+(async () => {
+    page.id('profileScheduleBtn').style.display = 'none';
+    input.scripts.forEach(run);
+    run('initRoom = () => {}; loadOlderMessages = () => {};'); // the socket is not under test
+    const booting = (document.on.DOMContentLoaded || []).filter((fn) => input.boot.some((word) => String(fn).includes(word)));
+    booting.forEach((fn) => fn({}));
+    await settle();
+    const result = await new (Object.getPrototypeOf(async () => {}).constructor)('page', input.scenario)(page);
+    process.stdout.write(JSON.stringify(result));
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+
+FIRST = 901  # the room the page opens in; the scenarios switch to rooms 2, 3 and 4
+MODELS = """const models = [['openai/one', 'Model One'], ['deepseek/two', 'Model Two']]
+    .map(([id, label]) => ({ id, label, provider: id.split('/')[0], tier: 'fast' }));
+const says = (selected) => ({ models, selected });
+"""
+
+
+class RoomSwitchTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.node = _require_node()
+
+    def setUp(self):
+        user = get_user_model().objects.create_user("room-switch", "room-switch@example.com", "fake-pass")
+        member, _ = Member.objects.get_or_create(User=user)
+        self.room = Chatroom.objects.create(pk=FIRST)
+        self.room.participants.add(member)
+        self.client.force_login(user)
+        self.html = self.client.get(reverse("chatbot:bot-home", args=[self.room.id])).content.decode()
+
+    def _run(self, scenario, boot=(), peer=""):
+        """Opens the page in room FIRST, runs the DOMContentLoaded handlers named in `boot`, then the scenario."""
+        inline = [s for s in re.findall(r"<script>(.*?)</script>", self.html, re.S) if "model-selector-menu" in s]
+        self.assertEqual(len(inline), 1)
+        first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
+        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js")]
+        payload = {"scripts": [first, inline[0], *shipped], "scenario": scenario, "boot": list(boot)}
+        proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
+        return json.loads(proc.stdout)
+
+    def _models(self, scenario, **kwargs):
+        return self._run(MODELS + scenario, boot=["model-selector-menu"], **kwargs)
+
+    def test_the_export_link_follows_the_room(self):
+        export = reverse("chatbot:export-chat", args=[self.room.id])
+        self.assertIn(f'id="exportChatLink" href="{export}"', self.html)
+        href = self._run("await page.go('2'); return page.id('exportChatLink').getAttribute('href');")
+        self.assertEqual(href, reverse("chatbot:export-chat", args=[2]))
+
+    def test_the_picker_asks_for_and_shows_each_rooms_own_model(self):
+        seen = self._models("""await page.answer('rooms/901/model', says('openai/one'));
+            const first = page.model(); await page.go('2'); const between = page.model();
+            await page.answer('rooms/2/model', says('deepseek/two'));
+            const second = page.model(); await page.go('901');
+            return [first, between, second, page.model(), page.asked.map((r) => r.url)];""")
+        self.assertEqual(seen, ["Model One", "Auto", "Model Two", "Model One",
+                                [reverse("chatbot:room-model", args=[room]) for room in (FIRST, 2)]])
+
+    def test_a_picked_model_is_saved_for_the_room_on_screen(self):
+        seen = self._models("""await page.answer('rooms/901/model', says('openai/one')); await page.go('2');
+            await page.answer('rooms/2/model', says(null)); page.pick('deepseek/two');
+            const saved = page.asked.filter((r) => r.method === 'POST').map((r) => [r.url, JSON.parse(r.body).model]);
+            const shown = page.model(); await page.go('901'); return [saved, shown, page.model()];""")
+        self.assertEqual(seen, [[[reverse("chatbot:room-model", args=[2]), "deepseek/two"]], "Model Two", "Model One"])
+
+    def test_a_late_model_answer_for_the_old_room_changes_nothing_on_screen(self):
+        seen = self._models("""await page.go('2'); await page.answer('rooms/2/model', says('deepseek/two'));
+            await page.answer('rooms/901/model', says('openai/one'));
+            const shown = page.model(); await page.go('901'); return [shown, page.model()];""")
+        self.assertEqual(seen, ["Model Two", "Model One"])
+
+    def test_a_model_picked_before_the_rooms_answer_is_kept(self):
+        seen = self._models("""await page.answer('rooms/901/model', says('openai/one')); await page.go('2');
+            page.pick('openai/one'); await page.answer('rooms/2/model', says('deepseek/two')); return page.model();""")
+        self.assertEqual(seen, "Model One")
+
+    def test_a_refused_model_answer_is_not_taken_as_the_rooms_choice(self):
+        seen = self._models("""await page.answer('rooms/901/model', says('openai/one')); await page.go('2');
+            await page.answer('rooms/2/model', { error: 'no access' }, 403);
+            await page.go('901'); const back = page.model(); await page.go('2');
+            await page.answer('rooms/2/model', says('deepseek/two')); return [back, page.model()];""")
+        self.assertEqual(seen, ["Model One", "Model Two"])
+
+    def test_a_reply_is_labelled_with_its_own_rooms_model(self):
+        seen = self._models("""await page.answer('rooms/901/model', says('openai/one')); await page.go('2');
+            await page.answer('rooms/2/model', says('deepseek/two'));
+            const badge = (id) => page.run(`window.kaziBadgeHtml(${id})`).match(/<span>(.*?)</)[1]; return [badge(901), badge(2)];""")
+        self.assertEqual(seen, ["Model One", "Model Two"])
+
+    def test_the_meeting_button_follows_the_person_on_screen(self):
+        seen = self._run("""const at = [page.meeting()]; await page.go('2', 'amina');
+            at.push(page.meeting()); await page.answer('amina/booking-link', { isConnected: true }); at.push(page.meeting());
+            await page.go('3', 'otieno'); at.push(page.meeting());
+            await page.answer('otieno/booking-link', { isConnected: false }); at.push(page.meeting());
+            await page.go('4'); at.push(page.meeting()); return at;""")
+        self.assertEqual(seen, [False, False, True, False, False, False])
+
+    def test_a_late_answer_about_the_old_person_does_not_show_the_meeting_button(self):
+        seen = self._run("""await page.go('2', 'otieno'); await page.answer('otieno/booking-link', { isConnected: false });
+            await page.answer('amina/booking-link', { isConnected: true }); return page.meeting();""", peer="amina")
+        self.assertIs(seen, False)
+
+    def test_a_late_failure_about_the_old_person_does_not_hide_the_meeting_button(self):
+        seen = self._run("""await page.go('2', 'amina'); await page.answer('amina/booking-link', { isConnected: true });
+            await page.answer('otieno/booking-link', {}, 500); return page.meeting();""", peer="otieno")
+        self.assertIs(seen, True)
+
+    def test_a_calendar_that_comes_after_the_switch_stays_closed(self):
+        scenario = """await page.answer('booking-link', { isConnected: true });
+            page.id('profileScheduleBtn').dispatchEvent({ type: 'click' }); await page.settle();
+            %s await page.answer('booking-link', { isConnected: true, bookingLink: 'https://calendly.test/amina' });
+            return page.log;"""
+        stayed = self._run(scenario % "", peer="amina")
+        self.assertEqual((stayed["opened"], stayed["alerts"]), (["https://calendly.test/amina"], []))
+        left = self._run(scenario % "await page.go('2');", peer="amina")
+        self.assertEqual((left["opened"], left["alerts"]), ([], []))
+
+    def test_a_failed_calendar_says_nothing_after_the_switch(self):
+        scenario = """await page.answer('booking-link', { isConnected: true });
+            page.id('profileScheduleBtn').dispatchEvent({ type: 'click' }); await page.settle();
+            %s page.asked.pop().reject(new Error('offline')); await page.settle(); return page.log.alerts;"""
+        self.assertEqual(self._run(scenario % "", peer="amina"), ["Failed to load calendar"])
+        self.assertEqual(self._run(scenario % "await page.go('2');", peer="amina"), [])
+
+    def test_the_invite_button_is_in_the_page_whatever_room_it_opened_in(self):
+        kazi, _ = get_user_model().objects.get_or_create(username="kazi", defaults={"email": "kazi@example.com"})
+        self.room.participants.add(Member.objects.get_or_create(User=kazi)[0])
+        html = self.client.get(reverse("chatbot:bot-home", args=[self.room.id])).content.decode()
+        self.assertIn('<body class="chat-page ai-only-room">', html)  # ai-assistant.css hides the button here
+        self.assertEqual(html.count("invite-user-action"), 1)
+
+    def test_a_search_ends_when_the_room_changes(self):
+        seen = self._run("""const message = new page.El(); page.lists['#messages-room-901 li'] = page.lists['.room-view li'] = [message];
+            page.id('searchToggle').dispatchEvent({ type: 'click' });
+            page.id('messageSearchInput').value = 'rent'; page.id('searchDateFrom').dispatchEvent({ type: 'change' });
+            const before = [message.style.display, page.id('searchPanel').classList.contains('active')];
+            await page.go('2');
+            return [before, [message.style.display, page.id('searchPanel').classList.contains('active')], page.id('messageSearchInput').value];""",
+                         boot=["initializeSearch"])
+        self.assertEqual(seen, [["none", True], ["", False], ""])
+
+    def test_the_memory_panel_opened_after_a_switch_loads_the_room_on_screen(self):
+        seen = self._run("""await page.answer('rooms/901/context', {}, 200); const loaded = page.id('contextPanel').dataset.loaded;
+            page.run("contextPanel.updateRoom('2')"); page.id('contextPanelToggle').dispatchEvent({ type: 'click' });
+            return [loaded, page.asked.filter((r) => r.url.includes('/context/')).map((r) => r.url)];""", boot=["new ContextPanel"])
+        self.assertEqual(seen, ["true", ["/chatbot/api/rooms/901/context/", "/chatbot/api/rooms/2/context/"]])
+
+    def test_an_attached_file_goes_to_the_room_it_was_attached_in(self):
+        seen = self._run("""page.run(`for (const id of ['901', '2']) activeRooms[id] = { socket: { readyState: 1, send: (frame) => window.frames.push([id, JSON.parse(frame)]) } };
+                window.frames = []; initFileHandlers(); replyToMessageId = 77;`);
+            page.id('fileInput').files = [{ name: 'a.txt', type: 'text/plain' }]; page.id('fileInput').dispatchEvent({ type: 'change' });
+            await page.go('2'); page.run('replyToMessageId = 88');
+            await page.answer('/uploads/', { content: 'the file' });
+            return [page.run('frames').map(([id, f]) => [id, String(f.chatid), f.message, f.reply_to]), page.run('replyToMessageId')];""")
+        self.assertEqual(seen, [[["901", "901", "the file", 77]], 88])

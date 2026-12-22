@@ -17,8 +17,8 @@ const CHOSEN = { [AI]: 'openai/one', [TEAM]: 'deepseek/two', [DIRECT]: null };
 
 // A page with the server's answers under the check's control. `page.hold(name)` keeps the
 // next answers of that name back until the function it returns is called.
-async function open(browser, room, { connected = ['demo-amina'], width = 1280 } = {}) {
-    const context = await browser.newContext({ viewport: { width, height: 800 } });
+async function open(browser, room, { hold } = {}) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await context.addCookies([{ name: seed.session_cookie, value: seed.session_key, url: base }]);
     await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));
     const page = await context.newPage();
@@ -29,6 +29,7 @@ async function open(browser, room, { connected = ['demo-amina'], width = 1280 } 
         held[name] = gate;
         return () => { if (held[name] === gate) delete held[name]; release(); };
     };
+    if (hold) page.release = page.hold(hold);
     page.posts = [];
     const answer = async (route, name, json) => {
         await held[name];
@@ -44,7 +45,7 @@ async function open(browser, room, { connected = ['demo-amina'], width = 1280 } 
     });
     await page.route(/\/booking-link\/$/, (route) => {
         const who = decodeURIComponent(route.request().url().match(/username\/([^/]+)/)[1]);
-        const isConnected = connected.includes(who);
+        const isConnected = who === 'demo-amina';
         return answer(route, `link-${who}`, { isConnected, bookingLink: isConnected ? `https://calendly.test/${who}` : null });
     });
     await page.route('**/uploads/', (route) => answer(route, 'upload', { content: 'the attached file' }));
@@ -105,12 +106,10 @@ check('model: the picker shows and saves the model of the room on screen', async
 });
 
 check('model: a late answer for the old room changes nothing on screen', async (browser) => {
-    const page = await open(browser, DIRECT);
-    const release = page.hold(`model-${AI}`);
-    await go(page, AI);
+    const page = await open(browser, AI, { hold: `model-${AI}` });
     await go(page, TEAM);
     await labelIs(page, 'Model Two');
-    release();
+    page.release();
     await settle(page);
     assert.deepStrictEqual(await label(page), ['Model Two', 'Model Two']);
     await go(page, AI);
@@ -139,11 +138,9 @@ check('meeting: the button shows for the person on screen only', async (browser)
 });
 
 check('meeting: a late answer about the old person changes nothing', async (browser) => {
-    const page = await open(browser, TEAM);
-    const release = page.hold('link-demo-amina');
-    await go(page, DIRECT);
+    const page = await open(browser, DIRECT, { hold: 'link-demo-amina' });
     await go(page, TEAM);
-    release();
+    page.release();
     await settle(page);
     assert.strictEqual(await offered(page, MEET), false);
 });

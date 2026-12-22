@@ -137,8 +137,6 @@ def home(request, room_name):
 
     room_members = list(room.participants.all())
     is_ai_room = _is_ai_only_room_members(room_members)
-    # Invites allowed in private/group rooms — not in AI-only rooms
-    can_invite = not is_ai_room
 
     current_room_face = _room_face(room, room_members, request.user)
 
@@ -151,7 +149,6 @@ def home(request, room_name):
             "chatrooms": chatrooms_data,  # Passing processed data
             "room_member": current_room_face["peer"],
             "is_ai_room": is_ai_room,
-            "can_invite": can_invite,
             "room_face": current_room_face,
             "room_avatar": current_room_face["avatar"],
             "media_base_url": settings.MEDIA_URL,

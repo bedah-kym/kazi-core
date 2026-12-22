@@ -78,7 +78,7 @@ class ContextPanel {
         this.panel.classList.add('open');
         this.toggle.classList.add('active');
 
-        if (!this.panel.dataset.loaded) {
+        if (this.panel.dataset.loaded !== 'true') {
             this.loadContext();
         }
     }

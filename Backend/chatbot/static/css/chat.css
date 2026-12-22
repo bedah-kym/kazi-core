@@ -988,6 +988,11 @@
     box-shadow: var(--shadow-float);
 }
 
+/* Room for the menu, which opens inwards from the bubble's right edge. */
+#chatApp .message-data:not(.text-end) .message:has(.message-actions-btn) {
+    min-width: 224px;
+}
+
 #chatApp .message-actions-menu.show {
     display: block;
 }
@@ -1019,7 +1024,7 @@
 }
 
 #chatApp .message-actions-item.danger {
-    color: var(--danger-hex);
+    color: var(--danger-text);
 }
 
 /* Day pill, older messages, loading */
@@ -1172,7 +1177,7 @@
 }
 
 #chatApp .kazi-step-icon.error {
-    color: var(--danger-hex);
+    color: var(--danger-text);
 }
 
 #chatApp .kazi-step-icon.running {
@@ -1252,7 +1257,7 @@
 
 #chatApp .turn-cutoff,
 #chatApp .ai-error {
-    color: var(--danger-hex);
+    color: var(--danger-text);
     font-size: var(--text-secondary);
     font-style: normal;
 }
@@ -1578,6 +1583,107 @@
 .chat-page .context-panel:not(.open) {
     box-shadow: none;
     visibility: hidden;
+    transition: right 0.3s, bottom 0.28s, visibility 0s 0.3s; /* hidden once it has slid out */
+}
+
+/* ---------- Quick settings (search.js adds it to the body) ---------- */
+.chat-page .mini-settings-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2200;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-start;
+    padding: 20px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.18s, visibility 0s 0.18s;
+}
+
+.chat-page .mini-settings-overlay.open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 0.18s;
+}
+
+.chat-page .mini-settings {
+    width: 320px;
+    max-width: 100%;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-control);
+}
+
+.chat-page .mini-settings-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.chat-page .mini-settings-close {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--text-heading);
+    line-height: 1;
+}
+
+.chat-page .mini-settings-close:hover {
+    background: var(--fill-1);
+}
+
+.chat-page .mini-settings .form-group {
+    margin-bottom: 12px;
+}
+
+.chat-page .mini-settings label {
+    display: block;
+    margin-bottom: 4px;
+}
+
+.chat-page .mini-settings :is(.btn, select) {
+    min-height: 44px;
+    border-color: var(--line-strong);
+    background-color: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-control);
+}
+
+.chat-page .mini-settings .btn {
+    min-width: 88px;
+    border-radius: 12px;
+}
+
+.chat-page .mini-settings .btn:is(.active, :hover) {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.chat-page .mini-settings .btn-link {
+    border: 0;
+    background: transparent;
+    color: var(--clay-fg);
+}
+
+.chat-page .mini-settings .form-range {
+    width: 100%;
+    accent-color: var(--clay);
+}
+
+.chat-page .mini-font-value {
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
 }
 
 /* ---------- Widths ---------- */
@@ -1697,6 +1803,7 @@
     #chatApp *,
     #chatApp *::before {
         animation: none !important;
-        transition: none !important;
+        transition-duration: 0.01ms !important; /* transitionend must still fire: room search waits for it */
+        transition-delay: 0s !important;
     }
 }

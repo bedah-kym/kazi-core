@@ -52,6 +52,7 @@
     --warning-hex: #b57a1f;
     --warning-soft: rgba(217, 150, 60, 0.14);
     --danger-hex: #c85c3f;
+    --danger-text: #ae3f24;
     --danger-soft: rgba(200, 92, 63, 0.14);
 
     /* shadcn-style HSL tokens (warm) — consumed by component
@@ -116,7 +117,7 @@ body.dark-mode {
     --raised: #383733;
     --ink: #edeae2;
     --ink-2: #c9c4b8;
-    --ink-soft: #a5a098;
+    --ink-soft: #aba69e;
     --line: #3e3d38;
     --line-strong: #8a877c;
     --fill-1: #3a3935;
@@ -166,5 +167,6 @@ body.dark-mode {
     --warning-hex: #d9a63c;
     --warning-soft: rgba(217, 150, 60, 0.20);
     --danger-hex: #e5664f;
+    --danger-text: #f3907c;
     --danger-soft: rgba(200, 92, 63, 0.22);
 }

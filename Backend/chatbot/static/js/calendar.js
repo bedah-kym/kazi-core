@@ -357,7 +357,7 @@
             const data = await res.json()
 
             if (data.isConnected) {
-                profileScheduleBtn.style.display = 'inline-block'
+                profileScheduleBtn.style.display = ''
             } else {
                 profileScheduleBtn.style.display = 'none'
             }

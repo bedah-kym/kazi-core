@@ -111,13 +111,14 @@
             </label>
             <ul class="chat-list list-unstyled">
                 {% for chatroom in chatrooms %}
-                <li class="{% if chatroom.id == room_id %}active{% endif %}" id="room-li-{{ chatroom.id }}">
+                <li class="{% if chatroom.id == room_id %}active{% endif %}" id="room-li-{{ chatroom.id }}"
+                    data-peer="{{ chatroom.peer }}" data-ai="{{ chatroom.is_ai|yesno:"true,false" }}">
                     <a class="room-row" href="{% url 'chatbot:bot-home' chatroom.id %}"
                         onclick="switchRoom(event, '{{ chatroom.id }}', '{{ chatroom.name|escapejs }}')"
                         {% if chatroom.id == room_id %}aria-current="page"{% endif %}>
                         <span class="room-face">
                             <span class="avatar">{% if chatroom.avatar %}<img src="{{ chatroom.avatar }}" alt="">{% else %}{{ chatroom.initials }}{% endif %}</span>
-                            <span class="status-dot sidebar-dot" data-user="{{ chatroom.name }}"></span>
+                            <span class="status-dot sidebar-dot" data-user="{{ chatroom.peer }}"></span>
                         </span>
                         <span class="room-text">
                             <span class="fw-bold room-name">{{ chatroom.name }}</span>
@@ -166,7 +167,7 @@
             {% unread_rooms_count room_id as unread_rooms %}
             {% pending_reminders_count as pending_reminders %}
             <header class="chat-header">
-                <button class="icon-btn only-phone" id="menuToggle" type="button" title="Chats" aria-label="Chats">
+                <button class="icon-btn only-phone" id="menuToggle" type="button" title="Chats" aria-label="Chats" aria-expanded="false">
                     {% include "brand/icon.html" with name="menu" only %}
                 </button>
                 <span class="avatar" id="headerAvatar">{% if room_face.avatar %}<img src="{{ room_face.avatar }}" alt="">{% else %}{{ room_face.initials }}{% endif %}</span>
@@ -174,12 +175,9 @@
                     <h6 role="heading" aria-level="1">{{ room_face.name }}</h6>
                     <div class="chat-status">
                         <span id="header-presence" class="status-dot"></span>
-                        <span id="header-lastseen">&nbsp;</span>
+                        <span id="header-lastseen">{{ room_face.kind }}</span>
                     </div>
                 </div>
-                <button id="profileScheduleBtn" class="pill-btn" type="button" title="Schedule a meeting"
-                    style="display:none;">Schedule</button>
-
                 <div class="chat-tools">
                     <div class="dropdown model-selector only-wide">
                         <button class="pill-btn is-plain dropdown-toggle" type="button" data-bs-toggle="dropdown"
@@ -256,6 +254,10 @@
                                     {% include "brand/icon.html" with name="user-plus" only %}Invite someone</button>
                             </li>
                             {% endif %}
+                            <li>
+                                <button id="profileScheduleBtn" class="dropdown-item" type="button" style="display:none;">
+                                    {% include "brand/icon.html" with name="calendar-days" only %}Schedule a meeting</button>
+                            </li>
                             <li><a class="dropdown-item" href="{% url 'chatbot:export-chat' room_id %}">
                                     {% include "brand/icon.html" with name="download" only %}Export chat</a></li>
                             <li><hr class="dropdown-divider"></li>

@@ -152,8 +152,17 @@ check('phone: the room list opens over the chat, closes, and takes no focus whil
     await page.click('#menuToggle');
     await page.waitForFunction(() => document.querySelector('.people-list').getBoundingClientRect().left === 0);
     assert.strictEqual(await visible(), true);
+    const closed = () => page.waitForFunction(() => getComputedStyle(document.querySelector('.people-list')).visibility === 'hidden'
+        && document.getElementById('menuToggle').getAttribute('aria-expanded') === 'false');
     await page.mouse.click(380, 400);
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('.people-list')).visibility === 'hidden');
+    await closed();
+    await page.click('#menuToggle');
+    await page.keyboard.press('Escape');
+    await closed();
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'menuToggle');
+    await page.click('#menuToggle');
+    await page.click(`#room-li-${seed.ai_room} a`);
+    await closed();
 });
 
 check('names: a teammate is named above the message, you and Kazi are not named twice', async (browser) => {
@@ -174,31 +183,65 @@ check('rooms: switching rooms changes the name and the picture in the header', a
     assert.deepStrictEqual(await header(), ['General (AI)', true, '']);
     await page.click(`#room-li-${seed.team_room} a`);
     assert.deepStrictEqual(await header(), ['demo-amina, demo-otieno +1', false, 'DA']);
+    // Not the last room's presence, and not one member's.
+    await page.evaluate(() => updateUserPresence('demo-amina', 'online', null));
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('header-lastseen').textContent,
+        getComputedStyle(document.getElementById('header-presence')).display, document.getElementById('chat-message-input').placeholder,
+        document.querySelector('.chat-list [aria-current]').closest('li').id]),
+    ['Group of 4', 'none', 'Message or @kazi', `room-li-${seed.team_room}`]);
 });
 
 check('presence: no dot until we know, then online or offline', async (browser) => {
-    const page = await open(browser, TEAM);
-    const dot = () => page.evaluate(() => {
-        const style = getComputedStyle(document.getElementById('header-presence'));
-        return [style.display !== 'none', document.getElementById('header-lastseen').textContent.trim()];
-    });
+    const page = await open(browser, AI);
+    const direct = await page.evaluate(() => document.querySelector('[data-peer="demo-amina"] a').getAttribute('href'));
+    await page.goto(base + direct, { waitUntil: 'load' });
+    const dot = () => page.evaluate(() => [getComputedStyle(document.getElementById('header-presence')).display !== 'none',
+        document.getElementById('header-lastseen').textContent.trim()]);
     await page.evaluate(() => { document.getElementById('header-presence').className = 'status-dot'; });
     assert.strictEqual((await dot())[0], false);
-    await page.evaluate(() => updateUserPresence(window.otherUser, 'online', null));
+    await page.evaluate(() => updateUserPresence('demo-amina', 'online', null));
     assert.deepStrictEqual(await dot(), [true, 'Online now']);
 });
 
-check('text size: the quick settings slider changes the messages', async (browser) => {
-    const page = await open(browser, AI);
-    const size = () => page.evaluate(() => getComputedStyle(document.querySelector('.message')).fontSize);
-    assert.strictEqual(await size(), '15px');
-    await page.evaluate(() => {
-        const range = document.querySelector('.mini-font');
-        range.value = '20';
-        range.dispatchEvent(new Event('input', { bubbles: true }));
+for (const width of [390, 820, 1280]) {
+    check(`quick settings, ${width}px: the gear opens them on screen and they work`, async (browser) => {
+        const page = await open(browser, AI, { width, height: 700 });
+        const size = () => page.evaluate(() => getComputedStyle(document.querySelector('.message')).fontSize);
+        assert.strictEqual(await size(), '15px');
+        if (width < 768) await page.click('#menuToggle');
+        await page.click('#openSettings');
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-settings-overlay')).opacity === '1');
+        const box = await page.evaluate(() => {
+            const r = document.querySelector('.mini-settings').getBoundingClientRect();
+            return [r.left >= 0, r.top >= 0, r.right <= innerWidth, r.bottom <= innerHeight, r.width > 200];
+        });
+        assert.deepStrictEqual(box, [true, true, true, true, true]);
+        await page.focus('.mini-font');
+        await page.keyboard.press('End');
+        assert.strictEqual(await size(), '21px');
+        await page.click('.theme-btn[data-theme-choice="dark"]');
+        assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+        await page.click('.mini-settings-close');
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-settings-overlay')).visibility === 'hidden');
     });
-    assert.strictEqual(await size(), '21px');
-});
+
+    check(`message menu, ${width}px: all of it is on screen, on a short reply too`, async (browser) => {
+        const page = await open(browser, AI, { width, height: 700 });
+        for (const who of ['kazi', 'demo']) {
+            await say(page, who, 'Ok');
+            const button = page.locator(`${who === 'kazi' ? '.kazi-message' : '.my-message'} .message-actions-btn`).last();
+            if (!await button.count()) continue;
+            await button.click({ force: true });
+            const cut = await page.evaluate(() => [...document.querySelectorAll('.message-actions-menu.show')].map((menu) => {
+                const r = menu.getBoundingClientRect();
+                const pane = document.querySelector('.chat-history').getBoundingClientRect();
+                return r.left < pane.left || r.right > pane.right;
+            }));
+            assert.deepStrictEqual(cut, [false], who);
+            await page.mouse.click(width / 2, 90);
+        }
+    });
+}
 
 (async () => {
     const browser = await launchBrowser();

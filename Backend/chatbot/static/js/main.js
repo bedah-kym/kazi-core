@@ -893,6 +893,20 @@ function switchRoom(event, roomId, roomDisplayName) {
     if (rowAvatar && headerAvatar) {
         headerAvatar.replaceChildren(...Array.from(rowAvatar.childNodes, (node) => node.cloneNode(true)));
     }
+    const row = document.getElementById(`room-li-${roomId}`);
+    if (row) {
+        document.querySelector('.chat-list [aria-current]')?.removeAttribute('aria-current');
+        row.querySelector('.room-row').setAttribute('aria-current', 'page');
+        window.isAiOnlyRoom = row.dataset.ai === 'true';
+        document.body.classList.toggle('ai-only-room', window.isAiOnlyRoom);
+        document.getElementById('chat-message-input').placeholder = window.isAiOnlyRoom ? 'Message Kazi' : 'Message or @kazi';
+        // The last room's presence says nothing about this one.
+        window.otherUser = row.dataset.peer;
+        document.getElementById('header-presence').classList.remove('online', 'offline');
+        document.getElementById('header-lastseen').textContent = row.querySelector('.room-kind').textContent;
+        const known = userPresenceMap.get(window.otherUser);
+        if (known) updateHeaderPresence(window.otherUser, known.status, known.lastSeen);
+    }
 
     // 2. Update URL (without reload)
     const newUrl = `/chatbot/home/${roomId}/`;
@@ -916,41 +930,28 @@ window.addEventListener('popstate', function (event) {
 
     window.addEventListener('load', function () {
         const menuToggle = document.getElementById('menuToggle');
-        if (menuToggle) {
-            menuToggle.onclick = function (e) {
-                e.preventDefault();
-                e.stopPropagation();
-                menuOpen = !menuOpen;
-                document.body.classList.toggle('people-open', menuOpen);
+        const peopleList = document.querySelector('.people-list');
+        if (!menuToggle || !peopleList) return;
 
-                // Also toggle the people list panel and backdrop to keep UI in sync
-                const peopleList = document.querySelector('.people-list');
-                const peopleBackdrop = document.getElementById('peopleBackdrop');
-                if (peopleList) peopleList.classList.toggle('open', menuOpen);
-                if (peopleBackdrop) peopleBackdrop.classList.toggle('show', menuOpen);
-
-                return false;
-            };
+        function setMenu(open) {
+            menuOpen = open;
+            document.body.classList.toggle('people-open', open);
+            peopleList.classList.toggle('open', open);
+            document.getElementById('peopleBackdrop')?.classList.toggle('show', open);
+            menuToggle.setAttribute('aria-expanded', String(open));
         }
 
-        document.body.onclick = function (e) {
-            if (menuOpen) {
-                const peopleList = document.querySelector('.people-list');
-                const menuToggle = document.getElementById('menuToggle');
-                const peopleBackdrop = document.getElementById('peopleBackdrop');
-                if (peopleList && menuToggle) {
-                    const clickedInsideMenu = peopleList.contains(e.target);
-                    const clickedToggle = menuToggle.contains(e.target);
-                    if (!clickedInsideMenu && !clickedToggle) {
-                        menuOpen = false;
-                        document.body.classList.remove('people-open');
-                        // Ensure visual panels are closed
-                        peopleList.classList.remove('open');
-                        if (peopleBackdrop) peopleBackdrop.classList.remove('show');
-                    }
-                }
+        menuToggle.addEventListener('click', () => setMenu(!menuOpen));
+        document.body.addEventListener('click', (e) => {
+            const outside = !peopleList.contains(e.target) && !menuToggle.contains(e.target);
+            if (menuOpen && (outside || e.target.closest('.room-row'))) setMenu(false);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (menuOpen && e.key === 'Escape') {
+                setMenu(false);
+                menuToggle.focus();
             }
-        };
+        });
     });
 })();
 
@@ -2010,25 +2011,5 @@ document.addEventListener('DOMContentLoaded', () => {
     ensureAria('#upload', 'Upload file');
     ensureAria('#emoji', 'Emoji picker');
     ensureAria('#search', 'Search people');
-    // Mobile people list toggle wiring (only for chat page)
-    if (document.body && document.body.classList && document.body.classList.contains('chat-page')) {
-        const peopleToggle = document.getElementById('peopleToggle');
-        const peopleList = document.querySelector('.people-list');
-        const peopleBackdrop = document.getElementById('peopleBackdrop');
-
-        if (peopleToggle && peopleList) {
-            peopleToggle.addEventListener('click', () => {
-                const open = peopleList.classList.toggle('open');
-                if (peopleBackdrop) peopleBackdrop.classList.toggle('show', open);
-            });
-        }
-
-        if (peopleBackdrop && peopleList) {
-            peopleBackdrop.addEventListener('click', () => {
-                peopleList.classList.remove('open');
-                peopleBackdrop.classList.remove('show');
-            });
-        }
-    }
 });
 

@@ -129,6 +129,39 @@
         "old": "        'font-src': [\n            \"'self'\",\n            'data:',\n",
         "new": "        'font-src': [\n            \"'self'\",\n            'data:',\n            'https://fonts.gstatic.com',\n"
       }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "Every style sheet closes each block it opens, so no rule is limited to one screen size by accident.",
+      "test": "tests.test_chat_look.ChatLookTests.test_every_style_sheet_closes_what_it_opens",
+      "mutation": {
+        "file": "chatbot/static/css/chatbase.css",
+        "old": "    .form-control {\n        max-width: 100%;\n    }\n}\n",
+        "new": "    .form-control {\n        max-width: 100%;\n    }\n"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "A group's header never shows one member's presence as the group's.",
+      "test": "chatbot.test_room_faces.RoomFaceTests.test_a_group_never_shows_one_persons_presence_as_its_own",
+      "mutation": {
+        "file": "chatbot/views.py",
+        "old": "    return _face(name, f\"Group of {len(members)}\", peer='')\n",
+        "new": "    return _face(name, f\"Group of {len(members)}\", peer=others[0].username)\n"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "Error text reads at 4.5:1 or better in light and dark.",
+      "test": "tests.test_chat_look.ChatLookTests.test_text_colours_read_at_4_5_to_1_in_both_themes",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "    --danger-text: #ae3f24;",
+        "new": "    --danger-text: #c85c3f;"
+      }
     }
   ]
 }

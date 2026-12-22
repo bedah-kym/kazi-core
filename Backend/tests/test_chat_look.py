@@ -15,9 +15,8 @@ FONT_SIZE = re.compile(
 # Text on background, as the chat screen pairs them.
 TEXT_PAIRS = [
     (text, back)
-    for text in ("ink", "ink-2", "ink-soft", "clay-fg", "clay-fg-strong")
+    for text in ("ink", "ink-2", "ink-soft", "clay-fg", "clay-fg-strong", "danger-text")
     for back in ("paper", "surface", "raised", "fill-1")
-    if (text, back) not in {("ink-soft", "fill-1")}
 ] + [
     ("ink-2", "fill-2"), ("success-text", "surface"), ("success-text", "fill-1"),
     ("code-fg", "code-bg"), ("code-dim", "code-bg"),
@@ -66,6 +65,17 @@ class ChatLookTests(SimpleTestCase):
         }
         self.assertGreater(len(used), 20)
         self.assertEqual(sorted(pair for pair in used if pair[0] not in have), [])
+
+    def test_every_style_sheet_closes_what_it_opens(self):
+        # An unclosed @media silently limits every later rule to one screen size.
+        for path in sorted(CSS_DIR.glob("*.css")):
+            with self.subTest(sheet=path.name):
+                bare = re.sub(r"\"[^\"\n]*\"|'[^'\n]*'", "", _source(path))
+                depth = 0
+                for char in bare:
+                    depth += {"{": 1, "}": -1}.get(char, 0)
+                    self.assertGreaterEqual(depth, 0)
+                self.assertEqual(depth, 0)
 
     def test_chat_sheet_takes_every_text_size_from_the_scale(self):
         sizes = re.findall(r"font-size:\s*([^;]+);", _source(CHAT_CSS))

@@ -81,7 +81,7 @@ def _json_for_script(value):
     return mark_safe(json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e"))  # nosec B308 B703
 
 
-def _face(name, kind, picture_url=''):
+def _face(name, kind, picture_url='', peer=None):
     # The page draws the initials itself: no name goes to an outside avatar service.
     words = [word for word in re.split(r'[^\w]+', name) if word]
     return {
@@ -89,6 +89,8 @@ def _face(name, kind, picture_url=''):
         'kind': kind,
         'avatar': picture_url,
         'initials': "".join(word[0] for word in words[:2]).upper() or "?",
+        # Whose presence the header shows. A group has no single person to show.
+        'peer': name if peer is None else peer,
     }
 
 
@@ -101,7 +103,7 @@ def _room_face(room, members, user):
     if len(members) <= 2 and any(other.username == 'kazi' for other in others):
         return _face("General (AI)", "Your assistant", static("img/kazi-avatar.svg"))
     if not others:
-        return _face("Private Room (You)", "Just you")
+        return _face("Private Room (You)", "Just you", peer='')
     if len(others) == 1:
         profile = getattr(others[0], 'profile', None)
         picture = profile.avatar.url if profile and profile.avatar else ''
@@ -110,7 +112,7 @@ def _room_face(room, members, user):
     name = ", ".join(other.username for other in others[:2])
     if len(others) > 2:
         name += f" +{len(others) - 2}"
-    return _face(name, f"Group of {len(members)}")
+    return _face(name, f"Group of {len(members)}", peer='')
 
 
 @login_required
@@ -121,25 +123,19 @@ def home(request, room_name):
         participants__User=request.user
     ).select_related('persona').prefetch_related('participants', 'participants__User')
 
-    chatrooms_data = [
-        {'id': room.id, **_room_face(room, list(room.participants.all()), request.user)}
-        for room in chatrooms
-    ]
+    chatrooms_data = []
+    for listed in chatrooms:
+        members = list(listed.participants.all())
+        chatrooms_data.append({
+            'id': listed.id,
+            'is_ai': _is_ai_only_room_members(members),
+            **_room_face(listed, members, request.user),
+        })
 
     # Security Fix: Ensure user can only access a room they belong to
     room = get_object_or_404(Chatroom, id=room_name, participants__User=request.user)
 
     room_members = list(room.participants.all())
-    # each room has two members the user and the other user we need to get the name of the other user to display
-    other_member = next((m for m in room_members if m.User != request.user), None)
-    current_room_name = other_member.User.username if other_member else "Unknown User"
-
-    # A room bound to an active persona is displayed under the persona's name.
-    current_persona = getattr(room, 'persona', None)
-    if current_persona and current_persona.status == 'active':
-        current_room_name = current_persona.name
-    elif other_member and other_member.User.username == 'kazi':
-        current_room_name = "General (AI)"
     is_ai_room = _is_ai_only_room_members(room_members)
     # Invites allowed in private/group rooms — not in AI-only rooms
     can_invite = not is_ai_room
@@ -153,7 +149,7 @@ def home(request, room_name):
             "room_id": room.id,
             "username": _json_for_script(request.user.username),
             "chatrooms": chatrooms_data,  # Passing processed data
-            "room_member": current_room_name,
+            "room_member": current_room_face["peer"],
             "is_ai_room": is_ai_room,
             "can_invite": can_invite,
             "room_face": current_room_face,

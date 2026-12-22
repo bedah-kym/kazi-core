@@ -12,17 +12,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 from django.test import SimpleTestCase, override_settings
 
 from chatbot.stream_v2_testkit import stream_events
 from orchestration.agent_loop import (
     LoopState,
+    loop_state_from_payload,
+    loop_state_payload,
     reset_circuit_breakers,
     run_agent_loop,
 )
+from orchestration.llm_client import LLMClient
 
 
 NOT_STARTED_REASON = "the turn ended before this call started"
@@ -301,6 +306,45 @@ class LoopFactsTests(SimpleTestCase):
         self.assertEqual([e for e in events if e.kind == "tool_dispatch"], [])
         result = next(e for e in events if e.kind == "tool_result")
         self.assertTrue(result.data["result"].get("outcome_unknown"))
+
+    def test_a_second_approved_action_runs_when_the_provider_sends_no_call_ids(self):
+        """#520: the second one had the first one's id, so it was taken for a call that already ran."""
+        def answer(request):
+            sent = json.loads(request.content)["messages"]
+            step = sum(1 for message in sent if message.get("tool_calls"))
+            message = {"content": "Both are sent."} if step == 2 else {"tool_calls": [{
+                "type": "function",
+                "function": {"name": "send_email", "arguments": json.dumps({"to": f"{step}@example.com", "body": "hi"})},
+            }]}
+            return httpx.Response(200, json={"id": "r", "choices": [{
+                "message": message, "finish_reason": "stop" if step == 2 else "tool_calls",
+            }], "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
+
+        client = LLMClient()
+        client.anthropic_key = client.openai_key = client.hf_key = None
+        client.deepseek_key = "fake-token"  # nosec B105 - test fixture
+        saved = []
+
+        def save(_room, _user, state, **_kwargs):
+            saved.append(loop_state_from_payload(json.loads(json.dumps(loop_state_payload(state)))))
+
+        async def http(*_args, **kwargs):
+            return answer(httpx.Request("POST", "https://api.example.com", json=kwargs["json"]))
+
+        with override_settings(KAZI_TOKEN_STREAMING=False), patch(
+            "orchestration.agent_loop.save_loop_state", new=save,
+        ), patch("orchestration.agent_loop.save_pending_confirmation", new=AsyncMock()), patch("orchestration.llm_client._get_http_client", return_value=MagicMock(post=http)), patch.object(
+            client, "_record_token_usage",
+        ), patch.object(client, "_check_token_quota", new=AsyncMock()):
+            self._run(client, user_message="Send both", context={"room_id": 7})
+            for number in range(2):
+                self.assertEqual(saved[-1].pending_tool["input"]["to"], f"{number}@example.com")
+                self._run(
+                    client, user_message="", resumed_state=saved[-1], confirmed_tool=True, context={"room_id": 7},
+                )
+        self.assertEqual(
+            [call.args[1]["to"] for call in self.executor.await_args_list], ["0@example.com", "1@example.com"],
+        )
 
     def test_a_lost_dispatch_marker_answers_the_announced_call_as_not_run(self):
         llm = _Llm(_response([_text("I could not run it.")]))

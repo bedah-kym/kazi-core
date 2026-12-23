@@ -35,8 +35,8 @@
       "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_tool_call_never_reuses_an_id_from_an_earlier_step",
       "mutation": {
         "file": "orchestration/llm_client.py",
-        "old": "self._openai_response_to_anthropic(data, self._call_ids(body))",
-        "new": "self._openai_response_to_anthropic(data)"
+        "old": ", self._call_ids(body))",
+        "new": ")"
       }
     },
     {

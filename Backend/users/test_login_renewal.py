@@ -149,8 +149,9 @@ const step = async (minutes, name) => { now += minutes * MIN; if (name) on[name]
 AN_HOUR = [[0, None], [0.4, "keydown"], [0.2, "keydown"], [6, None], [0, "keydown"], [0, "wheel"],
            [6, "pointerdown"], [6, "wheel"]]
 # Full pages that are not part of using the app; the rest must report activity.
+# base_page.html is the frame of the sign-in pages (#501); the set-up page uses it too, and is looked at by name.
 PUBLIC_PAGES = {
-    "chat_export.html", "how-it-works.html", "landing.html", "login.html", "logout.html", "playbooks.html",
+    "base_page.html", "chat_export.html", "how-it-works.html", "landing.html", "login.html", "logout.html", "playbooks.html",
     "pricing.html", "register.html", "trial_apply.html", "trust.html", "updates.html", "why-kazi.html",
     "workflows-library.html",
 }
@@ -181,7 +182,7 @@ class ActivityScriptTests(SimpleTestCase):
         pages = {}
         for path in BACKEND.glob("*/templates/**/*.html"):
             source = path.read_text(encoding="utf-8")
-            if "<html" in source and path.name not in PUBLIC_PAGES:
+            if ("<html" in source or path.name == "onboarding.html") and path.name not in PUBLIC_PAGES:
                 pages[path.name] = "js/activity.js" in source
         self.assertEqual(pages, {
             "chatbase.html": True, "base_app.html": True, "onboarding.html": True, "trial_applications_admin.html": True,

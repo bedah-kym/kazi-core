@@ -291,8 +291,8 @@ TTS_MODEL=kokoro
 TTS_VOICE=af_heart
 ```
 
-Run `docker compose up -d` (a 1.5 GB download the first time), then turn on spoken
-replies in Settings. Kokoro speaks English, Spanish, French, Hindi, Italian, Japanese,
+Run `docker compose up -d`, then turn on spoken replies in Settings. The first start
+downloads 1.5 GB and needs 5 GB of disk; the service uses about 1.3 GB of memory. Kokoro speaks English, Spanish, French, Hindi, Italian, Japanese,
 Portuguese and Mandarin, but not Swahili; its
 [voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) has the
 other names for `TTS_VOICE`.

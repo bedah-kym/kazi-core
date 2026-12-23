@@ -28,7 +28,8 @@ class DemoStackTests(SimpleTestCase):
         lines = (REPO_ROOT / "scripts/demo.settings").read_text(encoding="utf-8").splitlines()
         settings = dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
         self.assertEqual(settings, {
-            "KAZI_DEMO_MODE": "true", "TEMPORAL_DISABLED": "0", "TEMPORAL_HOST": "temporal:7233",
+            "KAZI_DEMO_MODE": "true", "KAZI_LITE_PROFILE": "0", "DJANGO_DEBUG": "1",
+            "TEMPORAL_DISABLED": "0", "TEMPORAL_HOST": "temporal:7233",
         })
         self.assertIn("temporal", _services("docker-compose.temporal.yml"))
         script = (REPO_ROOT / "scripts/demo.sh").read_text(encoding="utf-8")

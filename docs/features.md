@@ -142,7 +142,7 @@ auto-discovers it on restart. *Build your own:*
 | Threaded replies | Parent–child threading for focused sub-conversations |
 | Double-entry ledger | ACID financial accounting — real debits and credits |
 | Recurring invoices | Monthly/quarterly/yearly billing cycles with dispute tracking |
-| Reminders | *"Remind me to call John in 10 minutes"* — in the chat, by email or WhatsApp when you ask, and on Telegram when you are away and it is connected |
+| Reminders | *"Remind me to call John in 10 minutes"* — in the chat, and by email or WhatsApp when you ask |
 | Timezone-aware reminders | LLM time parser with clarification support, scheduled in your timezone |
 | Quota system | Transparent per-user rate limits with color-coded status |
 | Content moderation | Not working yet: messages are batched for checking, but no classifier is connected, so nothing is flagged and nobody is muted automatically |

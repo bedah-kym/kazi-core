@@ -9,7 +9,7 @@ prompt and a mistake.
 ### Prompt-injection detection
 Pattern checks catch common injection attempts at two points. When a message or a
 tool call's own parameters match, a sensitive action is refused; the message itself
-still reaches the model. Text that comes back from a tool has known injection
+still reaches the model. A command's own text is left to the sandbox. Text that comes back from a tool has known injection
 phrases replaced by `[FILTERED]` before the model reads it. Patterns miss new
 attacks and new wordings, so they are a first filter, not the boundary: approvals,
 taint and the sandbox are what hold when a prompt gets through. Tests run a set of
@@ -28,8 +28,9 @@ first.
 
 ### Room-scoped access
 Users can only act inside their own chatrooms. Someone who is in two rooms can link
-them; from then on each room's shared notes are part of the other room's context,
-for everyone in it. Private notes are not shared. The access check is cached but
+them; from then on each room's shared notes and its latest daily summary are part of
+the other room's context, for everyone in it. Private notes are not shared, but the
+summary covers what was said in the chat. The access check is cached but
 **fails closed** — a membership change invalidates the cache, and a missing or
 unresolvable lookup denies access rather than allowing it.
 
@@ -48,7 +49,10 @@ grants in chat.
 Message text is stored encrypted with AES-256-GCM, with one key per room, always.
 The room keys are encrypted with `ENCRYPTION_KEY`. The server holds that key, so
 this protects a copied database, not against someone who controls the server.
-Room notes, summaries, uploaded files and voice notes are stored as they are.
+Other data is stored as it is: for example room notes, summaries, reminders,
+contacts, uploaded files and voice notes. An install that is older than 0.8 may also
+hold plain voice transcripts and pinned notes until you run
+`manage.py fix_chat_text_encryption`.
 
 ### Action receipts
 Sensitive actions leave a sanitized audit record: what ran, with which

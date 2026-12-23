@@ -39,6 +39,11 @@ fi
 if [[ ! -f .env ]]; then
   cp .env.example .env
   ok "Made .env from .env.example. It holds no keys; add yours there later."
+elif database="$(grep -E '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=' .env | tail -n 1)" \
+     && [[ "$database" != *@db[:/]* ]]; then
+  warn "DATABASE_URL in .env is not this stack's own database ('db')."
+  warn "The demo adds a staff user with a public password, so it does not run there. Nothing was started."
+  exit 1
 fi
 
 step "Booting Kazi Core in demo mode (the first build takes several minutes)"
@@ -75,16 +80,17 @@ user.is_staff = True
 user.save()
 print(f"{'created' if created else 'updated'} user {username}")
 PY
-TOKEN="$("${COMPOSE[@]}" exec -T web python Backend/manage.py drf_create_token "$DEMO_USER" 2>/dev/null \
-  | sed -n 's/^Generated token \([0-9a-f]*\) for user.*/\1/p')"
+MADE="$("${COMPOSE[@]}" exec -T web python Backend/manage.py drf_create_token "$DEMO_USER" 2>&1)" || true
+TOKEN="$(sed -n 's/^Generated token \([0-9a-f]*\) for user.*/\1/p' <<<"$MADE")"
 if [[ -z "$TOKEN" ]]; then
-  warn "Could not make a login token for the demo user."
+  warn "Could not make a login token for the demo user:"
+  echo "$MADE"
   exit 1
 fi
 ok "Demo user ready."
 
 step "Seeding the canonical follow-up-email workflow"
-SEEDED="$("${COMPOSE[@]}" exec -T web python Backend/manage.py seed_demo_workflow --user "$DEMO_USER")"
+SEEDED="$("${COMPOSE[@]}" exec -T web python Backend/manage.py seed_demo_workflow --user "$DEMO_USER" 2>&1)" || true
 WORKFLOW_ID="$(sed -n 's/.*demo workflow id=\([0-9]*\).*/\1/p' <<<"$SEEDED")"
 if [[ -z "$WORKFLOW_ID" ]]; then
   warn "The demo workflow was not seeded:"

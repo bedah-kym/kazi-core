@@ -131,7 +131,7 @@ def _static() -> dict:
         root = Path(settings.STATIC_ROOT)
         return {
             "root": str(root),
-            "collected": root.is_dir() and any(root.iterdir()),
+            "collected": (root / "staticfiles.json").is_file(),
         }
     except Exception:
         return {"root": "", "collected": False}

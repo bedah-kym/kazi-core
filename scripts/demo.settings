@@ -1,4 +1,6 @@
 # Settings for scripts/demo.sh only. No secrets here: this file is in git.
 KAZI_DEMO_MODE=true
+KAZI_LITE_PROFILE=0
+DJANGO_DEBUG=1
 TEMPORAL_DISABLED=0
 TEMPORAL_HOST=temporal:7233

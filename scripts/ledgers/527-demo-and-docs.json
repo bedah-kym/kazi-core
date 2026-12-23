@@ -2,56 +2,69 @@
   "pr": 527,
   "branch": "docs/truth-pass",
   "suites": [
-    "tests.test_prepare_app",
-    "tests.test_demo_stack"
+    "chatbot.test_prepare_database",
+    "tests.test_demo_stack",
+    "tests.test_demo_script",
+    "tests.test_static_storage"
   ],
   "entries": [
     {
       "id": "L01",
       "since": "r1",
       "rule": "Containers that start together prepare the database one at a time.",
-      "test": "tests.test_prepare_app.PrepareAppTests.test_the_lock_is_held_from_the_first_step_to_the_last",
+      "test": "chatbot.test_prepare_database.PrepareDatabaseTests.test_a_container_that_comes_second_waits_and_holds_nothing_open",
       "mutation": {
-        "file": "../prepare_app.py",
-        "old": "        connection.execute(\"SELECT pg_advisory_xact_lock(%s)\", (LOCK_KEY,))\n",
-        "new": ""
+        "file": "chatbot/management/commands/prepare_database.py",
+        "old": "                if cursor.fetchone()[0]:\n",
+        "new": "                if True:\n"
       }
     },
     {
       "id": "L02",
       "since": "r1",
-      "rule": "A start-up step that fails stops the container.",
-      "test": "tests.test_prepare_app.PrepareAppTests.test_a_failed_step_stops_the_container_and_frees_the_lock",
+      "rule": "A waiting container keeps no transaction open, which a migration could wait for.",
+      "test": "chatbot.test_prepare_database.PrepareDatabaseTests.test_a_container_that_comes_second_waits_and_holds_nothing_open",
       "mutation": {
-        "file": "../prepare_app.py",
-        "old": "            if done.returncode:\n",
-        "new": "            if False:\n"
+        "file": "chatbot/management/commands/prepare_database.py",
+        "old": "                cursor.execute(\"ROLLBACK\")\n",
+        "new": ""
       }
     },
     {
       "id": "L03",
       "since": "r1",
-      "rule": "A database URL with options for other tools does not stop the start.",
-      "test": "tests.test_prepare_app.PrepareAppTests.test_the_lock_is_held_from_the_first_step_to_the_last",
+      "rule": "A container that waited too long stops; it never migrates without the lock.",
+      "test": "chatbot.test_prepare_database.PrepareDatabaseTests.test_it_stops_waiting_and_does_not_migrate_without_the_lock",
       "mutation": {
-        "file": "../prepare_app.py",
-        "old": "urlsplit(database_url)._replace(query=\"\").geturl()",
-        "new": "urlsplit(database_url).geturl()"
+        "file": "chatbot/management/commands/prepare_database.py",
+        "old": "                    raise CommandError(\"Another container is still preparing the database after 15 minutes.\")\n",
+        "new": "                    break\n"
       }
     },
     {
       "id": "L04",
       "since": "r1",
-      "rule": "Every container's start goes through the one-at-a-time step.",
-      "test": "tests.test_prepare_app.PrepareAppTests.test_every_container_goes_through_it",
+      "rule": "The database does not end the lock's connection while a long migration runs.",
+      "test": "chatbot.test_prepare_database.PrepareDatabaseTests.test_the_lock_is_held_until_both_steps_are_done",
       "mutation": {
-        "file": "../entrypoint.sh",
-        "old": "    python /app/prepare_app.py\n",
-        "new": "    python manage.py migrate --no-input\n"
+        "file": "chatbot/management/commands/prepare_database.py",
+        "old": "                cursor.execute(\"SET LOCAL idle_in_transaction_session_timeout = 0\")\n",
+        "new": ""
       }
     },
     {
       "id": "L05",
+      "since": "r1",
+      "rule": "Every container's start goes through the one-at-a-time step.",
+      "test": "tests.test_static_storage.ContainerStartTests.test_the_web_server_collects_and_the_workers_do_not",
+      "mutation": {
+        "file": "../entrypoint.sh",
+        "old": "    python manage.py prepare_database\n",
+        "new": "    python manage.py migrate --no-input\n"
+      }
+    },
+    {
+      "id": "L06",
       "since": "r1",
       "rule": "The demo's settings reach every service that runs Kazi.",
       "test": "tests.test_demo_stack.DemoStackTests.test_every_service_that_runs_kazi_gets_the_demo_settings",
@@ -62,7 +75,7 @@
       }
     },
     {
-      "id": "L06",
+      "id": "L07",
       "since": "r1",
       "rule": "The demo runs its workflow on the Temporal server it starts.",
       "test": "tests.test_demo_stack.DemoStackTests.test_the_demo_settings_point_at_the_temporal_the_script_starts",
@@ -70,6 +83,28 @@
         "file": "../scripts/demo.settings",
         "old": "TEMPORAL_DISABLED=0\n",
         "new": "TEMPORAL_DISABLED=1\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "The demo never touches a database that is not its own.",
+      "test": "tests.test_demo_script.DemoScriptTests.test_it_starts_nothing_on_a_database_that_is_not_its_own",
+      "mutation": {
+        "file": "../scripts/demo.sh",
+        "old": "     && [[ \"$database\" != *@db[:/]* ]]; then\n",
+        "new": "     && false; then\n"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "When the demo cannot make a login token, it says why.",
+      "test": "tests.test_demo_script.DemoScriptTests.test_a_login_token_that_cannot_be_made_is_said_with_the_reason",
+      "mutation": {
+        "file": "../scripts/demo.sh",
+        "old": "drf_create_token \"$DEMO_USER\" 2>&1)\" || true\n",
+        "new": "drf_create_token \"$DEMO_USER\" 2>/dev/null)\"\n"
       }
     }
   ]

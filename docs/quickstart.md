@@ -219,13 +219,13 @@ these to prove the loop works end-to-end:
 ## Local development without Docker
 
 Prefer the host? You need Python 3.11 or 3.12. Postgres and Redis are optional
-for a trial with `DJANGO_DEBUG=1`: without them Kazi uses SQLite and memory, and
-reminders for later are not delivered. To run without them for real, use the
-[lite profile](run-lite.md).
+for a trial with `DJANGO_DEBUG=1`: set `KAZI_DEV_INMEMORY=1` and Kazi uses SQLite
+and memory. Reminders for later are then not delivered. To run without them for
+real, use the [lite profile](run-lite.md).
 
 Kazi reads `.env` from the repo root by itself, and its values win over the ones
-in your shell. `.env.example` is written for Docker, so change the hosts `db` and
-`redis` to `localhost`, or remove those lines to go without.
+in your shell. `.env.example` is written for Docker: to use a Postgres and Redis on
+your machine, change the hosts `db` and `redis` to `localhost`.
 
 === "Linux / macOS"
 
@@ -262,8 +262,9 @@ celery -A Backend beat -l info --scheduler django_celery_beat.schedulers:Databas
 
 ## Optional: Temporal for durable workflows
 
-Without a Temporal server a workflow is only queued. To run one, set these in
-`.env`:
+Without a Temporal server, a workflow you ask for in the chat runs at once when no
+step needs approval. One that needs approval is only queued, and schedules and
+webhooks do not start. For those, set these in `.env`:
 
 ```bash
 TEMPORAL_DISABLED=0

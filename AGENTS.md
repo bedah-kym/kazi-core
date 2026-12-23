@@ -139,7 +139,7 @@ compiled, fully-pinned set CI tests against (regenerate with
 matter which OS regenerates it. If you edit `requirements.txt`, recompile the
 lock in the same commit — CI fails on a stale lock.
 
-Settings come from a `.env` in the repo root (one level above `Backend/`); its values win over your shell's. With `DJANGO_DEBUG=1` nothing is required: without Postgres and Redis Kazi uses SQLite and memory. For the full setup set `DJANGO_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, and in production also `ENCRYPTION_KEY`. Optional: `ANTHROPIC_API_KEY`, `HF_API_TOKEN`, plus per-connector keys (`OPENWEATHER_API_KEY`, `CALENDLY_CLIENT_*`, etc.).
+Settings come from a `.env` in the repo root (one level above `Backend/`); its values win over your shell's. With `DJANGO_DEBUG=1` and `KAZI_DEV_INMEMORY=1` no Postgres or Redis is needed: Kazi uses SQLite and memory. For the full setup set `DJANGO_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, and in production also `ENCRYPTION_KEY`, `CHANNEL_LAYER_ENCRYPTION_KEYS` and `DJANGO_CSRF_TRUSTED_ORIGINS`. Optional: `ANTHROPIC_API_KEY`, `HF_API_TOKEN`, plus per-connector keys (`OPENWEATHER_API_KEY`, `CALENDLY_CLIENT_*`, etc.).
 
 **Never commit `.env`.** It is listed in `.gitignore`.
 
@@ -169,7 +169,7 @@ Full guide: [`docs/add-a-connector.md`](docs/add-a-connector.md) (workflow-orien
 
 ### Touching the LLM client
 
-Keep `create_message` and `stream_message` semantics stable: the agent loop depends on them. `generate_text` serves the smaller callers (`chatbot/tasks.py`, `travel/`, `workflows/`). Use `get_llm_client()` to reuse the singleton; don't instantiate provider clients directly. Use `extract_json()` when expecting structured output.
+Keep `create_message` and `stream_message` semantics stable: the agent loop depends on them. `generate_text` serves the smaller callers (`chatbot/tasks.py`, `orchestration/initiative.py`, `travel/`, `workflows/`). Use `get_llm_client()` to reuse the singleton; don't instantiate provider clients directly. Use `extract_json()` when expecting structured output.
 
 ### Touching security boundaries
 

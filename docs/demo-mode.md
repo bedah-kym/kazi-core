@@ -41,7 +41,9 @@ Watch the boot logs — you will see the banner:
 ## How to disable
 
 Remove the line from `.env`, or set it to `false`, and restart. After
-`scripts/demo.sh`, start the stack with plain `docker compose up -d`.
+`scripts/demo.sh`, start the stack with plain `docker compose up -d`. The demo's
+staff user `demo` stays in the database, with a password anybody can read here:
+delete it before you use that database for real.
 
 ## Testing your own example connector
 

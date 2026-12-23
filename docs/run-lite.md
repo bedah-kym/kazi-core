@@ -58,7 +58,9 @@ profile uses it unchanged.
 
 With `DJANGO_DEBUG=False`, static files are served only from the collected
 folder. Skip `collectstatic` and the chat page loads without its styles and
-scripts, so messages cannot be sent. Run it again after each update.
+scripts, so messages cannot be sent. Run it again after each update. It also
+compresses the files and puts a short code in each name, so after
+`collectstatic` and a restart no browser pairs a new page with an old script.
 
 If you have the repository dependencies in `.venv`, `./kazi up` runs migrate,
 collectstatic and the two processes for you (web plus sidecar; no worker or
@@ -150,8 +152,12 @@ delivered twice.
 
 ## Workflows
 
-There is no Temporal here, so a workflow that needs approval, a schedule or a
-webhook is only queued. Run the full profile for those.
+There is no Temporal here. A workflow you ask for in the chat runs at once when no
+step needs approval. The rest needs the full profile:
+
+- a workflow with an approval step is queued and never starts here;
+- a workflow with a schedule is refused when you make it;
+- a webhook does not start its workflow.
 
 ## Moderation
 

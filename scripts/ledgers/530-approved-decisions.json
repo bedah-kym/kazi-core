@@ -617,7 +617,7 @@
    "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_people_talking_to_each_other_get_no_notice_from_kazi",
    "mutation": {
     "file": "chatbot/voice_notes.py",
-    "old": "    if not written_down:",
+    "old": "    if decrypt_stored(room, message)[0] == VOICE_MESSAGE_PLACEHOLDER:",
     "new": "    if False:"
    }
   },
@@ -639,7 +639,7 @@
    "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_text_that_was_saved_stays_when_the_answer_cannot_start",
    "mutation": {
     "file": "chatbot/voice_notes.py",
-    "old": "    if not written_down:",
+    "old": "    if decrypt_stored(room, message)[0] == VOICE_MESSAGE_PLACEHOLDER:",
     "new": "    if True:"
    }
   },
@@ -672,8 +672,8 @@
    "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_in_a_room_with_more_people_kazi_answers_only_when_called",
    "mutation": {
     "file": "chatbot/voice_notes.py",
-    "old": "    return _CALLED.sub(\"@kazi \", text).strip()",
-    "new": "    return text"
+    "old": "        text = _CALLED.sub(\"@kazi \", text).strip()",
+    "new": "        pass"
    }
   },
   {
@@ -718,6 +718,83 @@
     "file": "chatbot/turn_runner.py",
     "old": "        task = asyncio.create_task(coro)\n        self._tasks.add(task)\n",
     "new": "        task = asyncio.create_task(coro)\n"
+   }
+  },
+  {
+   "id": "L65",
+   "since": "r4",
+   "rule": "Slow voice notes do not hold the threads that running turns need.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_slow_notes_leave_the_shared_threads_free",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "run_in_executor(_ears, _hear",
+    "new": "run_in_executor(None, _hear"
+   }
+  },
+  {
+   "id": "L66",
+   "since": "r4",
+   "rule": "One person has at most two notes listened to at once.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_one_person_cannot_send_a_pile_of_notes_to_be_paid_for",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if _listening[user.id] >= NOTES_AT_ONCE:",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "L67",
+   "since": "r4",
+   "rule": "A person can send voice notes again once the earlier ones are done.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_one_person_cannot_send_a_pile_of_notes_to_be_paid_for",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        _listening[user.id] -= 1",
+    "new": "        pass"
+   }
+  },
+  {
+   "id": "L68",
+   "since": "r4",
+   "rule": "A spoken continue does not restart work whose pause has expired.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_spoken_continue_does_not_spend_more_budget",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "            elif await _is_voice_note(message_id):",
+    "new": "            elif False:"
+   }
+  },
+  {
+   "id": "L69",
+   "since": "r4",
+   "rule": "A note is answered when its text could not be shown live.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_text_stays_and_is_answered_when_the_page_cannot_be_told",
+   "mutation": {
+    "file": "chatbot/tasks.py",
+    "old": "    except Exception as exc:  # the text is saved already; a reload shows it",
+    "new": "    except KeyError as exc:"
+   }
+  },
+  {
+   "id": "L70",
+   "since": "r4",
+   "rule": "In a chat with Kazi alone, the words stay as they were said.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_in_a_chat_with_kazi_the_words_stay_as_they_were_said",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if not is_kazi_chat(members):",
+    "new": "    if True:"
+   }
+  },
+  {
+   "id": "L71",
+   "since": "r4",
+   "rule": "A note deleted while Kazi listens is not mentioned again.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_note_deleted_while_kazi_listens_is_not_mentioned_again",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if room is None or message is None:\n        return\n",
+    "new": "    if room is None:\n        return\n    message = message or Message(content=\"\")\n"
    }
   }
  ]

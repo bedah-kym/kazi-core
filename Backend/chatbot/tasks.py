@@ -255,14 +255,17 @@ def announce_transcript(room_id, message_id, text) -> None:
     from channels.layers import get_channel_layer
     from asgiref.sync import async_to_sync
 
-    async_to_sync(get_channel_layer().group_send)(
-        f"chat_{room_id}",
-        {
-            "type": "voice_transcription_ready",
-            "message_id": message_id,
-            "transcript": text
-        }
-    )
+    try:
+        async_to_sync(get_channel_layer().group_send)(
+            f"chat_{room_id}",
+            {
+                "type": "voice_transcription_ready",
+                "message_id": message_id,
+                "transcript": text
+            }
+        )
+    except Exception as exc:  # the text is saved already; a reload shows it
+        logger.warning("Voice note %s was not shown live: %s", message_id, type(exc).__name__)
 
 
 def keep_transcript(room, message, text) -> None:

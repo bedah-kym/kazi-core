@@ -3620,6 +3620,9 @@ class OrchestrationCoordinator:
                     context=_agent_context(),
                 ))
                 turn_box["end_reason"] = "finished"
+            elif await _is_voice_note(message_id):
+                await emit_text(SPOKEN_CONSENT_NOTICE, harness=True)
+                turn_box["end_reason"] = "finished"
             else:
                 ctx_prompt = ""
                 try:

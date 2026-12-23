@@ -272,7 +272,7 @@ class VoiceNoteReplyTests(StreamV2TestCase):
 
         turns.pause_turn(
             str(turn.pk), turn.version, pause_kind="budget", tainted=False, budget=None,
-            state_payload={"awaiting_budget": True, "token_budget": 10, "active_seconds": 0.0, "messages": []},
+            state_payload={"awaiting_budget": True, "token_budget": 10, "active_seconds": 0.0, "messages": []},  # nosec B105 - not a credential
         )
         self._one_note()
         turn.refresh_from_db()

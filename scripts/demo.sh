@@ -39,11 +39,6 @@ fi
 if [[ ! -f .env ]]; then
   cp .env.example .env
   ok "Made .env from .env.example. It holds no keys; add yours there later."
-elif database="$(grep -E '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=' .env | tail -n 1)" \
-     && [[ "$database" != *@db[:/]* ]]; then
-  warn "DATABASE_URL in .env is not this stack's own database ('db')."
-  warn "The demo adds a staff user with a public password, so it does not run there. Nothing was started."
-  exit 1
 fi
 
 step "Booting Kazi Core in demo mode (the first build takes several minutes)"

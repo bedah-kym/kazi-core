@@ -1,4 +1,4 @@
-"""scripts/demo.sh: its settings reach every service that runs Kazi, and nothing else changes."""
+"""scripts/demo.sh: its settings reach every service that runs Kazi, on the stack's own database."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -19,16 +19,28 @@ class DemoStackTests(SimpleTestCase):
         runs_kazi = {name for name, service in _services("docker-compose.yml").items()
                      if ".:/app" in service.get("volumes", [])}
         self.assertIn("temporal_worker", runs_kazi)
-        self.assertEqual(
-            _services("scripts/demo.compose.yml"),
-            {name: {"volumes": [SETTINGS_MOUNT]} for name in runs_kazi},
-        )
+        demo = _services("scripts/demo.compose.yml")
+        self.assertEqual(set(demo), runs_kazi)
+        for name, service in demo.items():
+            self.assertEqual(service["volumes"], [SETTINGS_MOUNT], name)
+
+    def test_the_demo_uses_its_own_database_and_redis_whatever_env_names(self):
+        """It adds a staff user with a public password: that must never reach a hosted database."""
+        own = {name: value for name, _, value in (
+            line.partition("=") for line in _services("docker-compose.yml")["db"]["environment"])}
+        for name, service in _services("scripts/demo.compose.yml").items():
+            self.assertEqual(service["environment"], {
+                "DATABASE_URL": "postgres://{POSTGRES_USER}:{POSTGRES_PASSWORD}@db:5432/{POSTGRES_DB}".format(**own),
+                "REDIS_URL": "redis://redis:6379/0",
+                "CELERY_BROKER_URL": "redis://redis:6379/0",
+                "CELERY_RESULT_BACKEND": "redis://redis:6379/0",
+            }, name)
 
     def test_the_demo_settings_point_at_the_temporal_the_script_starts(self):
         lines = (REPO_ROOT / "scripts/demo.settings").read_text(encoding="utf-8").splitlines()
         settings = dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
         self.assertEqual(settings, {
-            "KAZI_DEMO_MODE": "true", "KAZI_LITE_PROFILE": "0", "DJANGO_DEBUG": "1",
+            "KAZI_DEMO_MODE": "true", "KAZI_LITE_PROFILE": "0", "KAZI_DEV_INMEMORY": "0", "DJANGO_DEBUG": "1",
             "TEMPORAL_DISABLED": "0", "TEMPORAL_HOST": "temporal:7233",
         })
         self.assertIn("temporal", _services("docker-compose.temporal.yml"))

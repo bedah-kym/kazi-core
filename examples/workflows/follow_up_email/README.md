@@ -94,7 +94,7 @@ curl -X POST http://localhost:8000/api/workflows/executions/<execution_id>/rerun
 | `GET /executions/<id>/` returns the operator-readable state | M3-2 execution detail records |
 | `approve` / `reject` / `rerun` HTTP endpoints work | M3-3 operator controls |
 | Replay refuses unsafe steps without `force` | M3-5 replay safety surfaced |
-| Watchdog dead-letters runs that wait too long | M3-4 deferred-run watchdog *(set `approval_timeout_minutes` to 1 in workflow.json to see a run time out)* |
+| Watchdog dead-letters runs that wait too long | M3-4 deferred-run watchdog |
 
 ## Adapt to a production workflow
 

@@ -70,7 +70,7 @@
       "test": "tests.test_demo_stack.DemoStackTests.test_every_service_that_runs_kazi_gets_the_demo_settings",
       "mutation": {
         "file": "../scripts/demo.compose.yml",
-        "old": "  celery_beat:\n    volumes:\n      - ./scripts/demo.settings:/app/.env:ro\n",
+        "old": "  celery_beat: *kazi\n",
         "new": ""
       }
     },
@@ -89,11 +89,22 @@
       "id": "L08",
       "since": "r1",
       "rule": "The demo never touches a database that is not its own.",
-      "test": "tests.test_demo_script.DemoScriptTests.test_it_starts_nothing_on_a_database_that_is_not_its_own",
+      "test": "tests.test_demo_stack.DemoStackTests.test_the_demo_uses_its_own_database_and_redis_whatever_env_names",
       "mutation": {
-        "file": "../scripts/demo.sh",
-        "old": "     && [[ \"$database\" != *@db[:/]* ]]; then\n",
-        "new": "     && false; then\n"
+        "file": "../scripts/demo.compose.yml",
+        "old": "DATABASE_URL: postgres://${POSTGRES_USER:-kazi_user}:${POSTGRES_PASSWORD:-kazi_password}@db:5432/${POSTGRES_DB:-kazi_db}",
+        "new": "DATABASE_URL: ${DATABASE_URL}"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "The demo runs on Postgres, not in memory, whatever .env asks for.",
+      "test": "tests.test_demo_stack.DemoStackTests.test_the_demo_settings_point_at_the_temporal_the_script_starts",
+      "mutation": {
+        "file": "../scripts/demo.settings",
+        "old": "KAZI_DEV_INMEMORY=0\n",
+        "new": ""
       }
     },
     {

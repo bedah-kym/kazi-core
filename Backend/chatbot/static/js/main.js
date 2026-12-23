@@ -593,6 +593,7 @@ function handleMessageCreated(data, roomId, wasNear) {
         });
     }
     if (wasNear) scrollChatToBottom(roomId);
+    window.voiceCheck?.answered(roomId, data.message);
 }
 
 function handleV2SavedMessage(data, roomId, wasNear) {
@@ -689,6 +690,7 @@ function handleV2Frame(data, roomId) {
     if (type === 'error') {
         if (data.code === 'fetch_failed') handleFailedFetch(roomId);
         console.error('Error from server:', data.message || data.code, data.code);
+        if (data.code !== 'fetch_failed' && !data.turn_id) window.voiceCheck?.refused(roomId, data.message);
         if (window.kaziAssistant) window.kaziAssistant.hideAIThinking();
         if (result && result.dropTurn && room.turnView) {
             room.turnView.removeTurn(result.dropTurn);

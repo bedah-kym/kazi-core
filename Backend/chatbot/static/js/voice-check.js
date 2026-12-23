@@ -7,7 +7,9 @@ class VoiceCheck {
         this.card = document.getElementById('voice-check');
         this.note = null; // the recording on the card; nothing else holds its sound
         this.asking = null; // the request for its words
-        this.sending = false;
+        this.sending = false; // until the note is in the chat, or refused
+        this.waiting = null;
+        this.trying = null; // the sent note that is being tried again
         this.player = null;
         if (!this.card) return;
         const part = (name) => document.getElementById(`voice-check-${name}`);
@@ -17,7 +19,7 @@ class VoiceCheck {
         on('discard', () => this.discard());
         on('send', () => this.send(this.words.value.trim()));
         on('again', () => this.ask());
-        on('type', () => this.discard('chat-message-input'));
+        on('type', () => this.typeInstead());
         on('as-is', () => this.send());
         this.words.addEventListener('input', () => this.look());
         document.addEventListener('kazi:room-changed', () => this.nameRoom());
@@ -98,14 +100,41 @@ class VoiceCheck {
         } catch (err) {
             console.error('Voice note not sent:', err);
         }
+        if (!sent) return this.notSent('Not sent. Check your connection, then try again.');
+        // The server can still refuse it, so the card stays until the note is in the chat.
+        this.hint.textContent = 'Sending…';
+        window.voiceAssistant.announce('Sending the voice note');
+        this.waiting = setTimeout(() => this.notSent('No answer came back. Look in the chat before you send it again.'), 20000);
+    }
+
+    notSent(why) {
+        clearTimeout(this.waiting);
         this.sending = false;
-        if (sent) {
-            window.voiceAssistant.announce('Sending the voice note');
-            this.close();
-        } else {
-            this.hint.textContent = 'Not sent. Check your connection, then try again.';
-            window.voiceAssistant.announce(this.hint.textContent);
-        }
+        this.hint.textContent = why;
+        window.voiceAssistant.announce(why);
+    }
+
+    // A new message in a room: the note that was sent, or an older connection's refusal.
+    answered(roomId, message) {
+        if (message.member === 'security system') return this.refused(roomId, message.content);
+        if (!this.sending || !message.is_voice || message.member !== window.usernameGlobal || String(roomId) !== String(this.note.roomId)) return;
+        this.sending = false;
+        this.close();
+    }
+
+    refused(roomId, why) {
+        if (this.sending && String(roomId) === String(this.note.roomId)) return this.notSent(`Not sent. ${why}`);
+        if (String(this.trying?.roomId) !== String(roomId)) return;
+        this.trying.button.textContent = 'Not possible now, try again later';
+        window.voiceAssistant.announce(why);
+        this.trying = null;
+    }
+
+    typeInstead() {
+        if (this.sending) return;
+        const { roomId, roomName } = this.note;
+        if (String(roomId) !== String(window.currentRoomId)) switchRoom({ preventDefault() {} }, roomId, roomName);
+        this.discard('chat-message-input');
     }
 
     discard(next) {
@@ -117,6 +146,7 @@ class VoiceCheck {
     close(next = 'voice-record-btn') {
         this.asking?.abort();
         this.asking = null;
+        clearTimeout(this.waiting);
         this.stopPlaying();
         this.note = null;
         this.words.value = '';
@@ -151,6 +181,8 @@ function tryVoiceNoteAgain(button, messageId) {
         command: 'voice_again', from: window.usernameGlobal, chatid: roomId, message_id: Number(messageId),
     })) !== false;
     button.textContent = sent ? 'Try again' : 'No connection, try again';
+    const trying = window.voiceCheck.trying = sent ? { roomId, button } : null;
+    setTimeout(() => { if (window.voiceCheck.trying === trying) window.voiceCheck.trying = null; }, 10000); // a later refusal is about something else
 }
 
 document.addEventListener('DOMContentLoaded', () => {

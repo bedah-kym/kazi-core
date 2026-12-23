@@ -2,7 +2,6 @@ import os
 import logging
 from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.contrib.auth.decorators import login_required
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -31,11 +30,12 @@ def _may_speak(user, room_id) -> bool:
     return any(m.User_id == user.id for m in members) and not inbound._user_is_muted(user, room_id)
 
 
-@login_required
 @require_POST
 async def words_of_recording(request, room_id):
     """Write a recording down for its owner to check. Nothing is saved, and the room sees nothing."""
     user = await request.auser()
+    if not user.is_authenticated:  # not a redirect: the page has a recording to keep
+        return JsonResponse({"error": "You are signed out. Sign in in another tab, then try again."}, status=401)
     audio = request.FILES.get("audio")
     if not await sync_to_async(_may_speak)(user, room_id):
         return JsonResponse({"error": "You can't send voice notes in this chat."}, status=403)

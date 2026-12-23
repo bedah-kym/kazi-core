@@ -1945,6 +1945,10 @@
     min-height: 48px;
 }
 
+#chatApp .voice-check-actions .is-primary .icon {
+    color: inherit;
+}
+
 #chatApp #voice-check-again {
     flex-basis: 100%;
 }
@@ -1959,6 +1963,20 @@
 #chatApp .voice-check:not([data-state="ready"]) :is(.voice-check-words, #voice-check-send),
 #chatApp .voice-check:not([data-state="failed"]) :is(.voice-check-failed, #voice-check-again, #voice-check-type, #voice-check-as-is) {
     display: none;
+}
+
+/* In a room with more people, the others did not set this Kazi up and cannot know where a recording goes. */
+#chatApp .recording-goes-to {
+    display: none;
+    margin: 0;
+    padding-top: 6px;
+    color: var(--ink-2);
+    font-size: var(--text-meta);
+    text-align: center;
+}
+
+body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-to {
+    display: block;
 }
 
 #chatApp .recording-keys {

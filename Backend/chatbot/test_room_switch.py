@@ -480,6 +480,9 @@ class RoomSwitchTests(TestCase):
         const note = (...what) => page.run('notes').push(what.length === 1 ? what[0] : what);
         const look = () => note(card.hidden ? 'closed' : card.dataset.state, page.run('frames').length);
         const asks = () => page.asked.filter((r) => r.url.includes('voice/words'));
+        // The server's answers to a note, through the page's own handlers.
+        const saved = (room = 901, more = {}) => { page.run(`createMessage = () => {}; window.usernameGlobal = 'me'; handleMessageCreated(${JSON.stringify({ message: { member: 'me', is_voice: true, ...more } })}, '${room}', false)`); };
+        const refuses = (message, room = 901, more = {}) => { page.run(`activeRooms['${room}'].turnSession = { feed() {}, getState: () => ({}) }; handleV2Frame(${JSON.stringify({ v: 2, type: 'error', code: 'muted', message, ...more })}, '${room}')`); };
         """
 
     def _check(self, steps):
@@ -489,7 +492,7 @@ class RoomSwitchTests(TestCase):
         seen = self._check("""await record(); await check(); look();
             note(asks().map((r) => [r.url, r.method, r.body.sent.map(([name]) => name)]));
             await page.answer('voice/words', { text: 'What is the feather?' }); look(); note(words.value);
-            type(' What is the weather? '); await tap('send'); look(); note(page.run('sentWith'));""")
+            type(' What is the weather? '); await tap('send'); saved(); look(); note(page.run('sentWith'));""")
         self.assertEqual(seen, [["listening", 0], [[reverse("chatbot:voice-words", args=[FIRST]), "POST", ["audio"]]],
                                 ["ready", 0], "What is the feather?", ["closed", 1], [["voice_message", "What is the weather?"]]])
 
@@ -497,11 +500,11 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(self._check("await record(); await stop(); note(page.run('sentWith'), asks().length);"), [[[["voice_message", None]], 0]])
 
     def test_a_discarded_recording_leaves_the_page_and_is_never_sent(self):
-        gone = "note(page.run('[voiceCheck.note, voiceCheck.asking, voiceCheck.player]'), words.value);"
+        gone = "note(page.run('[voiceCheck.note, voiceCheck.asking, voiceCheck.player, voiceAssistant.note, voiceAssistant.mediaRecorder]'), words.value);"
         for when in ("", "await page.answer('voice/words', { text: 'Hello' });", "await page.answer('voice/words', { error: 'No.' }, 502);"):
             with self.subTest(when):
                 seen = self._check(f"await record(); await check(); {when} await tap('discard'); look(); {gone}")
-                self.assertEqual(seen, [["closed", 0], [[None, None, None], ""]])
+                self.assertEqual(seen, [["closed", 0], [[None] * 5, ""]])
 
     def test_words_that_come_after_the_discard_are_dropped(self):
         seen = self._check("""await record(); await check(); await tap('discard'); await record(); await check();
@@ -518,7 +521,7 @@ class RoomSwitchTests(TestCase):
 
     def test_no_answer_at_all_is_a_failure_that_keeps_the_recording(self):
         seen = self._check("""await record(); await check(); asks()[0].reject(new Error('offline')); await page.settle(); look();
-            await tap('as-is'); look(); note(page.run('sentWith'));""")
+            await tap('as-is'); saved(); look(); note(page.run('sentWith'));""")
         self.assertEqual(seen, [["failed", 0], ["closed", 1], [["voice_message", None]]])
 
     def test_typing_instead_lets_the_recording_go_and_opens_the_text_box(self):
@@ -526,6 +529,33 @@ class RoomSwitchTests(TestCase):
             await record(); await check(); await page.answer('voice/words', { error: 'No.' }, 502); await tap('type');
             look(); note(doc.activeElement.id); note(page.run('voiceCheck.note'));""")
         self.assertEqual(seen, [["closed", 0], "chat-message-input", None])
+
+    def test_typing_instead_goes_to_the_room_the_recording_was_for(self):
+        seen = self._check("""await record(); await page.go('2'); await check(); await page.answer('voice/words', { error: 'No.' }, 502); await tap('type');
+            look(); note(String(page.run('currentRoomId')));""")
+        self.assertEqual(seen, [["closed", 0], "901"])
+
+    def test_the_card_stays_until_the_note_is_in_the_chat(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); type('Hello you'); await tap('send');
+            const now = () => note(card.hidden, words.value, part('hint').textContent);
+            now(); saved(2); saved(901, { is_voice: false }); saved(901, { member: 'you' }); refuses('Other room.', 2); refuses('A turn.', 901, { turn_id: 't' }); refuses('Old.', 901, { code: 'fetch_failed' }); now();
+            refuses('You are muted.'); now(); await tap('send'); saved(); look(); note(page.run('sentWith').length);""")
+        self.assertEqual(seen, [[False, "Hello you", "Sending…"]] * 2 + [[False, "Hello you", "Not sent. You are muted."], ["closed", 2], 2])
+
+    def test_a_note_that_nobody_answers_can_be_sent_again(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); await tap('send');
+            page.timers.pop()(); look(); note(part('hint').textContent); await tap('send'); saved(); look();""")
+        self.assertEqual(seen, [["ready", 1], "No answer came back. Look in the chat before you send it again.", ["closed", 2]])
+
+    def test_an_older_connection_refuses_in_the_chat_and_the_card_stays(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); await tap('send');
+            saved(901, { member: 'security system', is_voice: false, content: 'You are muted.' }); look(); note(part('hint').textContent);""")
+        self.assertEqual(seen, [["ready", 1], "Not sent. You are muted."])
+
+    def test_the_card_says_how_long_the_recording_is_and_proves_who_asks(self):
+        seen = self._check("""page.run("document.cookie = 'csrftoken=abc'; fetch = ((real) => (url, options) => { window.headers = options && options.headers; return real(url, options); })(fetch)");
+            await record(); page.run("voiceAssistant.timerDisplay.textContent = '0:07'"); await check(); note(part('said').textContent, page.run('headers'));""")
+        self.assertEqual(seen, [["You said 0:07", {"X-CSRFToken": "abc"}]])
 
     def test_a_checked_note_goes_to_the_room_it_was_started_in(self):
         seen = self._check("""await record(); await page.go('2'); await check(); await page.answer('voice/words', { text: 'Hello' });
@@ -535,14 +565,14 @@ class RoomSwitchTests(TestCase):
     def test_checked_words_stay_when_the_room_has_no_connection(self):
         seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); type('Hello you');
             online('901', false); await tap('send'); look(); note(words.value, part('hint').textContent);
-            online('901', true); await tap('send'); look(); note(page.run('sentWith'));""")
+            online('901', true); await tap('send'); saved(); look(); note(page.run('sentWith'));""")
         self.assertEqual(seen, [["ready", 0], ["Hello you", "Not sent. Check your connection, then try again."],
                                 ["closed", 1], [["voice_message", "Hello you"]]])
 
     def test_two_taps_on_send_are_one_note(self):
         seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' });
             const send = page.id('voice-check-send'); send.dispatchEvent({ type: 'click' }); send.dispatchEvent({ type: 'click' });
-            page.id('voice-check-discard').dispatchEvent({ type: 'click' }); await page.settle(); look();""")
+            page.id('voice-check-discard').dispatchEvent({ type: 'click' }); await page.settle(); saved(); look();""")
         self.assertEqual(seen, [["closed", 1]])
 
     def test_words_that_cannot_be_sent_keep_the_send_button_off(self):
@@ -565,9 +595,11 @@ class RoomSwitchTests(TestCase):
             const again = page.run('retries[0][0].kids[0]');
             page.run(`sentAgain = []; activeRooms['2'].socket.send = (frame) => { sentAgain.push(JSON.parse(frame)); };`);
             online('2', false); again.onclick(); note(again.textContent, page.run('sentAgain').length);
-            online('2', true); again.onclick(); note(again.textContent, page.run('sentAgain'));""")
+            online('2', true); again.onclick(); note(again.textContent, page.run('sentAgain'));
+            refuses('Rate limit exceeded.', 901); note(again.textContent); refuses('Rate limit exceeded.', 2); note(again.textContent);""")
         self.assertEqual(seen, [[1, 0], ["No connection, try again", 0],
-                                ["Try again", [{"command": "voice_again", "from": "me", "chatid": "2", "message_id": 7}]]])
+                                ["Try again", [{"command": "voice_again", "from": "me", "chatid": "2", "message_id": 7}]],
+                                "Try again", "Not possible now, try again later"])
 
     def test_an_upload_names_the_room_it_was_attached_in(self):
         seen = self._run("""page.run('initFileHandlers()'); await page.go('2');

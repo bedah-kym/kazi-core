@@ -1,8 +1,10 @@
 """#538: the words of a voice note checked before sending, and another try at a note that failed."""
+import asyncio
 import io
 import os
 import re
 import threading
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from asgiref.sync import sync_to_async
@@ -24,9 +26,10 @@ class CheckedWordsTests(VoiceNoteCase):
         async def scenario():
             comm, _ = await self._connect()
             await self._speak(comm, text=text)
-            await self._drain(comm, done=lambda frames: bool(frames))
+            frames = await self._drain(comm, done=lambda frames: bool(frames))
             await self.runner.drain(timeout=15)
-        self._run(scenario())
+            return frames
+        return self._run(scenario())
 
     def test_kazi_gets_the_corrected_words_and_nobody_listens_again(self):
         ear = self._hears("What is the feather in Kisumu?")
@@ -55,7 +58,7 @@ class CheckedWordsTests(VoiceNoteCase):
         ear = self._hears("never asked")
         for text in ("", "   ", "x" * 5001, 7, ["yes"]):
             with self.subTest(str(text)[:9]):
-                self._send_checked(text)
+                self.assertEqual([frame.get("content") for frame in self._send_checked(text)], ["Invalid message content."])
                 self.assertEqual((ear.heard, Message.objects.filter(is_voice=True).count(), self.llm.calls), ([], 0, []))
 
     def test_in_a_room_with_more_people_the_name_still_calls_kazi(self):
@@ -91,6 +94,27 @@ class CheckedWordsTests(VoiceNoteCase):
         [notice] = self._saved_by_kazi()
         self.assertIn("couldn't start on an answer", notice)
         self.assertEqual(decrypt_stored(self.room, self._note())[0], "What is the weather?")
+
+    def test_a_restart_before_the_answer_starts_is_told(self):
+        async def scenario():
+            started = asyncio.Event()
+
+            async def hang(*_args):
+                started.set()
+                await asyncio.Event().wait()
+            with patch("chatbot.voice_notes.answer_saved_message", hang), \
+                    patch.object(voice_notes, "get_turn_runner") as runner:
+                comm, _ = await self._connect()
+                await self._speak(comm, text="What is the weather?")
+                self.assertTrue(await self._wait_for(lambda: runner.return_value.run_beside.called))
+                task = asyncio.ensure_future(runner.return_value.run_beside.call_args.args[0])
+                await asyncio.wait_for(started.wait(), 15)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+        self._run(scenario())
+        [notice] = self._saved_by_kazi()
+        self.assertIn("couldn't start on an answer", notice)
 
 
 class WordsOfRecordingTests(VoiceNoteCase):
@@ -133,8 +157,37 @@ class WordsOfRecordingTests(VoiceNoteCase):
         UserModerationStatus.objects.create(user=self.user, room=self.room, is_muted=True)
         self.assertEqual(self._ask().status_code, 403)
         self.client.logout()
-        self.assertEqual(self._ask().status_code, 302)
+        answer = self._ask()
+        self.assertEqual((answer.status_code, answer.json()["error"]), (401, "You are signed out. Sign in in another tab, then try again."))
         self.assertEqual(ear.heard, [])
+
+    def test_a_recording_that_was_let_go_counts_until_it_is_paid_for(self):
+        ear = self._hears("too late")
+        ear.wait = threading.Event()
+        self.addCleanup(ear.wait.set)
+
+        async def scenario():
+            for n in (1, 2):
+                asking = asyncio.ensure_future(voice_notes.write_down(self.user, AUDIO))
+                self.assertTrue(await self._wait_for(lambda n=n: len(ear.heard) == n))
+                asking.cancel()  # as when the page goes away
+                with self.assertRaises(asyncio.CancelledError):
+                    await asking
+            _words, problem = await voice_notes.write_down(self.user, AUDIO)
+            self.assertIn("still listening", problem)
+            ear.wait.set()
+            self.assertTrue(await self._wait_for(lambda: voice_notes._listening[self.user.id] == 0))
+            self.assertEqual(await voice_notes.write_down(self.user, AUDIO), ("too late", ""))
+        self._run(scenario())
+        self.assertEqual(len(ear.heard), 3)
+
+    def test_the_page_says_where_a_recording_goes_when_there_is_a_key(self):
+        self._hears("never asked")
+        page = reverse("chatbot:bot-home", args=[self.room.id])
+        said = "Voice notes go to OpenAI to be written down."
+        self.assertContains(self.client.get(page), said)
+        with patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            self.assertNotContains(self.client.get(page), said)
 
     def test_too_much_sound_or_too_many_requests_are_not_paid_for(self):
         ear = self._hears("never asked")
@@ -220,6 +273,34 @@ class TryAgainTests(VoiceNoteCase):
             await self.runner.drain(timeout=15)
         self._run(scenario())
         self.assertEqual((ear.heard, decrypt_stored(self.room, self._note())[0]), ([], "Hello"))
+
+    def test_a_note_written_down_while_the_tap_arrived_is_not_paid_for_again(self):
+        ear = self._hears("")
+        note = self._failed(ear)
+
+        def add(*_args, **_kwargs):  # the first try ends between this tap's read and its claim
+            voice_notes._keep(self.room.id, note.id, "Hello")
+            return True
+        with patch("chatbot.voice_notes.cache", SimpleNamespace(add=add, delete=lambda _key: None)):
+            self.assertEqual(voice_notes._claim(self.room.id, self.user, note.id), ("", None))
+        self.assertEqual(ear.heard, [])
+
+    def test_a_try_counts_before_its_claim_and_not_after_a_refusal(self):
+        seen = []
+
+        def claim(*_args):
+            seen.append(voice_notes._listening[self.user.id])
+            if len(seen) == 2:
+                raise RuntimeError("down")
+            return "not_authorized", None
+
+        async def scenario():
+            with patch("chatbot.voice_notes._claim", claim):
+                self.assertEqual(await voice_notes.listen_again(self.room.id, self.user, 1), "not_authorized")
+                with self.assertRaises(RuntimeError):
+                    await voice_notes.listen_again(self.room.id, self.user, 1)
+        self._run(scenario())
+        self.assertEqual((seen, voice_notes._listening[self.user.id]), ([1, 1], 0))
 
     def test_only_its_sender_can_and_only_where_they_may_speak(self):
         self.room.participants.add(self.other_member)

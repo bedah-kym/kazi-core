@@ -298,6 +298,8 @@ class VoiceAssistant {
     async sendNote(note) {
         if (note.check && note.chunks.length) {
             this.delivering = false;
+            this.note = null; // the card alone holds the audio now, and lets it go on Discard
+            this.mediaRecorder = null;
             window.voiceCheck.open(note);
             return;
         }

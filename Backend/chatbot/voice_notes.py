@@ -45,9 +45,13 @@ class _NotSetUp(Exception):
     pass
 
 
+def can_hear() -> bool:
+    return bool(tasks._get_openai_module() and os.environ.get("OPENAI_API_KEY"))
+
+
 def _hear(name, audio) -> str:
     openai = tasks._get_openai_module()
-    if not openai or not os.environ.get("OPENAI_API_KEY"):
+    if not can_hear():
         raise _NotSetUp
     if audio[4:8] == b"ftyp":  # Safari records MP4 under the page's .webm name, and OpenAI goes by the name
         name = os.path.splitext(name)[0] + ".mp4"
@@ -140,8 +144,11 @@ async def write_down(user, audio) -> tuple:
     if _busy(user):
         return "", "Kazi is still listening to your last voice notes. Wait a moment, then try again."
     _listening[user.id] += 1
+    # Counted until the ear is done: a person who discards leaves a request behind that is still paid for.
+    job, loop = _ears.submit(_hear, "voice.webm", audio), asyncio.get_running_loop()
+    job.add_done_callback(lambda _job: loop.call_soon_threadsafe(_listening.subtract, [user.id]))
     try:
-        words = await _heard("voice.webm", audio)
+        words = await asyncio.wait_for(asyncio.wrap_future(job), GIVE_UP_SECONDS)
         return words, "" if words else "There were no words in it that Kazi could hear."
     except _NotSetUp:
         return "", "Kazi can't listen yet: no OpenAI key is set."
@@ -149,8 +156,6 @@ async def write_down(user, audio) -> tuple:
         # Its text can hold a part of the key.
         logger.error("A recording was not written down: %s", type(exc).__name__)
         return "", "The speech service did not answer."
-    finally:
-        _listening.subtract([user.id])
 
 
 def answer(room_id, user, message, text) -> None:
@@ -159,6 +164,9 @@ def answer(room_id, user, message, text) -> None:
         try:
             if await _answered(room_id, user, message, text):
                 return
+        except asyncio.CancelledError:  # a restart
+            await sync_to_async(_tell)(room_id, message.id, NOT_ANSWERED)
+            raise
         except Exception as exc:
             logger.error("Voice note %s was not answered: %s", message.id, type(exc).__name__)
         await sync_to_async(_tell)(room_id, message.id, NOT_ANSWERED)
@@ -202,7 +210,13 @@ async def listen_again(room_id, user, message_id) -> Optional[str]:
     """Listen once more to a note that failed, with the same recording. Returns why not, if it is refused."""
     if _busy(user):
         return "rate_limited"
-    refusal, sound = await sync_to_async(_claim)(room_id, user, message_id)
+    _listening[user.id] += 1  # before the claim, which another tab's try could overtake
+    sound = None
+    try:
+        refusal, sound = await sync_to_async(_claim)(room_id, user, message_id)
+    finally:
+        if sound is None:
+            _listening.subtract([user.id])
     if sound is None:
         return refusal
 
@@ -211,6 +225,5 @@ async def listen_again(room_id, user, message_id) -> Optional[str]:
             await _listen(room_id, user, message_id, *sound)
         finally:
             await sync_to_async(_let_go)(message_id)
-    _listening[user.id] += 1
     get_turn_runner().run_beside(run())
     return None

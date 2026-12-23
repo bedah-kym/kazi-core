@@ -390,6 +390,9 @@ check('voice: the words can be checked, corrected and sent, or tried again, on a
         await page.fill('#voice-check-words', 'What is the weather in Kisumu?');
         assert.deepStrictEqual(await sent(), [], 'nothing goes before Send');
         await page.click('#voice-check-send');
+        await page.waitForFunction(() => document.getElementById('voice-check-hint').textContent === 'Sending…');
+        assert.strictEqual(await page.isVisible('#voice-check-words'), true, 'the words stay until the note is in the chat');
+        await page.evaluate((room) => window.voiceCheck.answered(room, { member: window.usernameGlobal, is_voice: true }), AI);
         await page.waitForSelector('#voice-check', { state: 'hidden', timeout: 5000 });
         assert.deepStrictEqual(await sent(), [[AI, AI, 'voice_message true: What is the weather in Kisumu?']]);
         await check();

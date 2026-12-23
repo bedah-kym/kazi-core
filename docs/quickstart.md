@@ -104,8 +104,12 @@ to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
     start and older rooms could no longer be read. `scripts/demo.sh` does this by
     itself. Docker Desktop on Windows and macOS does not need it.
 
-    If you ran Kazi in this folder before, also take over the files its
-    containers made: `sudo chown -R "$(id -u):$(id -g)" Backend/staticfiles Backend/uploads`.
+    If you ran Kazi in this folder before, also take over the files its containers
+    made there, the generated keys too: `sudo chown -R "$(id -u):$(id -g)" .`
+
+    Leave `KAZI_RUN_AS` empty if you removed the `.:/app` line from
+    `docker-compose.oci.yml` to run from the image alone: the image's files belong
+    to its own user.
 
 !!! danger "Production: set it yourself"
     In production (`DJANGO_DEBUG=0`) the app starts without `ENCRYPTION_KEY`,

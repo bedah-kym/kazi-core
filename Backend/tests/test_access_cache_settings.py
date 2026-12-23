@@ -1,7 +1,7 @@
 """#362: the settings a real install gets for room-access answers, read from a fresh process."""
 import json
 import os
-import subprocess  # nosec B404 — starts manage.py with a fixed argv
+import subprocess  # nosec B404 — starts Python with a fixed argv
 import sys
 from pathlib import Path
 
@@ -13,9 +13,11 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 class ProductionSettingsTests(SimpleTestCase):
     def _access_cache(self, **env):
         proc = subprocess.run(  # nosec B603 — fixed argv
-            [sys.executable, "manage.py", "shell", "-c",
-             "import json; from django.conf import settings; print('GOT' + json.dumps(settings.CACHES))"],
-            cwd=BACKEND_DIR, capture_output=True, text=True, timeout=120, env={**os.environ, **env},
+            # Without dotenv: a developer's env file would win over the values given here.
+            [sys.executable, "-c", "import sys; sys.modules['dotenv'] = None; import json; "
+             "from django.conf import settings; print('GOT' + json.dumps(settings.CACHES))"],
+            cwd=BACKEND_DIR, capture_output=True, text=True, timeout=120,
+            env={**os.environ, **env, "DJANGO_SETTINGS_MODULE": "Backend.settings"},
         )
         self.assertIn("GOT", proc.stdout, proc.stderr[-2000:])
         return json.loads(proc.stdout.split("GOT", 1)[1].splitlines()[0])

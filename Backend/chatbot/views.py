@@ -153,6 +153,7 @@ def home(request, room_name):
             "room_member": current_room_face["peer"],
             "is_ai_room": is_ai_room,
             "voice_goes_to_openai": voice_notes.can_hear(),
+            "voice_goes_to_model": settings.VOICE_TO_MODEL,
             "room_face": current_room_face,
             "room_avatar": current_room_face["avatar"],
             "media_base_url": settings.MEDIA_URL,

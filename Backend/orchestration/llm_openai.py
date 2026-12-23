@@ -15,6 +15,7 @@ import json
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 PROVIDER_STATE_TYPE = "provider_state"
+VOICE_NOTE_TYPE = "voice_note"  # stands in a turn for the recording of a voice note (#534)
 OPENAI_PROVIDER = "openai"
 # A reasoning model can think for minutes before a long reply; seen live, a
 # 4096-token answer outlasted the 120 s the other providers use.
@@ -49,6 +50,13 @@ class OpenAITimeoutError(OpenAIResponsesError):
         )
 
 
+def refuses_input(exc: OpenAIAPIError) -> bool:
+    """OpenAI said no to what was sent, and not to the key, the limit or the moment."""
+    if exc.status is None:  # an error in a stream that had begun with HTTP 200
+        return "invalid" in exc.code
+    return exc.status in (400, 413, 415, 422)
+
+
 def error_from_body(status: Any, body: Any) -> OpenAIAPIError:
     """Build a safe HTTP error from an OpenAI error body."""
     text = body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body or "")
@@ -67,10 +75,14 @@ def _is_provider_state(block: Any) -> bool:
     return isinstance(block, dict) and block.get("type") == PROVIDER_STATE_TYPE
 
 
-def strip_provider_state_blocks(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Drop OpenAI ``provider_state`` blocks before a non-OpenAI provider sees them.
+def _is_voice_note(block: Any) -> bool:
+    return isinstance(block, dict) and block.get("type") == VOICE_NOTE_TYPE
 
-    The block carries encrypted reasoning that only OpenAI accepts. A switch
+
+def strip_provider_state_blocks(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Drop what only OpenAI may see before another provider does: its ``provider_state`` and a voice note's marker.
+
+    The state carries encrypted reasoning that only OpenAI accepts. A switch
     away from OpenAI loses the reasoning, which is the documented trade-off;
     the rest of the message is kept.
     """
@@ -80,7 +92,7 @@ def strip_provider_state_blocks(messages: List[Dict[str, Any]]) -> List[Dict[str
         if not isinstance(content, list):
             cleaned.append(message)
             continue
-        kept = [block for block in content if not _is_provider_state(block)]
+        kept = [block for block in content if not (_is_provider_state(block) or _is_voice_note(block))]
         if not kept:
             continue
         if len(kept) == len(content):
@@ -211,7 +223,20 @@ def _assistant_items(
     return items
 
 
-def _user_items(content: List[Any]) -> List[Dict[str, Any]]:
+def _sound_item(sound: str) -> Dict[str, Any]:
+    return {
+        "role": "user",
+        "content": [
+            {"type": "input_audio", "audio_url": sound},
+            {"type": "input_text", "text": (
+                "[Harness: this recording is the user's next message as they said it. The words below were "
+                "written down from it and can be wrong.]"
+            )},
+        ],
+    }
+
+
+def _user_items(content: List[Any], sound: Optional[str] = None) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
     pending_text: List[str] = []
 
@@ -238,12 +263,15 @@ def _user_items(content: List[Any]) -> List[Dict[str, Any]]:
                 "call_id": str(block.get("tool_use_id") or ""),
                 "output": _as_text(block.get("content")),
             })
+        elif _is_voice_note(block) and sound:
+            flush_text()
+            items.append(_sound_item(sound))
     flush_text()
     return items
 
 
 def messages_to_input_items(
-    messages: List[Dict[str, Any]], target_model: Optional[str] = None,
+    messages: List[Dict[str, Any]], target_model: Optional[str] = None, sound: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
     for message in messages or []:
@@ -267,7 +295,7 @@ def messages_to_input_items(
         if role == "assistant":
             items.extend(_assistant_items(content, target_model))
         elif role == "user":
-            items.extend(_user_items(content))
+            items.extend(_user_items(content, sound))
         else:
             text = "".join(
                 str(block.get("text", ""))
@@ -291,12 +319,16 @@ def build_responses_request(
     temperature: float,
     max_tokens: int,
     reasoning_effort: str = "low",
+    sound: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Build one Responses API request body from Kazi's message contract."""
+    """Build one Responses API request body from Kazi's message contract.
+
+    ``sound`` is the recording that a voice note's marker stands for. Without it the marker is left out.
+    """
     effort = str(reasoning_effort or "low").strip().lower() or "low"
     body: Dict[str, Any] = {
         "model": model,
-        "input": messages_to_input_items(messages, target_model=model),
+        "input": messages_to_input_items(messages, target_model=model, sound=sound),
         "store": False,
         "include": ["reasoning.encrypted_content"],
         "max_output_tokens": max_tokens,

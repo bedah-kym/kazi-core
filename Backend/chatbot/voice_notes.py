@@ -19,6 +19,7 @@ from .inbound import _buffer_message_for_moderation, answer_saved_message, is_ka
 from .models import VOICE_MESSAGE_PLACEHOLDER, VOICE_STATUS_MARKER, VOICE_TRANSCRIPTION_FAILED_MARKER, Message
 from .transcript import strip_wake_word
 from .turn_runner import get_turn_runner, persist_turn_notice
+from .voice_sound import stored_sound
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +189,7 @@ def _claim(room_id, user, message_id):
         # Asked after the claim: whoever held it before may have written the note down.
         message.refresh_from_db()
         said = voice_fields(message, decrypt_stored(room, message)[0], claimed=True).get("voice_transcript")
-        stored = re.search(rf"voice/{room.id}/[0-9a-f]{{32}}(\.[a-z0-9]+)$", (message.audio_url or "").split("?")[0])
+        stored = stored_sound(room.id, message.audio_url)
         if said != VOICE_TRANSCRIPTION_FAILED_MARKER or not stored:
             _let_go(message_id)
             return "", None

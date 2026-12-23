@@ -22,6 +22,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 
+from chatbot.voice_sound import TurnSound, spoken
 from orchestration.agent_prompts import (
     NO_SEARCH_TOOL_NOTE,
     build_confirmation_prompt_many,
@@ -3101,7 +3102,7 @@ async def run_agent_loop(
                         "history_max_chars": int(getattr(settings, "HISTORY_MAX_CHARS", 60000)),
                     })
             messages.extend(history)
-        messages.append({"role": "user", "content": user_message})
+        messages.append({"role": "user", "content": spoken(user_message, context.get("voice_note_id"))})
 
         state = LoopState(
             messages=messages,
@@ -3137,6 +3138,7 @@ async def run_agent_loop(
     # Consecutive pause_turn responses. Reset by any other stop reason.
     consecutive_pauses = 0
     turn_backed = bool(context.get("turn_id"))
+    sound = TurnSound.behind(state.messages, room_id, user_id)
 
     def _active_elapsed() -> float:
         return state.active_seconds + max(
@@ -3256,6 +3258,7 @@ async def run_agent_loop(
             "model": override_model,
             "provider": override_provider,
             "use_prompt_cache": True,
+            "sound": sound,
         }
         step = None
         try:

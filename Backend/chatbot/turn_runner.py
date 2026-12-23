@@ -1605,6 +1605,7 @@ class TurnRunner:
             claimed_turn=turn,
             continue_pause=continue_pause_cb,
             sink=sink,
+            spoken=request.is_voice,
         )
         if result.turn_id:
             # Track the turn the coordinator actually ended up holding; a

@@ -23,6 +23,7 @@ class ModelInfo:
     label: str
     tier: str  # "fast" | "high" | "vision"
     tool_calling: bool = True
+    hears: bool = False  # takes the recording of a voice note, not only its words
 
 
 CATALOG: List[ModelInfo] = [
@@ -32,6 +33,7 @@ CATALOG: List[ModelInfo] = [
     ModelInfo("anthropic", "claude-sonnet-4-6", "Claude Sonnet", "high"),
     ModelInfo("anthropic", "claude-haiku-4-5-20251001", "Claude Haiku", "fast"),
     ModelInfo("openai", "gpt-6.1-sol", "GPT-6.1 Sol", "high"),
+    ModelInfo("openai", "gpt-6.3-astra", "GPT-6.3 Astra", "high", hears=True),
     ModelInfo("openai", "gpt-6.1-terra", "GPT-6.1 Terra", "fast"),
     ModelInfo("huggingface", "meta-llama/Llama-3.1-8B-Instruct", "Llama 3.1 8B", "fast"),
 ]

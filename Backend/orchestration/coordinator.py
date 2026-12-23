@@ -295,7 +295,7 @@ async def _consent_postdates_pause(
 
 SPOKEN_CONSENT_NOTICE = (
     "I heard you, but a voice note can't approve or allow anything, because I "
-    "could mishear it. Please use the buttons or type your answer."
+    "could mishear it. Please type your answer."
 )
 
 

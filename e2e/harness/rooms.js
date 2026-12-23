@@ -310,7 +310,7 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
     await page.setViewportSize({ width: 390, height: 780 });
     const shown = await page.evaluate(() => {
         const width = (part) => document.querySelector(part).getBoundingClientRect().width;
-        return [width('.recording-room') > 100, ...['.when-unsent', '.when-recording', '.recording-timer', '.recording-pulse'].map((part) => width(part) > 0)];
+        return [width('.recording-room') > 100, ...['.when-unsent', '.when-recording', '.recording-timer', '#recording-waveform'].map((part) => width(part) > 0)];
     });
     assert.deepStrictEqual(shown, [true, true, false, false, false], 'on a phone: a readable room, a send button, no dead recorder parts');
     await shot('unsent-phone');
@@ -319,6 +319,37 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
     await page.click('#voice-record-btn');
     await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
     assert.deepStrictEqual(await sent(), [[DIRECT, DIRECT, 'voice_message true']]);
+});
+
+check('voice: Cancel and Send can be reached while recording, and the level fills its place, on a phone and a laptop', async (browser) => {
+    const page = await open(browser, AI);
+    for (const [width, height] of [[390, 780], [1280, 800]]) {
+        await page.setViewportSize({ width, height });
+        await page.focus('#chat-message-input'); // the shortcut works while typing too
+        await page.keyboard.press('Control+m');
+        await page.waitForSelector('#cancel-recording', { state: 'visible', timeout: 5000 });
+        await page.waitForTimeout(500);
+        const seen = await page.evaluate(() => {
+            const reached = ['#cancel-recording', '#voice-record-btn'].map((part) => {
+                const box = document.querySelector(part).getBoundingClientRect();
+                const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                return Boolean(top && top.closest(part)) && box.width >= 44 && box.height >= 44;
+            });
+            const level = document.querySelector('.recording-canvas');
+            return [...reached, Math.abs(level.width / devicePixelRatio - level.clientWidth) <= 1];
+        });
+        assert.deepStrictEqual(seen, [true, true, true], `at ${width}`);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#cancel-recording', { state: 'hidden', timeout: 5000 });
+    }
+    assert.deepStrictEqual(await page.evaluate(() => window.sent), []);
+    await page.focus('#chat-message-input');
+    await page.keyboard.press('Control+m');
+    await page.waitForSelector('#cancel-recording', { state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(400); // some sound to send
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
+    assert.deepStrictEqual(await page.evaluate(() => window.sent), [[AI, AI, 'voice_message true']]);
 });
 
 check('sign out: another tab says so once, and its link leads back to the room', async (browser) => {

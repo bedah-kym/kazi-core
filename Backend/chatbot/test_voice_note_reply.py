@@ -1,22 +1,26 @@
 """#475: a voice note recorded in the chat is written down once, and answered like typed text."""
 import asyncio
 import base64
+import json
 import os
 import re
 import shutil
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import channels.layers
 from asgiref.sync import sync_to_async
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 
 from chatbot import voice_notes
 from chatbot.history import decrypt_stored
 from chatbot.kazi_messages import KAZI_USERNAME
+from chatbot.kazi_messages import encrypt_content_for_room
 from chatbot.models import Member, Message, UserModerationStatus
 from chatbot.stream_v2_testkit import StreamV2TestCase, _response, _text, _tool
 from orchestration import turns
@@ -290,6 +294,36 @@ class VoiceNoteReplyTests(StreamV2TestCase):
             return await self._drain(comm)
         [frame] = [f for f in self._run(scenario()) if f.get("type") == "voice_transcription_ready"]
         self.assertEqual((frame["v"], frame["message_id"], frame["transcript"]), (2, self._note().id, "Hello"))
+
+    def test_a_voice_note_is_the_same_after_a_reload(self):
+        """#418: the page's history says it is a voice note, where its sound is and what was said."""
+        self._hears("What is the weather?")
+        self.llm.queue(_response([_text("Sunny.")]))
+        self._one_note()
+        note, spoken_reply = self._note(), self.room.chats.get(member__User__username=KAZI_USERNAME)
+        Message.objects.filter(pk=spoken_reply.pk).update(has_ai_voice=True, audio_url="ai_speech/1/a.mp3")
+
+        async def reload():
+            comm, _ = await self._connect()
+            await comm.send_json_to({"command": "fetch_messages", "chatid": str(self.room.id)})
+            frames = await self._drain(comm, done=lambda got: any(f.get("command") == "messages" for f in got))
+            return {m["id"]: m for f in frames if f.get("command") == "messages" for m in f["messages"]}
+
+        def voice(message):
+            return {key: message[key] for key in ("is_voice", "audio_url", "voice_transcript") if key in message}
+        rows = self._run(reload())
+        self.assertRegex(note.audio_url, rf"/voice/{self.room.id}/.+\.webm$")
+        self.assertEqual(voice(rows[note.id]), {"is_voice": True, "audio_url": note.audio_url, "voice_transcript": "What is the weather?"})
+        self.assertEqual((rows[spoken_reply.id]["content"], voice(rows[spoken_reply.id])), ("Sunny.", {}))
+        encrypted = json.dumps(encrypt_content_for_room(self.room, "[Voice Message]"))
+        for marker, minutes, want in (
+            ("Transcribing...", 1, "Transcribing..."), ("Transcribing...", 4, "Transcription failed"),
+            ("Transcription failed", 1, "Transcription failed"),
+        ):
+            with self.subTest(marker=marker, minutes=minutes):
+                Message.objects.filter(pk=note.pk).update(
+                    content=encrypted, voice_transcript=marker, timestamp=timezone.now() - timedelta(minutes=minutes))
+                self.assertEqual(voice(self._run(reload())[note.id])["voice_transcript"], want)
 
     def test_a_muted_person_cannot_send_one(self):
         ear = self._hears("Hello")

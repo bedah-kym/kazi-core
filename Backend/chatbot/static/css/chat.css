@@ -1527,12 +1527,18 @@
 #chatApp .voice-bubble {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-width: min(240px, 60vw);
+    gap: 10px;
+    min-width: min(300px, 62vw);
+    padding: 4px 12px 4px 4px;
+    border-radius: 999px;
+    background: var(--clay-tint);
 }
 
 #chatApp .play-btn {
+    display: inline-flex;
     flex: none;
+    align-items: center;
+    justify-content: center;
     width: 44px;
     height: 44px;
     border: 0;
@@ -1540,6 +1546,20 @@
     background: var(--clay);
     color: #fff;
     cursor: pointer;
+}
+
+#chatApp .play-btn .icon {
+    width: 16px;
+    height: 16px;
+}
+
+#chatApp .my-message .voice-bubble {
+    background: var(--bubble-own-inset);
+}
+
+#chatApp .my-message .play-btn {
+    background: var(--bubble-own-text);
+    color: var(--bubble-own-ink);
 }
 
 #chatApp .voice-waveform {
@@ -1553,8 +1573,33 @@
 }
 
 #chatApp .voice-transcript {
-    margin-top: 8px;
-    font-size: var(--text-control);
+    margin: 8px 4px 0;
+    white-space: pre-wrap;
+}
+
+#chatApp .voice-transcript.is-waiting,
+#chatApp .voice-transcript.is-failed {
+    font-size: var(--text-secondary);
+}
+
+#chatApp .voice-transcript.is-waiting::before,
+#chatApp .voice-transcript.is-failed::before {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+}
+
+#chatApp .voice-transcript.is-waiting::before {
+    animation: chat-dot 1.2s ease-in-out infinite both;
+}
+
+#chatApp .voice-transcript.is-failed::before {
+    border-radius: 2px;
+    background: var(--warning-hex);
 }
 
 /* ---------- Composer ---------- */
@@ -1723,18 +1768,114 @@
     display: none;
 }
 
-/* Recording takes the composer's place: cancel, level, time, done. */
+/* Recording takes the composer's place: cancel, level, time, send. */
 #chatApp .input-group:has(.recording) {
-    border-color: var(--clay-fg);
+    align-items: center;
+    min-height: 60px;
+    padding: 6px;
+    border: 2px solid var(--clay-fg);
+    border-radius: 32px;
+    background: var(--surface);
+    box-shadow: var(--shadow-recording);
 }
 
 #chatApp .input-group:has(.recording) > :is(#upload, #chat-message-input, #emoji, #chat-message-submit) {
     display: none;
 }
 
-#chatApp .recording {
+#chatApp .icon-btn.recording {
+    width: 48px;
+    height: 48px;
     background: var(--clay);
+    box-shadow: var(--shadow-clay);
     color: #fff;
+}
+
+#chatApp #cancel-recording {
+    width: 48px;
+    height: 48px;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    color: var(--ink-2);
+}
+
+#chatApp .recording-word {
+    display: none;
+}
+
+#chatApp .mic-blocked {
+    display: flex;
+    gap: 12px;
+    max-width: 880px;
+    margin: 0 auto 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--ink-2);
+    font-size: var(--text-control);
+}
+
+#chatApp .mic-blocked[hidden] {
+    display: none;
+}
+
+#chatApp .mic-blocked p {
+    margin: 0;
+}
+
+#chatApp .mic-blocked summary {
+    padding: 8px 0;
+    color: var(--clay-fg-strong);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#chatApp .recording-keys {
+    display: none;
+    margin: 0;
+    font-size: var(--text-meta);
+}
+
+/* With space for them, the buttons say what they do and the keys are named. */
+@media (min-width: 768px) {
+    #chatApp #cancel-recording,
+    #chatApp .icon-btn.recording {
+        width: auto;
+        height: 44px;
+        padding: 0 18px;
+        border-radius: 999px;
+        font-size: var(--text-control);
+        font-weight: 600;
+    }
+
+    #chatApp :is(#cancel-recording, .recording) .icon {
+        display: none;
+    }
+
+    #chatApp .recording-word {
+        display: inline;
+    }
+
+    #chatApp .chat-message:has(.recording) .recording-keys {
+        display: block;
+        height: 20px;
+        margin-bottom: -20px;
+        color: var(--ink-2);
+        line-height: 20px;
+        text-align: center;
+    }
+
+    #chatApp .recording-keys kbd {
+        margin-left: 12px;
+        padding: 0 6px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--ink-2);
+        font-family: var(--font-mono);
+        font-size: var(--text-eyebrow);
+    }
 }
 
 #chatApp .recording-overlay {
@@ -1745,19 +1886,10 @@
     padding-right: 8px;
 }
 
-#chatApp .recording-pulse {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--clay-fg);
-    animation: chat-dot 1.2s ease-in-out infinite both;
-}
-
 #chatApp #recording-waveform {
     flex: 1;
     min-width: 0;
-    height: 32px;
+    height: 36px;
     color: var(--clay-fg);
 }
 
@@ -1786,7 +1918,7 @@
 }
 
 /* Nothing is being recorded any more: the room's name gets the space of the dot, the level and the time. */
-#chatApp .recording-overlay.unsent > :is(.recording-pulse, #recording-waveform, .recording-timer) {
+#chatApp .recording-overlay.unsent > :is(#recording-waveform, .recording-timer) {
     display: none;
 }
 
@@ -1805,6 +1937,7 @@
     color: var(--clay-fg-strong);
     font-family: var(--font-mono);
     font-size: var(--text-control);
+    font-weight: 600;
 }
 
 #chatApp .kazi-autocomplete {

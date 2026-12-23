@@ -11,13 +11,30 @@ from __future__ import annotations
 import json
 import logging
 from base64 import b64decode
+from datetime import timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from django.utils import timezone
+
 from .kazi_messages import KAZI_USERNAME, room_cipher
+from .models import VOICE_MESSAGE_PLACEHOLDER, VOICE_STATUS_MARKER, VOICE_TRANSCRIPTION_FAILED_MARKER
 
 logger = logging.getLogger(__name__)
 
 DECRYPT_FAILED = "Error: Could not decrypt message."
+
+
+def voice_fields(message, content) -> Dict[str, Any]:
+    """What the page needs to draw a voice note again after a reload."""
+    if not message.is_voice:
+        return {}
+    text = content
+    if content == VOICE_MESSAGE_PLACEHOLDER:
+        # Nothing writes a note down after this long: the process that listened to it has ended.
+        waiting = timezone.now() - message.timestamp < timedelta(minutes=3)
+        failed = message.voice_transcript == VOICE_TRANSCRIPTION_FAILED_MARKER
+        text = VOICE_STATUS_MARKER if waiting and not failed else VOICE_TRANSCRIPTION_FAILED_MARKER
+    return {"is_voice": True, "audio_url": message.audio_url, "voice_transcript": text}
 
 
 def _normalize_base64(value: Any) -> Optional[str]:

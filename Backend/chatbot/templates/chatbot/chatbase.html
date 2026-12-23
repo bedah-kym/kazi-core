@@ -318,6 +318,16 @@
             </div>
 
             <div class="chat-message">
+                <div id="mic-blocked" class="mic-blocked" hidden>
+                    {% include "brand/icon.html" with name="mic-off" only %}
+                    <div>
+                        <p></p>
+                        <details>
+                            <summary>How to allow it</summary>
+                            Open the site settings from the icon beside the address, set Microphone to Allow, then tap the mic again.
+                        </details>
+                    </div>
+                </div>
                 <div class="input-group">
                     <button class="icon-btn" id="upload" type="button" title="Attach a file" aria-label="Attach a file">
                         {% include "brand/icon.html" with name="paperclip" only %}
@@ -325,13 +335,13 @@
                     <input type="file" id="fileInput" class="d-none" accept="image/*, .pdf, .doc, .docx, .txt">
                     <textarea id="chat-message-input" rows="1" spellcheck="true" aria-label="Message"
                         placeholder="{% if is_ai_room %}Message Kazi{% else %}Message or @kazi{% endif %}"></textarea>
-                    <div id="voice-recording-overlay" class="recording-overlay" style="display: none;">
-                        <button id="cancel-recording" class="icon-btn" type="button" title="Cancel recording"
+                    <div id="voice-recording-overlay" class="recording-overlay" role="group" aria-label="Recording" style="display: none;">
+                        <button id="cancel-recording" class="icon-btn" type="button" title="Cancel recording (Esc)"
                             aria-label="Cancel recording">
                             {% include "brand/icon.html" with name="x" only %}
+                            <span class="recording-word">Cancel</span>
                         </button>
-                        <span class="recording-pulse"></span>
-                        <div id="recording-waveform"></div>
+                        <div id="recording-waveform" role="img" aria-label="Sound level"></div>
                         <span class="recording-room" role="status"></span>
                         <span class="recording-state" role="status"></span>
                         <span class="recording-timer">0:00</span>
@@ -339,17 +349,19 @@
                     <button class="icon-btn not-phone" id="emoji" type="button" title="Emoji" aria-label="Emoji picker">
                         {% include "brand/icon.html" with name="smile" only %}
                     </button>
-                    <button class="icon-btn" id="voice-record-btn" type="button" title="Voice note"
+                    <button class="icon-btn" id="voice-record-btn" type="button" title="Voice note (Ctrl+M)"
                         aria-label="Record or stop voice message">
                         <span class="when-idle">{% include "brand/icon.html" with name="mic" only %}</span>
-                        <span class="when-recording">{% include "brand/icon.html" with name="square" only %}</span>
-                        <span class="when-unsent">{% include "brand/icon.html" with name="send" only %}</span>
+                        <span class="when-recording">{% include "brand/icon.html" with name="check" only %}<span class="recording-word">Send</span></span>
+                        <span class="when-unsent">{% include "brand/icon.html" with name="send" only %}<span class="recording-word">Send</span></span>
                     </button>
                     <button class="icon-btn is-primary" id="chat-message-submit" type="button" title="Send"
                         aria-label="Send message">
                         {% include "brand/icon.html" with name="send" only %}
                     </button>
                 </div>
+                <p class="recording-keys" aria-hidden="true"><kbd>Enter</kbd> send <kbd>Esc</kbd> cancel</p>
+                <span id="recording-announce" class="visually-hidden" role="status"></span>
             </div>
         </main>
     </div>

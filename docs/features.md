@@ -137,7 +137,7 @@ auto-discovers it on restart. *Build your own:*
 | Rooms that link | Context flows between chat rooms so a decision in one is visible in another |
 | Contacts | A first-class contact system the agent can read, write, and deduplicate |
 | Telegram messaging | Send text, media, and inline keyboards via the Telegram Bot API |
-| Voice messages | Record a voice note: Kazi writes it down and answers it like a typed message, when an OpenAI key is set. In a room with more people, start with "Kazi, …" or "Hey Kazi …". A spoken "yes" never approves anything |
+| Voice messages | Record a voice note: Kazi writes it down and answers it like a typed message, when an OpenAI key is set. In a room with more people, start with "Kazi, …" or "Hey Kazi …". A spoken "yes" never approves anything. Ctrl+M starts a note, Enter sends it, Esc cancels it |
 | Document uploads | PDFs and images, with text/metadata extraction |
 | Threaded replies | Parent–child threading for focused sub-conversations |
 | Double-entry ledger | ACID financial accounting — real debits and credits |

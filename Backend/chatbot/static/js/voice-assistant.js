@@ -17,7 +17,6 @@ class VoiceAssistant {
         this.waveformCanvas = null;
         this.waveformCtx = null;
         this.waveformAnim = null;
-        this.resizeHandler = null;
 
         // UI Elements
         this.recordBtn = document.getElementById('voice-record-btn');
@@ -28,6 +27,8 @@ class VoiceAssistant {
         this.timerDisplay = this.overlay ? this.overlay.querySelector('.recording-timer') : null;
         this.roomDisplay = this.overlay ? this.overlay.querySelector('.recording-room') : null;
         this.stateDisplay = this.overlay ? this.overlay.querySelector('.recording-state') : null;
+        this.announcer = document.getElementById('recording-announce');
+        this.blockedCard = document.getElementById('mic-blocked');
 
         this.init();
     }
@@ -40,6 +41,43 @@ class VoiceAssistant {
             this.cancelBtn.addEventListener('click', () => this.cancelRecording());
         }
         document.addEventListener('kazi:room-changed', () => this.showStatus());
+        document.addEventListener('keydown', (event) => this.onKey(event));
+    }
+
+    // Ctrl+M starts; while recording, Enter sends and Escape cancels. A focused button keeps its own Enter.
+    onKey(event) {
+        if (event.repeat || event.defaultPrevented || event.target.closest('.modal, [role="dialog"], [role="menu"]')) return;
+        const starts = event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'm';
+        if (!this.isRecording) {
+            if (!starts) return;
+            this.toggleRecording();
+        } else if (event.key === 'Escape') {
+            this.cancelRecording();
+        } else if (event.key === 'Enter' && !event.target.closest('button, a, input, textarea, select')) {
+            this.stopRecording();
+        } else {
+            return;
+        }
+        event.preventDefault();
+    }
+
+    announce(text) {
+        if (this.announcer) this.announcer.textContent = text;
+    }
+
+    // Says in the page why no recording started; false when this page has no place for it.
+    showBlocked(err) {
+        const card = this.blockedCard;
+        if (!card || !card.isConnected) return false;
+        const refused = Boolean(navigator.mediaDevices) && err.name === 'NotAllowedError';
+        const text = refused ? "Kazi can't hear you. Allow the microphone for this site in your browser's settings, then tap the mic again."
+            : navigator.mediaDevices ? "Kazi can't find a microphone that works. Check that one is connected, then tap the mic again."
+                : 'Voice notes need a secure address, one that starts with https.';
+        card.querySelector('p').textContent = text;
+        card.querySelector('details').hidden = !refused;
+        card.hidden = false;
+        this.announce(text);
+        return true;
     }
 
     async toggleRecording() {
@@ -77,9 +115,12 @@ class VoiceAssistant {
 
             // Visual feedback
             this.recordBtn.classList.add('recording');
+            if (this.blockedCard) this.blockedCard.hidden = true;
+            this.announce('Recording');
         } catch (err) {
             if (this.asking !== note) return;
             console.error("Error accessing microphone:", err);
+            if (this.showBlocked(err)) return;
             alert("Please allow microphone access to record voice notes.");
         }
     }
@@ -100,12 +141,14 @@ class VoiceAssistant {
         note.wanted = true;
         this.delivering = true;
         this.endRecording();
+        this.announce('Sending the voice note');
         if (note.ended) this.sendNote(note); // the microphone had stopped before
     }
 
     cancelRecording() {
         if (!this.isRecording) return;
         this.endRecording();
+        this.announce('Recording cancelled');
         this.note = null; // with the recorder, all that holds the audio
         this.mediaRecorder = null;
     }
@@ -160,47 +203,33 @@ class VoiceAssistant {
                 this.waveformCtx = this.waveformCanvas.getContext('2d');
             }
 
-            const resizeCanvas = () => {
-                if (!this.waveformCanvas || !this.waveformContainer) return;
-                const width = this.waveformContainer.clientWidth || 240;
-                const height = this.waveformContainer.clientHeight || 32;
-                this.waveformCanvas.width = width;
-                this.waveformCanvas.height = height;
-            };
-            resizeCanvas();
-            this.resizeHandler = resizeCanvas;
-            window.addEventListener('resize', this.resizeHandler);
+            const dataArray = new Uint8Array(this.analyser.fftSize);
 
-            const bufferLength = this.analyser.fftSize;
-            const dataArray = new Uint8Array(bufferLength);
-
-            const waveColor = getComputedStyle(this.waveformContainer).color;
-            const draw = () => {
+            // One bar for each tenth of a second, the newest last; what is not recorded yet is a row of dots.
+            const colors = getComputedStyle(this.waveformContainer);
+            const heard = colors.color, ahead = colors.getPropertyValue('--line-strong').trim();
+            let levels = [], last = 0;
+            const draw = (now) => {
                 this.waveformAnim = requestAnimationFrame(draw);
-                if (!this.waveformCtx || !this.waveformCanvas || !this.analyser) return;
+                if (!this.waveformCtx || !this.waveformCanvas || !this.analyser || now - last < 100) return;
+                last = now;
                 this.analyser.getByteTimeDomainData(dataArray);
-                const width = this.waveformCanvas.width;
-                const height = this.waveformCanvas.height;
-                this.waveformCtx.clearRect(0, 0, width, height);
-                this.waveformCtx.lineWidth = 2;
-                this.waveformCtx.strokeStyle = waveColor;
-                this.waveformCtx.beginPath();
-                const sliceWidth = width / bufferLength;
-                let x = 0;
-                for (let i = 0; i < bufferLength; i++) {
-                    const v = dataArray[i] / 128.0;
-                    const y = (v * height) / 2;
-                    if (i === 0) {
-                        this.waveformCtx.moveTo(x, y);
-                    } else {
-                        this.waveformCtx.lineTo(x, y);
-                    }
-                    x += sliceWidth;
+                const loudest = dataArray.reduce((most, value) => Math.max(most, Math.abs(value - 128)), 0) / 128;
+                // Measured each time: the bar gets its real width only after the first picture, and the window can change.
+                const sharp = window.devicePixelRatio || 1;
+                const width = this.waveformCanvas.width = this.waveformContainer.clientWidth * sharp;
+                const height = this.waveformCanvas.height = this.waveformContainer.clientHeight * sharp;
+                const room = Math.max(1, Math.floor(width / (6 * sharp)));
+                levels = [...levels, Math.min(1, loudest * 1.6)].slice(-room);
+                for (let i = 0; i < room; i++) {
+                    const tall = Math.max(4 * sharp, (levels[i] || 0) * height);
+                    this.waveformCtx.fillStyle = i < levels.length ? heard : ahead;
+                    this.waveformCtx.beginPath();
+                    this.waveformCtx.roundRect(i * 6 * sharp, (height - tall) / 2, 3 * sharp, tall, 1.5 * sharp);
+                    this.waveformCtx.fill();
                 }
-                this.waveformCtx.lineTo(width, height / 2);
-                this.waveformCtx.stroke();
             };
-            draw();
+            this.waveformAnim = requestAnimationFrame(draw);
         } catch (err) {
             console.error('Waveform init failed:', err);
         }
@@ -210,10 +239,6 @@ class VoiceAssistant {
         if (this.waveformAnim) {
             cancelAnimationFrame(this.waveformAnim);
             this.waveformAnim = null;
-        }
-        if (this.resizeHandler) {
-            window.removeEventListener('resize', this.resizeHandler);
-            this.resizeHandler = null;
         }
         if (this.waveformCtx && this.waveformCanvas) {
             this.waveformCtx.clearRect(0, 0, this.waveformCanvas.width, this.waveformCanvas.height);

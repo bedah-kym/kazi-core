@@ -312,6 +312,20 @@ class RoomSwitchTests(TestCase):
             page.run('notes').push(page.log.alerts); page.run('asks.length = 0'); await record(); await stop();"""
         self.assertEqual(self._record(steps), [[["901", "901"]], ["Please allow microphone access to record voice notes."]])
 
+    def test_why_no_recording_started_is_said_in_the_page(self):
+        steps = """const card = page.id('mic-blocked'); card.isConnected = true; card.hidden = true;
+            const look = () => page.run('notes').push([card.hidden, card.querySelector('p').textContent, card.querySelector('details').hidden, page.log.alerts.length]);
+            const refuse = async (name) => { await press('voice-record-btn'); page.run(`refusals.pop()(Object.assign(new Error('no'), { name: '${name}' }))`); await page.settle(); look(); };
+            await refuse('NotAllowedError'); await refuse('NotFoundError'); page.run('asks.length = 0');
+            await record(); look(); await cancel();
+            page.run('navigator.mediaDevices = undefined'); await press('voice-record-btn'); look();"""
+        blocked = "Kazi can't hear you. Allow the microphone for this site in your browser's settings, then tap the mic again."
+        missing = "Kazi can't find a microphone that works. Check that one is connected, then tap the mic again."
+        self.assertEqual(self._record(steps)[1:], [
+            [False, blocked, False, 0], [False, missing, True, 0], [True, missing, True, 0],
+            [False, "Voice notes need a secure address, one that starts with https.", True, 0]])
+        self.assertIn('id="mic-blocked"', self.html)
+
     def test_a_note_whose_microphone_stops_waits_for_stop_or_cancel(self):
         said = "page.run('notes').push([page.run('frames').length, label()]);"
         self.assertEqual(self._record(f"await record(); await micStops(); {said} await cancel();"), [[], [0, "Mic stopped"]])
@@ -392,6 +406,38 @@ class RoomSwitchTests(TestCase):
                 Blob.prototype.arrayBuffer = async function () { Blob.prototype.arrayBuffer = read; throw new Error('unreadable'); };`);
             await stop(); page.run('notes').push([page.run('frames').length, label()]); await stop();"""
         self.assertEqual(self._record(steps), [[["901", "901"]], [0, "Not sent, try again"]])
+
+    def test_ctrl_m_records_enter_sends_and_escape_cancels(self):
+        steps = """const key = async (init, inside = false) => {
+                let used = false;
+                page.run('document').dispatchEvent(Object.assign({ type: 'keydown', target: { closest: () => (inside ? {} : null) }, preventDefault: () => { used = true; } }, init));
+                await page.settle(); return used; };
+            const look = (used) => page.run('notes').push([used, page.run('voiceAssistant.isRecording'), page.run('frames').length, page.id('recording-announce').textContent]);
+            look(await key({ key: 'Enter' })); look(await key({ key: 'm' }));
+            look(await key({ key: 'm', ctrlKey: true })); await allow(); look(true);
+            look(await key({ key: 'Escape' }));
+            await key({ key: 'M', ctrlKey: true }); await allow(); look(await key({ key: 'Enter' }));"""
+        self.assertEqual(self._record(steps)[1:], [
+            [False, False, 0, ""], [False, False, 0, ""], [True, False, 0, ""], [True, True, 0, "Recording"],
+            [True, False, 0, "Recording cancelled"], [True, False, 1, "Sending the voice note"]])
+
+    def test_a_button_or_a_dialog_keeps_its_own_keys_while_recording(self):
+        steps = """await record();
+            for (const [key, within] of [['Enter', 'button'], ['Enter', '.modal'], ['Escape', '[role="dialog"]']]) {
+                page.run('document').dispatchEvent({ type: 'keydown', key, target: { closest: (parts) => parts.split(', ').includes(within) || null } });
+                await page.settle(); page.run('notes').push(page.run('voiceAssistant.isRecording'));
+            }"""
+        self.assertEqual(self._record(steps), [[], True, True, True])
+
+    def test_a_note_that_was_not_written_down_says_so_in_plain_words(self):
+        seen = self._run("""const text = page.id('message-5').querySelector('.voice-transcript');
+            const look = () => [text.textContent, text.classList.contains('is-waiting'), text.classList.contains('is-failed')];
+            const seen = [];
+            for (const said of ['Transcribing...', 'Transcription failed', 'What is the weather?']) {
+                page.run(`applyVoiceTranscript({ message_id: 5, transcript: '${said}' })`); seen.push(look());
+            }
+            return seen;""")
+        self.assertEqual(seen, [["Transcribing...", True, False], ["Couldn't turn this into text", False, True], ["What is the weather?", False, False]])
 
     def test_an_upload_names_the_room_it_was_attached_in(self):
         seen = self._run("""page.run('initFileHandlers()'); await page.go('2');

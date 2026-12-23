@@ -380,6 +380,7 @@ function applyVoiceTranscript(data) {
     if (msgEl) {
         msgEl.textContent = data.transcript;
         msgEl.style.display = 'block';
+        markVoiceText(msgEl);
     }
 }
 
@@ -862,6 +863,7 @@ function connectToChat(roomId) {
             if (msgEl) {
                 msgEl.textContent = data.transcript;
                 msgEl.style.display = 'block';
+                markVoiceText(msgEl);
             }
             return;
         }
@@ -1291,6 +1293,14 @@ function createMessage(data, roomId, prepend = false) {
     }
 }
 
+// The server says these two in place of the words of a voice note.
+function markVoiceText(el) {
+    const failed = el.textContent === 'Transcription failed';
+    el.classList.toggle('is-waiting', el.textContent === 'Transcribing...');
+    el.classList.toggle('is-failed', failed);
+    if (failed) el.textContent = "Couldn't turn this into text";
+}
+
 /**
  * Render a premium voice bubble with WaveSurfer
  */
@@ -1306,9 +1316,12 @@ function renderVoiceBubble(container, data) {
     const playBtnEl = document.createElement('button');
     playBtnEl.className = 'play-btn';
     playBtnEl.id = `play-${data.id}`;
-    const playIcon = document.createElement('i');
-    playIcon.className = 'fas fa-play';
-    playBtnEl.appendChild(playIcon);
+    playBtnEl.type = 'button';
+    const showPlaying = (playing) => {
+        playBtnEl.innerHTML = `<svg class="icon" aria-hidden="true"><use href="${window.KAZI_ICONS_URL}#${playing ? 'pause' : 'play'}"/></svg>`;
+        playBtnEl.setAttribute('aria-label', playing ? 'Pause voice note' : 'Play voice note');
+    };
+    showPlaying(false);
     const waveformEl = document.createElement('div');
     waveformEl.id = `waveform-${data.id}`;
     waveformEl.className = 'voice-waveform';
@@ -1323,6 +1336,7 @@ function renderVoiceBubble(container, data) {
     transcriptEl.className = 'voice-transcript';
     if (!transcript) transcriptEl.style.display = 'none';
     transcriptEl.textContent = transcript;
+    markVoiceText(transcriptEl);
     container.appendChild(bubble);
     container.appendChild(transcriptEl);
 
@@ -1330,15 +1344,18 @@ function renderVoiceBubble(container, data) {
 
     // Use a small timeout to ensure container is in DOM
     setTimeout(() => {
+        const mine = data.member === currentUname; // on the dark bubble, light bars; the unplayed ones see-through
         const wavesurfer = WaveSurfer.create({
             container: `#waveform-${data.id}`,
-            waveColor: themeColor('--line-strong'),
-            progressColor: themeColor('--clay-fg'),
+            waveColor: mine ? `${themeColor('--bubble-own-text')}80` : themeColor('--line-strong'),
+            progressColor: themeColor(mine ? '--bubble-own-text' : '--clay-fg'),
             cursorColor: 'transparent',
-            barWidth: 2,
-            barRadius: 3,
-            responsive: true,
-            height: 25,
+            barWidth: 3,
+            barGap: 3,
+            barRadius: 2,
+            barMinHeight: 3,
+            normalize: true,
+            height: 28,
             url: /^(\/|https?:)/.test(audioUrl) ? audioUrl : `/uploads/${audioUrl}`, // short ones are on Kazi's own disk
         });
 
@@ -1347,9 +1364,9 @@ function renderVoiceBubble(container, data) {
 
         playBtn.onclick = () => wavesurfer.playPause();
 
-        wavesurfer.on('play', () => playBtn.innerHTML = '<i class="fas fa-pause"></i>');
-        wavesurfer.on('pause', () => playBtn.innerHTML = '<i class="fas fa-play"></i>');
-        wavesurfer.on('finish', () => playBtn.innerHTML = '<i class="fas fa-play"></i>');
+        wavesurfer.on('play', () => showPlaying(true));
+        wavesurfer.on('pause', () => showPlaying(false));
+        wavesurfer.on('finish', () => showPlaying(false));
 
         wavesurfer.on('ready', () => {
             const duration = wavesurfer.getDuration();

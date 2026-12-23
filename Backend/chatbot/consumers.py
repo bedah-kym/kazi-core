@@ -1977,13 +1977,15 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         try:
             username = await sync_to_async(lambda: message.member.User.username)()
             final_content, _payload = await self._decrypt_stored(message)
+            from .history import voice_fields
 
             return {
                 'id': message.id,
                 'member': username,
                 'content': final_content,
                 'timestamp': str(message.timestamp),
-                'parent_id': message.parent_id
+                'parent_id': message.parent_id,
+                **voice_fields(message, final_content),
             }
         except Exception as e:
             logger.error(f"Error in message_to_json: {e}")

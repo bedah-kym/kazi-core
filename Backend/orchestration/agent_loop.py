@@ -2014,8 +2014,10 @@ META_TOOL_DEFINITIONS = [
                 "steps": {
                     "type": "string",
                     "description": (
-                        "JSON array of workflow steps, each with 'service', 'action', "
-                        "and 'parameters' fields"
+                        "JSON array of workflow steps, run in order. Each has 'action' (the name "
+                        "of one of your tools) and 'params' (an object with that tool's inputs). "
+                        "Leave 'service' out. To use a result in a later step, give the step that "
+                        "makes it an 'id' of its own and write {{id.field}} in the later params."
                     ),
                 },
                 "trigger_type": {

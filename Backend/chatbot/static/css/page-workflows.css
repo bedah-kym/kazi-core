@@ -212,6 +212,7 @@
 
 .approval-actions form {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
 }
@@ -461,6 +462,17 @@
     display: flex;
     align-items: center;
     gap: 8px;
+}
+
+/* Quiet text and the pill need more ink on the banner's tint. */
+.approval-banner .app-meta,
+.approval-banner .approval-params summary {
+    color: var(--ink-2);
+}
+
+.approval-banner .app-pill-warning {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .approval-banner .approval-params pre {

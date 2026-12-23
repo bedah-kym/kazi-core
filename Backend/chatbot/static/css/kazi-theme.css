@@ -732,6 +732,17 @@ a {
     color: var(--ink);
 }
 
+.app-btn-danger-outline {
+    background: transparent;
+    border-color: var(--danger-text);
+    color: var(--danger-text);
+}
+
+.app-btn-danger-outline:hover {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
 .app-btn-ghost {
     background: transparent;
     color: var(--ink-soft);

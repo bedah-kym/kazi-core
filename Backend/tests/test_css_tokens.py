@@ -437,12 +437,12 @@ class CssTokenGuardTests(SimpleTestCase):
         tokens_text = TOKENS.read_text(encoding="utf-8") if TOKENS.is_file() else ""
         self.assertEqual(
             [" ".join(prelude.split()) for prelude, _body in _rule_blocks(tokens_text)],
-            [":root", '[data-theme="dark"], .dark-mode, body.dark-mode'],
+            [":root", '[data-theme="dark"]'],
         )
 
     def test_dark_styles_hang_on_the_root_attribute_only(self):
         """The body class does not exist at the first paint, so no rule may wait for it."""
-        paths = [path for path in _first_party(".css") if path != TOKENS] + TEMPLATES
+        paths = _first_party(".css") + TEMPLATES
         self.assertTrue(any('[data-theme="dark"]' in _source(path) for path in paths))
         offenders = [
             _rel(path) for path in paths if re.search(r"\.dark-mode(?![\w-])", _source(path))

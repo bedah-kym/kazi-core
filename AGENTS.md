@@ -206,6 +206,13 @@ pre-existing convention) and B110 (try/except/pass fail-soft blocks). Accepted
 findings carry an inline `# nosec <id>` plus a one-line reason on the same
 line; never add a bare `# nosec` without justification.
 
+**UI changes** (Chromium against the real templates and a throwaway database; CI job `ui-harness`):
+```bash
+bash e2e/harness/run.sh --check
+HARNESS_STEPS=contrast HARNESS_ONLY=wallet HARNESS_SHOTS=1 bash e2e/harness/run.sh   # one page, with pictures in e2e/harness/out/shots
+```
+A new page goes into `PAGES` in `e2e/harness/seed_pages.py`, with rows for its statuses; the run stops until it is there.
+
 **Test design** (non-negotiable 9; full rules in [`docs/golden-principles/tests-and-evals.md`](docs/golden-principles/tests-and-evals.md)):
 - Show each new test failing without the change, for the right reason (the assertion, not an import or setup error), and paste that failure in the PR. For a feature, break the guarded line to show it.
 - Call the production code; mock below the boundary under test, never above it.

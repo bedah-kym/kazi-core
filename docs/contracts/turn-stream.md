@@ -111,7 +111,8 @@ Other people's sockets stay open; they see the user go offline.
   that they no longer have access. Any other close but 4001 (such as 1006) keeps the
   usual reconnect.
 - **The server denies when it can't check.** If the membership check errors,
-  the socket is closed with 4003.
+  the socket is closed with 4003. If the check cannot run because the cache is
+  down, the socket is closed with 1011 and the client may reconnect.
 - A new connection without access is refused at the handshake, before the
   socket opens; a browser reports that refusal as 1006, not 4003.
 
@@ -120,8 +121,8 @@ Other people's sockets stay open; they see the user go offline.
 When the login behind a socket ends (signed out, expired, password changed, or
 account deactivated), the server closes that socket with **4001**, on a presence
 beat: the next one after a sign-out, and within a minute more for the others.
-Other logins of the same person stay open. A deactivated account may see 4003
-first; both are final.
+When one login is signed out or expires, the person's other logins stay open. A
+deactivated account may see 4003 first; both are final.
 
 - **4001 is final.** The client stops reconnecting and tells the user, once,
   that they are signed out, with a way to sign in.

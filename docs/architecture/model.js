@@ -20,7 +20,7 @@ window.KAZI_ARCH = {
         {"id": "redis", "x": 470, "y": 95, "kind": "store", "label": "Redis", "sub": "cache + channel layer + broker",
          "role": "Django cache (django-redis), Channels group messaging, Celery broker, loop state, quota buckets, rate limits.",
          "refs": [{"file": "Backend/Backend/settings.py", "symbol": "REDIS_CACHE_IGNORE_EXCEPTIONS"}],
-         "facts": ["IGNORE_EXCEPTIONS on by default: a dead Redis reads as an empty cache", "The hourly quota reads through the raw client so an outage fails closed", "Dev in-memory mode swaps in LocMem + InMemoryChannelLayer (only when DEBUG is on)"]},
+         "facts": ["IGNORE_EXCEPTIONS on by default: a dead Redis reads as an empty cache", "Room-access answers use the `access` cache, which raises on an outage: tools are refused and sockets close with 1011 so the page reconnects", "The hourly quota reads through the raw client so an outage fails closed", "Dev in-memory mode swaps in LocMem + InMemoryChannelLayer (only when DEBUG is on)"]},
         {"id": "db", "x": 470, "y": 625, "kind": "store", "label": "Database", "sub": "Postgres (prod) / SQLite (dev)",
          "role": "Users, rooms, messages, approvals, receipts, workflows, reminders, beat schedule.",
          "refs": [{"file": "Backend/Backend/settings.py", "symbol": "_DATABASE_URL"}],

@@ -1,16 +1,23 @@
 """Low-cost security policy helpers for prompt injection and tool abuse."""
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
+from contextvars import ContextVar
 from typing import Any, Dict, Iterable, List, Optional
 
 from asgiref.sync import sync_to_async
-from django.core.cache import cache
 
+from chatbot.access_cache import CACHE_ERRORS, cache
 from chatbot.models import Chatroom
 
-ROOM_ACCESS_TTL_SECONDS = 300
+logger = logging.getLogger(__name__)
+
+# A removal while Redis is unreachable cannot clear the cached answer, so this is
+# how long a stale "yes" can outlive the outage.
+ROOM_ACCESS_TTL_SECONDS = 60
 ROOM_ACCESS_EPOCH_KEY = "room_access_epoch"
 
 SENSITIVE_ACTIONS = {
@@ -120,22 +127,40 @@ def sanitize_parameters(params: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return _sanitize(params)
 
 
+_access_unknown: ContextVar[bool] = ContextVar("room_access_unknown", default=False)
+
+
 async def user_has_room_access(user_id: Optional[int], room_id: Optional[int]) -> bool:
     # Missing ids mean the request could not be scoped to a real membership;
     # deny rather than grant (fail closed).
+    _access_unknown.set(False)
     if not user_id or not room_id:
         return False
-    cache_key = _room_access_cache_key(user_id, room_id)
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return bool(cached)
+
+    def _cached():
+        key = _room_access_cache_key(user_id, room_id)
+        return key, cache.get(key)
 
     def _check():
         return Chatroom.objects.filter(id=room_id, participants__User_id=user_id).exists()
 
-    allowed = await sync_to_async(_check)()
-    cache.set(cache_key, 1 if allowed else 0, ROOM_ACCESS_TTL_SECONDS)
+    # The cache is asked in a thread: a stalled Redis must not hold up the event loop.
+    try:
+        cache_key, cached = await asyncio.to_thread(_cached)
+        if cached is not None:
+            return bool(cached)
+        allowed = await sync_to_async(_check)()
+        await asyncio.to_thread(cache.set, cache_key, 1 if allowed else 0, ROOM_ACCESS_TTL_SECONDS)
+    except CACHE_ERRORS as exc:
+        logger.warning("Room access denied: the cache is down (%s)", type(exc).__name__)
+        _access_unknown.set(True)
+        return False
     return bool(allowed)
+
+
+def room_access_is_unknown() -> bool:
+    """Whether this task's last ``user_has_room_access`` said no only because the cache was down."""
+    return _access_unknown.get()
 
 
 def _room_access_cache_key(user_id: int, room_id: int) -> str:
@@ -147,16 +172,23 @@ def _room_access_cache_key(user_id: int, room_id: int) -> str:
 
 
 def invalidate_room_access_cache(user_ids, room_ids) -> None:
-    for uid in user_ids:
-        for rid in room_ids:
-            cache.delete(_room_access_cache_key(uid, rid))
+    try:
+        for uid in user_ids:
+            for rid in room_ids:
+                cache.delete(_room_access_cache_key(uid, rid))
+    except CACHE_ERRORS as exc:
+        # The membership change must still go through; the cached answer expires by itself.
+        logger.warning("Cached room access not cleared (%s)", type(exc).__name__)
 
 
 def bump_room_access_epoch() -> None:
     try:
-        cache.incr(ROOM_ACCESS_EPOCH_KEY)
-    except ValueError:
-        cache.set(ROOM_ACCESS_EPOCH_KEY, 1, None)
+        try:
+            cache.incr(ROOM_ACCESS_EPOCH_KEY)
+        except ValueError:
+            cache.set(ROOM_ACCESS_EPOCH_KEY, 1, None)
+    except CACHE_ERRORS as exc:
+        logger.warning("Cached room access not cleared (%s)", type(exc).__name__)
 
 
 def sanitize_steps(steps: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:

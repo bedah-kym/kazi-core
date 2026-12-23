@@ -1342,6 +1342,22 @@ function renderVoiceBubble(container, data) {
     window.markVoiceText?.(transcriptEl);
     container.appendChild(bubble);
     container.appendChild(transcriptEl);
+    if (data.member === currentUname) { // shown by the styles while the words are missing
+        const retry = document.createElement('div');
+        retry.className = 'voice-retry';
+        for (const [label, act] of [
+            ['Try again', (button) => window.tryVoiceNoteAgain(button, data.id)],
+            ['Type it instead', () => document.getElementById('chat-message-input').focus()],
+        ]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pill-btn';
+            button.textContent = label;
+            button.onclick = () => act(button);
+            retry.appendChild(button);
+        }
+        container.appendChild(retry);
+    }
 
     if (!audioUrl) return;
 

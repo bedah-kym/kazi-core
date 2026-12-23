@@ -40,6 +40,7 @@ class VoiceAssistant {
         if (this.cancelBtn) {
             this.cancelBtn.addEventListener('click', () => this.cancelRecording());
         }
+        document.getElementById('check-recording')?.addEventListener('click', () => this.stopRecording(true));
         document.addEventListener('kazi:room-changed', () => this.showStatus());
         document.addEventListener('keydown', (event) => this.onKey(event));
     }
@@ -91,6 +92,7 @@ class VoiceAssistant {
     }
 
     async startRecording() {
+        if (window.voiceCheck?.note) return; // a recording is still on the card
         // The room of the click: the reader may be in another one once the microphone is allowed, or at the end.
         const heading = document.querySelector('.chat-header h6');
         const note = { roomId: window.currentRoomId, roomName: heading ? heading.textContent.trim() : '', chunks: [], wanted: false, ended: false, unsent: false };
@@ -110,6 +112,7 @@ class VoiceAssistant {
 
             this.mediaRecorder.start();
             this.note = note;
+            note.type = this.mediaRecorder.mimeType;
             this.isRecording = true;
             this.wasTyping = document.activeElement?.id === 'chat-message-input';
             this.showStatus();
@@ -142,13 +145,16 @@ class VoiceAssistant {
         this.stateDisplay.textContent = this.note.unsent ? 'Not sent, try again' : this.note.ended ? 'Mic stopped' : '';
     }
 
-    stopRecording() {
+    // With `check`, the words are shown before anything is sent.
+    stopRecording(check = false) {
         if (!this.isRecording) return;
         const note = this.note;
         note.wanted = true;
+        note.check = check;
+        note.length = this.timerDisplay?.textContent || '';
         this.delivering = true;
         this.endRecording();
-        this.announce('Sending the voice note');
+        if (!check) this.announce('Sending the voice note');
         if (note.ended) this.sendNote(note); // the microphone had stopped before
     }
 
@@ -290,6 +296,11 @@ class VoiceAssistant {
     }
 
     async sendNote(note) {
+        if (note.check && note.chunks.length) {
+            this.delivering = false;
+            window.voiceCheck.open(note);
+            return;
+        }
         const audioBlob = new Blob(note.chunks, { type: 'audio/webm' });
         let sent = note.chunks.length === 0; // nothing was recorded, so there is nothing to keep
         try {
@@ -313,7 +324,7 @@ class VoiceAssistant {
     }
 
     // Answers whether the note was handed to its room's connection.
-    async uploadVoiceNote(blob, roomId) {
+    async uploadVoiceNote(blob, roomId, text) {
         const arrayBuffer = await blob.arrayBuffer();
         const base64 = this.arrayBufferToBase64(arrayBuffer);
 
@@ -332,6 +343,7 @@ class VoiceAssistant {
             from: window.usernameGlobal,
             chatid: roomId,
             file_data: base64,
+            text, // the words, when they were checked first
             file_name: 'voice_' + Date.now() + '.webm'
         }));
         return handedOver !== false;

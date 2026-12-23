@@ -328,6 +328,35 @@
                         </details>
                     </div>
                 </div>
+                <div id="voice-check" class="voice-check" role="group" aria-label="Check your voice note" tabindex="-1" hidden>
+                    <div class="voice-check-head">
+                        <button id="voice-check-play" class="icon-btn is-tinted" type="button" aria-label="Play what you said">
+                            <span class="when-quiet">{% include "brand/icon.html" with name="play" only %}</span>
+                            <span class="when-playing">{% include "brand/icon.html" with name="pause" only %}</span>
+                        </button>
+                        <span id="voice-check-said"></span>
+                        <button id="voice-check-discard" class="icon-btn" type="button" title="Discard" aria-label="Discard the recording">
+                            {% include "brand/icon.html" with name="x" only %}
+                        </button>
+                    </div>
+                    <p class="voice-check-listening">{% include "brand/icon.html" with name="loader-circle" only %} Writing down what you said…</p>
+                    <div class="voice-check-failed">
+                        {% include "brand/icon.html" with name="triangle-alert" only %}
+                        <div>
+                            <strong>Couldn't turn that into text</strong>
+                            <p id="voice-check-problem"></p>
+                        </div>
+                    </div>
+                    <label class="voice-check-words" for="voice-check-words">Your message, to check and correct</label>
+                    <textarea id="voice-check-words" class="voice-check-words" rows="3" spellcheck="true"></textarea>
+                    <p id="voice-check-hint"></p>
+                    <div class="voice-check-actions">
+                        <button id="voice-check-send" class="pill-btn is-primary" type="button">Send {% include "brand/icon.html" with name="send" only %}</button>
+                        <button id="voice-check-again" class="pill-btn is-primary" type="button">Try again</button>
+                        <button id="voice-check-type" class="pill-btn" type="button">Type it instead</button>
+                        <button id="voice-check-as-is" class="pill-btn" type="button">Send as voice note</button>
+                    </div>
+                </div>
                 <div class="input-group">
                     <button class="icon-btn" id="upload" type="button" title="Attach a file" aria-label="Attach a file">
                         {% include "brand/icon.html" with name="paperclip" only %}
@@ -345,6 +374,11 @@
                         <span class="recording-room" role="status"></span>
                         <span class="recording-state" role="status"></span>
                         <span class="recording-timer">0:00</span>
+                        <button id="check-recording" class="icon-btn" type="button" title="Read the words before they are sent"
+                            aria-label="Check the words first">
+                            {% include "brand/icon.html" with name="pencil" only %}
+                            <span class="recording-word">Check first</span>
+                        </button>
                     </div>
                     <button class="icon-btn not-phone" id="emoji" type="button" title="Emoji" aria-label="Emoji picker">
                         {% include "brand/icon.html" with name="smile" only %}
@@ -827,6 +861,7 @@
     <script src="{% static 'vendor/driver.js-1.0.1/driver.js.iife.js' %}"></script>
     <script src="{% static 'js/onboarding.js' %}"></script>
     <script src="{% static 'js/voice-assistant.js' %}"></script>
+    <script src="{% static 'js/voice-check.js' %}"></script>
 
     <!-- Quota Modal -->
     <div class="modal fade" id="quotaModal" tabindex="-1" aria-hidden="true">

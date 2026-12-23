@@ -48,7 +48,8 @@ class _OpenAI:
         return SimpleNamespace(text=self.said)
 
 
-class VoiceNoteReplyTests(StreamV2TestCase):
+class VoiceNoteCase(StreamV2TestCase):
+    """A chat with Kazi, a recording to send in it, and an ear that hears what the test says."""
     def setUp(self):
         super().setUp()
         media = tempfile.mkdtemp()
@@ -66,10 +67,10 @@ class VoiceNoteReplyTests(StreamV2TestCase):
         self.enterContext(patch("chatbot.tasks._get_openai_module", return_value=ear))
         return ear
 
-    async def _speak(self, comm, audio=AUDIO, name="voice_1.webm", user=None):
+    async def _speak(self, comm, audio=AUDIO, name="voice_1.webm", user=None, **checked):
         await comm.send_json_to({
             "command": "voice_message", "from": (user or self.user).username, "chatid": str(self.room.id),
-            "file_name": name, "file_data": base64.b64encode(audio).decode(),
+            "file_name": name, "file_data": base64.b64encode(audio).decode(), **checked,
         })
 
     async def _settle(self, comm, command="voice_transcription_ready"):
@@ -95,6 +96,20 @@ class VoiceNoteReplyTests(StreamV2TestCase):
     def _transcripts(self, frames):
         return [(f["message_id"], f["transcript"]) for f in frames if f.get("command") == "voice_transcription_ready"]
 
+    async def _ask_for_approval(self, comm, text="send it"):
+        """An email waits for this person's approval. Returns the id on its card."""
+        self.llm.queue(
+            _response([_tool("c1", "send_email", {"to": "a@b.c", "body": "hi"})], stop_reason="tool_use"),
+            _response([_text("Sent.")]),
+        )
+        await self._send(comm, text)
+        self.assertTrue(await self._wait_for(lambda: Turn.objects.filter(state="paused").exists()))
+        await self.runner.drain(timeout=15)
+        card = "\n".join(await sync_to_async(self._saved_by_kazi)())
+        return re.search(r"approval id (\w{8})", card)[1]
+
+
+class VoiceNoteReplyTests(VoiceNoteCase):
     def test_a_voice_note_is_written_down_once_and_answered(self):
         ear = self._hears(" What is the weather? ")
         self.llm.queue(_response([_text("Sunny.")]))
@@ -371,18 +386,6 @@ class VoiceNoteReplyTests(StreamV2TestCase):
         self.assertEqual([name for name, _audio in ear.heard], ["voice_1.mp4"])
 
     # --- a spoken yes is not consent ---------------------------------
-
-    async def _ask_for_approval(self, comm, text="send it"):
-        """An email waits for this person's approval. Returns the id on its card."""
-        self.llm.queue(
-            _response([_tool("c1", "send_email", {"to": "a@b.c", "body": "hi"})], stop_reason="tool_use"),
-            _response([_text("Sent.")]),
-        )
-        await self._send(comm, text)
-        self.assertTrue(await self._wait_for(lambda: Turn.objects.filter(state="paused").exists()))
-        await self.runner.drain(timeout=15)
-        card = "\n".join(await sync_to_async(self._saved_by_kazi)())
-        return re.search(r"approval id (\w{8})", card)[1]
 
     def _after_an_approval_card(self, said, then=None, by_id=False):
         """Kazi waits for approval, a voice note says ``said``, then ``then`` is typed. Returns runs after each."""

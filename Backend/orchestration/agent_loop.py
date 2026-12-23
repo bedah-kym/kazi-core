@@ -292,7 +292,7 @@ def clear_loop_state(room_id: int, user_id: int) -> None:
 # search backend returns web text, the same untrusted source as web_search.
 _UNTRUSTED_TOOL_NAMES = {
     "run_command", "run_shell", "shell_command",
-    "web_search", "search_info", "delegate_task",
+    "web_search", "search_info", "delegate_task", "view_itinerary",
 }
 _SHELL_TOOL_NAMES = {"run_command", "run_shell", "shell_command"}
 

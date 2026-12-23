@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -96,6 +96,7 @@ class DashboardApiTests(TestCase):
         response = self.client.get(reverse("botApi:dashboard_overview"))
         self.assertEqual(response.status_code, 403)
 
+    @override_settings(PAYMENTS_ENABLED=True)
     def test_overview_returns_expected_shape(self):
         response = self.client.get(reverse("botApi:dashboard_overview"))
 
@@ -112,6 +113,7 @@ class DashboardApiTests(TestCase):
         ):
             self.assertIn(key, payload["stats"])
 
+    @override_settings(PAYMENTS_ENABLED=True)
     def test_overview_reflects_user_data(self):
         room = Chatroom.objects.create()
         room.participants.add(self.member)

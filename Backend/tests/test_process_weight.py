@@ -974,35 +974,6 @@ class LiteProfileTests(SimpleTestCase):
         self.assertIn("one-machine trial", proc.stderr)
 
 
-class TravelOptionalDependencyTests(SimpleTestCase):
-    def test_missing_aiohttp_returns_an_error_instead_of_raising(self):
-        from orchestration.connectors.travel_events_connector import TravelEventsConnector
-
-        connector = TravelEventsConnector()
-        with patch.dict(os.environ, {"EVENTBRITE_API_KEY": "fake-key"}), \
-             patch.dict(sys.modules, {"aiohttp": None}):
-            results, error = async_to_sync(connector._search_eventbrite_api)(
-                "Nairobi", None, None, "all"
-            )
-
-        self.assertEqual(results, [])
-        self.assertIn("aiohttp", (error or "").lower())
-
-    @override_settings(TRAVEL_ALLOW_FALLBACK=True)
-    def test_missing_aiohttp_still_serves_fallback_events(self):
-        from orchestration.connectors.travel_events_connector import TravelEventsConnector
-
-        connector = TravelEventsConnector()
-        with patch.dict(os.environ, {"EVENTBRITE_API_KEY": "fake-key"}), \
-             patch.dict(sys.modules, {"aiohttp": None}):
-            result = async_to_sync(connector._fetch)(
-                {"location": "Nairobi", "category": "all"}, {}
-            )
-
-        self.assertGreaterEqual(len(result["results"]), 1)
-        self.assertIn("aiohttp", (result["metadata"].get("warning") or "").lower())
-
-
 class LiteRunDocsTests(SimpleTestCase):
     def test_nginx_example_speaks_http_1_1_to_the_upstream(self):
         text = (REPO_ROOT / "docs" / "run-lite.md").read_text(encoding="utf-8")

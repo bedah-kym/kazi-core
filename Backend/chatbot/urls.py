@@ -43,6 +43,7 @@ urlpatterns = [
     path('api/rooms/<int:room_id>/documents/quota/', message_actions.get_upload_quota, name='upload-quota'),
 
     # Voice API
+    path('api/rooms/<int:room_id>/voice/words/', voice_views.words_of_recording, name='voice-words'),
     path('api/rooms/<int:room_id>/voice/upload/', voice_views.upload_voice_note, name='upload-voice-note'),
     path('api/messages/<int:message_id>/voice/status/', voice_views.get_voice_status, name='voice-status'),
 ]

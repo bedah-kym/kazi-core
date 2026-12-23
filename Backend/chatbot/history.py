@@ -11,13 +11,47 @@ from __future__ import annotations
 import json
 import logging
 from base64 import b64decode
+from datetime import timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from django.core.cache import cache
+from django.utils import timezone
+
 from .kazi_messages import KAZI_USERNAME, room_cipher
+from .models import VOICE_MESSAGE_PLACEHOLDER, VOICE_TRANSCRIPTION_FAILED_MARKER
 
 logger = logging.getLogger(__name__)
 
 DECRYPT_FAILED = "Error: Could not decrypt message."
+
+
+def voice_again_key(message_id) -> str:
+    """Held in the cache while a note that failed is listened to again (#538)."""
+    return f"voice-again:{message_id}"
+
+
+def _tried_again_now(message) -> bool:
+    try:
+        return bool(cache.get(voice_again_key(message.id)))
+    except Exception:  # then it shows as failed, which offers another try
+        return False
+
+
+def voice_fields(message, content, claimed=False) -> Dict[str, Any]:
+    """What the page needs to draw a voice note again after a reload. ``claimed``: the caller holds the try itself."""
+    if not message.is_voice:
+        return {}
+    fields = {"audio_url": message.audio_url, "is_voice": True}
+    if content == VOICE_MESSAGE_PLACEHOLDER:
+        # Nothing writes a note down after this long: the process that listened to it has ended.
+        waiting = timezone.now() - message.timestamp < timedelta(minutes=3)
+        failed = message.voice_transcript == VOICE_TRANSCRIPTION_FAILED_MARKER
+        if not failed and not waiting and not claimed:
+            waiting = _tried_again_now(message)
+        if waiting and not failed:
+            return fields  # no words yet, as in the echo of a new note
+        content = VOICE_TRANSCRIPTION_FAILED_MARKER
+    return {**fields, "voice_transcript": content}
 
 
 def _normalize_base64(value: Any) -> Optional[str]:

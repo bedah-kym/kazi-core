@@ -43,8 +43,8 @@
                     <span class="travel-badge">{{ item.item_type|title }}</span>
                 </div>
                 <div class="travel-muted" style="font-size:13px; margin-top:6px;">
-                    {{ item.start_datetime|date:"M d, H:i" }}
-                    {% if item.end_datetime %}- {{ item.end_datetime|date:"M d, H:i" }}{% endif %}
+                    {% if "start_datetime" in item.metadata.date_only %}{{ item.start_datetime|date:"M d" }}{% else %}{{ item.start_datetime|date:"M d, H:i" }}{% endif %}
+                    {% if item.end_datetime %}- {% if "end_datetime" in item.metadata.date_only %}{{ item.end_datetime|date:"M d" }}{% else %}{{ item.end_datetime|date:"M d, H:i" }}{% endif %}{% endif %}
                 </div>
                 {% if item.description %}
                 <div style="margin-top:8px; font-size:14px; color: var(--ink-soft);">{{ item.description }}</div>

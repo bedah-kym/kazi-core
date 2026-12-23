@@ -262,8 +262,8 @@
                             <li><hr class="dropdown-divider"></li>
                             <li><a class="dropdown-item" href="{% url 'users:dashboard' %}">
                                     {% include "brand/icon.html" with name="house" only %}Dashboard</a></li>
-                            <li><a class="dropdown-item" href="{% url 'payments:wallet_dashboard' %}">
-                                    {% include "brand/icon.html" with name="wallet" only %}Wallet</a></li>
+                            {% if payments_enabled %}<li><a class="dropdown-item" href="{% url 'payments:wallet_dashboard' %}">
+                                    {% include "brand/icon.html" with name="wallet" only %}Wallet</a></li>{% endif %}
                             <li><a class="dropdown-item" href="/workflows/">
                                     {% include "brand/icon.html" with name="workflow" only %}Automations</a></li>
                             <li><a class="dropdown-item" href="{% url 'users:settings' %}">
@@ -318,6 +318,45 @@
             </div>
 
             <div class="chat-message">
+                <div id="mic-blocked" class="mic-blocked" hidden>
+                    {% include "brand/icon.html" with name="mic-off" only %}
+                    <div>
+                        <p></p>
+                        <details>
+                            <summary>How to allow it</summary>
+                            Open the site settings from the icon beside the address, set Microphone to Allow, then tap the mic again.
+                        </details>
+                    </div>
+                </div>
+                <div id="voice-check" class="voice-check" role="group" aria-label="Check your voice note" tabindex="-1" hidden>
+                    <div class="voice-check-head">
+                        <button id="voice-check-play" class="icon-btn is-tinted" type="button" aria-label="Play what you said">
+                            <span class="when-quiet">{% include "brand/icon.html" with name="play" only %}</span>
+                            <span class="when-playing">{% include "brand/icon.html" with name="pause" only %}</span>
+                        </button>
+                        <span id="voice-check-said"></span>
+                        <button id="voice-check-discard" class="icon-btn" type="button" title="Discard" aria-label="Discard the recording">
+                            {% include "brand/icon.html" with name="x" only %}
+                        </button>
+                    </div>
+                    <p class="voice-check-listening">{% include "brand/icon.html" with name="loader-circle" only %} Writing down what you said…</p>
+                    <div class="voice-check-failed">
+                        {% include "brand/icon.html" with name="triangle-alert" only %}
+                        <div>
+                            <strong>Couldn't turn that into text</strong>
+                            <p id="voice-check-problem"></p>
+                        </div>
+                    </div>
+                    <label class="voice-check-words" for="voice-check-words">Your message, to check and correct</label>
+                    <textarea id="voice-check-words" class="voice-check-words" rows="3" spellcheck="true"></textarea>
+                    <p id="voice-check-hint"></p>
+                    <div class="voice-check-actions">
+                        <button id="voice-check-send" class="pill-btn is-primary" type="button">Send {% include "brand/icon.html" with name="send" only %}</button>
+                        <button id="voice-check-again" class="pill-btn is-primary" type="button">Try again</button>
+                        <button id="voice-check-type" class="pill-btn" type="button">Type it instead</button>
+                        <button id="voice-check-as-is" class="pill-btn" type="button">Send as voice note</button>
+                    </div>
+                </div>
                 <div class="input-group">
                     <button class="icon-btn" id="upload" type="button" title="Attach a file" aria-label="Attach a file">
                         {% include "brand/icon.html" with name="paperclip" only %}
@@ -325,31 +364,39 @@
                     <input type="file" id="fileInput" class="d-none" accept="image/*, .pdf, .doc, .docx, .txt">
                     <textarea id="chat-message-input" rows="1" spellcheck="true" aria-label="Message"
                         placeholder="{% if is_ai_room %}Message Kazi{% else %}Message or @kazi{% endif %}"></textarea>
-                    <div id="voice-recording-overlay" class="recording-overlay" style="display: none;">
-                        <button id="cancel-recording" class="icon-btn" type="button" title="Cancel recording"
+                    <div id="voice-recording-overlay" class="recording-overlay" role="group" aria-label="Recording" aria-describedby="recording-goes-to" style="display: none;">
+                        <button id="cancel-recording" class="icon-btn" type="button" title="Cancel recording (Esc)"
                             aria-label="Cancel recording">
                             {% include "brand/icon.html" with name="x" only %}
+                            <span class="recording-word">Cancel</span>
                         </button>
-                        <span class="recording-pulse"></span>
-                        <div id="recording-waveform"></div>
+                        <div id="recording-waveform" role="img" aria-label="Sound level"></div>
                         <span class="recording-room" role="status"></span>
                         <span class="recording-state" role="status"></span>
                         <span class="recording-timer">0:00</span>
+                        <button id="check-recording" class="icon-btn" type="button" title="Read the words before they are sent"
+                            aria-label="Check the words first">
+                            {% include "brand/icon.html" with name="pencil" only %}
+                            <span class="recording-word">Check first</span>
+                        </button>
                     </div>
                     <button class="icon-btn not-phone" id="emoji" type="button" title="Emoji" aria-label="Emoji picker">
                         {% include "brand/icon.html" with name="smile" only %}
                     </button>
-                    <button class="icon-btn" id="voice-record-btn" type="button" title="Voice note"
+                    <button class="icon-btn" id="voice-record-btn" type="button" title="Voice note (Ctrl+M)"
                         aria-label="Record or stop voice message">
                         <span class="when-idle">{% include "brand/icon.html" with name="mic" only %}</span>
-                        <span class="when-recording">{% include "brand/icon.html" with name="square" only %}</span>
-                        <span class="when-unsent">{% include "brand/icon.html" with name="send" only %}</span>
+                        <span class="when-recording">{% include "brand/icon.html" with name="check" only %}<span class="recording-word">Send</span></span>
+                        <span class="when-unsent">{% include "brand/icon.html" with name="send" only %}<span class="recording-word">Send</span></span>
                     </button>
                     <button class="icon-btn is-primary" id="chat-message-submit" type="button" title="Send"
                         aria-label="Send message">
                         {% include "brand/icon.html" with name="send" only %}
                     </button>
                 </div>
+                {% if voice_goes_to_openai %}<p id="recording-goes-to" class="recording-goes-to">Voice notes go to OpenAI to be written down.</p>{% endif %}
+                <p class="recording-keys" aria-hidden="true"><kbd>Enter</kbd> send <kbd>Esc</kbd> cancel</p>
+                <span id="recording-announce" class="visually-hidden" role="status"></span>
             </div>
         </main>
     </div>
@@ -807,7 +854,7 @@
     <script src="{% static 'js/main.js'%}"></script>
     <script src="{% static 'js/notifications.js'%}"></script>
     <script src="{% static 'js/message-actions.js'%}"></script>
-    <script src="{% static 'js/ai-assistant.js' %}"></script>
+    <script src="{% static 'js/ai-assistant.js' %}"{% if payments_enabled %} data-payments="on"{% endif %}></script>
     <script src="{% static 'js/calendar.js' %}"></script>
     <script src="{% static 'js/search.js'%}"></script>
     <script src="{% static 'js/context-panel.js' %}"></script>
@@ -815,6 +862,7 @@
     <script src="{% static 'vendor/driver.js-1.0.1/driver.js.iife.js' %}"></script>
     <script src="{% static 'js/onboarding.js' %}"></script>
     <script src="{% static 'js/voice-assistant.js' %}"></script>
+    <script src="{% static 'js/voice-check.js' %}"></script>
 
     <!-- Quota Modal -->
     <div class="modal fade" id="quotaModal" tabindex="-1" aria-hidden="true">

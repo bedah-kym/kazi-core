@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.views.decorators.http import require_http_methods
 from .models import UserIntegration
 from django.conf import settings
+from django.http import Http404
 from django.urls import reverse
 from django.utils import timezone
 from users.encryption import TokenEncryption
@@ -298,6 +299,8 @@ def connect_mailgun(request):
 @require_http_methods(["POST"])
 def connect_intasend(request):
     """Save IntaSend credentials"""
+    if not settings.PAYMENTS_ENABLED:
+        raise Http404
     try:
         public_key = request.POST.get('public_key')
         api_key = request.POST.get('api_key')

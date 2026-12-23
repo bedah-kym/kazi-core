@@ -1,12 +1,33 @@
-from typing import Dict, Any, Optional
+from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any, Dict, NamedTuple, Optional
 from urllib.parse import urlparse
-from asgiref.sync import sync_to_async
-from datetime import datetime, timedelta
-from django.utils import timezone
-from django.utils.dateparse import parse_datetime
-import logging
 
-logger = logging.getLogger(__name__)
+from asgiref.sync import sync_to_async
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
+
+ITEM_TYPES = ("flight", "hotel", "bus", "transfer", "event", "activity", "restaurant", "other")
+MAX_TEXT = 255
+MAX_LINK = 200
+MAX_AMOUNT = Decimal("9999999999.99")
+_is_web_link = URLValidator(schemes=["http", "https"])
+
+
+class TripInputError(ValueError):
+    """What the person has to supply before anything is saved."""
+
+
+def _refused(message: str) -> Dict[str, Any]:
+    """Something to put right in the call. The mark keeps it from counting as a failure of the trip service."""
+    return {"status": "error", "message": message, "harness_refusal": True}
+
+
+class When(NamedTuple):
+    at: datetime
+    date_only: bool
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -32,8 +53,105 @@ def _is_placeholder_url(url: Optional[str]) -> bool:
     return host == "amadeus.com" or host.endswith(".amadeus.com")
 
 
+def _when(params: Dict[str, Any], key: str, example: str, required: bool = True) -> Optional[When]:
+    """Read a date the person gave. A missing or unreadable one is never guessed."""
+    value = params.get(key)
+    text = value.isoformat() if isinstance(value, datetime) else str(value or "").strip()
+    if not text:
+        if required:
+            raise TripInputError(f"{key} is needed, for example {example}. Nothing was saved.")
+        return None
+    try:
+        day = parse_date(text)
+        at = datetime.combine(day, datetime.min.time()) if day else parse_datetime(text)
+        if at is not None:
+            return When(timezone.make_aware(at) if timezone.is_naive(at) else at, bool(day))
+    except (ValueError, OverflowError):
+        pass
+    raise TripInputError(f"{key} is not a date I can read. Use {example}. Nothing was saved.")
+
+
+def _check_order(start: When, end: Optional[When], key: str) -> None:
+    if end is None:
+        return
+    before = end.at.date() < start.at.date() if end.date_only or start.date_only else end.at < start.at
+    if before:
+        raise TripInputError(f"{key} is before the start. Nothing was saved.")
+
+
+def _text(params: Dict[str, Any], key: str, required: bool = False) -> Optional[str]:
+    text = str(params.get(key) or "").strip()
+    if required and not text:
+        raise TripInputError(f"{key} is needed. Nothing was saved.")
+    if len(text) > MAX_TEXT:
+        raise TripInputError(f"{key} is too long (at most {MAX_TEXT} characters). Nothing was saved.")
+    return text or None
+
+
+def _amount(params: Dict[str, Any], key: str) -> Optional[Decimal]:
+    value = params.get(key)
+    if value is None or value == "":
+        return None
+    try:
+        amount = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if 0 <= amount <= MAX_AMOUNT:
+            return amount
+    except InvalidOperation:
+        pass
+    raise TripInputError(f"{key} must be an amount in shillings, digits only. Nothing was saved.")
+
+
+def _link(params: Dict[str, Any], key: str) -> Optional[str]:
+    link = str(params.get(key) or "").strip()
+    if not link:
+        return None
+    try:
+        _is_web_link(link)
+    except ValidationError:
+        raise TripInputError(f"{key} must be a full http or https address. Nothing was saved.") from None
+    if len(link) > MAX_LINK:
+        raise TripInputError(f"{key} is too long (at most {MAX_LINK} characters). Nothing was saved.")
+    return link
+
+
+def _shown(at: Optional[datetime], date_only: bool = False) -> Optional[str]:
+    if not at:
+        return None
+    local = timezone.localtime(at)
+    return local.date().isoformat() if date_only else local.isoformat()
+
+
+def _removed_facts(item) -> Dict[str, Any]:
+    """No saved text: only view_itinerary returns that."""
+    shown = _shown_item(item)
+    return {
+        "item_id": shown["id"],
+        "item_type": shown["type"] if shown["type"] in ITEM_TYPES else "other",
+        "start_datetime": shown["start_datetime"],
+    }
+
+
+def _shown_item(item) -> Dict[str, Any]:
+    metadata = item.metadata if isinstance(item.metadata, dict) else {}
+    date_only = metadata.get("date_only") or []
+    # The old search saved 0 when it had no price.
+    price = None if not item.price_ksh and "raw_result" in metadata else item.price_ksh
+    return {
+        "id": item.id,
+        "type": item.item_type,
+        "title": item.title,
+        "description": item.description,
+        "start_datetime": _shown(item.start_datetime, "start_datetime" in date_only),
+        "end_datetime": _shown(item.end_datetime, "end_datetime" in date_only),
+        "location": item.location_name,
+        "price_ksh": float(price) if price is not None else None,
+        "status": item.status,
+        "booking_url": None if _is_placeholder_url(item.booking_url) else item.booking_url,
+    }
+
+
 class ItineraryConnector:
-    """Connector to create, view, and update itineraries in the travel app."""
+    """Create, view and update the person's own trips. It never books."""
 
     @staticmethod
     def _match_itinerary(qs, itinerary_id):
@@ -50,20 +168,14 @@ class ItineraryConnector:
             match = qs.filter(title__icontains=itinerary_id.strip()).first()
             if match:
                 return match
-        return qs.filter(status='active').first() or qs.order_by('-created_at').first()
+        newest = qs.order_by('-created_at', '-id')
+        return newest.filter(status='active').first() or newest.first()
 
-    def _parse_datetime(self, value: Any, fallback_days: int = 1) -> datetime:
-        if isinstance(value, datetime):
-            return value
-        if isinstance(value, str):
-            parsed = parse_datetime(value)
-            if parsed:
-                return parsed
-            try:
-                return datetime.fromisoformat(value)
-            except Exception:
-                pass
-        return timezone.now() + timedelta(days=fallback_days)
+    @staticmethod
+    def _names_no_trip(trips, reference) -> bool:
+        """True when a trip is named and there is none like it. Another trip is never changed instead."""
+        named = str(reference or "").strip()
+        return bool(named) and _as_int(named) is None and not trips.filter(title__icontains=named).exists()
 
     async def execute(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
         action = parameters.get("action")
@@ -76,8 +188,6 @@ class ItineraryConnector:
             return await self.add_to_itinerary(parameters, context)
         if action == "remove_from_itinerary":
             return await self.remove_from_itinerary(parameters, context)
-        if action == "book_travel_item":
-            return await self.book_travel_item(parameters, context)
 
         return {"status": "error", "message": f"Unknown itinerary action: {action}"}
 
@@ -88,63 +198,27 @@ class ItineraryConnector:
 
         from travel.models import Itinerary
 
-        title = parameters.get("title") or parameters.get("destination") or "New Itinerary"
-        region = parameters.get("region") or parameters.get("destination") or "kenya"
-        start_date = parameters.get("start_date")
-        end_date = parameters.get("end_date")
-        duration_days = parameters.get("duration_days")
-        budget_ksh = parameters.get("budget_ksh")
+        try:
+            title = _text(parameters, "title", required=True)
+            start = _when(parameters, "start_date", "2026-12-24")
+            end = _when(parameters, "end_date", "2026-12-27")
+            _check_order(start, end, "end_date")
+            budget = _amount(parameters, "budget_ksh")
+        except TripInputError as exc:
+            return _refused(str(exc))
 
-        if not end_date and start_date and duration_days:
-            try:
-                start_dt = self._parse_datetime(start_date)
-                end_date = start_dt + timedelta(days=int(duration_days))
-            except Exception as e:
-                logger.error(f"Could not calculate end date: {e}")
-                return {"status": "error", "message": "Could not calculate end date."}
-
-        def _create_itin():
-            active_itin = Itinerary.objects.filter(user_id=user_id, status='active').first()
-            if active_itin:
-                if title and title != "New Itinerary":
-                    active_itin.title = title
-                if budget_ksh:
-                    active_itin.budget_ksh = budget_ksh
-                active_itin.save()
-                return active_itin
-
-            now = timezone.now()
-            default_start = now + timedelta(days=1)
-            default_end = default_start + timedelta(days=7)
-
-            data = {
-                "user_id": user_id,
-                "title": title,
-                "region": region,
-                "status": 'active',
-                "start_date": default_start,
-                "end_date": default_end
-            }
-
-            if start_date:
-                start_dt = self._parse_datetime(start_date)
-                data["start_date"] = timezone.make_aware(start_dt) if timezone.is_naive(start_dt) else start_dt
-            if end_date:
-                end_dt = self._parse_datetime(end_date)
-                data["end_date"] = timezone.make_aware(end_dt) if timezone.is_naive(end_dt) else end_dt
-
-            if budget_ksh:
-                data["budget_ksh"] = budget_ksh
-
-            return Itinerary.objects.create(**data)
-
-        itin = await sync_to_async(_create_itin)()
+        itin = await sync_to_async(Itinerary.objects.create)(
+            user_id=user_id, title=title, region="worldwide", status="active",
+            start_date=start.at, end_date=end.at, budget_ksh=budget,
+        )
 
         return {
             "status": "success",
             "itinerary_id": itin.id,
             "message": "Itinerary created",
-            "title": itin.title
+            "title": itin.title,
+            "start_date": _shown(itin.start_date, date_only=True),
+            "end_date": _shown(itin.end_date, date_only=True),
         }
 
     async def view_itinerary(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
@@ -162,7 +236,7 @@ class ItineraryConnector:
 
         itin = await sync_to_async(_get_itin)()
         if not itin:
-            return {"status": "error", "message": "No itinerary found"}
+            return _refused("No itinerary found")
 
         items = await sync_to_async(lambda: list(itin.items.order_by('start_datetime')[:20]))()
 
@@ -172,22 +246,10 @@ class ItineraryConnector:
                 "id": itin.id,
                 "title": itin.title,
                 "status": itin.status,
-                "start_date": itin.start_date.isoformat() if itin.start_date else None,
-                "end_date": itin.end_date.isoformat() if itin.end_date else None,
-                "budget_ksh": float(itin.budget_ksh) if itin.budget_ksh else None,
-                "items": [
-                    {
-                        "id": item.id,
-                        "type": item.item_type,
-                        "title": item.title,
-                        "start_datetime": item.start_datetime.isoformat() if item.start_datetime else None,
-                        "location": item.location_name,
-                        "price_ksh": float(item.price_ksh) if item.price_ksh else None,
-                        "status": item.status,
-                        "booking_url": item.booking_url
-                    }
-                    for item in items
-                ]
+                "start_date": _shown(itin.start_date, date_only=True),
+                "end_date": _shown(itin.end_date, date_only=True),
+                "budget_ksh": float(itin.budget_ksh) if itin.budget_ksh is not None else None,
+                "items": [_shown_item(item) for item in items],
             }
         }
 
@@ -198,50 +260,56 @@ class ItineraryConnector:
 
         from travel.models import Itinerary, ItineraryItem
 
-        itinerary_id = parameters.get("itinerary_id")
-        item_type = parameters.get("item_type")
-        item_data = parameters.get("item", {}) or {}
+        item_type = str(parameters.get("item_type") or "").strip().lower()
+        if item_type not in ITEM_TYPES:
+            return _refused(f"item_type must be one of: {', '.join(ITEM_TYPES)}.")
 
-        if not item_type:
-            return {"status": "error", "message": "item_type is required"}
+        try:
+            title = _text(parameters, "title", required=True)
+            start = _when(parameters, "start_datetime", "2026-12-24T19:00")
+            end = _when(parameters, "end_datetime", "2026-12-24T22:00", required=False)
+            _check_order(start, end, "end_datetime")
+            location = _text(parameters, "location")
+            price = _amount(parameters, "price_ksh")
+            link = _link(parameters, "booking_url")
+        except TripInputError as exc:
+            return _refused(str(exc))
 
-        def _get_itin():
-            qs = Itinerary.objects.filter(user_id=user_id)
-            return self._match_itinerary(qs, itinerary_id)
-
-        itin = await sync_to_async(_get_itin)()
-        if not itin:
-            return {"status": "error", "message": "No itinerary found"}
-
-        title = parameters.get("title") or item_data.get("title") or item_data.get("name") or f"{item_type.title()} Item"
-        start_dt = self._parse_datetime(parameters.get("start_datetime") or item_data.get("start_datetime"))
-        end_dt_value = parameters.get("end_datetime") or item_data.get("end_datetime")
-        end_dt = self._parse_datetime(end_dt_value) if end_dt_value else None
+        date_only = [key for key, when in (("start_datetime", start), ("end_datetime", end)) if when and when.date_only]
+        reference = parameters.get("itinerary_id")
 
         def _create_item():
+            trips = Itinerary.objects.filter(user_id=user_id)
+            if self._names_no_trip(trips, reference):
+                return None
+            itin = self._match_itinerary(trips, reference)
+            if not itin:
+                return None
             return ItineraryItem.objects.create(
                 itinerary=itin,
                 item_type=item_type,
                 title=title,
-                description=parameters.get("description") or item_data.get("description"),
-                start_datetime=timezone.make_aware(start_dt) if timezone.is_naive(start_dt) else start_dt,
-                end_datetime=timezone.make_aware(end_dt) if end_dt and timezone.is_naive(end_dt) else end_dt,
-                location_name=parameters.get("location") or item_data.get("location"),
-                provider=parameters.get("provider") or item_data.get("provider"),
-                provider_id=parameters.get("item_id") or item_data.get("id"),
-                price_ksh=parameters.get("price_ksh") or item_data.get("price_ksh"),
-                booking_url=parameters.get("booking_url") or item_data.get("booking_url"),
-                metadata=parameters.get("metadata") or item_data,
-                status='planned'
+                description=str(parameters.get("description") or "").strip() or None,
+                start_datetime=start.at,
+                end_datetime=end.at if end else None,
+                location_name=location,
+                price_ksh=price,
+                booking_url=link,
+                metadata={"date_only": date_only} if date_only else {},
+                status="planned",
             )
 
         item = await sync_to_async(_create_item)()
+        if not item:
+            return _refused("No itinerary found. Nothing was saved.")
 
         return {
             "status": "success",
             "message": "Item added to itinerary",
             "item_id": item.id,
-            "itinerary_id": itin.id
+            "itinerary_id": item.itinerary_id,
+            "trip_start_date": _shown(item.itinerary.start_date, date_only=True),
+            "trip_end_date": _shown(item.itinerary.end_date, date_only=True),
         }
 
     async def remove_from_itinerary(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
@@ -267,7 +335,7 @@ class ItineraryConnector:
 
         def _resolve_itin():
             qs = Itinerary.objects.filter(user_id=user_id)
-            return self._match_itinerary(qs, itinerary_id)
+            return None if self._names_no_trip(qs, itinerary_id) else self._match_itinerary(qs, itinerary_id)
 
         def _delete():
             # Prefer an exact id match scoped to the user's own itineraries.
@@ -276,9 +344,9 @@ class ItineraryConnector:
                     id=item_id, itinerary__user_id=user_id
                 ).first()
                 if item:
-                    removed_title = item.title
+                    facts = _removed_facts(item)
                     item.delete()
-                    return removed_title, None
+                    return facts, None
 
             # Fall back to a title match within the target/active itinerary.
             itin = _resolve_itin()
@@ -287,270 +355,14 @@ class ItineraryConnector:
             if title:
                 item = itin.items.filter(title__icontains=title).first()
                 if item:
-                    removed_title = item.title
+                    facts = _removed_facts(item)
                     item.delete()
-                    return removed_title, None
+                    return facts, None
 
             return None, "Couldn't find that item — view the itinerary and pass the item's id."
 
-        removed_title, error = await sync_to_async(_delete)()
+        facts, error = await sync_to_async(_delete)()
         if error:
-            return {"status": "error", "message": error}
+            return _refused(error)
 
-        return {
-            "status": "success",
-            "message": f"Removed '{removed_title}' from your itinerary",
-            "removed_title": removed_title,
-        }
-
-    async def book_travel_item(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-        user_id = context.get("user_id")
-        if not user_id:
-            return {"status": "error", "message": "User context missing"}
-
-        from travel.models import ItineraryItem, BookingReference
-        from travel.search_state import find_result
-        import re
-
-        raw_item_id = (
-            parameters.get("item_id")
-            or parameters.get("flight_id")
-            or parameters.get("id")
-        )
-        item_id = None
-        if isinstance(raw_item_id, int):
-            item_id = raw_item_id
-        elif isinstance(raw_item_id, str):
-            match = re.search(r"\d+", raw_item_id)
-            if match:
-                try:
-                    item_id = int(match.group())
-                except Exception:
-                    item_id = None
-        item_type = parameters.get("item_type")
-
-        existing_item = None
-        if item_id:
-            existing_item = await sync_to_async(
-                lambda: ItineraryItem.objects.filter(id=item_id, itinerary__user_id=user_id).first()
-            )()
-
-        # If we don't have a saved itinerary item, try to resolve from last search results
-        search_action = self._resolve_search_action(item_type, raw_item_id) or 'search_flights'
-        search_metadata: Dict[str, Any] = {}
-        if not existing_item and search_action:
-            candidate, search_metadata = find_result(user_id, search_action, raw_item_id)
-            if (not candidate) and parameters.get("flight_number"):
-                candidate, search_metadata = find_result(
-                    user_id,
-                    search_action,
-                    parameters.get("flight_number")
-                )
-            if (not candidate) and item_id:
-                candidate, search_metadata = find_result(user_id, search_action, item_id)
-
-            if candidate:
-                inferred_type = item_type or self._infer_item_type_from_action(search_action)
-                existing_item = await self._create_item_from_search(
-                    user_id=user_id,
-                    item_type=inferred_type,
-                    item_data=candidate,
-                    search_metadata=search_metadata,
-                )
-
-        if not existing_item:
-            return {
-                "status": "error",
-                "message": (
-                    "I couldn't match that option to your latest search. "
-                    "Please pick an option number from the last list or run a new search."
-                )
-            }
-
-        def _create_booking():
-            item = existing_item
-
-            # Avoid duplicate booking references for the same item
-            existing_booking = getattr(item, "booking_reference", None)
-            if existing_booking:
-                return existing_booking, None
-
-            from travel.booking_links import build_booking_link
-            booking_url = parameters.get("booking_url") or item.booking_url
-            if _is_placeholder_url(booking_url):
-                # Hand off to a real provider checkout rather than a dead placeholder.
-                booking_url, _provider = build_booking_link(item)
-            booking = BookingReference.objects.create(
-                itinerary_item=item,
-                provider=item.provider or parameters.get("provider") or "Unknown",
-                provider_booking_id=str(
-                    parameters.get("provider_booking_id")
-                    or parameters.get("booking_reference")
-                    or item.provider_id
-                    or raw_item_id
-                    or item.id
-                ),
-                booking_reference=str(
-                    parameters.get("booking_reference")
-                    or parameters.get("provider_booking_id")
-                    or item.provider_id
-                    or raw_item_id
-                    or item.id
-                ),
-                confirmation_code=parameters.get("confirmation_code"),
-                status='pending',
-                booking_url=booking_url,
-                confirmation_email=parameters.get("confirmation_email")
-            )
-
-            item.status = 'booked'
-            if _is_placeholder_url(item.booking_url):
-                item.booking_url = booking_url
-            item.save(update_fields=['status', 'booking_url'])
-            return booking, None
-
-        booking, error = await sync_to_async(_create_booking)()
-        if error:
-            return {"status": "error", "message": error}
-
-        return {
-            "status": "success",
-            "message": "Booking initiated",
-            "booking_id": booking.id,
-            "booking_url": booking.booking_url
-        }
-
-    def _resolve_search_action(self, item_type: Optional[str], raw_item_id: Any) -> Optional[str]:
-        mapping = {
-            'flight': 'search_flights',
-            'hotel': 'search_hotels',
-            'bus': 'search_buses',
-            'transfer': 'search_transfers',
-            'event': 'search_events',
-        }
-        if item_type and item_type.lower() in mapping:
-            return mapping[item_type.lower()]
-
-        if isinstance(raw_item_id, str):
-            lower = raw_item_id.lower()
-            for prefix, action in mapping.items():
-                if lower.startswith(prefix):
-                    return action
-        return None
-
-    def _infer_item_type_from_action(self, action: Optional[str]) -> str:
-        reverse_map = {
-            'search_flights': 'flight',
-            'search_hotels': 'hotel',
-            'search_buses': 'bus',
-            'search_transfers': 'transfer',
-            'search_events': 'event',
-        }
-        return reverse_map.get(action or '', 'other')
-
-    async def _get_or_create_itinerary(
-        self,
-        user_id: int,
-        title_hint: Optional[str],
-        start_date: Optional[str],
-        end_date: Optional[str],
-    ):
-        from travel.models import Itinerary
-
-        def _resolve_itinerary():
-            qs = Itinerary.objects.filter(user_id=user_id)
-            itin = qs.filter(status='active').first() or qs.order_by('-created_at').first()
-            if itin:
-                return itin
-
-            start_dt = self._parse_datetime(start_date, fallback_days=1)
-            end_dt = self._parse_datetime(end_date, fallback_days=3)
-            start_dt = timezone.make_aware(start_dt) if timezone.is_naive(start_dt) else start_dt
-            end_dt = timezone.make_aware(end_dt) if timezone.is_naive(end_dt) else end_dt
-
-            return Itinerary.objects.create(
-                user_id=user_id,
-                title=title_hint or "New Itinerary",
-                region='worldwide',
-                start_date=start_dt,
-                end_date=end_dt,
-                status='active'
-            )
-
-        return await sync_to_async(_resolve_itinerary)()
-
-    def _combine_date_time(self, date_str: Optional[str], time_str: Optional[str]) -> datetime:
-        if date_str:
-            try:
-                dt_str = f"{date_str} {time_str or '09:00'}"
-                dt = datetime.fromisoformat(dt_str)
-                return timezone.make_aware(dt) if timezone.is_naive(dt) else dt
-            except Exception:
-                pass
-        fallback = timezone.now() + timedelta(days=1)
-        return fallback
-
-    def _location_hint(self, search_metadata: Dict[str, Any]) -> Optional[str]:
-        origin = search_metadata.get('origin')
-        destination = search_metadata.get('destination')
-        if origin or destination:
-            return f"{origin or ''}->{destination or ''}".strip('->')
-        return search_metadata.get('location') or search_metadata.get('city')
-
-    async def _create_item_from_search(
-        self,
-        user_id: int,
-        item_type: str,
-        item_data: Dict[str, Any],
-        search_metadata: Dict[str, Any],
-    ):
-        from travel.models import ItineraryItem
-
-        itinerary = await self._get_or_create_itinerary(
-            user_id=user_id,
-            title_hint=search_metadata.get('title') or search_metadata.get('destination'),
-            start_date=search_metadata.get('departure_date') or search_metadata.get('check_in') or search_metadata.get('travel_date'),
-            end_date=search_metadata.get('return_date') or search_metadata.get('check_out') or search_metadata.get('travel_date'),
-        )
-
-        start_dt = self._combine_date_time(
-            search_metadata.get('departure_date')
-            or search_metadata.get('check_in')
-            or search_metadata.get('travel_date'),
-            item_data.get('departure_time') or search_metadata.get('travel_time')
-        )
-
-        title = (
-            item_data.get('title')
-            or item_data.get('name')
-            or item_data.get('flight_number')
-            or f"{item_type.title()} Option"
-        )
-
-        provider = item_data.get('provider') or search_metadata.get('provider') or "Unknown"
-        provider_id = item_data.get('provider_id') or item_data.get('id')
-        booking_url = item_data.get('booking_url') or search_metadata.get('booking_url')
-
-        def _create():
-            return ItineraryItem.objects.create(
-                itinerary=itinerary,
-                item_type=item_type or 'other',
-                title=title,
-                description=item_data.get('description'),
-                start_datetime=start_dt,
-                end_datetime=None,
-                location_name=item_data.get('location') or self._location_hint(search_metadata),
-                provider=provider,
-                provider_id=provider_id,
-                price_ksh=item_data.get('price_ksh') or 0,
-                booking_url=booking_url,
-                metadata={
-                    'provider': provider,
-                    'provider_id': provider_id,
-                    'search_action': search_metadata.get('search_action'),
-                    'raw_result': item_data,
-                },
-                status='planned'
-            )
-
-        return await sync_to_async(_create)()
+        return {"status": "success", "message": "Item removed from the itinerary", **facts}

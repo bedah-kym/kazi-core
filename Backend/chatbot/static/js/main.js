@@ -380,6 +380,7 @@ function applyVoiceTranscript(data) {
     if (msgEl) {
         msgEl.textContent = data.transcript;
         msgEl.style.display = 'block';
+        window.markVoiceText?.(msgEl);
     }
 }
 
@@ -592,6 +593,7 @@ function handleMessageCreated(data, roomId, wasNear) {
         });
     }
     if (wasNear) scrollChatToBottom(roomId);
+    window.voiceCheck?.answered(roomId, data.message);
 }
 
 function handleV2SavedMessage(data, roomId, wasNear) {
@@ -688,6 +690,7 @@ function handleV2Frame(data, roomId) {
     if (type === 'error') {
         if (data.code === 'fetch_failed') handleFailedFetch(roomId);
         console.error('Error from server:', data.message || data.code, data.code);
+        if (data.code !== 'fetch_failed' && !data.turn_id) window.voiceCheck?.refused(roomId, data.message);
         if (window.kaziAssistant) window.kaziAssistant.hideAIThinking();
         if (result && result.dropTurn && room.turnView) {
             room.turnView.removeTurn(result.dropTurn);
@@ -862,6 +865,7 @@ function connectToChat(roomId) {
             if (msgEl) {
                 msgEl.textContent = data.transcript;
                 msgEl.style.display = 'block';
+                window.markVoiceText?.(msgEl);
             }
             return;
         }
@@ -1291,6 +1295,14 @@ function createMessage(data, roomId, prepend = false) {
     }
 }
 
+// The server says these two in place of the words of a voice note.
+function markVoiceText(el) {
+    const failed = el.textContent === 'Transcription failed';
+    el.classList.toggle('is-waiting', el.textContent === 'Transcribing...');
+    el.classList.toggle('is-failed', failed);
+    if (failed) el.textContent = "Couldn't turn this into text";
+}
+
 /**
  * Render a premium voice bubble with WaveSurfer
  */
@@ -1306,9 +1318,15 @@ function renderVoiceBubble(container, data) {
     const playBtnEl = document.createElement('button');
     playBtnEl.className = 'play-btn';
     playBtnEl.id = `play-${data.id}`;
+    playBtnEl.type = 'button';
     const playIcon = document.createElement('i');
-    playIcon.className = 'fas fa-play';
+    playIcon.setAttribute('aria-hidden', 'true');
     playBtnEl.appendChild(playIcon);
+    const showPlaying = (playing) => {
+        playIcon.className = playing ? 'fas fa-pause' : 'fas fa-play';
+        playBtnEl.setAttribute('aria-label', playing ? 'Pause voice note' : 'Play voice note');
+    };
+    showPlaying(false);
     const waveformEl = document.createElement('div');
     waveformEl.id = `waveform-${data.id}`;
     waveformEl.className = 'voice-waveform';
@@ -1323,22 +1341,41 @@ function renderVoiceBubble(container, data) {
     transcriptEl.className = 'voice-transcript';
     if (!transcript) transcriptEl.style.display = 'none';
     transcriptEl.textContent = transcript;
+    window.markVoiceText?.(transcriptEl);
     container.appendChild(bubble);
     container.appendChild(transcriptEl);
+    if (data.member === currentUname) { // shown by the styles while the words are missing
+        const retry = document.createElement('div');
+        retry.className = 'voice-retry';
+        for (const [label, act] of [
+            ['Try again', (button) => window.tryVoiceNoteAgain(button, data.id)],
+            ['Type it instead', () => document.getElementById('chat-message-input').focus()],
+        ]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pill-btn';
+            button.textContent = label;
+            button.onclick = () => act(button);
+            retry.appendChild(button);
+        }
+        container.appendChild(retry);
+    }
 
     if (!audioUrl) return;
 
-    // Use a small timeout to ensure container is in DOM
-    setTimeout(() => {
+    const load = () => {
+        const mine = data.member === currentUname; // on the dark bubble, light bars; the unplayed ones see-through
         const wavesurfer = WaveSurfer.create({
             container: `#waveform-${data.id}`,
-            waveColor: themeColor('--line-strong'),
-            progressColor: themeColor('--clay-fg'),
+            waveColor: mine ? `${themeColor('--bubble-own-text')}80` : themeColor('--line-strong'),
+            progressColor: themeColor(mine ? '--bubble-own-text' : '--clay-fg'),
             cursorColor: 'transparent',
-            barWidth: 2,
-            barRadius: 3,
-            responsive: true,
-            height: 25,
+            barWidth: 3,
+            barGap: 3,
+            barRadius: 2,
+            barMinHeight: 3,
+            barHeight: 1.5, // as in the recorder; stretched to fit, silence would look loud
+            height: 28,
             url: /^(\/|https?:)/.test(audioUrl) ? audioUrl : `/uploads/${audioUrl}`, // short ones are on Kazi's own disk
         });
 
@@ -1347,9 +1384,9 @@ function renderVoiceBubble(container, data) {
 
         playBtn.onclick = () => wavesurfer.playPause();
 
-        wavesurfer.on('play', () => playBtn.innerHTML = '<i class="fas fa-pause"></i>');
-        wavesurfer.on('pause', () => playBtn.innerHTML = '<i class="fas fa-play"></i>');
-        wavesurfer.on('finish', () => playBtn.innerHTML = '<i class="fas fa-play"></i>');
+        wavesurfer.on('play', () => showPlaying(true));
+        wavesurfer.on('pause', () => showPlaying(false));
+        wavesurfer.on('finish', () => showPlaying(false));
 
         wavesurfer.on('ready', () => {
             const duration = wavesurfer.getDuration();
@@ -1364,6 +1401,15 @@ function renderVoiceBubble(container, data) {
             const secs = Math.floor(current % 60);
             durationSpan.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
         });
+    };
+    // Use a small timeout to ensure container is in DOM. A note's sound is fetched once it comes near the screen.
+    setTimeout(() => {
+        if (typeof IntersectionObserver === 'undefined') return load();
+        new IntersectionObserver((seen, watcher) => {
+            if (!seen.some((entry) => entry.isIntersecting)) return;
+            watcher.disconnect();
+            load();
+        }, { rootMargin: '300px' }).observe(bubble);
     }, 50);
 }
 

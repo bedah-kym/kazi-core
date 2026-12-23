@@ -239,7 +239,7 @@
         if (!data) return;
         loaded = true;
         renderStats(data.stats || {});
-        renderWallet(data.wallet || {});
+        if (data.wallet) renderWallet(data.wallet);
         renderBadges(data.stats || {});
         renderQuota(data.quota || {});
         renderWorkflows(data.workflows || {});

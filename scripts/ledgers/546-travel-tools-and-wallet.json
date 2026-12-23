@@ -1,0 +1,276 @@
+{
+  "pr": 546,
+  "branch": "fix/422-travel-tools",
+  "suites": [
+    "travel.test_trip_tools",
+    "travel.test_trip_text_untrusted",
+    "users.test_payments_off",
+    "payments"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Kazi offers no travel search or booking tool.",
+      "test": "travel.test_trip_tools.RemovedToolsTests.test_no_removed_tool_is_offered",
+      "mutation": {
+        "file": "orchestration/action_catalog.py",
+        "old": "        \"action\": \"view_itinerary\",\n",
+        "new": "        \"action\": \"search_hotels\",\n"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A trip item is saved with exactly the values given, and read back the same.",
+      "test": "travel.test_trip_tools.TripToolTests.test_an_added_item_is_read_back_as_it_was_given",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "                location_name=location,\n",
+        "new": "                location_name=None,\n"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A missing or unreadable date is asked for, never guessed.",
+      "test": "travel.test_trip_tools.TripToolTests.test_an_item_without_a_readable_date_is_not_saved",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "    raise TripInputError(f\"{key} is not a date I can read. Use {example}. Nothing was saved.\")\n",
+        "new": "    return When(timezone.now(), False)\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "Amounts are rounded half up to the cent, without floats.",
+      "test": "travel.test_trip_tools.TripToolTests.test_amounts_are_kept_to_the_cent",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "Decimal(str(value)).quantize(",
+        "new": "Decimal(value).quantize("
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Only an http or https link is saved.",
+      "test": "travel.test_trip_tools.TripToolTests.test_only_a_web_link_is_saved",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "        _is_web_link(link)\n",
+        "new": "        str(link)\n"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "A new trip leaves the others alone, and the newest is the one used.",
+      "test": "travel.test_trip_tools.TripToolTests.test_the_trip_made_last_is_the_one_used_even_in_the_same_instant",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "qs.order_by('-created_at', '-id')",
+        "new": "qs.order_by('-created_at', 'id')"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "An item never lands in another trip than the one named.",
+      "test": "travel.test_trip_tools.TripToolTests.test_an_item_never_lands_in_another_trip_than_the_one_named",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "            if self._names_no_trip(trips, reference):\n",
+        "new": "            if False:\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "Another person's trip is not found.",
+      "test": "travel.test_trip_tools.TripToolTests.test_another_persons_trip_is_not_found",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "            trips = Itinerary.objects.filter(user_id=user_id)\n",
+        "new": "            trips = Itinerary.objects.all()\n"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "Items called booked that were never booked are planned again; a real booking stays.",
+      "test": "travel.test_trip_tools.BookedByMistakeTests.test_only_items_kazi_never_booked_change_and_it_can_be_undone",
+      "mutation": {
+        "file": "travel/migrations/0005_unbooked_items_are_planned.py",
+        "old": "items.filter(NEVER_BOOKED, status=old)",
+        "new": "items.filter(status=old)"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "Only the trip view returns text saved earlier; adding and removing return ids, types and dates.",
+      "test": "travel.test_trip_tools.TripToolTests.test_only_the_view_returns_text_that_was_saved_earlier",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "        \"item_id\": shown[\"id\"],\n",
+        "new": "        \"item_id\": shown[\"title\"],\n"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "Adding an item returns the trip's dates, not its saved title.",
+      "test": "travel.test_trip_tools.TripToolTests.test_only_the_view_returns_text_that_was_saved_earlier",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "            \"message\": \"Item added to itinerary\",\n",
+        "new": "            \"message\": item.itinerary.title,\n"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "Text saved in a trip counts as untrusted, like web pages.",
+      "test": "travel.test_trip_text_untrusted.TripTextIsUntrustedTests.test_an_email_waits_for_a_yes_when_kazi_learned_auto",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "\"search_info\", \"delegate_task\", \"view_itinerary\",\n",
+        "new": "\"search_info\", \"delegate_task\",\n"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "Asking for a missing date does not count as a failure of the trip tools.",
+      "test": "travel.test_trip_tools.MissingDateTests.test_asking_for_dates_does_not_pause_the_trip_tools",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "\"harness_refusal\": True}",
+        "new": "\"harness_refusal\": False}"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "An item is not removed from another trip than the one named.",
+      "test": "travel.test_trip_tools.TripToolTests.test_an_item_is_not_removed_from_another_trip_than_the_one_named",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "return None if self._names_no_trip(qs, itinerary_id) else ",
+        "new": "return "
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "A price nobody knew is not shown as free.",
+      "test": "travel.test_trip_tools.TripToolTests.test_a_price_nobody_knew_is_not_shown_as_free",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "None if not item.price_ksh and \"raw_result\" in metadata else item.price_ksh",
+        "new": "item.price_ksh"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "The trip page shows no time that was not given.",
+      "test": "travel.test_trip_tools.TripToolTests.test_the_trip_page_shows_no_time_that_was_not_given",
+      "mutation": {
+        "file": "travel/templates/travel/itinerary_detail.html",
+        "old": "{% if \"start_datetime\" in item.metadata.date_only %}",
+        "new": "{% if False %}"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "While payments are off, the IntaSend callback still answers and still checks its secret.",
+      "test": "users.test_payments_off.PageTests.test_the_callback_still_answers_while_off",
+      "mutation": {
+        "file": "payments/urls.py",
+        "old": "views.payment_callback,",
+        "new": "_page(views.payment_callback),"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "While payments are off, no payment tool is offered, whatever the person saved.",
+      "test": "users.test_payments_off.ToolTests.test_no_payment_tool_is_offered_while_off",
+      "mutation": {
+        "file": "orchestration/connectors/intersend_connector.py",
+        "old": "        if not settings.PAYMENTS_ENABLED:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "A yes to an invoice asked for before payments went off creates nothing.",
+      "test": "users.test_payments_off.WaitingInvoiceTests.test_a_yes_to_an_invoice_from_before_the_update_creates_nothing",
+      "mutation": {
+        "file": "orchestration/connectors/invoice_connector.py",
+        "old": "        if not settings.PAYMENTS_ENABLED:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r1",
+      "rule": "While payments are off, every payments page is not found, signed in or out.",
+      "test": "users.test_payments_off.PageTests.test_every_payments_page_is_not_found_while_off",
+      "mutation": {
+        "file": "payments/urls.py",
+        "old": "        if not settings.PAYMENTS_ENABLED:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r1",
+      "rule": "While payments are off, no page links to them.",
+      "test": "users.test_payments_off.PageTests.test_no_page_links_to_payments_while_off",
+      "mutation": {
+        "file": "users/context_processors.py",
+        "old": "        \"payments_enabled\": settings.PAYMENTS_ENABLED,\n",
+        "new": "        \"payments_enabled\": True,\n"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r1",
+      "rule": "Saving settings while payments are off keeps the saved payments choice.",
+      "test": "users.test_payments_off.SavedChoiceTests.test_saving_capabilities_keeps_the_payments_choice",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "                prefs.update(hidden)\n",
+        "new": "                pass\n"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r1",
+      "rule": "Saving notices while payments are off keeps the saved payment notices.",
+      "test": "users.test_payments_off.SavedChoiceTests.test_saving_notifications_keeps_the_payment_notices",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "for event, channels in stored.items() if _hidden_event(event)}",
+        "new": "for event, channels in ()}"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r1",
+      "rule": "While payments are off, the nightly payment jobs do nothing.",
+      "test": "users.test_payments_off.QuietJobTests.test_the_nightly_jobs_do_nothing_while_off",
+      "mutation": {
+        "file": "payments/tasks.py",
+        "old": "    if not settings.PAYMENTS_ENABLED:\n        return\n\n    from .models",
+        "new": "    from .models"
+      }
+    }
+  ]
+}

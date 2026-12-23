@@ -1,6 +1,7 @@
 """
 Wallet, Reminders, and Settings views with workspace guards
 """
+from django.conf import settings as django_settings
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.utils import timezone
@@ -33,6 +34,11 @@ def reminders(request):
     }
 
     return render(request, 'users/reminders.html', context)
+
+
+def _hidden_event(event_type) -> bool:
+    """A payment notice is not on the page while payments are off, and its saved choice is kept."""
+    return not django_settings.PAYMENTS_ENABLED and str(event_type).startswith("payment.")
 
 
 @workspace_required
@@ -132,6 +138,8 @@ def settings(request):
         raw_matrix = (profile.notification_preferences or {}).get('notify_matrix', {})
         notify_matrix = {}
         for event_type, defaults in _DEFAULT_NOTIFY_MATRIX.items():
+            if _hidden_event(event_type):
+                continue
             user_event = raw_matrix.get(event_type, {}) if isinstance(raw_matrix.get(event_type), dict) else {}
             notify_matrix[event_type] = {
                 ch: user_event.get(ch, defaults[ch]) for ch in _NOTIFY_CHANNELS
@@ -174,7 +182,9 @@ def settings(request):
             'notify_matrix': notify_matrix,
             # Preserve table column order: In-App, Email, WhatsApp.
             'notify_channels': ['in_app', 'email', 'whatsapp'],
-            'notify_event_labels': notify_event_labels,
+            'notify_event_labels': {
+                event: label for event, label in notify_event_labels.items() if not _hidden_event(event)
+            },
         }
 
     if request.method == 'POST':
@@ -205,6 +215,7 @@ def settings(request):
         elif section == 'capabilities':
             mode = request.POST.get('capability_mode', prefs.get('capability_mode', 'custom'))
             mode = mode if mode in capability_presets or mode == 'custom' else 'custom'
+            hidden = {key: prefs[key] for key in ("allow_payments",) if key in prefs}
             prefs.update(capability_defaults)
             prefs["capability_mode"] = mode
 
@@ -221,6 +232,11 @@ def settings(request):
                 prefs["allow_email"] = request.POST.get('allow_email') == 'on'
                 prefs["allow_calendar"] = request.POST.get('allow_calendar') == 'on'
                 prefs["nudge_frequency"] = request.POST.get('nudge_frequency', prefs.get('nudge_frequency', 'low'))
+
+            if not django_settings.PAYMENTS_ENABLED:
+                # The form has no payments switch, so its absence says nothing.
+                prefs.pop("allow_payments", None)
+                prefs.update(hidden)
 
             snooze_hours_raw = request.POST.get('proactive_snooze_hours', '0')
             try:
@@ -248,8 +264,12 @@ def settings(request):
             # Build notify_matrix from form checkboxes:
             # Each checkbox name is like "notif__payment.deposit__email"
             from orchestration.user_preferences import _DEFAULT_NOTIFY_MATRIX, _NOTIFY_CHANNELS
-            matrix = {}
+            stored = prefs.get("notify_matrix")
+            stored = stored if isinstance(stored, dict) else {}
+            matrix = {event: channels for event, channels in stored.items() if _hidden_event(event)}
             for event_type in _DEFAULT_NOTIFY_MATRIX:
+                if _hidden_event(event_type):
+                    continue
                 matrix[event_type] = {}
                 for channel in _NOTIFY_CHANNELS:
                     key = f"notif__{event_type}__{channel}"

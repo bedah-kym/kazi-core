@@ -7,12 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Payments are off by default.** The IntaSend link does not work yet (#535), so the wallet, invoices and payment tools are hidden until it is redone. Nothing saved is removed, and the IntaSend callback stays open. For development, set `PAYMENTS_ENABLED=true`. A saved workflow with a payment step now fails at that step and names it. A repeating invoice due while payments are off is not made later.
 - Files, pictures and voice notes sent in a chat open on installs without cloud storage; with debug off they gave 404. Only people in the room can open them, and an uploaded page or SVG is a download (#489).
 - Scripts, styles and fonts are sent compressed and kept by the browser until they change, on every install; before, only with R2. `collectstatic` takes about 10 seconds longer. Run it after each update, as before (#432).
 - Run `migrate` after this update (Docker does it at start, so not there): five apps had model changes without a migration. They rename 12 indexes, add one on action receipts and change no data. A test now fails when a model changes without its migration (#380).
   - **If you ran `makemigrations` yourself** for notifications, travel, users, workflows or orchestration: delete the files it made, then run `migrate <app> --fake` for each of those apps where you had applied them.
 - Removed code that did nothing or made things up: a made-up Booking.com partner id, a fixed list of WhatsApp templates, travel safety rules based on words in a place's name, a reminder email that was never sent, and four unused modules. `orchestration.mcp_router` is gone, as announced for 0.6; import `orchestration.tool_router` (#419, #421).
-- After a booking, the itinerary shows a link that works instead of a bare `https://amadeus.com` (#421).
 - A reply without a token count is charged an estimate against the hourly limit, whichever provider sent it. Before, only streamed replies from DeepSeek and other OpenAI-compatible providers were (#402, #516).
 - After a slow moment in Redis, a browser that reconnects is no longer told that a finished part of a reply is still open (#462). The "Stopped" notice comes at once when the reply finished as the stop landed (#483).
 - Voice notes are transcribed with `gpt-transcribe`, because OpenAI removes `whisper-1` on 26 February 2027; `STT_MODEL` changes it. Spoken replies now follow the `TTS_*` settings. **OpenAI also removes its speech models on 6 January 2027: to keep spoken replies, turn on the voice service below, or use another one with `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`** (#519).
@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - With a provider that sends tool calls without ids, the second action you approved in a turn never ran. Now every call has its own id (#520).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
+- A voice note recorded in the chat is written down and answered; before, nothing happened (#475). With an OpenAI key set, **every voice note is now sent to OpenAI** to be written down, in rooms with more people too. If it can't be, the chat says so. One person can have about two notes listened to at a time: each web process counts for itself, and `docker-compose.yml` starts four. A spoken "yes", "autopilot", "continue" or "allow host" approves nothing: type it.
+- Voice notes have their new look: a recording bar with the sound level and the time, and a player with the words under it. Ctrl+M starts a note, Enter sends it, Esc cancels it. A blocked microphone is explained in the page. Voice notes also play again after a reload (#418); before, they turned into plain text.
+- **Check first**, beside Send while you record, shows the words of a voice note to read and correct before the chat gets it. OpenAI hears the recording first, to write it down. What you send is what Kazi gets, and it is not written down a second time. If a note can't be written down you can try again with the same recording, also after it was sent (#538). A corrected note is still a voice note: it approves nothing. In a room with more people, the recording bar says that voice notes go to OpenAI to be written down, when a key is set.
+- The list of who is online comes in one order, not in whatever order the database gives (#541).
 - Cancel on a voice note no longer sends it, and a note goes to the room it was started in, which the recording bar names when you are in another one (#496, #495). If that room has no connection, the note is kept and Stop tries again.
 - The chat page stops following on one upward scroll, opens rooms at the newest message without a sweep, and waits for an upward scroll before loading older pages (#469).
 - `turn.resync` now names the open part, `resume_limited` names the refused turn, provider error logs never include a response body, and the stop notice reflects live replies.
@@ -32,14 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed — read this before you update
 
+- **Stop all Kazi processes (web, worker, beat), then start them together.** An old worker that is still
+  running would take a spoken "yes" as a typed one. The same holds when you go back to an older version (#475).
 - **To keep spoken replies after 6 January 2027**, when OpenAI removes its speech models, turn on
   the new voice service: Kokoro, free and on your own machine. With `docker-compose.yml`, copy the
   five lines under "Kazi's voice" from `.env.example` to your `.env` without the `#`, then run
   `docker compose up -d`. The quick start has the way for other installs. The service runs on a
   network of its own, without internet, the database or Redis (#519).
-- **A travel search that could not run is now an error**, for example without an Amadeus key, so a
-  workflow stops there instead of going on without results. A search that finds nothing is still a
-  success; its reason moved from `metadata.error` to `metadata.notice` (#531).
+- **Travel search and booking are gone**: flights, hotels, transfers, buses, events and
+  `book_travel_item`. Their providers closed or never answered, and "booking" only saved a link.
+  A saved workflow that uses one of them now ends as `failed` at that step. Trips stay: Kazi saves
+  what you give it (title, date, place, price, link) and asks for a date instead of making one up;
+  creating a trip no longer renames the active one. Items marked `booked` that Kazi never booked go
+  back to `planned`, so run `migrate`. `AMADEUS_*`, `EVENTBRITE_API_KEY` and
+  `TRAVEL_ALLOW_FALLBACK` do nothing now (#422).
 - **A workflow made in a chat needs you to still be in that room**, when it starts and when a queued
   one starts later. While Redis is down it does not start (#362).
 - **A workflow step that returns an error now stops the run**, which ends as `failed`

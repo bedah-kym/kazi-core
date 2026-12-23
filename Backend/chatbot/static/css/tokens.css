@@ -37,6 +37,7 @@
     --bubble-own: linear-gradient(135deg, #4a463c, #57513f);
     --bubble-own-inset: rgba(255, 255, 255, 0.14);
     --bubble-own-text: #f6f3ec;
+    --bubble-own-ink: #3d3929;
     --bubble-own-line: transparent;
     --code-bg: #2f2d28;
     --code-fg: #edeae2;
@@ -49,6 +50,7 @@
     --shadow-own: 0 4px 14px rgba(61, 57, 41, 0.22);
     --shadow-assistant: 0 4px 16px rgba(var(--clay-rgb), 0.10);
     --shadow-clay: 0 4px 12px rgba(var(--clay-rgb), 0.32);
+    --shadow-recording: 0 6px 20px rgba(var(--clay-rgb), 0.20);
     --shadow-float: 0 12px 32px rgba(61, 57, 41, 0.22);
 
     --success-hex: #2f855a;
@@ -142,6 +144,7 @@
     --clay-line: rgba(239, 132, 96, 0.35);
     --bubble-own: linear-gradient(135deg, #57513f, #665f4a);
     --bubble-own-inset: rgba(0, 0, 0, 0.22);
+    --bubble-own-ink: #3d3929; /* on --bubble-own-text, which is light in both themes */
     --bubble-own-line: rgba(255, 255, 255, 0.08);
     --code-bg: #1e1e1c;
     --code-dim: #a5a098;
@@ -153,6 +156,7 @@
     --shadow-own: none;
     --shadow-assistant: none;
     --shadow-clay: none;
+    --shadow-recording: none;
     --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45);
 
     --background: 40 4% 15%;

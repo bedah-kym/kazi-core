@@ -20,6 +20,7 @@ from django.conf import settings
 import os
 import re
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
+from . import voice_notes
 from .notification_utils import get_unread_room_count
 
 
@@ -151,6 +152,7 @@ def home(request, room_name):
             "chatrooms": chatrooms_data,  # Passing processed data
             "room_member": current_room_face["peer"],
             "is_ai_room": is_ai_room,
+            "voice_goes_to_openai": voice_notes.can_hear(),
             "room_face": current_room_face,
             "room_avatar": current_room_face["avatar"],
             "media_base_url": settings.MEDIA_URL,

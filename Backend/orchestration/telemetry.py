@@ -79,7 +79,7 @@ async def record_correction_signal(
     Args:
         user_id: User who made the correction
         workspace_id: Workspace context
-        intent_action: The action being corrected (e.g., "search_flights")
+        intent_action: The action being corrected (e.g., "get_weather")
         correction_type: Type of correction:
             - "parameter": User modified a parameter (e.g., "4 passengers not 3")
             - "result_selection": User picked different result (e.g., "not that one")
@@ -98,7 +98,7 @@ async def record_correction_signal(
         await record_correction_signal(
             user_id=123,
             workspace_id=456,
-            intent_action="search_flights",
+            intent_action="get_weather",
             correction_type="parameter",
             data={"param": "passengers", "old": 3, "new": 4},
             original_ai_reasoning="I assumed 3 based on last search",
@@ -165,7 +165,7 @@ def load_user_correction_patterns(user_id: int, max_patterns: int = 5) -> Dict[s
         {
             "corrections_found": 5,
             "parameter_patterns": {
-                "search_flights": {
+                "get_weather": {
                     "passengers": {"common_value": 4, "frequency": 3},
                     "class": {"common_value": "business", "frequency": 2}
                 }
@@ -182,7 +182,7 @@ def load_user_correction_patterns(user_id: int, max_patterns: int = 5) -> Dict[s
 
     Example:
         patterns = load_user_correction_patterns(user_id=123)
-        if patterns["parameter_patterns"].get("search_flights", {}).get("passengers"):
+        if patterns["parameter_patterns"].get("get_weather", {}).get("passengers"):
             # User has consistent passenger count preference
             lm_prompt += "\nUser typically travels with {} passengers.".format(...)
     """

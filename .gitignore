@@ -4,7 +4,6 @@
 *.pyc
 __pycache__
 
-mathia
 Backend/db.sqlite3
 .dev_secret_key
 # Backup files #
@@ -151,7 +150,6 @@ Backend/mediafiles/
 Backend/venv/
 Backend/staticfiles/
 Backend/mediafiles/
-mathia/
 e2e/*
 !e2e/harness/
 e2e/harness/out/

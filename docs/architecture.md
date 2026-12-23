@@ -136,8 +136,7 @@ can be rolled back.
 
 Auto-discovers connectors from:
 1. Built-in connectors in `orchestration/connectors/`
-2. Legacy hardcoded connectors (some defined in `orchestration/tool_router.py`,
-   formerly `mcp_router.py`; the old name is a deprecation shim)
+2. Legacy hardcoded connectors (some defined in `orchestration/tool_router.py`)
 3. Pip-installed packages with `kazi.connectors` entry points
 4. Example connectors under `examples/connectors/` when demo mode is on
 

@@ -50,8 +50,7 @@ Backend/
     llm_client.py          # LLM provider abstraction (Anthropic first, HF fallback)
     telemetry.py           # JSONL event log
     eval/                  # Golden scenario evaluator (run via run_golden_eval)
-    mcp_router.py          # Deprecation shim for tool_router.py (removed in v0.6)
-    tool_router.py         # Legacy filename was mcp_router.py — renamed in v0.5
+    tool_router.py         # Routes a tool call to its connector (was mcp_router.py before v0.5)
     connectors/            # Built-in connectors — add yours here
     management/commands/
       kazi_trace.py        # Render a human-readable trace for any execution
@@ -94,7 +93,7 @@ scripts/
   ledgers/                 # One invariant ledger per PR in review rounds; entries are never edited or removed (a removed behaviour's entry is marked retired in place)
 ```
 
-When in doubt, read `Backend/orchestration/agent_loop.py` first — that's where the ReAct loop lives. Tool dispatch is handled by `Backend/orchestration/connector_registry.py` (the single source of truth — collapsed in v0.4 M2-1) and routed by `Backend/orchestration/tool_router.py` (renamed from `mcp_router.py` in v0.5; the old name remains as a deprecation shim).
+When in doubt, read `Backend/orchestration/agent_loop.py` first — that's where the ReAct loop lives. Tool dispatch is handled by `Backend/orchestration/connector_registry.py` (the single source of truth — collapsed in v0.4 M2-1) and routed by `Backend/orchestration/tool_router.py`.
 
 For a "what is in this repo right now?" overview, read `docs/v0.7-brief.md` — it describes the cycle shipped in 0.7.0 (skills, routines, standing grants, internal specialist handoffs) and how it builds on the v0.6 shell (`docs/v0.6-brief.md`, `docs/v0.6-roadmap.md`). The v0.6 epic was #139 (shipped in 0.6.0) and the v0.7 epic was #160 (shipped in 0.7.0); the current cycle is v0.8, "turns that own the truth" (`docs/proposals/2026-10-turn-state-and-verification.md`, epic #227).
 

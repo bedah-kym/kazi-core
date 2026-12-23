@@ -25,6 +25,12 @@ REMOVED_FILES = (
     "e2e/test-results/.last-run.json",
     "e2e/package.json",
     "e2e/package-lock.json",
+    "Backend/orchestration/mcp_router.py",
+    "Backend/orchestration/reference_resolver.py",
+    "Backend/orchestration/tracing.py",
+    "Backend/orchestration/views.py",
+    "Backend/travel/safety_service.py",
+    "docker-commands.sh",
 )
 
 REMOVED_REFERENCES = (

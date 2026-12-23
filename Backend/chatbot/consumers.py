@@ -1883,13 +1883,6 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             'oldest_id': oldest_id
         }
 
-    # Legacy method for backwards compatibility
-    @classmethod
-    async def get_last_10_messages(cls, chatid):
-        """Legacy method - use get_paginated_messages instead."""
-        result = await cls.get_paginated_messages(chatid, before_id=None, limit=10)
-        return result['messages']
-
     @sync_to_async
     def get_chatroom_for_user(self, chatid, user):
         return Chatroom.objects.filter(id=chatid, participants__User=user).first()

@@ -711,16 +711,23 @@ class LLMClient:
         finish = choice.get("finish_reason")
         blocks: List[Dict[str, Any]] = []
         text = message.get("content")
+        if isinstance(text, list):
+            # Some compatible servers send the content in pieces, as they accept it.
+            text = "".join(
+                part["text"] for part in text if isinstance(part, dict) and isinstance(part.get("text"), str)
+            )
         if text:
             blocks.append({"type": "text", "text": text})
         tool_calls = message.get("tool_calls") or []
         used_call_ids = set() if used_call_ids is None else used_call_ids
         for idx, tc in enumerate(tool_calls):
             fn = tc.get("function", {}) or {}
-            try:
-                args = json.loads(fn.get("arguments") or "{}")
-            except Exception:
-                args = {}
+            args = fn.get("arguments")
+            if not isinstance(args, dict):
+                try:
+                    args = json.loads(args or "{}")
+                except Exception:
+                    args = {}
             blocks.append({
                 "type": "tool_use",
                 "id": self._unused_call_id(tc.get("id") or f"call_{idx}", used_call_ids),
@@ -850,6 +857,17 @@ class LLMClient:
         )
         return max(1, len(text.encode("utf-8", "replace")) // 4) if text else 0
 
+    @classmethod
+    def _without_ciphertext(cls, part: Any) -> Any:
+        """A copy without the encrypted thinking a request carries back: its length says nothing about tokens."""
+        if isinstance(part, list):
+            return [cls._without_ciphertext(item) for item in part]
+        if not isinstance(part, dict):
+            return part
+        hidden = {"reasoning": "encrypted_content", "thinking": "signature", "redacted_thinking": "data"}
+        secret = hidden.get(str(part.get("type")))
+        return {name: cls._without_ciphertext(value) for name, value in part.items() if name != secret}
+
     def _charge_missing_counts(self, reply: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
         """``_estimate_missing_usage`` for a reply in Anthropic's shape: Anthropic's own and OpenAI Responses."""
         usage = {
@@ -859,7 +877,7 @@ class LLMClient:
         missing = {}
         if not any(usage.get(f"{kind}input_tokens") for kind in ("", "cache_read_", "cache_creation_")):
             asked = ("system", "instructions", "messages", "input", "tools")
-            missing["input_tokens"] = self._estimate_parts([body.get(part) for part in asked])
+            missing["input_tokens"] = self._estimate_parts([self._without_ciphertext(body.get(part)) for part in asked])
         if not usage.get("output_tokens"):
             content = reply.get("content") or []
             replied = []

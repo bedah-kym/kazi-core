@@ -2029,6 +2029,46 @@ class DeepSeekParityTests(SimpleTestCase):
         whole, done = _run(_with_transport(httpx.MockTransport(handler), scenario))
         self.assertEqual((whole["usage"]["output_tokens"], done["usage"]["output_tokens"]), (777, 777))
 
+    def test_encrypted_thinking_sent_back_to_the_provider_is_not_charged_as_text(self):
+        """Its length says nothing about tokens; the provider still gets all of it."""
+        def openai(secret):
+            return {"id": "r", "status": "completed", "output": [
+                {"type": "reasoning", "id": "r1", "encrypted_content": secret},
+                {"type": "message", "content": [{"type": "output_text", "text": "Hello"}]},
+            ]}
+
+        def anthropic(secret):
+            return {"stop_reason": "end_turn", "content": [
+                {"type": "thinking", "thinking": "Where?", "signature": secret},
+                {"type": "redacted_thinking", "data": secret},
+                {"type": "text", "text": "Hello"},
+            ]}
+
+        for provider, answer in (("openai", openai), ("anthropic", anthropic)):
+            with self.subTest(provider=provider):
+                counts = []
+                for secret in ("e" * 8, "e" * 40000):
+                    sent = []
+
+                    def handler(request, secret=secret, sent=sent, answer=answer):
+                        sent.append(request.content.decode())
+                        return httpx.Response(200, json=answer(secret))
+
+                    client = _client(**{provider: "fake-key"})  # nosec B106 - test fixture
+
+                    async def scenario(client=client, provider=provider):
+                        first = await client.create_message(messages=MESSAGES, system="sys", provider=provider)
+                        follow_up = [
+                            *MESSAGES, {"role": "assistant", "content": first["content"]}, {"role": "user", "content": "And now?"},
+                        ]
+                        return await client.create_message(messages=follow_up, system="sys", provider=provider)
+
+                    reply = _run(_with_transport(httpx.MockTransport(handler), scenario))
+                    self.assertIn(secret, sent[-1])
+                    counts.append(reply["usage"]["input_tokens"])
+                self.assertGreater(counts[0], 0)
+                self.assertEqual(counts[0], counts[1])
+
     def test_text_in_any_script_is_estimated_by_its_bytes(self):
         """Escaped for JSON, one Arabic letter took 6 characters, so it was charged three times too much."""
         for text, tokens in (("a" * 4000, 1000), ("\u0639" * 4000, 2000), ("\u4e2d" * 4000, 3000), ("\ud800", 1), ("", 0)):
@@ -2095,6 +2135,10 @@ class DeepSeekParityTests(SimpleTestCase):
                 ))
                 self.assertEqual(result["stop_reason"], "tool_use")
                 self.assertEqual(result["usage"]["output_tokens"], output)
+                self.assertEqual(result["content"], [
+                    {"type": "text", "text": "x" * 400},
+                    {"type": "tool_use", "id": "call_1", "name": "get_weather", "input": arguments},
+                ])
 
     def test_a_full_token_count_is_kept_as_it_is(self):
         def handler(request):

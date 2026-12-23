@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a booking, the itinerary shows a link that works instead of a bare `https://amadeus.com` (#421).
 - A reply without a token count is charged an estimate against the hourly limit, whichever provider sent it. Before, only streamed replies from DeepSeek and other OpenAI-compatible providers were (#402, #516).
 - After a slow moment in Redis, a browser that reconnects is no longer told that a finished part of a reply is still open (#462). The "Stopped" notice comes at once when the reply finished as the stop landed (#483).
-- Voice notes are transcribed with `gpt-transcribe`, because OpenAI removes `whisper-1` on 26 February 2027; `STT_MODEL` changes it. Spoken replies now follow the `TTS_*` settings. **OpenAI also removes its speech models on 6 January 2027: to keep spoken replies, use another service: set `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`** (#519).
+- Voice notes are transcribed with `gpt-transcribe`, because OpenAI removes `whisper-1` on 26 February 2027; `STT_MODEL` changes it. Spoken replies now follow the `TTS_*` settings. **OpenAI also removes its speech models on 6 January 2027: to keep spoken replies, turn on the voice service below, or use another one with `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`** (#519).
 - `TTS_PROVIDER`, `TTS_URL`, `TTS_MODEL` and `TTS_VOICE` work from the environment, as the docs said. Until now only the key was read, so a self-hosted voice server could not be used. `docs/configuration.md` lists every variable the code reads, and a test keeps it that way. `MANAGER_LLM_ENABLED` did nothing and is gone (#424).
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - With a provider that sends tool calls without ids, the second action you approved in a turn never ran. Now every call has its own id (#520).
@@ -33,8 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed — read this before you update
 
 - **To keep spoken replies after 6 January 2027**, when OpenAI removes its speech models, turn on
-  the new voice service: Kokoro, free and on your own machine. Uncomment the five lines under
-  "Kazi's voice" in `.env.example` in your `.env`, then `docker compose up -d` (#519).
+  the new voice service: Kokoro, free and on your own machine. With `docker-compose.yml`, copy the
+  five lines under "Kazi's voice" from `.env.example` to your `.env` without the `#`, then run
+  `docker compose up -d`. The quick start has the way for other installs (#519).
 - **A workflow step that returns an error now stops the run**, which ends as `failed`
   instead of `completed`. To go on after a failed step, give it `"on_error": "continue"`.
   Runs that already went past such a step finish the way they started. The chat is told

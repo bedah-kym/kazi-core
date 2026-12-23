@@ -281,7 +281,7 @@ celery -A Backend beat -l info --scheduler django_celery_beat.schedulers:Databas
 
 OpenAI removes its speech models on 6 January 2027. Kazi can speak with
 [Kokoro](https://github.com/remsky/Kokoro-FastAPI) instead: free, no key, and the
-text stays on your machine. Add this to `.env`:
+text stays on your machine. If Kazi runs from `docker-compose.yml`, add this to `.env`:
 
 ```bash
 COMPOSE_PROFILES=voice
@@ -298,11 +298,25 @@ Run `docker compose up -d`, then turn on spoken replies in Settings.
 - **Speed:** without a graphics card it is slow. On 2 cores, a 10-second reply took 19
   seconds to make and a 3-minute one almost 4 minutes. The text always comes first. Other
   background work, such as reminders, waits meanwhile unless `CELERY_CONCURRENCY` is 2 or
-  more.
+  more; each reply being spoken holds one. A voice note you ask for in the chat must be
+  ready within 30 seconds, which is about 15 seconds of speech on 2 cores.
 - **Languages:** English, Spanish, French, Hindi, Italian, Japanese, Portuguese and
   Mandarin, but not Swahili. The
   [voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) has the
   other names for `TTS_VOICE`.
+- **Turn it off:** remove the five lines, then run `docker compose --profile voice rm -sf voice`
+  and `docker compose up -d`.
+
+**Any other install** (without Docker, or `docker-compose.oci.yml`) has no `voice` service.
+Without Docker for Kazi itself, start only the voice in a container:
+
+```bash
+docker run -d --name kazi-voice --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
+```
+
+Then leave out `COMPOSE_PROFILES`, set `TTS_URL=http://localhost:8880/v1/audio/speech` and
+restart Kazi. With `docker-compose.oci.yml`, point `TTS_URL` at a voice server its containers
+can reach.
 
 ---
 

@@ -30,7 +30,7 @@ snapshotted first so it can be rolled back. *Read more:*
 
 ### ⏸️ Durable human approvals
 
-High-risk actions — sending email, moving money, booking travel — pause for a
+High-risk actions — sending email, moving money — pause for a
 human "yes" before they run. Inside the agent loop the paused call is stored as
 a room-scoped `WorkflowApprovalRecord` (`kind=agent_loop`) that survives Redis
 eviction, so it can be resumed later. An approval reply must be the whole
@@ -148,7 +148,7 @@ auto-discovers it on restart. *Build your own:*
 | Content moderation | Not working yet: messages are batched for checking, but no classifier is connected, so nothing is flagged and nobody is muted automatically |
 | Telemetry | JSONL event log for every loop, tool call, and memory update |
 | Payments | Wallet, invoices, and transactions with M-Pesa and card support via IntaSend |
-| Travel | Flights, hotels and transfers via Amadeus, buses from BuuPass, events from Eventbrite |
+| Trips | Saves trips and what is in them: dates, places, prices and links. Kazi does not search for travel or book it |
 | Retry backoff + circuit breaker | Exponential backoff and per-service degrade for flapping integrations |
 | Dependency cycle detection | Kahn's-algorithm check that rejects circular workflow definitions |
 | History compaction | Trims oldest turns to the context budget — on by default |

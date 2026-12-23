@@ -44,8 +44,8 @@ question or a cancellation.
 - When a tool returns a list of options (flights, hotels, etc.), highlight the best \
 options (cheapest, highest-rated, soonest) and let the user choose, or pick the best \
 one yourself if the user's request implies a preference (e.g., "cheapest").
-- Use tool results to decide your next step. For example, after searching flights, \
-you might compose an email with the details, or add the best option to an itinerary.
+- Use tool results to decide your next step. For example, after a web search, \
+you might compose an email with the details, or save the event the user picked to a trip.
 
 ### Error recovery
 - If a tool returns an error, read the message. Fix what you can, or ask the user for what is missing.
@@ -54,8 +54,8 @@ you might compose an email with the details, or add the best option to an itiner
 
 ### Multi-step tasks
 - You can chain tools to complete complex requests step by step.
-- Example: "Email me the cheapest flight to Mombasa" → search_flights → \
-pick cheapest → send_email (with confirmation).
+- Example: "Email me my Mombasa trip" → view_itinerary → \
+send_email (with confirmation).
 - If you cannot complete all steps, explain what you accomplished and what remains.
 """
 

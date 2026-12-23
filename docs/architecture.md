@@ -249,9 +249,8 @@ Wallet management, invoices, transaction history. IntaSend integration for
 M-Pesa and card payments.
 
 ### Travel (`travel/`)
-Flight, hotel and transfer search via Amadeus, buses from BuuPass, events from
-Eventbrite.
-Itinerary management and booking.
+Trips the person saved, and the items in them: dates, places, prices and links.
+Kazi does not search for travel or book it.
 
 ### Workflows (`workflows/`)
 Durable multi-step workflow execution via Temporal. A workflow is a versioned

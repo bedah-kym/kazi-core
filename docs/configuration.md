@@ -449,9 +449,6 @@ The server keeps the heartbeat; the page sends nothing.
 | `INTASEND_PUBLISHABLE_KEY` / `INTASEND_API_KEY` | — | IntaSend payments. Both are needed. |
 | `INTASEND_IS_TEST` | `True` | Use IntaSend's test mode. **Any value but `True` moves real money.** |
 | `INTASEND_WEBHOOK_SECRET` | — | IntaSend webhook verification. |
-| `AMADEUS_API_KEY` / `AMADEUS_API_SECRET` | — | Flight, hotel and transfer search. Both are needed. |
-| `AMADEUS_HOSTNAME` | `test` | `production` searches live prices. |
-| `EVENTBRITE_API_KEY` | — | Event search. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | `dummy_google_client_id` / `dummy_google_secret` (does not work) | Sign in with Google. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | `dummy_github_client_id` / `dummy_github_secret` (does not work) | Sign in with GitHub. |
 | `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` | `dummy_linkedin_id` / `dummy_linkedin_secret` (does not work) | Sign in with LinkedIn. |
@@ -485,7 +482,7 @@ message.
    | `allow_whatsapp` | WhatsApp | on (sensitive) |
    | `allow_payments` | Payments (wallet, invoices, IntaSend) | on (sensitive) |
    | `allow_calendar` | Calendly | on |
-   | `allow_travel` | Travel search & itineraries | on |
+   | `allow_travel` | Trips | on |
    | `allow_web_search` | Search, weather, GIF, currency | on |
    | `allow_reminders` | Reminders & notifications | on |
    | `allow_telegram` | Telegram | on (newly gated) |
@@ -565,7 +562,6 @@ server's disk, behind the room check. See `docs/security.md`, "Uploaded files".
 | `WORKFLOW_APPROVAL_SWEEP_SECONDS` | `300` | Interval for the stuck-approval sweeper beat job. |
 | `WORKFLOW_APPROVAL_SWEEP_BATCH_LIMIT` | `100` | Max approvals the sweeper handles per pass. |
 | `WORKFLOW_APPROVAL_MAX_PENDING_AGE_SECONDS` | `86400` | Age after which a pending approval is dead-lettered. |
-| `TRAVEL_ALLOW_FALLBACK` | `DEBUG` | Allow fallback travel search results. |
 
 ### Skills, routines, grants and health (v0.7)
 

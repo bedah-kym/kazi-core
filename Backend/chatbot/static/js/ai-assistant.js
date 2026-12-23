@@ -143,18 +143,6 @@ class KaziAssistant {
                 buildPrompt: (v) => `@kazi set a reminder to "${v.content}" at ${v.time} via ${v.channel || 'email'}`
             },
             {
-                id: 'flights',
-                label: 'Find Flights',
-                icon: 'fas fa-plane-departure',
-                fields: [
-                    { name: 'origin', label: 'From', type: 'text', placeholder: 'Nairobi', required: true },
-                    { name: 'dest', label: 'To', type: 'text', placeholder: 'London', required: true },
-                    { name: 'date', label: 'Date', type: 'date', placeholder: '', required: true },
-                    { name: 'pax', label: 'Passengers', type: 'number', placeholder: '1', required: false },
-                ],
-                buildPrompt: (v) => `@kazi find flights from ${v.origin} to ${v.dest} on ${v.date} for ${v.pax || 1} passenger${(v.pax || 1) > 1 ? 's' : ''}`
-            },
-            {
                 id: 'email',
                 label: 'Send Email',
                 icon: 'fas fa-envelope',

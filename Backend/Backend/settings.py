@@ -403,9 +403,6 @@ WORKFLOW_APPROVALS_UPDATE_API = os.environ.get('WORKFLOW_APPROVALS_UPDATE_API', 
 # Workflow safety limits
 WORKFLOW_WITHDRAW_MAX = Decimal(os.environ.get('WORKFLOW_WITHDRAW_MAX', '10000'))
 
-# Travel connectors: allow mock fallbacks in dev only
-TRAVEL_ALLOW_FALLBACK = os.environ.get('TRAVEL_ALLOW_FALLBACK', str(DEBUG)).lower() in ('1', 'true', 'yes')
-
 # Celery Results — env-overridable so deployments can switch backends
 # (e.g. redis://) without code changes; django-db remains the default.
 CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'django-db')

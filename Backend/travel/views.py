@@ -15,63 +15,6 @@ from .serializers import ItinerarySerializer, ItineraryItemSerializer, EventSeri
 logger = logging.getLogger(__name__)
 
 
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-async def search_travel(request):
-    """
-    Search for travel items (buses, hotels, flights, transfers, events)
-
-    POST /api/travel/search/
-    {
-        "search_type": "buses|hotels|flights|transfers|events",
-        "parameters": {...}
-    }
-    """
-    try:
-        from orchestration.tool_router import get_mcp_router
-
-        search_type = request.data.get('search_type')
-        parameters = request.data.get('parameters', {})
-
-        router = get_mcp_router()
-
-        # Map search_type to connector action
-        action_map = {
-            'buses': 'search_buses',
-            'hotels': 'search_hotels',
-            'flights': 'search_flights',
-            'transfers': 'search_transfers',
-            'events': 'search_events',
-        }
-
-        action = action_map.get(search_type)
-        if not action:
-            return Response(
-                {'error': f'Unknown search type: {search_type}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # Route to connector
-        context = {
-            'user_id': request.user.id,
-            'room_id': request.data.get('room_id')
-        }
-
-        result = await router.route(
-            intent={'action': action, 'parameters': parameters},
-            user_context=context
-        )
-
-        return Response(result)
-
-    except Exception as e:
-        logger.error(f"Search error: {e}")
-        return Response(
-            {'error': 'An unexpected error occurred. Please try again.'},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
-
-
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated])
 def itinerary_list_api(request):

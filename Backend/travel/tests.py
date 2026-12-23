@@ -7,17 +7,13 @@ from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
 from django.db import IntegrityError
 from django.test import TestCase
 from django.utils import timezone
 
-from orchestration.connectors.itinerary_connector import ItineraryConnector
-from travel.amadeus_client import get_amadeus_client, has_amadeus_credentials
 from travel.llm_composer import LLMComposer
 from travel.practical_service import VisaService, WeatherService
 from travel.recommendation_service import RecommendationService
-from travel.search_state import find_result, get_last_results, store_last_results
 from travel.services import BookingOrchestrator, ExportService, ItineraryBuilder
 from .models import (
     BookingReference,
@@ -303,55 +299,6 @@ class TripFeedbackModelTests(TestCase):
         self.assertIn('Review Trip', str(feedback))
 
 
-class SearchStateTests(TestCase):
-    """Test travel search state cache helpers"""
-
-    def setUp(self):
-        cache.clear()
-
-    def test_store_and_get_results(self):
-        store_last_results(
-            user_id=1,
-            action='search_flights',
-            results=[{'id': 'flight_001', 'provider_id': 'PX1'}],
-            metadata={'origin': 'NBO'}
-        )
-        session = get_last_results(1, 'search_flights')
-        self.assertIsNotNone(session)
-        self.assertEqual(session['results'][0]['id'], 'flight_001')
-        self.assertEqual(session['metadata']['origin'], 'NBO')
-
-    def test_find_result_by_provider_and_index(self):
-        results = [
-            {'id': 'flight_001', 'provider_id': 'PX1'},
-            {'id': 'flight_002', 'provider_id': 'PX2', 'flight_number': 'KQ101'},
-        ]
-        store_last_results(2, 'search_flights', results, metadata={'origin': 'NBO'})
-        found, meta = find_result(2, 'search_flights', 'PX2')
-        self.assertEqual(found['id'], 'flight_002')
-        self.assertEqual(meta['origin'], 'NBO')
-
-        found, _ = find_result(2, 'search_flights', '2')
-        self.assertEqual(found['id'], 'flight_002')
-
-        found, _ = find_result(2, 'search_flights', 'KQ101')
-        self.assertEqual(found['id'], 'flight_002')
-
-    def test_store_ignores_missing_key_data(self):
-        store_last_results(user_id=None, action=None, results=[{'id': 'x'}])
-        self.assertIsNone(get_last_results(None, None))
-
-
-class AmadeusClientTests(TestCase):
-    """Test Amadeus client helpers"""
-
-    def test_no_credentials(self):
-        with patch.dict(os.environ, {}, clear=True):
-            get_amadeus_client.cache_clear()
-            self.assertFalse(has_amadeus_credentials())
-            self.assertIsNone(get_amadeus_client())
-
-
 class LLMComposerTests(TestCase):
     """Test LLM itinerary composer helpers"""
 
@@ -528,54 +475,6 @@ class ExportServiceTests(TestCase):
         ical = async_to_sync(self.export_service.export_ical)(self.itinerary.id)
         self.assertIn('BEGIN:VCALENDAR', ical)
         self.assertIn('END:VCALENDAR', ical)
-
-
-class BookedLinkTests(TestCase):
-    """#421: the itinerary shows a link that works, never a stand-in."""
-
-    def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
-        self.user = get_user_model().objects.create_user(username="booker")
-        self.connector = ItineraryConnector()
-
-    def _do(self, action, **parameters):
-        return async_to_sync(self.connector.execute)(
-            {"action": action, **parameters}, {"user_id": self.user.id},
-        )
-
-    def _book_then_view(self, item_id):
-        booked = self._do("book_travel_item", item_type="flight", item_id=item_id)
-        self.assertEqual(booked["status"], "success")
-        [item] = self._do("view_itinerary")["itinerary"]["items"]
-        self.assertIn("https://www.google.com/travel/flights", booked["booking_url"])
-        self.assertEqual(item["booking_url"], booked["booking_url"])
-
-    def test_a_search_result_without_a_link_gets_a_working_one(self):
-        store_last_results(
-            self.user.id, "search_flights", [{"id": "flight_001", "title": "NBO to MBA"}],
-            {"departure_date": "2026-08-20"},
-        )
-        self._book_then_view("flight_001")
-
-    def test_an_item_saved_with_the_old_stand_in_gets_a_working_link(self):
-        trip = Itinerary.objects.create(
-            user=self.user, title="Trip", start_date=timezone.now(), end_date=timezone.now(), status="active",
-        )
-        item = ItineraryItem.objects.create(
-            itinerary=trip, item_type="flight", title="NBO to MBA",
-            start_datetime=timezone.now(), booking_url="https://amadeus.com",
-        )
-        self._book_then_view(item.id)
-
-    def test_a_link_from_the_provider_is_kept(self):
-        store_last_results(
-            self.user.id, "search_flights",
-            [{"id": "flight_001", "title": "NBO to MBA", "booking_url": "https://example.com/f/1"}],
-        )
-        self._do("book_travel_item", item_type="flight", item_id="flight_001")
-        [item] = self._do("view_itinerary")["itinerary"]["items"]
-        self.assertEqual(item["booking_url"], "https://example.com/f/1")
 
 
 class BookingOrchestratorTests(TestCase):

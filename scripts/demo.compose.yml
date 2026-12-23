@@ -1,0 +1,22 @@
+# Used only by scripts/demo.sh, on top of docker-compose.yml and
+# docker-compose.temporal.yml. Kazi's settings read /app/.env last, so the demo's
+# few settings are laid over that file inside the containers. Your own .env is
+# not changed, and its other values still arrive through `env_file`.
+#
+# The demo adds a staff user with a public password, so it always uses this
+# stack's own database and Redis, whatever .env names.
+x-kazi: &kazi
+  user: ${KAZI_RUN_AS:-}  # set by demo.sh on Linux; empty keeps the image's user
+  volumes:
+    - ./scripts/demo.settings:/app/.env:ro
+  environment:
+    DATABASE_URL: postgres://${POSTGRES_USER:-kazi_user}:${POSTGRES_PASSWORD:-kazi_password}@db:5432/${POSTGRES_DB:-kazi_db}
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/0
+
+services:
+  web: *kazi
+  celery_worker: *kazi
+  celery_beat: *kazi
+  temporal_worker: *kazi

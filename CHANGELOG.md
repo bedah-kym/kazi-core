@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A run that failed because nobody answered an approval (`on_timeout: fail`) stayed
   open in Temporal, so its schedule skipped every later run. It now ends as failed
   there too (#522).
+### Fixed — the first start and the demo
+
+- `docker compose up` on an empty database no longer fails because every container
+  migrates at the same moment: they take turns (#526).
+- `scripts/demo.sh` reaches the approval step from a clean clone. It makes a `.env`
+  when there is none, starts Temporal, really turns demo mode on, and prints commands
+  that log in (#525).
+- The architecture, features, security, Telegram and set-up pages and `AGENTS.md`
+  say what the code does (#423).
 
 ### Changed — a new chat screen
 

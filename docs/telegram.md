@@ -1,7 +1,10 @@
 # Telegram
 
 Hook Kazi up to Telegram so it can send text, media, and inline keyboards
-through a bot. Four steps.
+through a bot. Three steps.
+
+Kazi only sends to Telegram for now. It does not receive messages or button taps
+from it, so there is no webhook to set up.
 
 ## 1. Create a bot
 
@@ -16,17 +19,7 @@ In your `.env`:
 TELEGRAM_BOT_TOKEN=123456:ABC-DEF...
 ```
 
-## 3. Point the webhook
-
-Tell Telegram where your bot lives:
-
-```bash
-https://api.telegram.org/bot<TOKEN>/setWebhook?url=<YOUR_DOMAIN>/api/telegram/webhook/
-```
-
-Replace `<TOKEN>` with the bot token and `<YOUR_DOMAIN>` with your public URL.
-
-## 4. Restart
+## 3. Restart
 
 The connector is auto-discovered on boot — no manual routing, no config edits.
 If the token is missing, boot logs a warning instead of crashing.
@@ -37,7 +30,7 @@ If the token is missing, boot logs a warning instead of crashing.
 |---|---|
 | `send_telegram_message` | Text, with MarkdownV2 (bold, italic, code, links) |
 | `send_telegram_media` | Photo, video, document, or audio |
-| `send_telegram_keyboard` | Inline keyboards (callback + URL buttons) |
+| `send_telegram_keyboard` | Inline keyboards. URL buttons work; a tap on a callback button does nothing, because Kazi does not receive it |
 | `edit_telegram_message` | Edit a message you sent |
 | `delete_telegram_message` | Delete a message you sent |
 | `telegram_health` | Check the bot is alive |
@@ -46,5 +39,5 @@ The agent calls these like any other tool — no special syntax.
 
 ## Next
 
-- [Notifications](notifications.md) — route alerts to Telegram
+- [Notifications](notifications.md) — in-app, email and WhatsApp alerts
 - [Configuration](configuration.md) — the full env reference

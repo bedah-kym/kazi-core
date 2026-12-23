@@ -1,0 +1,133 @@
+{
+  "pr": 527,
+  "branch": "docs/truth-pass",
+  "suites": [
+    "chatbot.test_prepare_database",
+    "tests.test_demo_stack",
+    "tests.test_demo_script",
+    "tests.test_static_storage"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Containers that start together prepare the database one at a time.",
+      "test": "chatbot.test_prepare_database.PrepareDatabaseTests.test_a_container_that_comes_second_waits_and_holds_nothing_open",
+      "mutation": {
+        "file": "chatbot/management/commands/prepare_database.py",
+        "old": "                if cursor.fetchone()[0]:\n",
+        "new": "                if True:\n"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A waiting container keeps no transaction open, which a migration could wait for.",
+      "test": "chatbot.test_prepare_database.PrepareDatabaseTests.test_a_container_that_comes_second_waits_and_holds_nothing_open",
+      "mutation": {
+        "file": "chatbot/management/commands/prepare_database.py",
+        "old": "                cursor.execute(\"ROLLBACK\")\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A container that waited too long stops; it never migrates without the lock.",
+      "test": "chatbot.test_prepare_database.PrepareDatabaseTests.test_it_stops_waiting_and_does_not_migrate_without_the_lock",
+      "mutation": {
+        "file": "chatbot/management/commands/prepare_database.py",
+        "old": "                    raise CommandError(\"Another container is still preparing the database after 15 minutes.\")\n",
+        "new": "                    break\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "The database does not end the lock's connection while a long migration runs.",
+      "test": "chatbot.test_prepare_database.PrepareDatabaseTests.test_the_lock_is_held_until_both_steps_are_done",
+      "mutation": {
+        "file": "chatbot/management/commands/prepare_database.py",
+        "old": "                cursor.execute(\"SET LOCAL idle_in_transaction_session_timeout = 0\")\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Every container's start goes through the one-at-a-time step.",
+      "test": "tests.test_static_storage.ContainerStartTests.test_the_web_server_collects_and_the_workers_do_not",
+      "mutation": {
+        "file": "../entrypoint.sh",
+        "old": "    python manage.py prepare_database\n",
+        "new": "    python manage.py migrate --no-input\n"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The demo's settings reach every service that runs Kazi.",
+      "test": "tests.test_demo_stack.DemoStackTests.test_every_service_that_runs_kazi_gets_the_demo_settings",
+      "mutation": {
+        "file": "../scripts/demo.compose.yml",
+        "old": "  celery_beat: *kazi\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "The demo runs its workflow on the Temporal server it starts.",
+      "test": "tests.test_demo_stack.DemoStackTests.test_the_demo_settings_point_at_the_temporal_the_script_starts",
+      "mutation": {
+        "file": "../scripts/demo.settings",
+        "old": "TEMPORAL_DISABLED=0\n",
+        "new": "TEMPORAL_DISABLED=1\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "The demo never touches a database that is not its own.",
+      "test": "tests.test_demo_stack.DemoStackTests.test_the_demo_uses_its_own_database_and_redis_whatever_env_names",
+      "mutation": {
+        "file": "../scripts/demo.compose.yml",
+        "old": "DATABASE_URL: postgres://${POSTGRES_USER:-kazi_user}:${POSTGRES_PASSWORD:-kazi_password}@db:5432/${POSTGRES_DB:-kazi_db}",
+        "new": "DATABASE_URL: ${DATABASE_URL}"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "The demo runs on Postgres, not in memory, whatever .env asks for.",
+      "test": "tests.test_demo_stack.DemoStackTests.test_the_demo_settings_point_at_the_temporal_the_script_starts",
+      "mutation": {
+        "file": "../scripts/demo.settings",
+        "old": "KAZI_DEV_INMEMORY=0\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "When the demo cannot make a login token, it says why.",
+      "test": "tests.test_demo_script.DemoScriptTests.test_a_login_token_that_cannot_be_made_is_said_with_the_reason",
+      "mutation": {
+        "file": "../scripts/demo.sh",
+        "old": "drf_create_token \"$DEMO_USER\" 2>&1)\" || true\n",
+        "new": "drf_create_token \"$DEMO_USER\" 2>/dev/null)\"\n"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "On Linux the demo's containers write into the checkout as the person who started them.",
+      "test": "tests.test_demo_script.DemoScriptTests.test_on_linux_the_containers_write_as_the_person_who_started_them",
+      "mutation": {
+        "file": "../scripts/demo.sh",
+        "old": "  KAZI_RUN_AS=\"$(id -u):$(id -g)\"\n",
+        "new": "  KAZI_RUN_AS=\"\"\n"
+      }
+    }
+  ]
+}

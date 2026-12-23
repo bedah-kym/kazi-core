@@ -84,7 +84,7 @@ class ContainerStartTests(SimpleTestCase):
             return [line.split()[1] for line in log.read_text(encoding="utf-8").splitlines() if "manage.py" in line]
 
     def test_the_web_server_collects_and_the_workers_do_not(self):
-        setup = ["migrate", "seed_kazi"]
+        setup = ["prepare_database"]
         self.assertEqual(self._started("gunicorn Backend.asgi:application"), [*setup, "collectstatic"])
         for worker in ("sh scripts/railway/celery_worker.sh", "celery -A Backend beat", "start_temporal_worker"):
             self.assertEqual(self._started(worker), setup, worker)

@@ -8,8 +8,7 @@ cd Backend
 
 # Run migrations and collect static files unless explicitly skipped
 if [ "${SKIP_MIGRATIONS:-0}" != "1" ]; then
-    python manage.py migrate --no-input
-    python manage.py seed_kazi
+    python manage.py prepare_database
     # The workers share the folder with the web server and must not rewrite it while it is read.
     case "$*" in
         *celery*|*temporal_worker*) ;;

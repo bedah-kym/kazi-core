@@ -13,7 +13,6 @@ from workflows.models import UserWorkflow, WorkflowTrigger
 User = get_user_model()
 
 
-@override_settings(TEMPORAL_DISABLED=False)
 class ScheduleHealthTests(TestCase):
     def setUp(self):
         cache.clear()

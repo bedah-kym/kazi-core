@@ -240,7 +240,6 @@ class AdhocIdempotencyTests(TestCase):
         mock_run_inline.assert_awaited_once()
 
 
-@override_settings(TEMPORAL_DISABLED=False)
 class WorkflowApiTests(TestCase):
     def setUp(self):
         self.client = APIClient()

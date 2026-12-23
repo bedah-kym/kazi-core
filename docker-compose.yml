@@ -36,6 +36,9 @@ services:
   web:
     build: .
     image: kazi-web:latest
+    # On Linux the containers write into this folder, so they must run as its owner:
+    # KAZI_RUN_AS=<uid>:<gid> in .env. Empty keeps the image's own user.
+    user: ${KAZI_RUN_AS:-}
     command: sh -c "gunicorn Backend.asgi:application -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --workers 4"
     volumes:
       - .:/app
@@ -61,6 +64,7 @@ services:
 
   celery_worker:
     image: kazi-web:latest
+    user: ${KAZI_RUN_AS:-}
     command: sh -c "python /app/wait_for_db.py && sh /app/scripts/railway/celery_worker.sh"
     volumes:
       - .:/app
@@ -79,6 +83,7 @@ services:
 
   celery_beat:
     image: kazi-web:latest
+    user: ${KAZI_RUN_AS:-}
     command: sh -c "python /app/wait_for_db.py && celery -A Backend beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler"
     volumes:
       - .:/app
@@ -97,6 +102,7 @@ services:
 
   temporal_worker:
     image: kazi-web:latest
+    user: ${KAZI_RUN_AS:-}
     command: sh -c "python /app/wait_for_db.py && python /app/Backend/manage.py start_temporal_worker"
     volumes:
       - .:/app

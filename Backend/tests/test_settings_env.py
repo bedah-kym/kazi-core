@@ -113,11 +113,13 @@ class EncryptionKeyFallbackTests(TestCase):
             self.assertTrue(key)
             self.assertEqual(key_file.read_text().strip(), key.decode("utf-8"))
 
-    def test_unwritable_path_yields_key_without_crashing(self):
+    def test_unwritable_path_is_refused(self):
+        from users.encryption import EncryptionKeyError
+
         with tempfile.TemporaryDirectory() as tmp:
             missing_dir = Path(tmp) / "nope" / ".encryption.key"
-            key = self._call(missing_dir)
-            self.assertTrue(key)
+            with self.assertRaises(EncryptionKeyError):
+                self._call(missing_dir)
 
 
 class ChannelLayerSocketTimeoutTests(TestCase):

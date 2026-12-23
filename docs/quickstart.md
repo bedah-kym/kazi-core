@@ -92,21 +92,17 @@ This key encrypts every room's message key in the database. In development it's
 handled for you: the first time the app boots it generates a key and persists it
 to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
 
-!!! danger "On Linux: set it now, before the first start"
-    The containers run as their own user, which may not write into your folder.
-    The key then cannot be saved: each start makes a new one, and rooms from
-    before can no longer be read. Give both keys a value and open the two folders
-    the web server writes to:
+!!! danger "On Linux: one more line, before the first start"
+    The containers write into your folder (this key, the static files, uploads),
+    so they must run as you:
 
     ```bash
-    sed -i "s|^ENCRYPTION_KEY=$|ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" .env
-    sed -i "s|^DJANGO_SECRET_KEY=$|DJANGO_SECRET_KEY=$(openssl rand -hex 32)|" .env
-    mkdir -p Backend/staticfiles Backend/uploads
-    chmod a+rwx Backend/staticfiles Backend/uploads
+    echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env
     ```
 
-    `scripts/demo.sh` does not need this. Docker Desktop on Windows and macOS does
-    not either.
+    Without it Kazi refuses to start, because the key would be lost at the next
+    start and older rooms could no longer be read. `scripts/demo.sh` does this by
+    itself. Docker Desktop on Windows and macOS does not need it.
 
 !!! danger "Production: set it yourself"
     In production (`DJANGO_DEBUG=0`) the app starts without `ENCRYPTION_KEY`,
@@ -220,7 +216,7 @@ these to prove the loop works end-to-end:
 | `ERROR: Couldn't find env file .env` | You skipped step 1. | `cp .env.example .env`, then `docker compose up -d` again. |
 | Kazi answers that the server has no API key, or that the model provider failed | No LLM key set, or an invalid key. | Add a key to `.env`, then `docker compose restart web celery_worker`. |
 | Room won't load; browser console shows a `403` on `/ws/chat/...` | `ENCRYPTION_KEY` (or `Backend/.encryption.key`) changed/lost after rooms were created. | Restore the original key, or wipe the DB volume (`docker compose down -v`) and start over. |
-| On Linux, `web` stops with `Permission denied: '/app/Backend/staticfiles'` | The container runs as its own user, which may not write into your folder. | Follow the Linux box in [step 1b](#1b-leave-encryption_key-blank-for-dev), then `docker compose up -d` again. |
+| On Linux, the containers stop with `Kazi cannot save its generated DJANGO_SECRET_KEY`, `Kazi cannot read or save its encryption key` or `Permission denied: '/app/Backend/staticfiles'` | They run as their own user, which may not write into your folder. | Add the `KAZI_RUN_AS` line from [step 1b](#1b-leave-encryption_key-blank-for-dev), then `docker compose up -d` again. |
 | `web` container exits immediately | Postgres/Redis health check still failing. | Wait ~30s and retry; check `docker compose logs db`. |
 | `set: Illegal option -` in container logs | Scripts have `CRLF` line endings. | Re-clone (`.gitattributes` fixes this on checkout). |
 | "Kazi user not found" warning in logs | You created a user *before* the web container finished seeding. | Run `docker compose exec web python Backend/manage.py seed_kazi`. |

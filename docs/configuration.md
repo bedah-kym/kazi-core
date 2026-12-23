@@ -23,9 +23,10 @@ plain default differs from the code. Docker Compose has a few of its own
 | `DB_POOL_MAX_SIZE` | unset (no pool) | Postgres only. A whole number caps each process at that many connections in a reused pool (`CONN_MAX_AGE` becomes 0, health checks off, 10 s wait for a free connection). Unset or `0` keeps persistent per-thread connections (600 s). Set it when the server has a small client limit, such as a hosted session pooler. The limit is per process: set it above that process's concurrent requests (web needs the most), and keep the sum across processes under the server's limit. A request that finds the pool full waits, then fails. Any other value refuses to boot. |
 | `REDIS_URL` | `redis://redis:6379/0` | Redis for Channels + cache + Celery. Required in production. |
 | `CHANNEL_LAYER_ENCRYPTION_KEYS` | unset | Encrypts every message on the Redis channel layer. **Required when `DEBUG` is off and the layer is Redis**: the process refuses to boot without it. One or more keys of at least 32 characters, comma-separated; the first encrypts, all decrypt. With `DEBUG` on and no key the layer runs unencrypted and logs a warning. The lite profile's in-memory layer never needs it. See [deploy-safely.md](deploy-safely.md) for generating and rotating keys. |
-| `REDIS_CACHE_IGNORE_EXCEPTIONS` | `True` | Fail-soft on Redis cache read errors (real-time features degrade, HTTP still serves). |
+| `REDIS_CACHE_IGNORE_EXCEPTIONS` | `True` | Fail-soft on Redis cache read errors (real-time features degrade, HTTP still serves). Room-access checks never use it: while Redis is down they refuse. |
 | `CELERY_BROKER_URL` | `REDIS_URL` | Celery broker URL. |
-| `ENCRYPTION_KEY` | — | **Required in production.** Fernet key (URL-safe base64, 32 bytes) for per-room message encryption. In dev it's auto-generated and persisted to `Backend/.encryption.key`. A changed/lost key makes existing rooms undecryptable. |
+| `ENCRYPTION_KEY` | — | **Required in production.** Fernet key (URL-safe base64, 32 bytes) for per-room message encryption. In dev it's auto-generated and saved, readable by its owner only, to `Backend/.encryption.key`. A changed/lost key makes existing rooms undecryptable. |
+| `KAZI_RUN_AS` | — | `<uid>:<gid>` the containers run as; read by `docker-compose.yml`. **Set it on Linux** (`$(id -u):$(id -g)`), where they write into your folder. Empty keeps the image's own user. |
 
 ## Dev without Redis/Postgres (in-memory fallback)
 
@@ -275,7 +276,9 @@ production cache (`REDIS_CACHE_IGNORE_EXCEPTIONS`, default on) deliberately
 swallows cache errors so HTTP views keep serving during a Redis outage. The quota
 read bypasses that and surfaces the outage, so during a Redis outage a non-staff
 user's quota-bound calls are refused with a "could not be checked" message;
-every other cache user keeps today's ignore-and-serve behaviour. If Redis is down
+room-access checks also refuse (tools and workflows in a room are denied, and open
+chats close and reconnect by themselves); every other cache user keeps today's
+ignore-and-serve behaviour. If Redis is down
 for an extended time and you would rather fail open for the quota too, set
 `LLM_TOKEN_QUOTA_ENABLED=False` — but that lifts the limit for everyone.
 

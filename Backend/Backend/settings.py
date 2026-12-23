@@ -52,19 +52,12 @@ def _load_or_create_dev_secret_key(key_file):
     # Stable per-checkout dev key stored in a gitignored file so sessions
     # survive across gunicorn workers and restarts. Returns (key, persisted).
     # Silent by design: callers must never log the key itself.
-    try:
-        key = key_file.read_text().strip()
-    except OSError:
-        key = ''
-    if key:
-        return key, True
     import secrets
-    key = secrets.token_urlsafe(50)
+    from Backend.dev_keys import load_or_create
     try:
-        key_file.write_text(key)
-        return key, True
+        return load_or_create(key_file, lambda: secrets.token_urlsafe(50)), True
     except OSError:
-        return key, False
+        return secrets.token_urlsafe(50), False
 
 
 # SECURITY WARNING: keep the secret key used in production secret!
@@ -75,10 +68,13 @@ if not SECRET_KEY:
         SECRET_KEY, _key_persisted = _load_or_create_dev_secret_key(
             Path(os.environ.get('DJANGO_DEV_SECRET_KEY_FILE') or (BASE_DIR.parent / '.dev_secret_key'))
         )
-        if _key_persisted:
-            print("⚠️  DEV ONLY: SECRET_KEY served from the gitignored .dev_secret_key fallback. Set DJANGO_SECRET_KEY in .env.")
-        else:
-            print("⚠️  DEV ONLY: auto-generated SECRET_KEY could not be persisted; sessions reset between processes. Set DJANGO_SECRET_KEY in .env.")
+        if not _key_persisted:
+            raise ValueError(
+                "Kazi cannot save its generated DJANGO_SECRET_KEY, so every process would use another one. "
+                "On Linux with Docker, put your user in .env: echo \"KAZI_RUN_AS=$(id -u):$(id -g)\" >> .env "
+                "Or set DJANGO_SECRET_KEY in .env yourself."
+            )
+        print("⚠️  DEV ONLY: SECRET_KEY served from the gitignored .dev_secret_key fallback. Set DJANGO_SECRET_KEY in .env.")
     else:
         raise ValueError(
             "CRITICAL SECURITY ERROR: DJANGO_SECRET_KEY environment variable must be set in production. "
@@ -443,6 +439,7 @@ if _INMEMORY:
             "LOCATION": "kazi-inmemory",
         }
     }
+    CACHES["access"] = CACHES["default"]
     CHANNEL_LAYERS = {
         "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"},
     }
@@ -457,7 +454,19 @@ else:
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",
                 "IGNORE_EXCEPTIONS": REDIS_CACHE_IGNORE_EXCEPTIONS,
             }
-        }
+        },
+        # Room-access answers: the same Redis and keys, but an outage raises, so the
+        # check denies instead of reading a dead cache as an empty one (#362).
+        "access": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": REDIS_URL,
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                "IGNORE_EXCEPTIONS": False,
+                "SOCKET_CONNECT_TIMEOUT": 2,
+                "SOCKET_TIMEOUT": 2,
+            }
+        },
     }
     DJANGO_REDIS_LOG_IGNORED_EXCEPTIONS = True
 
@@ -1106,6 +1115,7 @@ if sys.argv[1:2] == ['test']:
             "LOCATION": "kazi-tests",
         }
     }
+    CACHES["access"] = CACHES["default"]
     SILENCED_SYSTEM_CHECKS = ['django_ratelimit.E003']
     # A checkout that once ran collectstatic must not change the addresses the tests see.
     STORAGES['staticfiles'] = {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}

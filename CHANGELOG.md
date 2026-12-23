@@ -30,6 +30,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inviting someone works without a mail server: the invite is kept and you get a link to copy. **Set `EMAIL_HOST` to have invites emailed**; a mail server on `localhost` is no longer assumed. An expired invite no longer uses up one of the three places (#381).
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.
 
+### Changed — read this before you update
+
+- **A workflow step that returns an error now stops the run**, which ends as `failed`
+  instead of `completed`. To go on after a failed step, give it `"on_error": "continue"`.
+  Runs already under way finish the way they started (#523).
+- **On Linux with Docker, add your user to `.env` before the next start:**
+  `echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env`. Kazi now refuses to start when it cannot
+  save a key it generated. Before, it went on with a key that was lost at the next start,
+  and older rooms could no longer be read. If you set `ENCRYPTION_KEY` and
+  `DJANGO_SECRET_KEY` yourself, nothing changes (#528).
+- While Redis is down, tools and workflows in a room are refused, and open chats close and
+  reconnect by themselves. Someone removed from a room during an outage loses access within
+  a minute after it, not five (#362).
+
 ### Fixed — a failed workflow run ends in Temporal
 
 - A run that failed because nobody answered an approval (`on_timeout: fail`) stayed

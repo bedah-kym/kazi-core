@@ -301,11 +301,13 @@ class SavedTripTests(TestCase):
         self.trip = Itinerary.objects.create(
             user=self.user, title='Coast weekend', start_date=start, end_date=start + timedelta(days=3),
             metadata={'origin': 'Nairobi', 'destination': 'Mombasa'})
-        self.item = ItineraryItem.objects.create(
+        self.saved = {'provider': 'Harbour', 'booking_url': 'https://example.com/room',
+                      'ai_selected': True, 'ai_reasoning': 'Near the beach'}
+        item = ItineraryItem.objects.create(
             itinerary=self.trip, item_type='hotel', title='Harbour House', start_datetime=start, status='booked',
-            price_ksh=Decimal('8500.50'), booking_url='https://example.com/room', metadata={'ai_selected': True})
+            description='{"name": "Harbour House"}', price_ksh=Decimal('8500.50'), metadata=self.saved)
         BookingReference.objects.create(
-            itinerary_item=self.item, provider='Harbour', provider_booking_id='H1', confirmation_code='CONF1',
+            itinerary_item=item, provider='Harbour', provider_booking_id='H1', confirmation_code='CONF1',
             booking_url='https://example.com/room', status='confirmed')
 
     def test_the_owner_still_sees_the_whole_trip(self):
@@ -320,8 +322,10 @@ class SavedTripTests(TestCase):
         self.assertEqual(trip['items'], self.client.get(f'/travel/api/itinerary/{self.trip.pk}/items/').json())
         [item] = trip['items']
         self.assertEqual(
-            [item[key] for key in ('title', 'status', 'price_ksh', 'booking_url', 'metadata')],
-            ['Harbour House', 'booked', '8500.50', 'https://example.com/room', {'ai_selected': True}])
+            [item[key] for key in ('title', 'description', 'status', 'price_ksh', 'metadata')],
+            ['Harbour House', '{"name": "Harbour House"}', 'booked', '8500.50', self.saved])
+        booking = ItineraryItem.objects.get(pk=item['id']).booking_reference
+        self.assertEqual((booking.status, booking.confirmation_code), ('confirmed', 'CONF1'))
 
     def test_another_person_sees_none_of_it(self):
         self.client.force_login(self.other)

@@ -131,11 +131,13 @@ def _failing_summaries(workflow: UserWorkflow, limit: int = 3) -> List[str]:
     return summaries
 
 
-def _notify_health(user, event_type: str, title: str, body: str, channels=None) -> None:
+def _notify_health(user, event_type: str, title: str, body: str, channels=None, email_body=None) -> None:
     try:
         from notifications.services import NotificationService
 
-        NotificationService.notify(user=user, event_type=event_type, title=title, body=body, channels=channels)
+        NotificationService.notify(
+            user=user, event_type=event_type, title=title, body=body, channels=channels, email_body=email_body,
+        )
     except Exception as exc:
         logger.warning("Workflow health notification failed: %s", exc)
 
@@ -156,6 +158,7 @@ def pause_workflow_after_spike(workflow: UserWorkflow, health: Dict[str, Any]) -
             + "\n".join(f"- {summary}" for summary in _failing_summaries(workflow))
             + "\nStanding grants for this routine have lapsed and will ask again."
         ),
+        email_body="Open Kazi to see which runs failed.",
     )
 
 

@@ -53,7 +53,9 @@ class PlatformInviteTests(TestCase):
     def test_the_link_can_be_copied_again_from_settings_until_the_invite_is_used(self):
         link = self._invite().json()["link"]
         settings_page = reverse("users:settings")
-        self.assertContains(self.client.get(settings_page), f'data-copy-link="{link}"')
+        page = self.client.get(settings_page)
+        self.assertContains(page, f'data-copy-link="{link}"')
+        self.assertContains(page, 'id="invitesLeft"')  # page-settings.js keeps this count up to date
         PlatformInvite.objects.update(status="activated")
         self.assertNotContains(self.client.get(settings_page), "data-copy-link")
 
@@ -104,7 +106,7 @@ const fs = require('fs'), vm = require('vm');
 const [file, answer, clipboard] = process.argv.slice(1);
 const node = () => ({ classList: { add() {}, remove() {} }, dataset: { inviteUrl: '/invite/' }, children: [],
     setAttribute() {}, append(...items) { this.children.push(...items); } });
-const ids = { sendInviteBtn: node(), inviteEmail: node(), inviteAlert: node() }, on = {}, copied = [], asked = [];
+const ids = { sendInviteBtn: node(), inviteEmail: node(), inviteAlert: node(), invitesLeft: node() }, on = {}, copied = [], asked = [];
 let area = null;
 let reloads = 0;
 ids.inviteEmail.value = 'guest@example.com';
@@ -127,7 +129,7 @@ vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
     const [field, button] = ids.inviteAlert.children;
     if (button) { on.click({ target: { closest: () => button } }); await new Promise((r) => setImmediate(r)); }
     console.log(JSON.stringify({ text: ids.inviteAlert.textContent, reloads, shown: field ? field.value : null,
-        copied, asked, button: button ? button.textContent : null }));
+        copied, asked, button: button ? button.textContent : null, left: ids.invitesLeft.textContent, closed: ids.sendInviteBtn.disabled }));
 })();
 """
 
@@ -144,6 +146,13 @@ class SettingsPageScriptTests(SimpleTestCase):
         self.assertIn("nothing was sent", page["text"])
         self.assertEqual((page["shown"], page["copied"], page["button"], page["reloads"]),
                          ("http://kazi/r?invite=t", ["http://kazi/r?invite=t"], "Copied", 0))
+
+    def test_a_kept_invite_counts_down_and_the_last_one_closes_the_form(self):
+        """The page does not reload over the link, so it has to bring these up to date itself."""
+        for remaining, closed in ((1, False), (0, True)):
+            with self.subTest(remaining):
+                page = self._send({"ok": True, "remaining": remaining, "link": "http://kazi/r?invite=t"})
+                self.assertEqual((page.get("left"), page["closed"]), (f"{remaining} of 3 invites remaining", closed))
 
     def test_the_link_can_be_copied_on_a_plain_http_page(self):
         """Browsers give the clipboard only to https pages, and many installs start on plain http."""

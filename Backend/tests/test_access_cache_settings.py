@@ -19,7 +19,7 @@ class ProductionSettingsTests(SimpleTestCase):
             [sys.executable, "-c", "import sys; sys.modules['dotenv'] = None; import json; "
              "from django.conf import settings; print('GOT' + json.dumps(settings.CACHES))"],
             cwd=BACKEND_DIR, capture_output=True, text=True, timeout=120,
-            env={**inherited, **env,"DJANGO_SETTINGS_MODULE": "Backend.settings"},
+            env={**inherited, **env, "DJANGO_SETTINGS_MODULE": "Backend.settings"},
         )
         self.assertIn("GOT", proc.stdout, proc.stderr[-2000:])
         return json.loads(proc.stdout.split("GOT", 1)[1].splitlines()[0])

@@ -1,7 +1,7 @@
 """After a room switch, every room control acts on the room on screen (#485).
 
 Runs the inline script of the served page with the shipped ``main.js``, ``calendar.js``,
-``search.js``, ``context-panel.js``, ``message-actions.js`` and ``voice-assistant.js`` on a small DOM. The network's answers are held until a
+``search.js``, ``context-panel.js``, ``message-actions.js``, ``voice-assistant.js`` and ``voice-check.js`` on a small DOM. The network's answers are held until a
 scenario gives them. The same promises are checked in a real browser by ``e2e/harness/rooms.js``.
 """
 from __future__ import annotations
@@ -123,7 +123,7 @@ class RoomSwitchTests(TestCase):
         inline = [s for s in scripts if "handleInviteUser" in s or "model-selector-menu" in s]
         self.assertEqual(len(inline), 2)
         first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
-        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js")]
+        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js", "voice-check.js")]
         payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot)}
         proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
@@ -280,7 +280,7 @@ class RoomSwitchTests(TestCase):
             const stop = () => press('voice-record-btn'), cancel = () => press('cancel-recording');
             const label = () => ['.recording-room', '.recording-state'].map((part) => page.id('voice-recording-overlay').querySelector(part).textContent).filter(Boolean).join('. ');
             const online = (id, yes) => page.run(`activeRooms['${id}'].socket.readyState = ${yes ? 1 : 3};`);
-            %s return [page.run('frames'), ...page.run('notes')];""" % steps, boot=["new VoiceAssistant"])
+            %s return [page.run('frames'), ...page.run('notes')];""" % steps, boot=["new VoiceAssistant", "new VoiceCheck"])
 
     def test_a_cancelled_voice_note_is_never_sent(self):
         self.assertEqual(self._record("await record(); await cancel();"), [[]])
@@ -311,6 +311,20 @@ class RoomSwitchTests(TestCase):
         steps = """await press('voice-record-btn'); page.run("refusals[0](new Error('refused'))"); await page.settle();
             page.run('notes').push(page.log.alerts); page.run('asks.length = 0'); await record(); await stop();"""
         self.assertEqual(self._record(steps), [[["901", "901"]], ["Please allow microphone access to record voice notes."]])
+
+    def test_why_no_recording_started_is_said_in_the_page(self):
+        steps = """const card = page.id('mic-blocked'); card.isConnected = true; card.hidden = true;
+            const look = () => page.run('notes').push([card.hidden, card.querySelector('p').textContent, card.querySelector('details').hidden, page.log.alerts.length]);
+            const refuse = async (name) => { await press('voice-record-btn'); page.run(`refusals.pop()(Object.assign(new Error('no'), { name: '${name}' }))`); await page.settle(); look(); };
+            await refuse('NotAllowedError'); await refuse('NotFoundError'); page.run('asks.length = 0');
+            await record(); look(); await cancel();
+            page.run('navigator.mediaDevices = undefined'); await press('voice-record-btn'); look();"""
+        blocked = "Kazi can't hear you. Allow the microphone for this site in your browser's settings, then tap the mic again."
+        missing = "Kazi can't find a microphone that works. Check that one is connected, then tap the mic again."
+        self.assertEqual(self._record(steps)[1:], [
+            [False, blocked, False, 0], [False, missing, True, 0], [True, missing, True, 0],
+            [False, "Voice notes need a secure address, one that starts with https.", True, 0]])
+        self.assertIn('id="mic-blocked"', self.html)
 
     def test_a_note_whose_microphone_stops_waits_for_stop_or_cancel(self):
         said = "page.run('notes').push([page.run('frames').length, label()]);"
@@ -392,6 +406,208 @@ class RoomSwitchTests(TestCase):
                 Blob.prototype.arrayBuffer = async function () { Blob.prototype.arrayBuffer = read; throw new Error('unreadable'); };`);
             await stop(); page.run('notes').push([page.run('frames').length, label()]); await stop();"""
         self.assertEqual(self._record(steps), [[["901", "901"]], [0, "Not sent, try again"]])
+
+    def test_ctrl_m_records_enter_sends_and_escape_cancels(self):
+        steps = """const key = async (init, inside = false) => {
+                let used = false;
+                page.run('document').dispatchEvent(Object.assign({ type: 'keydown', target: { closest: () => (inside ? {} : null) }, preventDefault: () => { used = true; } }, init));
+                await page.settle(); return used; };
+            const look = (used) => page.run('notes').push([used, page.run('voiceAssistant.isRecording'), page.run('frames').length, page.id('recording-announce').textContent]);
+            look(await key({ key: 'Enter' })); look(await key({ key: 'm' }));
+            look(await key({ key: 'm', ctrlKey: true })); await allow(); look(true);
+            look(await key({ key: 'Escape' }));
+            await key({ key: 'M', ctrlKey: true }); await allow(); look(await key({ key: 'Enter' }));"""
+        self.assertEqual(self._record(steps)[1:], [
+            [False, False, 0, ""], [False, False, 0, ""], [True, False, 0, ""], [True, True, 0, "Recording"],
+            [True, False, 0, "Recording cancelled"], [True, False, 1, "Sending the voice note"]])
+
+    def test_a_button_or_a_dialog_keeps_its_own_keys_while_recording(self):
+        steps = """await record();
+            for (const [key, within, isComposing] of [['Enter', 'button'], ['Enter', '.modal'], ['Escape', '[role="dialog"]'], ['Escape', 'input'], ['Escape', '', true], ['Escape', 'people']]) {
+                page.run('document.body').classList.toggle('people-open', within === 'people');
+                page.run('document').dispatchEvent({ type: 'keydown', key, isComposing, target: { closest: (parts) => parts.split(', ').includes(within) || null } });
+                await page.settle(); page.run('notes').push(page.run('voiceAssistant.isRecording'));
+            }"""
+        self.assertEqual(self._record(steps), [[], *[True] * 6])
+
+    def test_escape_on_a_button_of_the_search_panel_leaves_the_recording(self):
+        steps = """await record();
+            for (const within of ['#searchPanel', '#voice-recording-overlay']) {
+                page.run('document').dispatchEvent({ type: 'keydown', key: 'Escape', target: { closest: (parts) => parts.split(', ').includes(within) || null }, preventDefault() {} });
+                await page.settle(); page.run('notes').push(page.run('voiceAssistant.isRecording'));
+            }"""
+        self.assertEqual(self._record(steps), [[], True, False])
+
+    def test_the_focus_follows_the_recording(self):
+        steps = """const doc = page.run('document'), look = () => page.run('notes').push(doc.activeElement.id);
+            const box = page.id('chat-message-input'), mic = page.id('voice-record-btn'), search = page.id('messageSearchInput');
+            [box, mic, search].forEach((el) => { el.focus = () => { doc.activeElement = el; }; });
+            box.focus(); await record(); look(); page.run('notes').push(mic.ariaLabel); await cancel(); look();
+            mic.focus(); await record(); await stop(); look();
+            box.focus(); await record(); search.focus(); await cancel(); look();"""
+        self.assertEqual(self._record(steps)[1:], [
+            "voice-record-btn", "Send voice message", "chat-message-input", "voice-record-btn", "messageSearchInput"])
+
+    def test_a_recorder_that_does_not_start_lets_the_microphone_go(self):
+        steps = """page.run('stopped = 0; MediaRecorder = class { constructor() { throw new Error("no recorder"); } };');
+            await press('voice-record-btn'); page.run('asks.pop()({ getTracks: () => [{ stop() { stopped += 1; } }] })'); await page.settle();
+            page.run('notes').push(page.run('stopped'), page.run('voiceAssistant.isRecording'));"""
+        self.assertEqual(self._record(steps), [[], 1, False])
+
+    def test_the_level_ends_when_the_microphone_stops_by_itself(self):
+        steps = """await record(); page.run('ends = 0; voiceAssistant.stopWaveform = () => { ends += 1; };');
+            await micStops(); page.run('notes').push(page.run('ends')); await cancel();"""
+        self.assertEqual(self._record(steps), [[], 1])
+
+    def test_the_sound_of_a_note_is_fetched_when_it_comes_near_the_screen(self):
+        seen = self._run("""page.run(`made = 0; watchers = []; WaveSurfer = { create: () => { made += 1; return { on() {} }; } };
+                getComputedStyle = () => ({ getPropertyValue: () => '' });
+                IntersectionObserver = class { constructor(fn) { this.fn = fn; watchers.push(this); } observe() {} disconnect() { this.off = true; } };
+                renderVoiceBubble(document.createElement('li'), { id: 5, audio_url: '/uploads/voice/2/a.webm' });`);
+            page.timers.pop()(); const seen = [page.run('made')];
+            for (const near of [false, true]) { page.run(`watchers[0].fn([{ isIntersecting: ${near} }], watchers[0])`); seen.push(page.run('made')); }
+            return [...seen, page.run('watchers[0].off')];""")
+        self.assertEqual(seen, [0, 0, 1, True])
+
+    def test_a_note_that_was_not_written_down_says_so_in_plain_words(self):
+        seen = self._run("""const text = page.id('message-5').querySelector('.voice-transcript');
+            const look = () => [text.textContent, text.classList.contains('is-waiting'), text.classList.contains('is-failed')];
+            const seen = [];
+            for (const said of ['Transcribing...', 'Transcription failed', 'What is the weather?']) {
+                page.run(`applyVoiceTranscript({ message_id: 5, transcript: '${said}' })`); seen.push(look());
+            }
+            return seen;""")
+        self.assertEqual(seen, [["Transcribing...", True, False], ["Couldn't turn this into text", False, True], ["What is the weather?", False, False]])
+
+    # --- the words checked before sending (#538) ----------------------
+    CHECK = """const card = page.id('voice-check'), words = page.id('voice-check-words'), part = (name) => page.id(`voice-check-${name}`);
+        page.run(`window.sentWith = []; for (const id of ['901', '2']) activeRooms[id].socket.send = (frame) => {
+            const f = JSON.parse(frame); frames.push([id, String(f.chatid)]); sentWith.push([f.command, f.text === undefined ? null : f.text]); };`);
+        const check = () => press('check-recording'), tap = (name) => press(`voice-check-${name}`);
+        const type = (text) => { words.value = text; words.dispatchEvent({ type: 'input' }); };
+        const note = (...what) => page.run('notes').push(what.length === 1 ? what[0] : what);
+        const look = () => note(card.hidden ? 'closed' : card.dataset.state, page.run('frames').length);
+        const asks = () => page.asked.filter((r) => r.url.includes('voice/words'));
+        // The server's answers to a note, through the page's own handlers.
+        const saved = (room = 901, more = {}) => { page.run(`createMessage = () => {}; window.usernameGlobal = 'me'; handleMessageCreated(${JSON.stringify({ message: { member: 'me', is_voice: true, ...more } })}, '${room}', false)`); };
+        const refuses = (message, room = 901, more = {}) => { page.run(`activeRooms['${room}'].turnSession = { feed() {}, getState: () => ({}) }; handleV2Frame(${JSON.stringify({ v: 2, type: 'error', code: 'muted', message, ...more })}, '${room}')`); };
+        """
+
+    def _check(self, steps):
+        return self._record(self.CHECK + steps)[1:]
+
+    def test_checked_words_are_shown_first_and_the_corrected_ones_are_sent(self):
+        seen = self._check("""await record(); await check(); look();
+            note(asks().map((r) => [r.url, r.method, r.body.sent.map(([name]) => name)]));
+            await page.answer('voice/words', { text: 'What is the feather?' }); look(); note(words.value);
+            type(' What is the weather? '); await tap('send'); saved(); look(); note(page.run('sentWith'));""")
+        self.assertEqual(seen, [["listening", 0], [[reverse("chatbot:voice-words", args=[FIRST]), "POST", ["audio"]]],
+                                ["ready", 0], "What is the feather?", ["closed", 1], [["voice_message", "What is the weather?"]]])
+
+    def test_a_note_that_is_not_checked_goes_without_words(self):
+        self.assertEqual(self._check("await record(); await stop(); note(page.run('sentWith'), asks().length);"), [[[["voice_message", None]], 0]])
+
+    def test_a_discarded_recording_leaves_the_page_and_is_never_sent(self):
+        gone = "note(page.run('[voiceCheck.note, voiceCheck.asking, voiceCheck.player, voiceAssistant.note, voiceAssistant.mediaRecorder]'), words.value);"
+        for when in ("", "await page.answer('voice/words', { text: 'Hello' });", "await page.answer('voice/words', { error: 'No.' }, 502);"):
+            with self.subTest(when):
+                seen = self._check(f"await record(); await check(); {when} await tap('discard'); look(); {gone}")
+                self.assertEqual(seen, [["closed", 0], [[None] * 5, ""]])
+
+    def test_words_that_come_after_the_discard_are_dropped(self):
+        seen = self._check("""await record(); await check(); await tap('discard'); await record(); await check();
+            await page.answer('voice/words', { text: 'The first one' }); look(); note(words.value);
+            await page.answer('voice/words', { text: 'The second one' }); look(); note(words.value);""")
+        self.assertEqual(seen, [["listening", 0], "", ["ready", 0], "The second one"])
+
+    def test_a_recording_that_is_not_understood_can_be_tried_again_without_recording(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { error: 'The speech service did not answer.' }, 502);
+            look(); note(part('problem').textContent); await tap('again'); await tap('again'); look(); note(asks().length, page.run('recorders'));
+            await page.answer('voice/words', { text: 'Hello' }); look(); note(words.value);""")
+        self.assertEqual(seen, [["failed", 0], "The speech service did not answer. Your recording is safe.",
+                                ["listening", 0], [2, 1], ["ready", 0], "Hello"])
+
+    def test_no_answer_at_all_is_a_failure_that_keeps_the_recording(self):
+        seen = self._check("""await record(); await check(); asks()[0].reject(new Error('offline')); await page.settle(); look();
+            await tap('as-is'); saved(); look(); note(page.run('sentWith'));""")
+        self.assertEqual(seen, [["failed", 0], ["closed", 1], [["voice_message", None]]])
+
+    def test_typing_instead_lets_the_recording_go_and_opens_the_text_box(self):
+        seen = self._check("""const doc = page.run('document'); for (const id of ['chat-message-input', 'voice-record-btn']) page.id(id).focus = () => { doc.activeElement = page.id(id); };
+            await record(); await check(); await page.answer('voice/words', { error: 'No.' }, 502); await tap('type');
+            look(); note(doc.activeElement.id); note(page.run('voiceCheck.note'));""")
+        self.assertEqual(seen, [["closed", 0], "chat-message-input", None])
+
+    def test_typing_instead_goes_to_the_room_the_recording_was_for(self):
+        seen = self._check("""await record(); await page.go('2'); await check(); await page.answer('voice/words', { error: 'No.' }, 502); await tap('type');
+            look(); note(String(page.run('currentRoomId')));""")
+        self.assertEqual(seen, [["closed", 0], "901"])
+
+    def test_the_card_stays_until_the_note_is_in_the_chat(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); type('Hello you'); await tap('send');
+            const now = () => note(card.hidden, words.value, part('hint').textContent);
+            now(); saved(2); saved(901, { is_voice: false }); saved(901, { member: 'you' }); refuses('Other room.', 2); refuses('A turn.', 901, { turn_id: 't' }); refuses('Old.', 901, { code: 'fetch_failed' }); now();
+            refuses('You are muted.'); now(); await tap('send'); saved(); look(); note(page.run('sentWith').length);""")
+        self.assertEqual(seen, [[False, "Hello you", "Sending…"]] * 2 + [[False, "Hello you", "Not sent. You are muted."], ["closed", 2], 2])
+
+    def test_a_note_that_nobody_answers_can_be_sent_again(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); await tap('send');
+            page.timers.pop()(); look(); note(part('hint').textContent); await tap('send'); saved(); look();""")
+        self.assertEqual(seen, [["ready", 1], "No answer came back. Look in the chat before you send it again.", ["closed", 2]])
+
+    def test_an_older_connection_refuses_in_the_chat_and_the_card_stays(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); await tap('send');
+            saved(901, { member: 'security system', is_voice: false, content: 'You are muted.' }); look(); note(part('hint').textContent);""")
+        self.assertEqual(seen, [["ready", 1], "Not sent. You are muted."])
+
+    def test_the_card_says_how_long_the_recording_is_and_proves_who_asks(self):
+        seen = self._check("""page.run("document.cookie = 'csrftoken=abc'; fetch = ((real) => (url, options) => { window.headers = options && options.headers; return real(url, options); })(fetch)");
+            await record(); page.run("voiceAssistant.timerDisplay.textContent = '0:07'"); await check(); note(part('said').textContent, page.run('headers'));""")
+        self.assertEqual(seen, [["You said 0:07", {"X-CSRFToken": "abc"}]])
+
+    def test_a_checked_note_goes_to_the_room_it_was_started_in(self):
+        seen = self._check("""await record(); await page.go('2'); await check(); await page.answer('voice/words', { text: 'Hello' });
+            note(part('said').textContent.includes('for Room one')); await tap('send'); note(asks()[0].url, page.run('frames'));""")
+        self.assertEqual(seen, [True, [reverse("chatbot:voice-words", args=[FIRST]), [["901", "901"]]]])
+
+    def test_checked_words_stay_when_the_room_has_no_connection(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); type('Hello you');
+            online('901', false); await tap('send'); look(); note(words.value, part('hint').textContent);
+            online('901', true); await tap('send'); saved(); look(); note(page.run('sentWith'));""")
+        self.assertEqual(seen, [["ready", 0], ["Hello you", "Not sent. Check your connection, then try again."],
+                                ["closed", 1], [["voice_message", "Hello you"]]])
+
+    def test_two_taps_on_send_are_one_note(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' });
+            const send = page.id('voice-check-send'); send.dispatchEvent({ type: 'click' }); send.dispatchEvent({ type: 'click' });
+            page.id('voice-check-discard').dispatchEvent({ type: 'click' }); await page.settle(); saved(); look();""")
+        self.assertEqual(seen, [["closed", 1]])
+
+    def test_words_that_cannot_be_sent_keep_the_send_button_off(self):
+        seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); const off = () => note(part('send').disabled, part('hint').textContent);
+            off(); type('   '); off(); type('x'.repeat(5003)); off(); type('x'.repeat(4999) + '😀'); off(); look();""")
+        self.assertEqual(seen, [[False, ""], [True, ""], [True, "Too long by 3 characters"], [False, ""], ["ready", 0]])
+
+    def test_nothing_records_over_a_recording_that_is_being_checked(self):
+        seen = self._check("""await record(); await check(); await stop(); note(page.run('asks').length, page.run('voiceAssistant.isRecording'));
+            await tap('discard'); await record(); note(page.run('voiceAssistant.isRecording'));""")
+        self.assertEqual(seen, [[0, False], True])
+
+    def test_only_the_senders_own_note_offers_another_try_and_it_names_the_note(self):
+        made = """page.run(`window.usernameGlobal = 'me'; const boxes = []; WaveSurfer = { create: () => ({ on() {} }) };
+                for (const member of ['me', 'you']) { const box = document.createElement('li'); box.kids = []; box.appendChild = (el) => box.kids.push(el);
+                    const make = document.createElement; document.createElement = () => { const el = make(); el.kids = []; el.appendChild = (kid) => el.kids.push(kid); return el; };
+                    renderVoiceBubble(box, { id: 7, member, audio_url: '/uploads/voice/2/a.webm', voice_transcript: 'Transcription failed' }); document.createElement = make; boxes.push(box); }
+                window.retries = boxes.map((box) => box.kids.filter((el) => el.className === 'voice-retry'));`);"""
+        seen = self._check(made + """note(page.run('retries.map((found) => found.length)')); await page.go('2'); page.run('usernameGlobal = "me"');
+            const again = page.run('retries[0][0].kids[0]');
+            page.run(`sentAgain = []; activeRooms['2'].socket.send = (frame) => { sentAgain.push(JSON.parse(frame)); };`);
+            online('2', false); again.onclick(); note(again.textContent, page.run('sentAgain').length);
+            online('2', true); again.onclick(); note(again.textContent, page.run('sentAgain'));
+            refuses('Rate limit exceeded.', 901); note(again.textContent); refuses('Rate limit exceeded.', 2); note(again.textContent);""")
+        self.assertEqual(seen, [[1, 0], ["No connection, try again", 0],
+                                ["Try again", [{"command": "voice_again", "from": "me", "chatid": "2", "message_id": 7}]],
+                                "Try again", "Not possible now, try again later"])
 
     def test_an_upload_names_the_room_it_was_attached_in(self):
         seen = self._run("""page.run('initFileHandlers()'); await page.go('2');

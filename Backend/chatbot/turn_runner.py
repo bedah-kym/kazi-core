@@ -791,6 +791,12 @@ class TurnRunner:
         task.add_done_callback(self._on_done)
         return task
 
+    def run_beside(self, coro) -> None:
+        """Run work that may end in a turn, so a restart and ``drain`` wait for it too."""
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._on_done)
+
     def _on_done(self, task: asyncio.Task) -> None:
         self._tasks.discard(task)
         box = self._active.pop(task, None)

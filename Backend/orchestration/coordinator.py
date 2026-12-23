@@ -205,7 +205,8 @@ async def _consent_postdates_prompt(
 
     A reply that waited on the room's turn lock, or came from a second tab,
     must never approve a prompt created after it was sent. Any missing piece
-    (no request message, no approval row, an unreadable clock) denies consent.
+    (no request message, no approval row, an unreadable clock) denies consent,
+    and so does a voice note: Kazi can mishear.
     """
     if message_id is None:
         return False
@@ -218,7 +219,7 @@ async def _consent_postdates_prompt(
 
         try:
             sent_at = (
-                Message.objects.filter(pk=message_id)
+                Message.objects.filter(pk=message_id, is_voice=False)
                 .values_list("timestamp", flat=True)
                 .first()
             )
@@ -256,7 +257,8 @@ async def _consent_postdates_pause(
 
     The same rule as an approval reply (#216b-0): a "continue" that waited on
     the lock, or came from a second tab, must not resume work it never saw.
-    A missing stamp, a missing message or an unreadable clock denies consent.
+    A missing stamp, a missing message, an unreadable clock or a voice note
+    denies consent.
     """
     if paused_turn is None or message_id is None:
         return False
@@ -276,7 +278,7 @@ async def _consent_postdates_pause(
 
         try:
             sent_at = (
-                Message.objects.filter(pk=message_id)
+                Message.objects.filter(pk=message_id, is_voice=False)
                 .values_list("timestamp", flat=True)
                 .first()
             )
@@ -287,6 +289,25 @@ async def _consent_postdates_pause(
         except Exception as exc:
             logger.warning("Pause consent timestamp check failed: %s", exc)
             return False
+
+    return await sync_to_async(_check)()
+
+
+SPOKEN_CONSENT_NOTICE = (
+    "I heard you, but a voice note can't approve or allow anything, because I "
+    "could mishear it. Please type your answer."
+)
+
+
+async def _is_voice_note(message_id: Optional[int]) -> bool:
+    """A message that is gone counts as one: nobody can tell that it was typed."""
+    if message_id is None:
+        return False
+
+    def _check() -> bool:
+        from chatbot.models import Message
+
+        return not Message.objects.filter(pk=message_id, is_voice=False).exists()
 
     return await sync_to_async(_check)()
 
@@ -3277,7 +3298,10 @@ class OrchestrationCoordinator:
         host_request = host_grant_request(query)
         if host_request:
             verb, raw_host = host_request
-            if verb == "allow":
+            if verb == "allow" and await _is_voice_note(message_id):
+                await emit_text(SPOKEN_CONSENT_NOTICE, harness=True)
+                immediate_directive = True
+            elif verb == "allow":
                 deferred_directive = ("allow_host", raw_host)
             else:
                 from orchestration.shell import host_grants as host_grants_mod
@@ -3490,6 +3514,11 @@ class OrchestrationCoordinator:
             )
         )
         continues_paused = approval_continues or budget_continues
+        spoken_consent = bool(
+            not continues_paused
+            and (consent_reply or (pending_budget and budget_yes))
+            and await _is_voice_note(message_id)
+        )
         if continues_paused and paused_turn is not None:
             if claimed_turn is not None and continue_pause is not None:
                 # Keep the placeholder. The swap happens only in _resume_turn
@@ -3594,6 +3623,9 @@ class OrchestrationCoordinator:
                 await _relay_agent_events(decline_after_expiry(
                     context=_agent_context(),
                 ))
+                turn_box["end_reason"] = "finished"
+            elif await _is_voice_note(message_id):
+                await emit_text(SPOKEN_CONSENT_NOTICE, harness=True)
                 turn_box["end_reason"] = "finished"
             else:
                 ctx_prompt = ""
@@ -3781,6 +3813,10 @@ class OrchestrationCoordinator:
                     else:
                         await _resume_lost()
                     pending_handled = True
+                elif spoken_consent:
+                    await emit_text(SPOKEN_CONSENT_NOTICE, harness=True)
+                    pending_left = True
+                    pending_handled = True
                 else:
                     # D8: a question or another request is not consent. The
                     # action stays pending; this message runs as a new Turn that
@@ -3958,6 +3994,10 @@ class OrchestrationCoordinator:
                         )
                     else:
                         await announce_already_answered()
+                pending_handled = True
+            elif spoken_consent:
+                await emit_text(SPOKEN_CONSENT_NOTICE, harness=True)
+                pending_left = True
                 pending_handled = True
             else:
                 # D8 also applies to a budget/quota pause: the work stays paused

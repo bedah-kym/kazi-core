@@ -1205,6 +1205,8 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 await self.send_quotas()
             elif command == "voice_message":
                 await self.voice_message(data)
+            elif command == "voice_again":
+                await self.voice_again(data)
             else:
                 await self.send_message({
                     'member': 'system',
@@ -1584,6 +1586,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         Handle voice note uploads.
         Expects:
         - file_data: Base64 encoded audio
+        - text: the words, when the sender checked them first; else Kazi writes the note down
         - file_name: filename (e.g., 'voice_123.webm')
         """
         try:
@@ -1618,6 +1621,12 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                     'content': "Rate limit exceeded. Please wait.",
                     'timestamp': str(timezone.now())
                 }, code="rate_limited")
+                return
+
+            from .inbound import _user_is_muted
+
+            if await sync_to_async(_user_is_muted)(member_user, room_id):
+                await self._send_inbound_refusal("muted")
                 return
 
             file_data = data.get('file_data', '')
@@ -1658,6 +1667,15 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 }, code="audio_too_large")
                 return
 
+            from .voice_notes import MAX_CHARS, answer, for_kazi
+
+            words = data.get("text")
+            if words is not None:
+                words = words.strip() if isinstance(words, str) else ""
+                if not 0 < len(words) <= MAX_CHARS:
+                    await self._send_inbound_refusal("invalid_content")
+                    return
+
             get_member = sync_to_async(Member.objects.filter(User=member_user).first)
             member = await get_member()
 
@@ -1679,9 +1697,12 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             )
             file_url = default_storage.url(file_path)
 
+            if words:
+                words = await sync_to_async(for_kazi)(current_chat.id, words)
+
             # Create Message with is_voice=True
             encrypted_content = await self.encrypt_message({
-                'content': "[Voice Message]",
+                'content': words or "[Voice Message]",
                 'timestamp': str(timezone.now())
             })
 
@@ -1718,6 +1739,13 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
 
             await self._echo_new_message(message, message_json)
 
+            if words:
+                answer(current_chat.id, member_user, message, words)
+            else:
+                from .voice_notes import listen
+
+                listen(current_chat.id, member_user, message.id, safe_name, file_bytes)
+
             # Notify offline room participants
             try:
                 from notifications.services import NotificationService
@@ -1734,6 +1762,27 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 'content': "Error processing voice message",
                 'timestamp': str(timezone.now())
             }, code="server_error")
+
+    async def voice_again(self, data):
+        """Listen again to a note of the sender's own that could not be written down."""
+        from . import inbound, voice_notes
+
+        user = self.scope["user"]
+        if data.get("from") != user.username:
+            return await self._send_inbound_refusal("invalid_sender")
+        room_id = data.get("chatid")
+        if str(room_id) != str(self.room_name):
+            return await self._send_inbound_refusal("invalid_room")
+        message_id = data.get("message_id")
+        if not isinstance(message_id, int) or not await self.get_chatroom_for_user(room_id, user):
+            return await self._send_inbound_refusal("not_authorized")
+        if not await self.check_rate_limit(user.id):
+            return await self._send_inbound_refusal("rate_limited")
+        if await sync_to_async(inbound._user_is_muted)(user, room_id):
+            return await self._send_inbound_refusal("muted")
+        refusal = await voice_notes.listen_again(int(room_id), user, message_id)
+        if refusal:
+            await self._send_inbound_refusal(refusal)
 
     async def typing_message(self, event):
         # fan out typing to all group members
@@ -1782,7 +1831,14 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         await self._send_v2_frames([frame])
 
     async def _echo_new_message(self, message, message_json) -> None:
-        """Echo a saved human message: v1 to the sender, ``message.created`` to every v2 socket."""
+        """Echo a saved human message; what comes after it goes on when the sender has just left."""
+        try:
+            await self._echo_to_everyone(message, message_json)
+        except Exception as exc:
+            logger.warning("Message %s was not echoed: %s", message.id, type(exc).__name__)
+
+    async def _echo_to_everyone(self, message, message_json) -> None:
+        """v1 to the sender, ``message.created`` to every v2 socket."""
         if getattr(self, "stream_protocol", 1) != 2:
             await self.send_chat_message({
                 "command": "new_message",
@@ -1928,7 +1984,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         """Get all participants in a chatroom"""
         try:
             def _fetch():
-                return list(chat.participants.select_related('User'))
+                return list(chat.participants.select_related('User').order_by('id'))
             participants_list = await sync_to_async(_fetch)()
             logger.info(f"get_chatroom_participants returned {len(participants_list)} participants")
             return participants_list
@@ -1967,13 +2023,15 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         try:
             username = await sync_to_async(lambda: message.member.User.username)()
             final_content, _payload = await self._decrypt_stored(message)
+            from .history import voice_fields
 
             return {
                 'id': message.id,
                 'member': username,
                 'content': final_content,
                 'timestamp': str(message.timestamp),
-                'parent_id': message.parent_id
+                'parent_id': message.parent_id,
+                **voice_fields(message, final_content),
             }
         except Exception as e:
             logger.error(f"Error in message_to_json: {e}")

@@ -30,7 +30,7 @@ async function open(browser, room, { hold } = {}) {
         WebSocket.prototype.send = function (data) {
             const frame = JSON.parse(data);
             if (!['new_message', 'voice_message'].includes(frame.command)) return send.call(this, data);
-            window.sent.push([Number(this.url.match(/chat\/(\d+)/)[1]), Number(frame.chatid), frame.message || `${frame.command} ${frame.file_data.length > 100}`]);
+            window.sent.push([Number(this.url.match(/chat\/(\d+)/)[1]), Number(frame.chatid), frame.message || `${frame.command} ${frame.file_data.length > 100}${frame.text ? `: ${frame.text}` : ''}`]);
             return undefined;
         };
         const real = window.fetch;
@@ -310,7 +310,7 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
     await page.setViewportSize({ width: 390, height: 780 });
     const shown = await page.evaluate(() => {
         const width = (part) => document.querySelector(part).getBoundingClientRect().width;
-        return [width('.recording-room') > 100, ...['.when-unsent', '.when-recording', '.recording-timer', '.recording-pulse'].map((part) => width(part) > 0)];
+        return [width('.recording-room') > 100, ...['.when-unsent', '.when-recording', '.recording-timer', '#recording-waveform'].map((part) => width(part) > 0)];
     });
     assert.deepStrictEqual(shown, [true, true, false, false, false], 'on a phone: a readable room, a send button, no dead recorder parts');
     await shot('unsent-phone');
@@ -319,6 +319,94 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
     await page.click('#voice-record-btn');
     await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
     assert.deepStrictEqual(await sent(), [[DIRECT, DIRECT, 'voice_message true']]);
+});
+
+check('voice: Cancel and Send can be reached while recording, and the level fills its place, on a phone and a laptop', async (browser) => {
+    const page = await open(browser, AI);
+    for (const [width, height] of [[390, 780], [1280, 800]]) {
+        await page.setViewportSize({ width, height });
+        await page.focus('#chat-message-input'); // the shortcut works while typing too
+        await page.keyboard.press('Control+m');
+        await page.waitForSelector('#cancel-recording', { state: 'visible', timeout: 5000 });
+        await page.waitForTimeout(500);
+        const seen = await page.evaluate(() => {
+            const reached = ['#cancel-recording', '#voice-record-btn'].map((part) => {
+                const box = document.querySelector(part).getBoundingClientRect();
+                const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                return Boolean(top && top.closest(part)) && box.width >= 44 && box.height >= 44;
+            });
+            const level = document.querySelector('.recording-canvas');
+            return [...reached, Math.abs(level.width / devicePixelRatio - level.clientWidth) <= 1];
+        });
+        assert.deepStrictEqual(seen, [true, true, true], `at ${width}`);
+        const focus = () => page.evaluate(() => document.activeElement.id);
+        assert.strictEqual(await focus(), 'voice-record-btn');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#cancel-recording', { state: 'hidden', timeout: 5000 });
+        assert.strictEqual(await focus(), 'chat-message-input', 'typing goes on where it was');
+    }
+    assert.deepStrictEqual(await page.evaluate(() => window.sent), []);
+    await page.focus('#chat-message-input');
+    await page.keyboard.press('Control+m');
+    await page.waitForSelector('#cancel-recording', { state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(400); // some sound to send
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
+    assert.deepStrictEqual(await page.evaluate(() => window.sent), [[AI, AI, 'voice_message true']]);
+});
+
+check('voice: the words can be checked, corrected and sent, or tried again, on a phone and a laptop', async (browser) => {
+    const page = await open(browser, AI);
+    let reply;
+    await page.route('**/voice/words/', (route) => route.fulfill(reply));
+    const sent = () => page.evaluate(() => window.sent.splice(0));
+    const card = (state) => page.waitForSelector(`#voice-check[data-state="${state}"]`, { state: 'visible', timeout: 5000 });
+    // Which of these can be pressed: on top at their middle, and large enough for a finger.
+    const reached = (...parts) => page.evaluate((ids) => ids.filter((id) => {
+        const box = document.getElementById(id).getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return top && top.closest(`#${id}`) && box.width >= 44 && box.height >= 44;
+    }), parts);
+    const all = ['play', 'discard', 'send', 'again', 'type', 'as-is'].map((name) => `voice-check-${name}`).concat('chat-message-input');
+    const check = async () => {
+        await page.click('#voice-record-btn');
+        await page.waitForSelector('#check-recording', { state: 'visible', timeout: 5000 });
+        await page.waitForTimeout(400); // some sound to send
+        assert.deepStrictEqual(await reached('cancel-recording', 'check-recording', 'voice-record-btn'), ['cancel-recording', 'check-recording', 'voice-record-btn']);
+        await page.click('#check-recording');
+    };
+    for (const [width, height] of [[390, 780], [1280, 800]]) {
+        await page.setViewportSize({ width, height });
+        reply = { status: 502, json: { error: 'The speech service did not answer.' } };
+        await check();
+        await card('failed');
+        assert.deepStrictEqual(await reached(...all), ['voice-check-play', 'voice-check-discard', 'voice-check-again', 'voice-check-type', 'voice-check-as-is'], `failed at ${width}`);
+        reply = { json: { text: 'What is the feather in Kisumu?' } };
+        await page.click('#voice-check-again');
+        await card('ready');
+        assert.deepStrictEqual(await reached(...all), ['voice-check-play', 'voice-check-discard', 'voice-check-send'], `ready at ${width}`);
+        await page.evaluate(() => {
+            const Real = window.Audio;
+            window.heardToTheEnd = false;
+            window.Audio = function (src) { const sound = new Real(src); sound.addEventListener('ended', () => { window.heardToTheEnd = true; }); window.Audio = Real; return sound; };
+        });
+        await page.click('#voice-check-play');
+        await page.waitForFunction(() => window.heardToTheEnd, null, { timeout: 5000 });
+        await page.waitForSelector('#voice-check-play:not(.playing)', { timeout: 5000 });
+        await page.fill('#voice-check-words', 'What is the weather in Kisumu?');
+        assert.deepStrictEqual(await sent(), [], 'nothing goes before Send');
+        await page.click('#voice-check-send');
+        await page.waitForFunction(() => document.getElementById('voice-check-hint').textContent === 'Sending…');
+        assert.strictEqual(await page.isVisible('#voice-check-words'), true, 'the words stay until the note is in the chat');
+        await page.evaluate((room) => window.voiceCheck.answered(room, { member: window.usernameGlobal, is_voice: true }), AI);
+        await page.waitForSelector('#voice-check', { state: 'hidden', timeout: 5000 });
+        assert.deepStrictEqual(await sent(), [[AI, AI, 'voice_message true: What is the weather in Kisumu?']]);
+        await check();
+        await card('ready');
+        await page.click('#voice-check-discard');
+        await page.waitForSelector('#chat-message-input', { state: 'visible', timeout: 5000 });
+        assert.deepStrictEqual(await sent(), []);
+    }
 });
 
 check('sign out: another tab says so once, and its link leads back to the room', async (browser) => {

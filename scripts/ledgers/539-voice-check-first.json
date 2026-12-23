@@ -1,0 +1,716 @@
+{
+ "pr": 539,
+ "branch": "feat/voice-check-first",
+ "suites": [
+  "chatbot.test_voice_check_first",
+  "chatbot.test_voice_note_reply",
+  "chatbot.test_room_switch",
+  "tests.test_chat_look"
+ ],
+ "entries": [
+  {
+   "id": "C01",
+   "since": "r1",
+   "rule": "The words that were checked are saved and are what Kazi receives.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_kazi_gets_the_corrected_words_and_nobody_listens_again",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "'content': words or \"[Voice Message]\",",
+    "new": "'content': \"[Voice Message]\","
+   }
+  },
+  {
+   "id": "C02",
+   "since": "r1",
+   "rule": "A note that comes with its words is not written down again.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_kazi_gets_the_corrected_words_and_nobody_listens_again",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "                answer(current_chat.id, member_user, message, words)\n",
+    "new": "                answer(current_chat.id, member_user, message, words)\n                voice_notes_listen = __import__('chatbot.voice_notes', fromlist=['listen']).listen\n                voice_notes_listen(current_chat.id, member_user, message.id, safe_name, file_bytes)\n"
+   }
+  },
+  {
+   "id": "C03",
+   "since": "r1",
+   "rule": "Checked words have the limits of a typed message.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_words_that_a_typed_message_could_not_be_are_refused",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "                if not 0 < len(words) <= MAX_CHARS:\n",
+    "new": "                if False:\n"
+   }
+  },
+  {
+   "id": "C04",
+   "since": "r1",
+   "rule": "In a room with more people, checked words call Kazi by name as spoken ones do.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_in_a_room_with_more_people_the_name_still_calls_kazi",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "                words = await sync_to_async(for_kazi)(current_chat.id, words)\n",
+    "new": "                pass\n"
+   }
+  },
+  {
+   "id": "C05",
+   "since": "r1",
+   "rule": "Text that came from a recording approves nothing, also after the person changed it.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_a_yes_from_a_recording_approves_nothing_after_it_was_corrected",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "                is_voice=True,\n",
+    "new": "                is_voice=not words,\n"
+   }
+  },
+  {
+   "id": "C06",
+   "since": "r1",
+   "rule": "A checked note whose answer cannot start says so.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_a_checked_note_whose_answer_cannot_start_says_so",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        await sync_to_async(_tell)(room_id, message.id, NOT_ANSWERED)\n    get_turn_runner().run_beside(run())\n",
+    "new": "        pass\n    get_turn_runner().run_beside(run())\n"
+   }
+  },
+  {
+   "id": "C07",
+   "since": "r1",
+   "rule": "Only a member of the room has a recording written down there.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_only_someone_who_may_speak_here_is_listened_to",
+   "mutation": {
+    "file": "chatbot/voice_views.py",
+    "old": "any(m.User_id == user.id for m in members)",
+    "new": "True"
+   }
+  },
+  {
+   "id": "C08",
+   "since": "r1",
+   "rule": "A muted person has nothing written down.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_only_someone_who_may_speak_here_is_listened_to",
+   "mutation": {
+    "file": "chatbot/voice_views.py",
+    "old": " and not inbound._user_is_muted(user, room_id)",
+    "new": ""
+   }
+  },
+  {
+   "id": "C09",
+   "since": "r1",
+   "rule": "Writing a recording down needs a login.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_only_someone_who_may_speak_here_is_listened_to",
+   "mutation": {
+    "file": "chatbot/voice_views.py",
+    "old": "    if not user.is_authenticated:  # not a redirect: the page has a recording to keep\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "C10",
+   "since": "r1",
+   "rule": "An empty or too large recording is not paid for.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_too_much_sound_or_too_many_requests_are_not_paid_for",
+   "mutation": {
+    "file": "chatbot/voice_views.py",
+    "old": "    if not audio or not 0 < audio.size <= 10 * 1024 * 1024:\n",
+    "new": "    if not audio:\n"
+   }
+  },
+  {
+   "id": "C11",
+   "since": "r1",
+   "rule": "Asking for the words counts as sending a message.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_too_much_sound_or_too_many_requests_are_not_paid_for",
+   "mutation": {
+    "file": "chatbot/voice_views.py",
+    "old": "    if not await inbound._rate_limit_allows(user.id):\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "C12",
+   "since": "r1",
+   "rule": "Recordings that are being checked count among the two that Kazi listens to at a time.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_too_much_sound_or_too_many_requests_are_not_paid_for",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if _busy(user):\n        return \"\", ",
+    "new": "    if False:\n        return \"\", "
+   }
+  },
+  {
+   "id": "C13",
+   "since": "r1",
+   "rule": "A recording that was written down or failed makes room for the next.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_each_failure_says_what_went_wrong",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    job.add_done_callback(lambda _job: loop.call_soon_threadsafe(_listening.subtract, [user.id]))\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C14",
+   "since": "r1",
+   "rule": "A recording without words says so.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_each_failure_says_what_went_wrong",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "\"\" if words else \"There were no words in it that Kazi could hear.\"",
+    "new": "\"\""
+   }
+  },
+  {
+   "id": "C15",
+   "since": "r1",
+   "rule": "Try again listens to the same recording and answers it.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_the_same_recording_is_written_down_and_answered",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "            audio = sound.read()\n",
+    "new": "            audio = b\"\"\n"
+   }
+  },
+  {
+   "id": "C16",
+   "since": "r1",
+   "rule": "The room sees that a note is being listened to again.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_the_same_recording_is_written_down_and_answered",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        tasks.announce_transcript(room.id, message_id, VOICE_STATUS_MARKER)\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C17",
+   "since": "r1",
+   "rule": "Two taps on Try again are one listening.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_two_taps_are_one_listening_and_a_later_tap_is_another",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if not cache.add(voice_again_key(message_id), 1, timeout=GIVE_UP_SECONDS + 30):\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "C18",
+   "since": "r1",
+   "rule": "A try that failed can be followed by another.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_two_taps_are_one_listening_and_a_later_tap_is_another",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "            await sync_to_async(_let_go)(message_id)\n",
+    "new": "            pass\n"
+   }
+  },
+  {
+   "id": "C19",
+   "since": "r1",
+   "rule": "A note that was written down is not paid for again.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_a_note_that_was_written_down_is_not_paid_for_again",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        if said != VOICE_TRANSCRIPTION_FAILED_MARKER or not stored:\n",
+    "new": "        if not stored:\n"
+   }
+  },
+  {
+   "id": "C20",
+   "since": "r1",
+   "rule": "Only its sender can have a note tried again.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_only_its_sender_can_and_only_where_they_may_speak",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": ", member__User=user).first()",
+    "new": ").first()"
+   }
+  },
+  {
+   "id": "C21",
+   "since": "r1",
+   "rule": "A muted person cannot have a note tried again.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_only_its_sender_can_and_only_where_they_may_speak",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "        if await sync_to_async(inbound._user_is_muted)(user, room_id):\n            return",
+    "new": "        if False:\n            return"
+   }
+  },
+  {
+   "id": "C22",
+   "since": "r1",
+   "rule": "A person with two notes being listened to waits before another try.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_a_person_with_two_notes_being_listened_to_waits",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if _busy(user):\n        return \"rate_limited\"\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C23",
+   "since": "r1",
+   "rule": "A try that could not begin does not stand in the way of the next.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_a_recording_that_is_gone_can_be_tried_again_and_stays_failed",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    except Exception:\n        _let_go(message_id)\n        raise\n",
+    "new": "    except Exception:\n        raise\n"
+   }
+  },
+  {
+   "id": "C24",
+   "since": "r1",
+   "rule": "With Check first nothing is sent before Send.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_checked_words_are_shown_first_and_the_corrected_ones_are_sent",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "        if (note.check && note.chunks.length) {\n",
+    "new": "        if (false) {\n"
+   }
+  },
+  {
+   "id": "C25",
+   "since": "r1",
+   "rule": "The page sends the corrected words.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_checked_words_are_shown_first_and_the_corrected_ones_are_sent",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "            text, // the words, when they were checked first\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C26",
+   "since": "r1",
+   "rule": "Send stays one tap: without Check first no words are asked for.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_note_that_is_not_checked_goes_without_words",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "        note.check = check;\n",
+    "new": "        note.check = true;\n"
+   }
+  },
+  {
+   "id": "C27",
+   "since": "r1",
+   "rule": "A discarded recording is gone from the page.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_discarded_recording_leaves_the_page_and_is_never_sent",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "            this.note = null; // the card alone holds the audio now, and lets it go on Discard\n            this.mediaRecorder = null;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C28",
+   "since": "r1",
+   "rule": "Words that come after the discard are dropped.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_come_after_the_discard_are_dropped",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        if (this.asking !== asking) return; // discarded in the meantime\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C29",
+   "since": "r1",
+   "rule": "Two taps on Try again in the card ask once.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_recording_that_is_not_understood_can_be_tried_again_without_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        if (this.asking || !this.note) return;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C30",
+   "since": "r1",
+   "rule": "The card says why the words are missing.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_recording_that_is_not_understood_can_be_tried_again_without_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "            problem = said.error || problem;\n",
+    "new": "            problem = '';\n"
+   }
+  },
+  {
+   "id": "C31",
+   "since": "r1",
+   "rule": "Without any answer the recording is kept.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_no_answer_at_all_is_a_failure_that_keeps_the_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "            console.error('Recording not written down:', err);\n",
+    "new": "            return;\n"
+   }
+  },
+  {
+   "id": "C32",
+   "since": "r1",
+   "rule": "Type it instead opens the text box.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_typing_instead_lets_the_recording_go_and_opens_the_text_box",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "this.discard('chat-message-input')",
+    "new": "this.discard()"
+   }
+  },
+  {
+   "id": "C33",
+   "since": "r1",
+   "rule": "A checked note belongs to the room it was recorded in.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_checked_note_goes_to_the_room_it_was_started_in",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "this.sound(), this.note.roomId, text",
+    "new": "this.sound(), window.currentRoomId, text"
+   }
+  },
+  {
+   "id": "C34",
+   "since": "r1",
+   "rule": "The card names the room when another one is on screen.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_checked_note_goes_to_the_room_it_was_started_in",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "${elsewhere ? `, for ${this.note.roomName}` : ''}",
+    "new": ""
+   }
+  },
+  {
+   "id": "C35",
+   "since": "r1",
+   "rule": "Checked words stay on the card when they could not be sent.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_checked_words_stay_when_the_room_has_no_connection",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        if (!sent) return this.notSent('Not sent. Check your connection, then try again.');\n",
+    "new": "        if (!sent) return this.close();\n"
+   }
+  },
+  {
+   "id": "C36",
+   "since": "r1",
+   "rule": "Two taps on Send are one note.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_two_taps_on_send_are_one_note",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        if (this.sending || !this.note || text === '') return;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C37",
+   "since": "r1",
+   "rule": "Words that are missing or too long cannot be sent.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_cannot_be_sent_keep_the_send_button_off",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        this.sendBtn.disabled = over > 0 || !this.words.value.trim();\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C38",
+   "since": "r1",
+   "rule": "Nothing records over a recording that is being checked.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_nothing_records_over_a_recording_that_is_being_checked",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "        if (window.voiceCheck?.note) return; // a recording is still on the card\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C39",
+   "since": "r1",
+   "rule": "Only the sender's own note offers another try.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_only_the_senders_own_note_offers_another_try_and_it_names_the_note",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (data.member === currentUname) { // shown by the styles while the words are missing\n",
+    "new": "    if (true) {\n"
+   }
+  },
+  {
+   "id": "C40",
+   "since": "r1",
+   "rule": "Try again without a connection says so.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_only_the_senders_own_note_offers_another_try_and_it_names_the_note",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "sent ? 'Try again' : 'No connection, try again'",
+    "new": "'Try again'"
+   }
+  },
+  {
+   "id": "C41",
+   "since": "r2",
+   "rule": "A discarded recording counts as one that Kazi listens to until its request has ended.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_a_recording_that_was_let_go_counts_until_it_is_paid_for",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        words = await asyncio.wait_for(asyncio.wrap_future(job), GIVE_UP_SECONDS)\n",
+    "new": "        try:\n            words = await asyncio.wait_for(asyncio.wrap_future(job), GIVE_UP_SECONDS)\n        except asyncio.CancelledError:\n            _listening.subtract([user.id])\n            raise\n"
+   }
+  },
+  {
+   "id": "C42",
+   "since": "r2",
+   "rule": "A restart before the answer to a checked note starts is told in the chat.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_a_restart_before_the_answer_starts_is_told",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "            await sync_to_async(_tell)(room_id, message.id, NOT_ANSWERED)\n            raise\n",
+    "new": "            raise\n"
+   }
+  },
+  {
+   "id": "C43",
+   "since": "r2",
+   "rule": "A note written down between a tap and its claim is not paid for again.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_a_note_written_down_while_the_tap_arrived_is_not_paid_for_again",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        message.refresh_from_db()\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C44",
+   "since": "r2",
+   "rule": "A try counts among the two before it is claimed, so another tab cannot overtake it.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_a_try_counts_before_its_claim_and_not_after_a_refusal",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    _listening[user.id] += 1  # before the claim, which another tab's try could overtake\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C45",
+   "since": "r2",
+   "rule": "A try that was refused makes room for the next.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_a_try_counts_before_its_claim_and_not_after_a_refusal",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        if sound is None:\n            _listening.subtract([user.id])\n",
+    "new": "        pass\n"
+   }
+  },
+  {
+   "id": "C46",
+   "since": "r2",
+   "rule": "The recording bar says that voice notes go to OpenAI, when a key is set.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_the_page_says_where_a_recording_goes_when_there_is_a_key",
+   "mutation": {
+    "file": "chatbot/views.py",
+    "old": "\"voice_goes_to_openai\": voice_notes.can_hear(),",
+    "new": "\"voice_goes_to_openai\": False,"
+   }
+  },
+  {
+   "id": "C47",
+   "since": "r2",
+   "rule": "Without a key the page does not say that voice notes go to OpenAI.",
+   "test": "chatbot.test_voice_check_first.WordsOfRecordingTests.test_the_page_says_where_a_recording_goes_when_there_is_a_key",
+   "mutation": {
+    "file": "chatbot/views.py",
+    "old": "\"voice_goes_to_openai\": voice_notes.can_hear(),",
+    "new": "\"voice_goes_to_openai\": True,"
+   }
+  },
+  {
+   "id": "C48",
+   "since": "r2",
+   "rule": "The words stay on the card until the note is in the chat.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_card_stays_until_the_note_is_in_the_chat",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        this.hint.textContent = 'Sending…';\n",
+    "new": "        return this.close();\n"
+   }
+  },
+  {
+   "id": "C49",
+   "since": "r2",
+   "rule": "The card says why the server refused the note, and keeps the words.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_card_stays_until_the_note_is_in_the_chat",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (data.code !== 'fetch_failed' && !data.turn_id) window.voiceCheck?.refused(roomId, data.message);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C50",
+   "since": "r2",
+   "rule": "What another room, person or turn hears does not end the wait.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_card_stays_until_the_note_is_in_the_chat",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": " || !message.is_voice || message.member !== window.usernameGlobal || String(roomId) !== String(this.note.roomId)) return;",
+    "new": ") return;"
+   }
+  },
+  {
+   "id": "C51",
+   "since": "r2",
+   "rule": "A checked note that nobody answers can be sent again.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_note_that_nobody_answers_can_be_sent_again",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        this.waiting = setTimeout(",
+    "new": "        this.waiting = (() => 0)("
+   }
+  },
+  {
+   "id": "C52",
+   "since": "r2",
+   "rule": "An older connection's refusal reaches the card too.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_older_connection_refuses_in_the_chat_and_the_card_stays",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        if (message.member === 'security system') return this.refused(roomId, message.content);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C53",
+   "since": "r2",
+   "rule": "A refused try is shown on the note.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_only_the_senders_own_note_offers_another_try_and_it_names_the_note",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        this.trying.button.textContent = 'Not possible now, try again later';\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C54",
+   "since": "r2",
+   "rule": "Type it instead goes to the room that the recording was for.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_typing_instead_goes_to_the_room_the_recording_was_for",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "        if (String(roomId) !== String(window.currentRoomId)) switchRoom({ preventDefault() {} }, roomId, roomName);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C55",
+   "since": "r2",
+   "rule": "The card says how long the recording is.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_card_says_how_long_the_recording_is_and_proves_who_asks",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "        note.length = this.timerDisplay?.textContent || '';\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "C56",
+   "since": "r2",
+   "rule": "The page proves that the request for the words is its own.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_card_says_how_long_the_recording_is_and_proves_who_asks",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "headers: { 'X-CSRFToken': window.voiceAssistant.getCookie('csrftoken') },",
+    "new": ""
+   }
+  },
+  {
+   "id": "C57",
+   "since": "r2",
+   "rule": "The online list comes in one order, whatever order the database stores the members in (#541).",
+   "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_the_online_list_is_by_id_whatever_order_the_rows_are_stored_in",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "select_related('User').order_by('id'))",
+    "new": "select_related('User'))"
+   }
+  },
+  {
+   "id": "C58",
+   "since": "r2",
+   "rule": "Who called Kazi by name in a room with more people is told when no answer can start.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_in_a_room_with_more_people_only_someone_who_called_kazi_is_told",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        return persist_turn_notice(room, problem)  # called by name in a room with more people\n",
+    "new": "        return\n"
+   }
+  },
+  {
+   "id": "C59",
+   "since": "r2",
+   "rule": "An old note that is tried again shows as waiting after a reload.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_an_old_note_that_is_tried_again_shows_as_waiting_after_a_reload",
+   "mutation": {
+    "file": "chatbot/history.py",
+    "old": "            waiting = _tried_again_now(message)\n",
+    "new": "            pass\n"
+   }
+  },
+  {
+   "id": "C60",
+   "since": "r2",
+   "rule": "A note whose second try was cut off by a restart can be tried again.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_an_old_note_that_is_tried_again_shows_as_waiting_after_a_reload",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": ", claimed=True)",
+    "new": ")"
+   }
+  },
+  {
+   "id": "C61",
+   "since": "r2",
+   "rule": "An emoji counts as one character, as on the server.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_cannot_be_sent_keep_the_send_button_off",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "[...this.words.value.trim()].length - 5000",
+    "new": "this.words.value.trim().length - 5000"
+   }
+  },
+  {
+   "id": "C62",
+   "since": "r3",
+   "rule": "A Redis that hangs holds up neither the answer to a note nor the database work of others.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_redis_that_hangs_holds_up_neither_the_answer_nor_the_database",
+   "mutation": {
+    "file": "chatbot/tasks.py",
+    "old": "if not send_group_sync(get_channel_layer(), f\"chat_{room_id}\", frame, room_id=room_id):",
+    "new": "if async_to_sync(get_channel_layer().group_send)(f\"chat_{room_id}\", frame):"
+   }
+  },
+  {
+   "id": "C63",
+   "since": "r3",
+   "rule": "A note is answered, checked or not, when its sender leaves while it is echoed.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_note_whose_sender_leaves_during_the_echo_is_still_answered",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            await self._echo_to_everyone(message, message_json)\n        except Exception as exc:\n",
+    "new": "            await self._echo_to_everyone(message, message_json)\n        except KeyError as exc:\n"
+   }
+  },
+  {
+   "id": "C64",
+   "since": "r3",
+   "rule": "Escape on a button of the search panel closes the search and keeps the recording.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_escape_on_a_button_of_the_search_panel_leaves_the_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "            if (event.target.closest('#searchPanel')) return;\n",
+    "new": ""
+   }
+  }
+ ]
+}

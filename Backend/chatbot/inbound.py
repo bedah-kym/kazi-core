@@ -355,6 +355,31 @@ def _follow_up_failure(message):
     return InboundResult("server_error", message=message, committed=True)
 
 
+def is_kazi_chat(room_members) -> bool:
+    """One person and Kazi: every message is for Kazi."""
+    names = [m.User.username for m in room_members]
+    return "kazi" in names and len([name for name in names if name != "kazi"]) == 1
+
+
+def room_and_members(room_id):
+    room = Chatroom.objects.filter(id=room_id).first()
+    return room, _room_members(room) if room else []
+
+
+async def answer_saved_message(room_id, user, message, text) -> InboundResult:
+    """The rest of the door for a voice note, whose text comes after it was saved.
+
+    The person may have left or been switched off while Kazi listened, so that is asked again.
+    """
+    room, members = await sync_to_async(room_and_members)(room_id)
+    if not any(m.User_id == user.id and m.User.is_active for m in members):
+        return InboundResult("not_authorized", message=message, committed=True)
+    if await sync_to_async(_user_is_muted)(user, room_id):
+        return InboundResult("muted", message=message, committed=True)
+    await _buffer_message_for_moderation(room, room.id, message.id)
+    return await _route_to_kazi(room, user, message, None, text, is_kazi_chat(members), get_channel_layer())
+
+
 async def submit_user_message(
     room, user, text, *, via, reply_to=None, within_txn=None,
 ) -> InboundResult:
@@ -419,11 +444,7 @@ async def submit_user_message(
     if member not in room_members:
         return InboundResult("not_authorized")
 
-    kazi_member = next(
-        (m for m in room_members if m.User.username == "kazi"), None,
-    )
-    human_members = [m for m in room_members if m.User.username != "kazi"]
-    is_ai_room = bool(kazi_member) and len(human_members) == 1
+    is_ai_room = is_kazi_chat(room_members)
 
     try:
         encrypted = await sync_to_async(_prepare_encrypted_payload)(
@@ -519,6 +540,13 @@ async def submit_user_message(
             committed=True,
         )
 
+    return await _route_to_kazi(room_obj, user, message, message_json, message_content, is_ai_room, layer)
+
+
+async def _route_to_kazi(
+    room_obj, user, message, message_json, message_content, is_ai_room, layer,
+) -> InboundResult:
+    """Queue the turn when the message is for Kazi. A stop runs at once."""
     try:
         should_route_ai = False
         ai_query = None

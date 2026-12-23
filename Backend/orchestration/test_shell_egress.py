@@ -276,6 +276,7 @@ class CoordinatorHostReplyTests(SimpleTestCase):
         patches = _base_patches()
         loop = MagicMock(side_effect=AssertionError("the agent loop must not run for a host reply"))
         patches["orchestration.coordinator.run_agent_loop"] = loop
+        patches["orchestration.coordinator._is_voice_note"] = AsyncMock(return_value=False)
         grant = MagicMock(return_value=grant_result)
         patches["orchestration.shell.host_grants.grant"] = grant
         patches["orchestration.shell.host_grants.revoke"] = MagicMock(return_value=True)

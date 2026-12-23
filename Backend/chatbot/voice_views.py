@@ -1,13 +1,16 @@
 import os
 import logging
+from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
+from . import inbound, voice_notes
 from .history import DECRYPT_FAILED, decrypt_stored
 from .models import (
     VOICE_MESSAGE_PLACEHOLDER,
@@ -20,6 +23,28 @@ from .models import (
 from .tasks import transcribe_voice_note
 
 logger = logging.getLogger(__name__)
+
+
+def _may_speak(user, room_id) -> bool:
+    _room, members = inbound.room_and_members(room_id)
+    return any(m.User_id == user.id for m in members) and not inbound._user_is_muted(user, room_id)
+
+
+@require_POST
+async def words_of_recording(request, room_id):
+    """Write a recording down for its owner to check. Nothing is saved, and the room sees nothing."""
+    user = await request.auser()
+    if not user.is_authenticated:  # not a redirect: the page has a recording to keep
+        return JsonResponse({"error": "You are signed out. Sign in in another tab, then try again."}, status=401)
+    audio = request.FILES.get("audio")
+    if not await sync_to_async(_may_speak)(user, room_id):
+        return JsonResponse({"error": "You can't send voice notes in this chat."}, status=403)
+    if not audio or not 0 < audio.size <= 10 * 1024 * 1024:
+        return JsonResponse({"error": "The recording is empty or larger than 10 MB."}, status=400)
+    if not await inbound._rate_limit_allows(user.id):
+        return JsonResponse({"error": "Too many messages at once. Wait a moment, then try again."}, status=429)
+    text, problem = await voice_notes.write_down(user, audio.read())
+    return JsonResponse({"error": problem}, status=502) if problem else JsonResponse({"text": text})
 
 
 @api_view(['POST'])

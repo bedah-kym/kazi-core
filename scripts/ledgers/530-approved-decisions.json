@@ -1,0 +1,356 @@
+{
+ "pr": 530,
+ "branch": "fix/approved-decisions",
+ "suites": [
+  "chatbot.test_access_cache_outage",
+  "tests.test_access_cache_settings",
+  "chatbot.test_room_membership",
+  "workflows.test_step_failure",
+  "workflows.test_run_ends",
+  "tests.test_generated_keys",
+  "tests.test_settings_env"
+ ],
+ "entries": [
+  {
+   "id": "L01",
+   "since": "r1",
+   "rule": "A room-access check denies while the cache is down.",
+   "test": "chatbot.test_access_cache_outage.RoomAccessDuringAnOutageTests.test_a_member_is_denied_while_the_cache_is_down_and_let_in_after",
+   "mutation": {
+    "file": "orchestration/security_policy.py",
+    "old": "        _access_unknown.set(True)\n        return False\n",
+    "new": "        _access_unknown.set(True)\n        return await sync_to_async(_check)()\n"
+   }
+  },
+  {
+   "id": "L02",
+   "since": "r1",
+   "rule": "A refusal that follows a real answer is not called an outage.",
+   "test": "chatbot.test_access_cache_outage.RoomAccessDuringAnOutageTests.test_a_real_no_is_not_called_unknown",
+   "mutation": {
+    "file": "orchestration/security_policy.py",
+    "old": "    return _access_unknown.get()\n",
+    "new": "    return True\n"
+   }
+  },
+  {
+   "id": "L03",
+   "since": "r1",
+   "rule": "A member can be added while the cache is down.",
+   "test": "chatbot.test_access_cache_outage.RoomAccessDuringAnOutageTests.test_members_can_be_added_and_removed_while_the_cache_is_down",
+   "mutation": {
+    "file": "orchestration/security_policy.py",
+    "old": "                cache.delete(_room_access_cache_key(uid, rid))\n    except CACHE_ERRORS as exc:",
+    "new": "                cache.delete(_room_access_cache_key(uid, rid))\n    except ZeroDivisionError as exc:"
+   }
+  },
+  {
+   "id": "L04",
+   "since": "r1",
+   "rule": "A cached yes lives a minute at most, so a removal that an outage hid is soon felt.",
+   "test": "chatbot.test_access_cache_outage.RoomAccessDuringAnOutageTests.test_a_cached_yes_lives_a_minute_at_most",
+   "mutation": {
+    "file": "orchestration/security_policy.py",
+    "old": "ROOM_ACCESS_TTL_SECONDS = 60\n",
+    "new": "ROOM_ACCESS_TTL_SECONDS = 300\n"
+   }
+  },
+  {
+   "id": "L05",
+   "since": "r1",
+   "rule": "A stalled Redis does not hold up other work on the event loop.",
+   "test": "chatbot.test_access_cache_outage.RoomAccessDuringAnOutageTests.test_a_stalled_redis_denies_in_time_and_holds_up_nobody_else",
+   "mutation": {
+    "file": "orchestration/security_policy.py",
+    "old": "        cache_key, cached = await asyncio.to_thread(_cached)\n",
+    "new": "        cache_key, cached = _cached()\n"
+   }
+  },
+  {
+   "id": "L06",
+   "since": "r1",
+   "rule": "An outage closes an open socket with 1011, so the page reconnects.",
+   "test": "chatbot.test_access_cache_outage.OpenSocketsDuringAnOutageTests.test_an_outage_closes_with_1011_so_the_page_reconnects",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            self._access_unknown = room_access_is_unknown()\n",
+    "new": "            self._access_unknown = False\n"
+   }
+  },
+  {
+   "id": "L07",
+   "since": "r1",
+   "rule": "The cache going down between the membership and the active check also closes with 1011.",
+   "test": "chatbot.test_access_cache_outage.OpenSocketsDuringAnOutageTests.test_the_cache_going_down_between_the_two_checks_also_closes_with_1011",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            self._access_unknown = True\n            return False\n",
+    "new": "            return False\n"
+   }
+  },
+  {
+   "id": "L08",
+   "since": "r1",
+   "rule": "A removal during an outage is still final.",
+   "test": "chatbot.test_access_cache_outage.OpenSocketsDuringAnOutageTests.test_a_removal_during_an_outage_is_still_final",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "        code = CHECK_FAILED if self._access_unknown else 4003\n",
+    "new": "        code = CHECK_FAILED\n"
+   }
+  },
+  {
+   "id": "L09",
+   "since": "r1",
+   "rule": "With Redis, the access cache raises instead of hiding an outage.",
+   "test": "tests.test_access_cache_settings.ProductionSettingsTests.test_with_redis_the_access_cache_raises_and_shares_the_store",
+   "mutation": {
+    "file": "Backend/settings.py",
+    "old": "            \"IGNORE_EXCEPTIONS\": False,\n        },\n",
+    "new": "            \"IGNORE_EXCEPTIONS\": True,\n        },\n"
+   }
+  },
+  {
+   "id": "L10",
+   "since": "r1",
+   "rule": "A stalled Redis is given up on in 2 seconds, also when the default cache connected first.",
+   "test": "chatbot.test_access_cache_outage.RoomAccessDuringAnOutageTests.test_a_stalled_redis_denies_in_time_and_holds_up_nobody_else",
+   "mutation": {
+    "file": "Backend/settings.py",
+    "old": "{redis_url}{'&' if '?' in redis_url else '?'}socket_timeout=2&socket_connect_timeout=2",
+    "new": "{redis_url}"
+   }
+  },
+  {
+   "id": "L11",
+   "since": "r1",
+   "rule": "A step that returns an error ends the run as failed, with its message.",
+   "test": "workflows.test_step_failure.TemporalRunTests.test_a_returned_error_ends_the_run_as_failed",
+   "mutation": {
+    "file": "workflows/temporal_integration.py",
+    "old": "                        raise ApplicationError(failure, non_retryable=True)\n",
+    "new": "                        pass\n"
+   }
+  },
+  {
+   "id": "L12",
+   "since": "r1",
+   "rule": "A returned error is not recorded as a finished step.",
+   "test": "workflows.test_step_failure.TemporalRunTests.test_a_returned_error_ends_the_run_as_failed",
+   "mutation": {
+    "file": "workflows/temporal_integration.py",
+    "old": "                    failure = step_failure(result)\n",
+    "new": "                    failure = step_failure(result)\n                    await self._update_state(execution_id, \"running\", last_completed_step=step_id)\n"
+   }
+  },
+  {
+   "id": "L13",
+   "since": "r1",
+   "rule": "on_error: continue goes on and keeps what the step returned.",
+   "test": "workflows.test_step_failure.TemporalRunTests.test_on_error_continue_goes_on_and_keeps_the_error",
+   "mutation": {
+    "file": "workflows/temporal_integration.py",
+    "old": "                    if not step_failure(result):\n                        context[step_id] = {",
+    "new": "                    if True:\n                        context[step_id] = {"
+   }
+  },
+  {
+   "id": "L14",
+   "since": "r1",
+   "rule": "A run that already went past a returned error replays the way it ran.",
+   "test": "workflows.test_step_failure.TemporalRunTests.test_a_run_that_already_went_past_the_error_replays_as_it_ran",
+   "mutation": {
+    "file": "workflows/temporal_integration.py",
+    "old": "if failure and workflow.patched(\"returned-error-stops-run\"):",
+    "new": "if failure:"
+   }
+  },
+  {
+   "id": "L15",
+   "since": "r1",
+   "rule": "Without Temporal, a returned error stops the run and the chat is told.",
+   "test": "workflows.test_step_failure.InlineRunTests.test_a_returned_error_stops_the_run_and_is_told",
+   "mutation": {
+    "file": "orchestration/workflow_planner.py",
+    "old": "        if failure and on_error != \"continue\":\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "L16",
+   "since": "r1",
+   "rule": "Without Temporal, on_error: continue goes on.",
+   "test": "workflows.test_step_failure.InlineRunTests.test_on_error_continue_goes_on",
+   "mutation": {
+    "file": "orchestration/workflow_planner.py",
+    "old": "        if failure and on_error != \"continue\":\n",
+    "new": "        if failure:\n"
+   }
+  },
+  {
+   "id": "L17",
+   "since": "r1",
+   "rule": "A run that failed at once is told as an error, not as a success.",
+   "test": "workflows.test_step_failure.FailedRunIsToldTests.test_a_run_that_failed_at_once_is_not_reported_as_started",
+   "mutation": {
+    "file": "orchestration/workflow_planner.py",
+    "old": "            \"status\": \"error\",\n            \"mode\": \"temporal\",\n",
+    "new": "            \"status\": completed.status,\n            \"mode\": \"temporal\",\n"
+   }
+  },
+  {
+   "id": "L18",
+   "since": "r1",
+   "rule": "Processes that start together end with one generated key.",
+   "test": "tests.test_generated_keys.SharedKeyTests.test_processes_that_start_together_end_with_one_key",
+   "mutation": {
+    "file": "Backend/dev_keys.py",
+    "old": "os.O_WRONLY | os.O_CREAT | os.O_EXCL",
+    "new": "os.O_WRONLY | os.O_CREAT"
+   }
+  },
+  {
+   "id": "L19",
+   "since": "r1",
+   "rule": "A saved key that cannot be read is never replaced.",
+   "test": "tests.test_generated_keys.SharedKeyTests.test_a_key_that_cannot_be_read_is_never_replaced",
+   "mutation": {
+    "file": "Backend/dev_keys.py",
+    "old": "    except FileNotFoundError:\n        return \"\"\n",
+    "new": "    except OSError:\n        path.rmdir()\n        return \"\"\n"
+   }
+  },
+  {
+   "id": "L20",
+   "since": "r1",
+   "rule": "Only the owner can read a generated key.",
+   "test": "tests.test_generated_keys.SharedKeyTests.test_only_the_owner_can_read_it",
+   "mutation": {
+    "file": "Backend/dev_keys.py",
+    "old": "os.O_EXCL, 0o600)",
+    "new": "os.O_EXCL, 0o644)"
+   }
+  },
+  {
+   "id": "L21",
+   "since": "r1",
+   "rule": "An encryption key that cannot be saved is not used.",
+   "test": "tests.test_generated_keys.RefuseToStartTests.test_a_key_that_cannot_be_saved_is_not_used",
+   "mutation": {
+    "file": "users/encryption.py",
+    "old": "        except OSError as e:\n            # A key",
+    "new": "        except OSError as e:\n            return Fernet.generate_key()\n            # A key"
+   }
+  },
+  {
+   "id": "L22",
+   "since": "r1",
+   "rule": "Every container's first step refuses when the encryption key cannot be kept, and says what to do.",
+   "test": "tests.test_generated_keys.RefuseToStartTests.test_the_containers_first_step_refuses_and_says_what_to_do",
+   "mutation": {
+    "file": "users/checks.py",
+    "old": "        return [Error(str(exc), id=\"users.E001\")]\n",
+    "new": "        return []\n"
+   }
+  },
+  {
+   "id": "L23",
+   "since": "r1",
+   "rule": "The start-up check writes no key when one is set or in production.",
+   "test": "tests.test_generated_keys.RefuseToStartTests.test_nothing_is_written_when_a_key_is_set_or_in_production",
+   "mutation": {
+    "file": "users/checks.py",
+    "old": "    if not settings.DEBUG or os.environ.get(\"ENCRYPTION_KEY\"):\n",
+    "new": "    if not settings.DEBUG:\n"
+   }
+  },
+  {
+   "id": "L24",
+   "since": "r1",
+   "rule": "A login key that cannot be saved stops the start.",
+   "test": "tests.test_generated_keys.RefuseToStartTests.test_a_login_key_that_cannot_be_saved_stops_the_start",
+   "mutation": {
+    "file": "Backend/settings.py",
+    "old": "        if not _key_persisted:\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "L25",
+   "since": "r1",
+   "rule": "Every container that writes into the folder can run as its owner.",
+   "test": "tests.test_generated_keys.ComposeUserTests.test_every_container_that_writes_into_the_folder_can_run_as_its_owner",
+   "mutation": {
+    "file": "../docker-compose.yml",
+    "old": "    user: ${KAZI_RUN_AS:-}\n    command: sh -c \"python /app/wait_for_db.py && celery",
+    "new": "    command: sh -c \"python /app/wait_for_db.py && celery"
+   }
+  },
+  {
+   "id": "L26",
+   "since": "r1",
+   "rule": "A run that stops names the steps that are done, so the model does not repeat them.",
+   "test": "workflows.test_step_failure.InlineRunTests.test_the_steps_that_are_done_are_named_so_they_are_not_sent_again",
+   "mutation": {
+    "file": "orchestration/workflow_planner.py",
+    "old": "{failure}{_already_done(definition['steps'], context)}",
+    "new": "{failure}"
+   }
+  },
+  {
+   "id": "L27",
+   "since": "r1",
+   "rule": "A step that raises names the finished steps too.",
+   "test": "workflows.test_step_failure.InlineRunTests.test_a_step_that_raises_names_them_too",
+   "mutation": {
+    "file": "orchestration/workflow_planner.py",
+    "old": "            if done:\n",
+    "new": "            if False:\n"
+   }
+  },
+  {
+   "id": "L28",
+   "since": "r1",
+   "rule": "A key that could not be saved leaves no empty file behind.",
+   "test": "tests.test_generated_keys.SharedKeyTests.test_a_save_that_fails_leaves_no_empty_file",
+   "mutation": {
+    "file": "Backend/dev_keys.py",
+    "old": "        path.unlink(missing_ok=True)",
+    "new": "        pass"
+   }
+  },
+  {
+   "id": "L29",
+   "since": "r1",
+   "rule": "A damaged encryption key is refused and never replaced.",
+   "test": "tests.test_settings_env.EncryptionKeyFallbackTests.test_a_damaged_key_is_refused_and_left_alone",
+   "mutation": {
+    "file": "users/encryption.py",
+    "old": "        except EncryptionKeyError as e:\n            raise EncryptionKeyError(\n                f\"The key in",
+    "new": "        except EncryptionKeyError as e:\n            return Fernet.generate_key()\n            raise EncryptionKeyError(\n                f\"The key in"
+   }
+  },
+  {
+   "id": "L30",
+   "since": "r1",
+   "rule": "A slow Redis in the active check does not hold up other work on the event loop.",
+   "test": "chatbot.test_access_cache_outage.OpenSocketsDuringAnOutageTests.test_a_slow_answer_to_the_second_check_holds_up_nobody_else",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            return await sync_to_async(_check)()\n",
+    "new": "            return _check()\n"
+   }
+  },
+  {
+   "id": "L31",
+   "since": "r1",
+   "rule": "A Redis address that has its own settings keeps them.",
+   "test": "tests.test_access_cache_settings.ProductionSettingsTests.test_an_address_with_its_own_settings_keeps_them",
+   "mutation": {
+    "file": "Backend/settings.py",
+    "old": "{'&' if '?' in redis_url else '?'}",
+    "new": "?"
+   }
+  }
+ ]
+}

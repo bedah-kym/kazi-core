@@ -7,8 +7,6 @@ from pathlib import Path
 
 from django.test import SimpleTestCase
 
-from chatbot.test_access_cache_outage import OPTIONS
-
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
@@ -28,7 +26,16 @@ class ProductionSettingsTests(SimpleTestCase):
             DATABASE_URL="sqlite:///:memory:")
         self.assertEqual(got["access"], {
             "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": got["default"]["LOCATION"],
-            "OPTIONS": OPTIONS,
+            "LOCATION": got["default"]["LOCATION"] + "?socket_timeout=2&socket_connect_timeout=2",
+            "OPTIONS": {"CLIENT_CLASS": "django_redis.client.DefaultClient", "IGNORE_EXCEPTIONS": False},
         })
         self.assertTrue(got["default"]["OPTIONS"]["IGNORE_EXCEPTIONS"])
+
+    def test_an_address_with_its_own_settings_keeps_them(self):
+        got = self._access_cache(
+            REDIS_URL="rediss://example.invalid:6379/0?ssl_cert_reqs=required", KAZI_DEV_INMEMORY="0",
+            KAZI_LITE_PROFILE="0", DATABASE_URL="sqlite:///:memory:")
+        address = got["access"]["LOCATION"]
+        self.assertEqual(address.count("?"), 1, address)
+        self.assertIn("ssl_cert_reqs=", address)
+        self.assertTrue(address.endswith("&socket_timeout=2&socket_connect_timeout=2"), address)

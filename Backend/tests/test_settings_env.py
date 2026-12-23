@@ -105,13 +105,15 @@ class EncryptionKeyFallbackTests(TestCase):
             key2 = self._call(key_file)
             self.assertEqual(key1, key2)
 
-    def test_invalid_persisted_key_is_regenerated(self):
+    def test_a_damaged_key_is_refused_and_left_alone(self):
+        from users.encryption import EncryptionKeyError
+
         with tempfile.TemporaryDirectory() as tmp:
             key_file = Path(tmp) / ".encryption.key"
             key_file.write_text("not-a-valid-key")
-            key = self._call(key_file)
-            self.assertTrue(key)
-            self.assertEqual(key_file.read_text().strip(), key.decode("utf-8"))
+            with self.assertRaisesRegex(EncryptionKeyError, "is damaged"):
+                self._call(key_file)
+            self.assertEqual(key_file.read_text(), "not-a-valid-key")
 
     def test_unwritable_path_is_refused(self):
         from users.encryption import EncryptionKeyError

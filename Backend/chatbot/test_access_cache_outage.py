@@ -16,24 +16,17 @@ from django.core.cache import caches
 from django.test import TestCase, override_settings
 from redis.exceptions import ConnectionError as RedisConnectionError
 
+from Backend.settings import _access_cache
 from chatbot import test_room_membership as rooms
 from chatbot.models import Chatroom, Member
 from chatbot.stream_v2_testkit import StreamV2TestCase
 from orchestration.security_policy import room_access_is_unknown, user_has_room_access
 
-OPTIONS = {
-    "CLIENT_CLASS": "django_redis.client.DefaultClient",
-    "IGNORE_EXCEPTIONS": False,
-    "SOCKET_CONNECT_TIMEOUT": 2,
-    "SOCKET_TIMEOUT": 2,
-}
 LOCMEM = {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "kazi-tests"}
 
 
 def _caches(address):
-    return {"default": LOCMEM, "access": {
-        "BACKEND": "django_redis.cache.RedisCache", "LOCATION": address, "OPTIONS": OPTIONS,
-    }}
+    return {"default": LOCMEM, "access": _access_cache(address)}
 
 
 def redis_is_down():
@@ -93,13 +86,19 @@ class RoomAccessDuringAnOutageTests(TestCase):
                     await asyncio.sleep(0.05)
 
             other = asyncio.create_task(others())
+            started = time.monotonic()
             try:
-                return await asyncio.wait_for(_ask(self.user.id, self.room.id), 15)
+                return await asyncio.wait_for(_ask(self.user.id, self.room.id), 15), time.monotonic() - started
             finally:
                 other.cancel()
 
-        with override_settings(CACHES=_caches(f"redis://127.0.0.1:{server.getsockname()[1]}/0")):
-            self.assertEqual(async_to_sync(scenario)(), (False, True))
+        address = f"redis://127.0.0.1:{server.getsockname()[1]}/0"
+        default = {"BACKEND": "django_redis.cache.RedisCache", "LOCATION": address}
+        with override_settings(CACHES={**_caches(address), "default": default}):
+            caches["default"].client.get_client()  # in a web process the default cache connects first
+            answer, took = async_to_sync(scenario)()
+        self.assertEqual(answer, (False, True))
+        self.assertLess(took, 4)
         self.assertGreater(len(beats), 10)
 
     def test_a_tool_call_in_the_room_is_refused(self):
@@ -144,6 +143,29 @@ class OpenSocketsDuringAnOutageTests(StreamV2TestCase):
                 return await self._wait_for_close(comm)
 
         self.assertEqual(self._run(scenario()), 4003)
+
+    def test_a_slow_answer_to_the_second_check_holds_up_nobody_else(self):
+        from chatbot import access_cache
+
+        real, ticks, during = access_cache.read_active, [], []
+
+        def slow(user_id):
+            before = len(ticks)
+            time.sleep(1)
+            during.append(len(ticks) - before)
+            return real(user_id)
+
+        async def scenario():
+            team = await sync_to_async(self._team_room)()
+            await self._open(v2=True, user=self.user, room=team)
+            with patch("chatbot.access_cache.read_active", slow):
+                for _ in range(80):
+                    ticks.append(1)
+                    await asyncio.sleep(0.05)
+
+        self._run(scenario())
+        self.assertGreater(len(during), 0)
+        self.assertGreater(min(during), 5)
 
     def test_the_cache_going_down_between_the_two_checks_also_closes_with_1011(self):
         async def scenario():

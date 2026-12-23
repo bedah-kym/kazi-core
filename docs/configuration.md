@@ -279,7 +279,7 @@ production cache (`REDIS_CACHE_IGNORE_EXCEPTIONS`, default on) deliberately
 swallows cache errors so HTTP views keep serving during a Redis outage. The quota
 read bypasses that and surfaces the outage, so during a Redis outage a non-staff
 user's quota-bound calls are refused with a "could not be checked" message;
-room-access checks also refuse (tools and workflows in a room are denied, and open
+room-access checks also refuse (tools in a room are denied, and open
 chats close and reconnect by themselves); every other cache user keeps today's
 ignore-and-serve behaviour. If Redis is down
 for an extended time and you would rather fail open for the quota too, set

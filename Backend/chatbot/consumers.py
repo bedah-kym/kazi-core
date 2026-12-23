@@ -531,15 +531,11 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             remember_inactive,
         )
 
-        try:
+        def _check():
             cached = read_active(user_id)
             if cached is not None:
                 return cached
-
-            def _check():
-                return User.objects.filter(id=user_id, is_active=True).exists()
-
-            active = await sync_to_async(_check)()
+            active = User.objects.filter(id=user_id, is_active=True).exists()
             if active:
                 remember_active_if_absent(user_id)
                 # A marker stored since the DB read wins (a racing deactivation
@@ -550,6 +546,9 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             else:
                 remember_inactive(user_id)
             return bool(active)
+
+        try:
+            return await sync_to_async(_check)()
         except asyncio.CancelledError:
             raise
         except CACHE_ERRORS as exc:

@@ -30,7 +30,11 @@ def load_or_create(path, make) -> str:
                 return key
             time.sleep(0.1)
         raise OSError(f"{path} is empty; delete it") from None
-    key = make()
-    with os.fdopen(handle, "w") as file:
-        file.write(key)
+    try:
+        with os.fdopen(handle, "w") as file:
+            key = make()
+            file.write(key)
+    except BaseException:
+        path.unlink(missing_ok=True)  # an empty file would block every later start
+        raise
     return key

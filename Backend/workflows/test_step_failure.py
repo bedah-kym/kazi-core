@@ -65,7 +65,7 @@ class TemporalRunTests(SimpleTestCase):
         self.assertEqual(self.ran, ["send", "after"])
         last = self.records[-1]
         self.assertEqual(last["status"], "completed")
-        self.assertEqual(last["result"]["send"]["error"], "Mailgun is not configured.")
+        self.assertEqual(last["result"]["send"], REFUSED)
         self.assertEqual(last["receipt_ids"], [31, 32])
 
     def test_a_run_that_already_went_past_the_error_replays_as_it_ran(self):
@@ -89,6 +89,8 @@ class InlineRunTests(SimpleTestCase):
 
         async def step(step, _context):
             self.ran.append(step["id"])
+            if isinstance(results[step["id"]], Exception):
+                raise results[step["id"]]
             return dict(results[step["id"]])
 
         with patch("workflows.activity_executors.execute_workflow_step", step), \
@@ -105,6 +107,17 @@ class InlineRunTests(SimpleTestCase):
             "message": "Failed to create workflow: Step 'send' failed: Mailgun is not configured.",
         })
 
+    def test_the_steps_that_are_done_are_named_so_they_are_not_sent_again(self):
+        said = self._handoff({"send": SENT, "after": REFUSED})
+        self.assertEqual(said["message"], (
+            "Failed to create workflow: Step 'after' failed: Mailgun is not configured. "
+            "(Already done, do not repeat: send)"))
+
+    def test_a_step_that_raises_names_them_too(self):
+        said = self._handoff({"send": SENT, "after": RuntimeError("No route to host")})
+        self.assertEqual(said["message"], (
+            "Failed to create workflow: No route to host (Already done, do not repeat: send)"))
+
     def test_on_error_continue_goes_on(self):
         said = self._handoff({"send": REFUSED, "after": SENT}, on_error="continue")
         self.assertEqual((self.ran, said["status"]), (["send", "after"], "success"))
@@ -113,10 +126,14 @@ class InlineRunTests(SimpleTestCase):
 @override_settings(TEMPORAL_DISABLED=False)
 class FailedRunIsToldTests(SimpleTestCase):
     def test_a_run_that_failed_at_once_is_not_reported_as_started(self):
-        failed = MagicMock(id=5, status="failed", result={}, error_message="Mailgun is not configured.")
+        failed = MagicMock(id=5, status="failed", result={"send": SENT, "after": REFUSED},
+                           error_message="Mailgun is not configured.")
         with patch.object(workflow_planner, "_create_adhoc_workflow", AsyncMock(return_value=(MagicMock(id=7), False))), \
                 patch.object(workflow_planner, "start_workflow_execution", AsyncMock(return_value=failed)), \
                 patch.object(workflow_planner, "_wait_for_execution", AsyncMock(return_value=failed)):
             said = async_to_sync(agent_loop._create_workflow_handoff)(
                 {"description": "Send the note", "steps": _steps()}, {"user_id": 1, "room_id": 2})
-        self.assertEqual(said["message"], "The workflow failed: Mailgun is not configured.")
+        self.assertEqual(said, {
+            "status": "error",
+            "message": "The workflow failed: Mailgun is not configured. (Already done, do not repeat: send)",
+        })

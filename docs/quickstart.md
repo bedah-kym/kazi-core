@@ -104,6 +104,9 @@ to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
     start and older rooms could no longer be read. `scripts/demo.sh` does this by
     itself. Docker Desktop on Windows and macOS does not need it.
 
+    If you ran Kazi in this folder before, also take over the files its
+    containers made: `sudo chown -R "$(id -u):$(id -g)" Backend/staticfiles Backend/uploads`.
+
 !!! danger "Production: set it yourself"
     In production (`DJANGO_DEBUG=0`) the app starts without `ENCRYPTION_KEY`,
     but creating a user or a room **fails**, and no message can be read or

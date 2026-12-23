@@ -34,13 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A workflow step that returns an error now stops the run**, which ends as `failed`
   instead of `completed`. To go on after a failed step, give it `"on_error": "continue"`.
-  Runs already under way finish the way they started (#523).
+  Runs that already went past such a step finish the way they started. The chat is told
+  that the run failed and which steps are done; before, it was told the run had started (#523).
 - **On Linux with Docker, add your user to `.env` before the next start:**
-  `echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env`. Kazi now refuses to start when it cannot
+  `echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env`, and take over the files the containers made:
+  `sudo chown -R "$(id -u):$(id -g)" Backend/staticfiles Backend/uploads`. Kazi now refuses to start when it cannot
   save a key it generated. Before, it went on with a key that was lost at the next start,
   and older rooms could no longer be read. If you set `ENCRYPTION_KEY` and
-  `DJANGO_SECRET_KEY` yourself, nothing changes (#528).
-- While Redis is down, tools and workflows in a room are refused, and open chats close and
+  `DJANGO_SECRET_KEY` yourself, nothing changes. A damaged key file is no longer replaced
+  by a new key: put the original back, or delete the file (#528).
+- While Redis is down, tools in a room are refused, and open chats close and
   reconnect by themselves. Someone removed from a room during an outage loses access within
   a minute after it, not five (#362).
 

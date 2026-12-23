@@ -95,12 +95,12 @@ class TokenEncryption:
             return Fernet.generate_key().decode('utf-8')
 
         try:
-            try:
-                return cls._validate_key(load_or_create(key_file, make))
-            except EncryptionKeyError:
-                logger.warning("Stored encryption key at %s is invalid; regenerating.", key_file)
-                key_file.unlink()
-                return cls._validate_key(load_or_create(key_file, make))
+            return cls._validate_key(load_or_create(key_file, make))
+        except EncryptionKeyError as e:
+            raise EncryptionKeyError(
+                f"The key in {key_file} is damaged. Put the original back, or existing rooms cannot be read. "
+                "To start without them, delete the file."
+            ) from e
         except OSError as e:
             # A key that lives in this process only makes every room unreadable after a restart.
             raise EncryptionKeyError(

@@ -63,6 +63,14 @@ class SharedKeyTests(SimpleTestCase):
             dev_keys.load_or_create(self.path, lambda: "new")
         self.assertTrue(self.path.is_dir())
 
+    def test_a_save_that_fails_leaves_no_empty_file(self):
+        def broken():
+            raise OSError("disk full")
+
+        with self.assertRaisesMessage(OSError, "disk full"):
+            dev_keys.load_or_create(self.path, broken)
+        self.assertEqual(dev_keys.load_or_create(self.path, lambda: "new"), "new")
+
     @skipIf(os.name == "nt", "Windows has no owner-only mode bits")
     def test_only_the_owner_can_read_it(self):
         dev_keys.load_or_create(self.path, lambda: "new")

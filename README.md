@@ -132,6 +132,7 @@ Because it's **yours**:
 ```bash
 git clone https://github.com/bedah-kym/kazi-core.git && cd kazi-core
 cp .env.example .env            # 1. paste your LLM key into .env
+echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env   # Linux only: run the containers as you
 docker compose up --build -d    # 2. boots db, redis, web, celery — auto-migrates + seeds the bot
 docker compose exec web python Backend/manage.py createsuperuser   # 3. make your login
 ```

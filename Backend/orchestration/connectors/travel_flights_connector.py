@@ -135,6 +135,7 @@ class TravelFlightsConnector(BaseTravelConnector):
                     'results': [],
                     'metadata': {
                         'error': api_error,
+                        'provider_failed': True,
                         'provider': self.PROVIDER_NAME
                     }
                 }

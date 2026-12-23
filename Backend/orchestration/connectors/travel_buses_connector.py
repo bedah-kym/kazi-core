@@ -44,7 +44,9 @@ class TravelBusesConnector(BaseTravelConnector):
                 else:
                     return {
                         'results': [],
-                        'metadata': {'error': 'Failed to fetch from Buupass.'} if results is None else {
+                        'metadata': {
+                            'error': 'Failed to fetch from Buupass.', 'provider_failed': True
+                        } if results is None else {
                             'notice': 'No bus results returned from Buupass.'
                         }
                     }
@@ -77,7 +79,7 @@ class TravelBusesConnector(BaseTravelConnector):
             return {
                 'results': [],
                 'metadata': {
-                    'error': 'Failed to fetch from Buupass.'
+                    'error': 'Failed to fetch from Buupass.', 'provider_failed': True
                 }
             }
 

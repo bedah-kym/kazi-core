@@ -484,8 +484,8 @@
    "test": "orchestration.test_workflow_room_check.QueuedStartTests.test_it_waits_when_the_person_left_the_room",
    "mutation": {
     "file": "workflows/tasks.py",
-    "old": "if deferred.room_id and not async_to_sync(user_has_room_access)(deferred.user_id, deferred.room_id):",
-    "new": "if False:"
+    "old": "                if not allowed:\n                    raise RuntimeError(\"You are",
+    "new": "                if False:\n                    raise RuntimeError(\"You are"
    }
   },
   {
@@ -495,8 +495,41 @@
    "test": "orchestration.test_workflow_room_check.QueuedStartTests.test_it_waits_when_the_person_left_the_room",
    "mutation": {
     "file": "workflows/tasks.py",
-    "old": "raise RuntimeError(\"Room access",
-    "new": "raise PermissionError(\"Room access"
+    "old": "raise RuntimeError(\"You are no",
+    "new": "raise PermissionError(\"You are no"
+   }
+  },
+  {
+   "id": "L45",
+   "since": "r3",
+   "rule": "A travel search Kazi refused itself does not pause the other travel actions.",
+   "test": "orchestration.test_travel_search_errors.TravelSearchErrorTests.test_only_failures_of_the_provider_pause_the_other_travel_actions",
+   "mutation": {
+    "file": "orchestration/connectors/base_travel_connector.py",
+    "old": "'harness_refusal': not metadata.get('provider_failed')",
+    "new": "'harness_refusal': False"
+   }
+  },
+  {
+   "id": "L46",
+   "since": "r3",
+   "rule": "A provider that keeps failing still pauses them.",
+   "test": "orchestration.test_travel_search_errors.TravelSearchErrorTests.test_only_failures_of_the_provider_pause_the_other_travel_actions",
+   "mutation": {
+    "file": "orchestration/connectors/base_travel_connector.py",
+    "old": "'harness_refusal': not metadata.get('provider_failed')",
+    "new": "'harness_refusal': True"
+   }
+  },
+  {
+   "id": "L47",
+   "since": "r3",
+   "rule": "A dead cache does not use up a queued workflow's attempts.",
+   "test": "orchestration.test_workflow_room_check.QueuedStartTests.test_a_dead_cache_does_not_use_up_its_attempts",
+   "mutation": {
+    "file": "workflows/tasks.py",
+    "old": "                if unknown:",
+    "new": "                if False:"
    }
   }
  ]

@@ -61,7 +61,9 @@ class TravelEventsConnector(BaseTravelConnector):
         if not results:
             return {
                 'results': [],
-                'metadata': {'error': api_error} if api_error else {'notice': 'No events returned from Eventbrite.'}
+                'metadata': {
+                    'error': api_error, 'provider_failed': bool(os.getenv('EVENTBRITE_API_KEY'))
+                } if api_error else {'notice': 'No events returned from Eventbrite.'}
             }
 
         return {

@@ -75,7 +75,9 @@ class TravelTransfersConnector(BaseTravelConnector):
             else:
                 return {
                     'results': [],
-                    'metadata': {'error': 'The transfer search at Amadeus failed.'} if offers is None else {
+                    'metadata': {
+                        'error': 'The transfer search at Amadeus failed.', 'provider_failed': True
+                    } if offers is None else {
                         'notice': 'No transfer offers returned from Amadeus.'
                     }
                 }

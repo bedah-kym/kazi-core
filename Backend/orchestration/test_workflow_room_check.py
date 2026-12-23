@@ -7,6 +7,7 @@ from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.cache import caches
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from chatbot.models import Chatroom, Member
 from chatbot.test_access_cache_outage import redis_is_down
@@ -83,4 +84,13 @@ class QueuedStartTests(RoomCase):
         self.assertEqual(replay_deferred_workflows(), {"processed": 1, "started": 0, "failed": 1, "skipped": 0})
         self.start.assert_not_awaited()
         self.queued.refresh_from_db()
-        self.assertEqual((self.queued.status, self.queued.last_error), ("queued", REFUSED["message"]))
+        self.assertEqual((self.queued.status, self.queued.attempts, self.queued.last_error), (
+            "queued", 1, "You are no longer in the room this workflow was started from."))
+
+    def test_a_dead_cache_does_not_use_up_its_attempts(self):
+        with redis_is_down(), self.assertLogs("orchestration.security_policy", "WARNING"):
+            self.assertEqual(replay_deferred_workflows(), {"processed": 1, "started": 0, "failed": 0, "skipped": 1})
+        self.start.assert_not_awaited()
+        self.queued.refresh_from_db()
+        self.assertEqual((self.queued.status, self.queued.attempts, self.queued.last_error), ("queued", 0, None))
+        self.assertGreater(self.queued.next_attempt_at, timezone.now())

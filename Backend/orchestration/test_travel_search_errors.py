@@ -14,7 +14,9 @@ from django.core.cache import caches
 from django.test import TestCase, override_settings
 
 from chatbot.models import Chatroom, Member
-from orchestration.agent_loop import _create_workflow_handoff
+from orchestration.agent_loop import (
+    LoopState, _account_tool_result, _circuit_breaker_open, _create_workflow_handoff, reset_circuit_breakers,
+)
 from orchestration.connectors.travel_buses_connector import TravelBusesConnector
 from orchestration.connectors.travel_events_connector import TravelEventsConnector
 from orchestration.connectors.travel_flights_connector import TravelFlightsConnector
@@ -87,6 +89,28 @@ class TravelSearchErrorTests(TestCase):
         with _page(text="<html></html>"):
             self.assertEqual(self._said(TravelBusesConnector, BUS)[:2], ("success", 0))
 
+    def _paused_after_three(self, connector, parameters):
+        reset_circuit_breakers()
+        for _ in range(3):
+            _account_tool_result(LoopState(messages=[]), "search", {}, "travel", self._search(connector, parameters))
+        return _circuit_breaker_open("travel")
+
+    def test_only_failures_of_the_provider_pause_the_other_travel_actions(self):
+        self.addCleanup(reset_circuit_breakers)
+        with patch.dict(os.environ, NO_KEYS):
+            for connector, parameters, _ in (*AMADEUS, (TravelEventsConnector, {"location": "Nairobi"}, "")):
+                with self.subTest(connector.__name__):
+                    self.assertFalse(self._paused_after_three(connector, parameters))
+        with patch.dict(os.environ, KEYS):
+            self.assertFalse(self._paused_after_three(TravelFlightsConnector, {**FLIGHT, "departure_date": "2020-01-01"}))
+            for connector, parameters, offers in AMADEUS:
+                with self.subTest(connector.__name__, failed=True), \
+                        self._amadeus(connector, offers, side_effect=RuntimeError("no route")):
+                    self.assertTrue(self._paused_after_three(connector, parameters))
+            with _page(status=503):
+                self.assertTrue(self._paused_after_three(TravelEventsConnector, {"location": "Nairobi"}))
+                self.assertTrue(self._paused_after_three(TravelBusesConnector, BUS))
+
     @override_settings(TRAVEL_ALLOW_FALLBACK=True)
     def test_results_next_to_an_error_stay_a_success(self):
         with patch.object(TravelBusesConnector, "_scrape_buupass", side_effect=RuntimeError("no route")):
@@ -98,7 +122,7 @@ class TravelSearchErrorTests(TestCase):
         """aiohttp puts the whole address, key included, in some of its errors."""
         broken = aiohttp.ClientError("bad answer, url='https://www.eventbriteapi.com/v3/?token=fake-token'")
         with patch.dict(os.environ, KEYS), patch("aiohttp.ClientSession", side_effect=broken), \
-                self.assertLogs("orchestration.connectors", "ERROR") as logs:
+                self.assertLogs("orchestration.connectors", "DEBUG") as logs:
             said = self._search(TravelEventsConnector, {"location": "Nairobi"})
         self.assertEqual(said["message"], "Eventbrite API error: ClientError")
         self.assertNotIn("fake-token", str(said) + str(logs.output))

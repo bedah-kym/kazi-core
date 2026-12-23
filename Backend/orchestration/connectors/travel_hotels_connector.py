@@ -87,7 +87,7 @@ class TravelHotelsConnector(BaseTravelConnector):
             else:
                 return {
                     'results': [],
-                    'metadata': {'error': 'The hotel search at Amadeus failed.'} if failed else {
+                    'metadata': {'error': 'The hotel search at Amadeus failed.', 'provider_failed': True} if failed else {
                         'notice': 'No hotel offers returned from Amadeus.'
                     }
                 }

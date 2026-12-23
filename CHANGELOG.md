@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed — read this before you update
 
+- **To keep spoken replies after 6 January 2027**, when OpenAI removes its speech models, turn on
+  the new voice service: Kokoro, free and on your own machine. Uncomment the five lines under
+  "Kazi's voice" in `.env.example` in your `.env`, then `docker compose up -d` (#519).
 - **A workflow step that returns an error now stops the run**, which ends as `failed`
   instead of `completed`. To go on after a failed step, give it `"on_error": "continue"`.
   Runs that already went past such a step finish the way they started. The chat is told

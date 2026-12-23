@@ -8,7 +8,8 @@
   "workflows.test_step_failure",
   "workflows.test_run_ends",
   "tests.test_generated_keys",
-  "tests.test_settings_env"
+  "tests.test_settings_env",
+  "tests.test_voice_service"
  ],
  "entries": [
   {
@@ -350,6 +351,39 @@
     "file": "Backend/settings.py",
     "old": "{'&' if '?' in redis_url else '?'}",
     "new": "?"
+   }
+  },
+  {
+   "id": "L32",
+   "since": "r2",
+   "rule": "The voice service starts only when asked, and gets no keys and no open port.",
+   "test": "tests.test_voice_service.VoiceServiceTests.test_it_starts_only_when_asked_and_gets_no_keys_or_open_port",
+   "mutation": {
+    "file": "../docker-compose.yml",
+    "old": "    profiles: [ \"voice\" ]\n",
+    "new": "    profiles: [ \"voice\" ]\n    env_file: [ .env ]\n"
+   }
+  },
+  {
+   "id": "L33",
+   "since": "r2",
+   "rule": "The voice image is fixed to one exact build.",
+   "test": "tests.test_voice_service.VoiceServiceTests.test_the_image_cannot_change_under_the_same_name",
+   "mutation": {
+    "file": "../docker-compose.yml",
+    "old": "kokoro-fastapi-cpu:v0.10.0@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44",
+    "new": "kokoro-fastapi-cpu:latest"
+   }
+  },
+  {
+   "id": "L34",
+   "since": "r2",
+   "rule": "The example settings send a reply to the voice service, without the OpenAI key.",
+   "test": "tests.test_voice_service.VoiceServiceTests.test_the_example_settings_send_a_reply_to_that_service_without_the_openai_key",
+   "mutation": {
+    "file": "../.env.example",
+    "old": "# TTS_URL=http://voice:8880/v1/audio/speech\n",
+    "new": "# TTS_URL=http://localhost:8880/v1/audio/speech\n"
    }
   }
  ]

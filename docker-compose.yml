@@ -120,5 +120,12 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Optional: Kazi's voice on this machine (Kokoro, Apache 2.0). COMPOSE_PROFILES=voice in .env
+  # starts it. It gets no settings or keys, and only the other containers can reach it.
+  voice:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
+    profiles: [ "voice" ]
+    restart: unless-stopped
+
 volumes:
   postgres_data:

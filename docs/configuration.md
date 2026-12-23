@@ -7,7 +7,7 @@ root (one level above `Backend/`).
 `Backend/tests/test_configuration_page.py` fails when the code reads a variable
 that is not on this page, when a row names one that nothing reads, or when a
 plain default differs from the code. Docker Compose has a few of its own
-(`POSTGRES_*`, `WEB_IMAGE`, `TZ`); see `docker-compose.yml`.
+(`POSTGRES_*`, `WEB_IMAGE`, `COMPOSE_PROFILES`, `TZ`); see `docker-compose.yml`.
 
 **On Linux with Docker, also set `KAZI_RUN_AS`** in `.env` to `<uid>:<gid>`, the
 output of `echo "$(id -u):$(id -g)"`. The containers write into your folder, so
@@ -518,9 +518,10 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 `TTS_URL` at it. The spoken replies people turn on in Settings use the same settings.
 
 > **OpenAI removes its speech models on 6 January 2027**, and their replacement does not
-> work on this endpoint. To keep Kazi's voice from that day, use another service:
-> set `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`, and `TTS_API_KEY` if it needs a
-> key. Without one, replies stay text and the log says why.
+> work on this endpoint. To keep Kazi's voice from that day, start the
+> [voice service](quickstart.md#optional-kazis-voice) that comes with `docker-compose.yml`, or use
+> another one: set `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`, and `TTS_API_KEY` if
+> it needs a key. Without one, replies stay text and the log says why.
 
 | Variable | Default | Purpose |
 |---|---|---|

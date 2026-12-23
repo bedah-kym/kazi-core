@@ -141,6 +141,7 @@ Kazi bot user, and collects static files — no manual `migrate` step.
 | `celery_worker` | Background tasks | Notifications, deferred-run watchdog. |
 | `celery_beat` | Scheduler | Watchdog ticks, retries. |
 | `temporal_worker` | Durable workflows | Restarts again and again until a Temporal server runs. Harmless; see [Temporal](#optional-temporal-for-durable-workflows). |
+| `voice` | Speaks Kazi's replies | Only when you turn it on; see [Voice](#optional-kazis-voice). |
 
 ### Confirm it's up
 
@@ -273,6 +274,28 @@ celery -A Backend beat -l info --scheduler django_celery_beat.schedulers:Databas
 
 > The Docker path is recommended for first-time setup — it sidesteps the
 > Postgres/Redis/credentials plumbing.
+
+---
+
+## Optional: Kazi's voice
+
+OpenAI removes its speech models on 6 January 2027. Kazi can speak with
+[Kokoro](https://github.com/remsky/Kokoro-FastAPI) instead: free, no key, and the
+text stays on your machine. Add this to `.env`:
+
+```bash
+COMPOSE_PROFILES=voice
+TTS_PROVIDER=openai_compatible
+TTS_URL=http://voice:8880/v1/audio/speech
+TTS_MODEL=kokoro
+TTS_VOICE=af_heart
+```
+
+Run `docker compose up -d` (a 1.5 GB download the first time), then turn on spoken
+replies in Settings. Kokoro speaks English, Spanish, French, Hindi, Italian, Japanese,
+Portuguese and Mandarin, but not Swahili; its
+[voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) has the
+other names for `TTS_VOICE`.
 
 ---
 

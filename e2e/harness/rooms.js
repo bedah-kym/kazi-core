@@ -29,8 +29,8 @@ async function open(browser, room, { hold } = {}) {
         const send = WebSocket.prototype.send;
         WebSocket.prototype.send = function (data) {
             const frame = JSON.parse(data);
-            if (frame.command !== 'new_message') return send.call(this, data);
-            window.sent.push([Number(this.url.match(/chat\/(\d+)/)[1]), Number(frame.chatid), frame.message]);
+            if (!['new_message', 'voice_message'].includes(frame.command)) return send.call(this, data);
+            window.sent.push([Number(this.url.match(/chat\/(\d+)/)[1]), Number(frame.chatid), frame.message || `${frame.command} ${frame.file_data.length > 100}`]);
             return undefined;
         };
         const real = window.fetch;
@@ -239,6 +239,86 @@ check('attach: a file goes to the room it was attached in and does not scroll an
     assert.deepStrictEqual(await page.evaluate(() => window.sent), [[AI, AI, 'the attached file']]);
     assert.strictEqual(await page.evaluate(() => window.chatScroll.isFollowing()), false);
     assert.ok(await top() <= reading, 'the reader stays where they were');
+});
+
+check('voice: a note goes to the room it was started in, says so, and Cancel sends nothing', async (browser) => {
+    const page = await open(browser, AI);
+    await page.evaluate(() => {
+        // Counts a recording once the page is done with it, its sending included.
+        window.recordingsEnded = 0;
+        const voice = window.voiceAssistant;
+        const done = voice.handleRecordingStop.bind(voice);
+        voice.handleRecordingStop = async (note) => { await done(note); window.recordingsEnded += 1; };
+    });
+    const label = () => page.evaluate(() => ['.recording-room', '.recording-state'].map((part) => document.querySelector(part))
+        .filter((el) => el.textContent && el.getBoundingClientRect().width > 0).map((el) => el.textContent).join('. '));
+    const record = async () => {
+        await page.click('#voice-record-btn');
+        await page.waitForSelector('#cancel-recording', { state: 'visible', timeout: 5000 });
+        await page.waitForTimeout(400); // some sound to send
+    };
+    const sent = () => page.evaluate(() => window.sent.splice(0));
+    const ended = (count) => page.waitForFunction((n) => window.recordingsEnded === n, count, { timeout: 5000 });
+    const micStops = () => page.evaluate(() => window.voiceAssistant.mediaRecorder.stream.getTracks().forEach((track) => track.stop()));
+    await record();
+    assert.strictEqual(await label(), '');
+    await page.click('#cancel-recording');
+    await ended(1); // the browser hands over the audio after the click
+    assert.deepStrictEqual(await sent(), []);
+    await record();
+    const name = await page.evaluate(() => document.querySelector('.chat-header h6').textContent.trim());
+    await go(page, DIRECT);
+    assert.strictEqual(await label(), `For ${name}`);
+    await page.click('#voice-record-btn');
+    await ended(2);
+    assert.deepStrictEqual(await sent(), [[AI, AI, 'voice_message true']]);
+    const says = (text) => page.waitForFunction((want) => document.querySelector('.recording-state').textContent === want, text, { timeout: 5000 });
+    let count = 2;
+    for (const [button, want] of [['#cancel-recording', []], ['#voice-record-btn', [[DIRECT, DIRECT, 'voice_message true']]]]) {
+        await record();
+        await micStops();
+        await says('Mic stopped');
+        await ended(count += 1);
+        assert.deepStrictEqual(await sent(), [], 'nothing goes before Stop');
+        await page.click(button);
+        if (want.length) await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
+        else await page.waitForTimeout(300); // nothing to wait for: time in which a note could wrongly go
+        assert.deepStrictEqual(await sent(), want);
+    }
+    // The note's room loses its connection: the note is kept, and goes there once it is back.
+    const online = (yes) => page.evaluate(([id, state]) => { activeRooms[id].socket.readyState = state; }, [DIRECT, yes ? 1 : 3]);
+    await record();
+    await page.evaluate(() => { window.voiceAssistant.note.roomName = 'A room with a very long name '.repeat(4); });
+    await go(page, AI);
+    await online(false);
+    await page.click('#voice-record-btn');
+    await says('Not sent, try again');
+    const cut = await page.evaluate(() => {
+        const [room, state] = ['.recording-room', '.recording-state'].map((part) => document.querySelector(part));
+        return [room.scrollWidth > room.clientWidth, state.scrollWidth > state.clientWidth];
+    });
+    assert.deepStrictEqual(cut, [true, false], 'a long room name is cut, never the state');
+    assert.deepStrictEqual(await sent(), []);
+    const shot = async (name) => {
+        if (!process.env.HARNESS_SHOTS) return;
+        const out = require('path').join(__dirname, 'out', 'shots');
+        fs.mkdirSync(out, { recursive: true });
+        await page.waitForTimeout(600); // a picture of the page at rest: the phone's sidebar slides away first
+        await page.screenshot({ path: `${out}/${name}.png` });
+    };
+    await shot('unsent-laptop');
+    await page.setViewportSize({ width: 390, height: 780 });
+    const shown = await page.evaluate(() => {
+        const width = (part) => document.querySelector(part).getBoundingClientRect().width;
+        return [width('.recording-room') > 100, ...['.when-unsent', '.when-recording', '.recording-timer', '.recording-pulse'].map((part) => width(part) > 0)];
+    });
+    assert.deepStrictEqual(shown, [true, true, false, false, false], 'on a phone: a readable room, a send button, no dead recorder parts');
+    await shot('unsent-phone');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await online(true);
+    await page.click('#voice-record-btn');
+    await page.waitForFunction(() => window.sent.length > 0, null, { timeout: 5000 });
+    assert.deepStrictEqual(await sent(), [[DIRECT, DIRECT, 'voice_message true']]);
 });
 
 (async () => {

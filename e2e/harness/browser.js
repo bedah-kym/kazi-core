@@ -21,7 +21,9 @@ function loadPlaywright() {
 async function launchBrowser() {
     const { chromium } = loadPlaywright();
     const executablePath = process.env.PW_CHROMIUM_PATH || undefined;
-    return chromium.launch({ headless: true, executablePath });
+    // A microphone that beeps, already allowed: only the voice note checks open it.
+    const args = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+    return chromium.launch({ headless: true, executablePath, args });
 }
 
 module.exports = { launchBrowser };

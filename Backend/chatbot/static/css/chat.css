@@ -1711,12 +1711,15 @@
 }
 
 #chatApp .when-idle,
-#chatApp .recording .when-recording {
+#chatApp .recording .when-recording,
+#chatApp .recording.unsent .when-unsent {
     display: inline-flex;
 }
 
 #chatApp .when-recording,
-#chatApp .recording .when-idle {
+#chatApp .when-unsent,
+#chatApp .recording .when-idle,
+#chatApp .recording.unsent .when-recording {
     display: none;
 }
 
@@ -1762,6 +1765,40 @@
     display: block;
     width: 100%;
     height: 100%;
+}
+
+#chatApp .recording-room,
+#chatApp .recording-state {
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    white-space: nowrap;
+}
+
+/* Only the room's name is cut when there is no space: the state beside it must stay readable. */
+#chatApp .recording-room {
+    overflow: hidden;
+    max-width: 50%;
+    text-overflow: ellipsis;
+}
+
+#chatApp .recording-state {
+    flex: none;
+}
+
+/* Nothing is being recorded any more: the room's name gets the space of the dot, the level and the time. */
+#chatApp .recording-overlay.unsent > :is(.recording-pulse, #recording-waveform, .recording-timer) {
+    display: none;
+}
+
+#chatApp .unsent .recording-room {
+    flex: 1;
+    max-width: none;
+}
+
+/* Kept in the page while empty, so a screen reader hears the text arrive; the margin takes back the gap. */
+#chatApp .recording-room:empty,
+#chatApp .recording-state:empty {
+    margin-left: -12px;
 }
 
 #chatApp .recording-timer {

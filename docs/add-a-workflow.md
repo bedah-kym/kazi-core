@@ -51,6 +51,7 @@ this shape (see also
 | `on_timeout` | no | What to do if approval expires: `cancel`, `continue`, `fail`. Defaults to `cancel`. |
 | `timeout_seconds` | no | Per-step execution timeout. Defaults to 300. |
 | `max_attempts` | no | Retry count on transient errors. Defaults to 3. |
+| `on_error` | no | What to do when the step fails, whether it raises or returns an error: `stop` (the default) ends the run as `failed`; `continue` goes on to the next step. A returned error is not tried again. |
 | `depends_on` | no | List of step ids whose results this step needs. Steps run in the order written; a step stops with an error when a listed step has not run or returned an error. A dependency cycle is rejected when the definition is validated. |
 
 ## How to add one
@@ -188,7 +189,8 @@ ops UI can diff two versions.
   pair this with `resolve_step_idempotency_key`.
 - **Forgetting `depends_on`.** Steps run in the order written and
   nothing infers dependencies from parameter references. Without
-  `depends_on`, a step runs even when the step it reads from failed.
+  `depends_on`, a step runs even when the step it reads from was skipped,
+  or failed with `on_error: continue`.
 
 ## Next
 

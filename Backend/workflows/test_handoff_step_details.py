@@ -18,7 +18,7 @@ from chatbot.models import Chatroom, Member
 from orchestration.agent_loop import META_TOOL_DEFINITIONS, _create_workflow_handoff
 from travel.models import Itinerary
 from workflows import temporal_integration as ti
-from workflows.models import UserWorkflow
+from workflows.models import UserWorkflow, WorkflowExecution
 
 TRIP = {"title": "Mombasa Weekend", "start_date": "2026-12-27", "end_date": "2026-12-29"}
 NOTE = {"to": "example@example.com", "subject": "Weekly report", "text": "The report is ready."}
@@ -51,6 +51,9 @@ class HandoffCase(TransactionTestCase):
         Returns the details each approval showed, and the details each step ran with.
         """
         shown, used, run = [], [], ti.DynamicUserWorkflow()
+        saved = UserWorkflow.objects.get()
+        execution = WorkflowExecution.objects.create(
+            workflow=saved, temporal_workflow_id="wf-saved", trigger_type="schedule", trigger_data={}, status="running")
 
         async def execute_activity(activity, args=None, **_options):
             if activity is ti.create_approval_record:
@@ -70,7 +73,7 @@ class HandoffCase(TransactionTestCase):
                 patch.object(ti.workflow, "patched", return_value=True), \
                 patch.object(ti.workflow, "now", return_value=datetime(2026, 1, 5, tzinfo=dt_timezone.utc)):
             asyncio.run(run.run(
-                1, {"workflow_name": "Plan", "steps": self._saved_steps()}, {}, "schedule", self.user.id, 3))
+                saved.id, saved.definition, {}, "schedule", self.user.id, execution.id))
         return shown, used
 
 

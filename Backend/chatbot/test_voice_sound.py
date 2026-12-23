@@ -3,12 +3,15 @@ import asyncio
 import base64
 import json
 import os
-from unittest.mock import patch
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import DEFAULT, patch
 
 import httpx
 from asgiref.sync import async_to_sync, sync_to_async
 from django.apps import apps
 from django.core import serializers
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.test import SimpleTestCase, override_settings
@@ -20,7 +23,7 @@ from chatbot.models import Chatroom, Message
 from chatbot.test_voice_note_reply import VoiceNoteCase
 from chatbot.voice_sound import TurnSound, spoken
 from orchestration import turns
-from orchestration.llm_client import LLMClient
+from orchestration.llm_client import LLMClient, _read_hourly_usage
 from orchestration.llm_openai import OpenAIAPIError, OpenAITimeoutError
 from orchestration.model_catalog import CATALOG, find_model, pick
 from orchestration.models import Turn
@@ -231,6 +234,38 @@ class ModelTests(SimpleTestCase):
             self._ask(provider)
         self.assertEqual(len(provider.asked), 1)
 
+    def test_a_recording_counts_for_its_sender_when_they_stop_the_answer_and_not_when_the_call_fails(self):
+        async def ask(stream, answer):
+            """Ask, and stop once the network has the request, unless it answers."""
+            asked = asyncio.Event()
+
+            async def network(_request):
+                asked.set()
+                if answer:
+                    return answer
+                await asyncio.sleep(60)
+            sound = self._sound()
+            sound._seconds = 90
+            async with httpx.AsyncClient(transport=httpx.MockTransport(network)) as http:
+                with patch("orchestration.llm_client._get_http_client", return_value=http):
+                    named = {"messages": [{"role": "user", "content": spoken("Hi", 42)}], "provider": "openai", "model": ASTRA, "sound": sound}
+
+                    async def call_it():
+                        if not stream:
+                            return await LLMClient().create_message(**named)
+                        return [event async for event in LLMClient().stream_message(**named)]
+                    running = asyncio.create_task(call_it())
+                    await asyncio.wait_for(asked.wait(), 10)
+                    if not answer:
+                        running.cancel()
+                    await asyncio.wait([running], timeout=10)
+                    return type(running.exception()) if not running.cancelled() else asyncio.CancelledError
+        for stream in STREAMED:
+            for answer, ended, counted in ((None, asyncio.CancelledError, [(1800, 1)]), (httpx.Response(500, json={}), OpenAIAPIError, [])):
+                with self.subTest(stream=stream, ended=ended), patch.object(LLMClient, "record_work_tokens") as record:
+                    self.assertIs(asyncio.run(ask(stream, answer)), ended)
+                    self.assertEqual([told.args for told in record.call_args_list], counted)
+
     def test_a_reply_without_a_count_is_not_charged_for_the_size_of_the_recording(self):
         for stream in STREAMED:
             usage = self._ask(Provider(finished(said("ok"), usage=False)), stream=stream)["usage"]
@@ -348,6 +383,26 @@ class RecordingTests(SoundCase):
         with patch.object(voice_sound, "READ_SECONDS", 0.05), patch.object(TurnSound, "_load", slow):
             self.assertIsNone(self._load(note))
 
+    def test_blocked_reads_do_not_hold_up_the_threads_that_running_turns_share(self):
+        note, release = self._saved(webm(2)), threading.Event()
+        self.reads.side_effect = lambda _path: release.wait(20) and DEFAULT
+
+        async def scenario():
+            asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=2))
+            loads = [asyncio.create_task(TurnSound(self.room.id, self.user.id, note.id).load()) for _ in range(6)]
+            try:
+                self.assertTrue(await self._wait_for(lambda: self.reads.call_count >= 2))
+                try:
+                    shared = await asyncio.wait_for(asyncio.to_thread(lambda: "free"), 3)
+                except asyncio.TimeoutError:
+                    shared = "held up"
+            finally:
+                release.set()
+            return shared, await asyncio.gather(*loads)
+        shared, loaded = async_to_sync(scenario)()
+        self.assertEqual(shared, "free")
+        self.assertTrue(all(loaded))
+
     def test_the_reason_in_the_log_names_no_words_and_no_address(self):
         self.reads.side_effect = OSError("https://bucket/secret-address")
         with self.assertLogs("chatbot.voice_sound", "INFO") as logs:
@@ -417,9 +472,9 @@ class TurnTests(SoundCase):
                 self.assertNotIn("voice_note", json.dumps(network.bodies()))
                 self.reads.assert_not_called()
 
-    def _approval(self, before_yes=lambda: None):
+    def _approval(self, before_yes=lambda: None, first=()):
         self._hears("Send it")
-        network = self._network(finished(call("send_email", to="a@example.com", body="hi")), finished(said("Sent.")))
+        network = self._network(*first, finished(call("send_email", to="a@example.com", body="hi")), finished(said("Sent.")))
 
         async def scenario():
             comm, _ = await self._connect()
@@ -437,6 +492,42 @@ class TurnTests(SoundCase):
 
     def test_a_turn_that_waited_for_approval_sends_the_recording_again(self):
         self.assertEqual(self._heard(self._approval()), [True, True])
+
+    def test_a_recording_that_was_refused_is_not_sent_again_after_a_pause(self):
+        with self.settings(KAZI_TOKEN_STREAMING=True):  # as in production
+            network = self._approval(first=[sse(REFUSED)])
+        self.assertEqual(self._heard(network), [True, False, False])
+        self.assertIn("Send it", json.dumps(network.bodies()[-1]["input"]))
+
+    def _counted_for(self, run):
+        """What a turn adds to the hourly limit of its sender."""
+        cache.clear()
+        self.addCleanup(cache.clear)
+        run()
+        return _read_hourly_usage(self.user.id)[0]
+
+    def test_a_recording_counts_once_in_each_run_by_its_length(self):
+        """Two minutes are 2,400 tokens. Every answer here has 5 of its own."""
+        self.audio = webm(120, block=b"x" * 4000)
+        self.assertEqual(self._counted_for(self._approval), 2 * 2400 + 2 * 5)
+
+    def test_a_recording_counts_once_in_a_run_with_a_tool(self):
+        self.audio = webm(120, block=b"x" * 4000)
+        self._hears("What is the weather in Kisumu?")
+        network = self._network(finished(call("get_weather", city="Kisumu")), finished(said("Sunny.")))
+        self.assertEqual(self._counted_for(lambda: self._one_note(audio=self.audio)), 2400 + 2 * 5)
+        self.assertEqual(self._heard(network), [True, True])
+
+    def test_words_that_go_alone_add_no_recording(self):
+        for why, streams, answers in (("refused", True, [sse(REFUSED)]), ("refused", False, [httpx.Response(400, json={})]),
+                                      ("cannot hear", True, [])):
+            with self.subTest(why, streams=streams), self.settings(KAZI_TOKEN_STREAMING=streams):
+                Message.objects.filter(is_voice=True).delete()
+                self._choose(ASTRA if why == "refused" else SOL)
+                self._hears("What is this?")
+                network = self._network(*answers)
+                self.assertEqual(self._counted_for(lambda: self._one_note(audio=self.audio)), 5)
+                self.assertEqual(self._heard(network), [True, False] if why == "refused" else [False])
 
     def test_a_note_deleted_while_its_turn_waited_is_not_sent(self):
         network = self._approval(lambda: Message.objects.filter(is_voice=True).delete())

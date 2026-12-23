@@ -7,7 +7,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
 from asgiref.sync import sync_to_async
@@ -23,12 +25,17 @@ logger = logging.getLogger(__name__)
 MAX_BYTES = 10 * 1024 * 1024  # as for an upload
 MAX_SECONDS = 5 * 60  # few words can come with a long recording, and every model call pays for its length
 READ_SECONDS = 10
+TOKENS_A_MINUTE = 1200  # OpenAI's count for sound
 MAX_PARTS = 200_000  # of a file; five minutes of WebM have about 15,000
 MAX_DEPTH = 8  # of an MP4 file, itself included; a recording has 4
 
 # WebM: the parts that hold the parts we read.
 _SEGMENT, _INFO, _CLUSTER, _BLOCK_GROUP = 0x18538067, 0x1549A966, 0x1F43B675, 0xA0
 _TIME_SCALE, _CLUSTER_START, _BLOCK, _SIMPLE_BLOCK = 0x2AD7B1, 0xE7, 0xA1, 0xA3
+
+
+# Its own threads: a blocked read outlives READ_SECONDS, and the shared ones keep running turns alive.
+_readers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="kazi-sound")
 
 
 class _WordsOnly(Exception):
@@ -123,7 +130,8 @@ def _mp4_seconds(data: bytes) -> float:
     return max(length, frames * 1024) / scale
 
 
-def _data_url(path: str) -> str:
+def _data_url(path: str) -> Tuple[str, float]:
+    """The sound as a data address, and its length in seconds."""
     with default_storage.open(path) as sound:
         audio = sound.read(MAX_BYTES + 1)
     if len(audio) > MAX_BYTES:
@@ -136,7 +144,7 @@ def _data_url(path: str) -> str:
         raise _WordsOnly("neither WebM nor MP4")
     if not 0 < seconds <= MAX_SECONDS:
         raise _WordsOnly("too long, or without a length")
-    return f"data:audio/{kind};base64,{base64.b64encode(audio).decode()}"
+    return f"data:audio/{kind};base64,{base64.b64encode(audio).decode()}", seconds
 
 
 class TurnSound:
@@ -146,6 +154,8 @@ class TurnSound:
         self.room_id, self.user_id, self.message_id = room_id, user_id, message_id
         self._url: Optional[str] = None
         self._read = False
+        self._seconds = 0.0
+        self._content: List[Any] = []  # of the message with the marker
 
     @classmethod
     def behind(cls, messages, room_id, user_id) -> Optional["TurnSound"]:
@@ -153,7 +163,9 @@ class TurnSound:
             content = message.get("content")
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == VOICE_NOTE_TYPE:
-                    return cls(room_id, user_id, block.get("message_id"))
+                    sound = cls(room_id, user_id, block.get("message_id"))
+                    sound._content = content
+                    return sound
         return None
 
     async def load(self) -> Optional[str]:
@@ -168,15 +180,21 @@ class TurnSound:
         return self._url
 
     def drop(self) -> None:
-        """The model refused it, so the rest of the turn goes on without."""
+        """The model refused it, so the turn goes on without, also after a pause: its marker goes too."""
         self._url = None
+        self._content[:] = [block for block in self._content if block.get("type") != VOICE_NOTE_TYPE]
+
+    def new_tokens(self) -> int:
+        """What the recording adds to its sender's limit: its length, once in each run of the turn."""
+        seconds, self._seconds = self._seconds, 0.0
+        return math.ceil(seconds * TOKENS_A_MINUTE / 60)
 
     async def _load(self) -> str:
         if not settings.VOICE_TO_MODEL:
             raise _WordsOnly("VOICE_TO_MODEL is off")
         path = await sync_to_async(self._path)()
-        # Not on the thread that all database work shares: the storage can be another server.
-        return await asyncio.to_thread(_data_url, path)
+        url, self._seconds = await asyncio.get_running_loop().run_in_executor(_readers, _data_url, path)
+        return url
 
     def _path(self) -> str:
         """Asked again in every run: a paused turn can go on long after the person left or the note was deleted."""

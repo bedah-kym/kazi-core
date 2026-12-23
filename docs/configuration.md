@@ -254,7 +254,9 @@ input it newly reads — in the same unit as `AGENT_TURN_TOKEN_BUDGET` (T-F3b). 
 system prompt, tool list and history resent on every call are *not* charged, so
 a long conversation does not spend the hour's limit just by being resent. A
 single-shot call has nothing resent, so it counts what it actually sent and
-received. Staff and superusers are exempt.
+received. A recording that goes to a model that can hear counts by its length, 1,200
+tokens a minute, once each time its turn starts or goes on after a pause. Staff and
+superusers are exempt.
 
 Usage is kept in short-lived buckets and read back over a true **rolling hour**:
 usage older than an hour stops counting even while the user keeps calling.
@@ -529,7 +531,7 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 | `TTS_MODEL` | provider default | TTS model. |
 | `TTS_VOICE` | provider default | Default voice. |
 | `STT_MODEL` | `gpt-transcribe` | OpenAI model that turns a voice note into text. Uses `OPENAI_API_KEY`. |
-| `VOICE_TO_MODEL` | `True` | A model that can hear (GPT-6.3 Astra) gets the recording of a voice note with its words, up to 5 minutes and 10 MB. `False`: the words only, also in turns that were saved before. Set it before you go back to a version older than this setting. |
+| `VOICE_TO_MODEL` | `True` | A model that can hear (GPT-6.3 Astra) gets the recording of a voice note with its words, up to 5 minutes and 10 MB. `False`: the words only, also in turns that were saved before. Before you go back to a version older than this setting: set it to `False`, restart, and let every paused turn finish or cancel it. The switch does not take the mark of a recording out of a turn that is already paused, and older versions do not know that mark. |
 
 ## Object storage (Cloudflare R2 / S3)
 

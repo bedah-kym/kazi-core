@@ -21,7 +21,7 @@ Four requests from the codespace with a recording made by Chrome (WebM, 5 second
 - Sound and a tool: the right call, `get_weather(Nairobi)`, from a question about Kenya's capital.
 - After the tool, with the sound sent again: a correct answer that used both.
 - Broken sound: HTTP 200, then an `error` event in the stream, `invalid_audio_data`. So "try again with the words only" must also read the stream, not only the HTTP status.
-- The usage has no separate count for sound; it is inside `input_tokens`. Kazi's budgets count tokens and not money, so they need no change.
+- The usage has no separate count for sound; it is inside `input_tokens`. That is not enough for the limits (corrected in review): `_work_tokens` counts no input on the first call of a turn, and later the recording is part of what is resent. So the client adds it to the sender's hourly limit by its length, 1,200 tokens a minute, once in each run of the turn. The turn's own budget (`state.tokens_used`) still does not count it: that needs `agent_loop.py`.
 
 ## Touches
 - Paths: `model_catalog.py`, `llm_openai.py`, `llm_client.py`, `coordinator.py`, `chatbot/voice_notes.py`, tests, `docs/configuration.md`.
@@ -54,7 +54,7 @@ No new action. New outside sending: the recording goes to OpenAI a second time (
 - Live in the codespace: a mixed Swahili and English question, with Astra and with Sol.
 
 ## Rollback
-Set `VOICE_TO_MODEL=0`: Kazi works from the words only, as before. Or revert; there is no data to undo.
+Set `VOICE_TO_MODEL=0`: Kazi works from the words only, as before. To go back to older code: set the switch, restart, let every paused turn finish or cancel it, then revert. The switch keeps the marker in turns that are already paused, and older code does not know it.
 
 ## Lead additions (2026-12-23, code read at d80f713)
 1. **One door drops the marker for every provider.** Today Anthropic would refuse the unknown block, and DeepSeek and Hugging Face would send it to the model as text (`_message_content_to_text` ends in `str(block)`). Test each provider's real request body, also after a fallback under Auto.
@@ -63,7 +63,7 @@ Set `VOICE_TO_MODEL=0`: Kazi works from the words only, as before. Or revert; th
 4. **Read the sound through the storage, off the event loop, with a time limit.** Installs may keep files in R2. Accept only a path under `voice/<this room>/`; never fetch the address saved on the message. An error means words only.
 5. **A resumed turn checks again** that the person is an active member of the room and that the note still exists.
 6. **A long recording with few words** passes the 5,000-character limit but is paid for on every model call. Set a length limit for the sound (proposal: 5 minutes; longer goes as words only) and test it.
-7. **Rollback:** `VOICE_TO_MODEL=0` also drops markers in turns saved earlier. Before a revert, set it first, since older code does not know the marker in a paused turn.
+7. **Rollback:** with `VOICE_TO_MODEL=0` the recording of a turn saved earlier is not sent either. The marker itself stays in a paused turn (corrected in review), so follow the order under Rollback before a revert.
 8. **The notice in rooms with more people (#539) must stay true** when the recording itself goes to the model.
 
 Order: step 1 (the paid test) may run as soon as the codespace is free. The code starts after #539 is merged, and goes in after travel PR 1, whose change to `agent_loop.py` is one description.

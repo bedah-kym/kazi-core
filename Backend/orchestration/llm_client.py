@@ -1659,7 +1659,8 @@ class LLMClient:
             heard = await self._heard_by(model, sound)
             if heard:
                 try:
-                    return await self._create_openai_responses(**request, sound=heard)
+                    with self._counted(sound):
+                        return await self._create_openai_responses(**request, sound=heard)
                 except OpenAIAPIError as exc:
                     self._drop_refused(sound, exc)
             return await self._create_openai_responses(**request)
@@ -1671,6 +1672,22 @@ class LLMClient:
             return None
         info = find_model("openai", model or self._model_for("openai", "default"))
         return await sound.load() if info is not None and info.hears else None
+
+    @contextlib.contextmanager
+    def _counted(self, sound: Any):
+        """Add the recording to its sender's hourly limit, also when they stop the answer. A failed call adds nothing.
+
+        The loop cannot: the first call of a turn is its baseline, and after that the recording is resent.
+        """
+        failed = False
+        try:
+            yield
+        except Exception:
+            failed = True
+            raise
+        finally:
+            if not failed:
+                self.record_work_tokens(sound.new_tokens(), sound.user_id)
 
     @staticmethod
     def _drop_refused(sound: Any, exc: OpenAIAPIError) -> None:
@@ -1818,10 +1835,11 @@ class LLMClient:
             if heard:
                 passed_on = False
                 try:
-                    async with contextlib.aclosing(self._stream_openai_responses(**request, sound=heard)) as events:
-                        async for event in events:
-                            passed_on = True
-                            yield event
+                    with self._counted(sound):
+                        async with contextlib.aclosing(self._stream_openai_responses(**request, sound=heard)) as events:
+                            async for event in events:
+                                passed_on = True
+                                yield event
                     return
                 except OpenAIAPIError as exc:
                     if passed_on:  # a second try would show the start of the answer twice

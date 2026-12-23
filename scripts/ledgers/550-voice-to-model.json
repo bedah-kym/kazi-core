@@ -392,6 +392,72 @@
     "old": "        if parts > MAX_PARTS or len(ends) > MAX_DEPTH:\n",
     "new": "        if parts > MAX_PARTS:\n"
    }
+  },
+  {
+   "id": "S36",
+   "since": "r3",
+   "rule": "A recording counts against its sender's hourly limit, by its length.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_a_recording_counts_once_in_each_run_by_its_length",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                self.record_work_tokens(sound.new_tokens(), sound.user_id)\n",
+    "new": "                pass\n"
+   }
+  },
+  {
+   "id": "S37",
+   "since": "r3",
+   "rule": "It counts once in a run, however often the model is called.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_a_recording_counts_once_in_a_run_with_a_tool",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        seconds, self._seconds = self._seconds, 0.0\n",
+    "new": "        seconds = self._seconds\n"
+   }
+  },
+  {
+   "id": "S38",
+   "since": "r3",
+   "rule": "Words that go alone after a refusal add no recording.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_words_that_go_alone_add_no_recording",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "            failed = True\n            raise\n        finally:\n            if not failed:\n                self.record_work_tokens(sound",
+    "new": "            raise\n        finally:\n            if not failed:\n                self.record_work_tokens(sound"
+   }
+  },
+  {
+   "id": "S39",
+   "since": "r3",
+   "rule": "It also counts when its sender stops the answer before it begins.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_a_recording_counts_for_its_sender_when_they_stop_the_answer_and_not_when_the_call_fails",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        except Exception:\n            failed = True\n            raise\n        finally:\n            if not failed:\n                self.record_work_tokens(sound",
+    "new": "        except BaseException:\n            failed = True\n            raise\n        finally:\n            if not failed:\n                self.record_work_tokens(sound"
+   }
+  },
+  {
+   "id": "S40",
+   "since": "r3",
+   "rule": "A recording that OpenAI refused is not sent again after a pause.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_a_recording_that_was_refused_is_not_sent_again_after_a_pause",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        self._content[:] = [block for block in self._content if block.get(\"type\") != VOICE_NOTE_TYPE]\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "S41",
+   "since": "r3",
+   "rule": "Blocked reads of recordings do not hold up the threads that running turns share.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_blocked_reads_do_not_hold_up_the_threads_that_running_turns_share",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "run_in_executor(_readers, _data_url, path)",
+    "new": "run_in_executor(None, _data_url, path)"
+   }
   }
  ]
 }

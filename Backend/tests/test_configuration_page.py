@@ -17,6 +17,10 @@ SYSTEM = {"APPDATA", "HOME", "PATH", "BASH_SOURCE"}
 # Reads whose name is computed, and the names they can stand for. A new one must be added here on purpose.
 COMPUTED = {
     ("Backend/Backend/settings.py", "_LAYER_KEYS_ENV"): {"CHANNEL_LAYER_ENCRYPTION_KEYS"},
+    ("scripts/kazi.py", "selected"): {"KAZI_WEB_WORKERS", "WEB_CONCURRENCY", "GUNICORN_WORKERS"},
+    # ``check_required_keys`` and ``check_worker_counts`` go through lists of names that other files read;
+    # ``check_process_overrides`` compares whatever the env file holds.
+    ("scripts/kazi.py", "name"): set(),
     # The three below look up what their caller names; the scan sees the callers.
     ("Backend/orchestration/base_connector.py", "key"): set(),
     ("Backend/orchestration/connector_registry.py", "name"): set(),
@@ -32,7 +36,6 @@ HANDED_ON = {"Backend/Backend/settings.py", "scripts/gate.py", "scripts/kazi.py"
 SET_BESIDE = {
     "EMAIL_PORT", "EMAIL_USE_TLS", "KAZI_WEB_PORT", "KAZI_WEB_WORKERS", "KAZI_WORKER_SHUTDOWN_SECONDS", "SHELL_EXEC_ROOT",
 }
-TRUE = {"1", "true", "yes", "on"}
 COMPUTED_DEFAULT = "(computed)"
 
 
@@ -55,8 +58,10 @@ def _is_setting(args):
     return bool(args) and isinstance(args[0], ast.Constant) and bool(re.fullmatch(r"[A-Z][A-Z0-9_]+", str(args[0].value)))
 
 
-def _default(args):
+def _default(call):
     """The value of a read's default: "" for none, and COMPUTED_DEFAULT when it is not a plain one."""
+    given = [*call.args[1:2], *(word.value for word in call.keywords if word.arg == "default")]
+
     def value(node):
         if isinstance(node, ast.Constant):
             return "" if node.value is None else node.value
@@ -66,31 +71,35 @@ def _default(args):
                 return left * right
         return COMPUTED_DEFAULT
 
-    return value(args[1]) if len(args) > 1 else ""
+    return value(given[0]) if given else ""
 
 
-def _call_read(node):
+def _call_read(node, whole):
     called = getattr(node.func, "attr", getattr(node.func, "id", ""))
     holder = node.func.value if isinstance(node.func, ast.Attribute) else None
     lookup = called in ("get", "pop", "setdefault")
     if (lookup and _is_environ(holder)) or called == "getenv" or (called in HELPERS and node.args):
         # ``setdefault`` is a script choosing a value for itself, not what an unset variable means.
-        default = COMPUTED_DEFAULT if called == "setdefault" else _default(node.args)
+        default = COMPUTED_DEFAULT if called == "setdefault" else _default(node)
         yield node.args[0] if node.args else None, default, holder
-    elif lookup and _is_environ(holder, ("env",)) and _is_setting(node.args):
-        yield node.args[0], _default(node.args), None
+    elif lookup and _is_environ(holder, ("env",)) and node.args and (whole or _is_setting(node.args)):
+        yield node.args[0], _default(node), None
 
 
-def _reads(tree):
-    """``(name node, default, environ node)`` for each read; the name is None when it cannot be seen."""
+def _reads(tree, whole=False):
+    """``(name node, default, environ node)`` for each read; the name is None when it cannot be seen.
+
+    ``whole``: this file hands the environment on, so its ``env`` is the environment, whatever name is asked of it.
+    """
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            yield from _call_read(node)
+            yield from _call_read(node, whole)
         elif isinstance(node, ast.ImportFrom) and node.module == "os":
             if any(each.name in ("environ", "getenv") and each.asname for each in node.names):
                 yield None, "", None
-        elif isinstance(node, ast.Subscript) and _is_environ(node.value):
-            yield node.slice, "", node.value
+        elif isinstance(node, ast.Subscript) and _is_environ(node.value, ("environ", "env") if whole else ("environ",)):
+            if node.value.__class__ is ast.Attribute or node.value.id == "environ" or isinstance(node.ctx, ast.Load):
+                yield node.slice, "", node.value
         elif isinstance(node, ast.Compare):
             for side in filter(_is_environ, node.comparators):
                 yield node.left, "", side
@@ -101,7 +110,7 @@ def scan(files):
     found, unknown = defaultdict(set), []
     for path, text in files:
         tree, seen = ast.parse(text), set()
-        for name, default, holder in _reads(tree):
+        for name, default, holder in _reads(tree, path in HANDED_ON):
             seen.add(id(holder))
             if name is None:
                 unknown.append(f"{path}: a read without a plain name")
@@ -122,7 +131,8 @@ def scan_shell(files):
     """What the start-up scripts read: ``${NAME:-default}`` and ``$NAME``, but not what they set themselves."""
     found = defaultdict(set)
     for path, text in files:
-        own = set(re.findall(r"\b([A-Z][A-Z0-9_]*)=", text))
+        # ``NAME="${NAME:-x}"`` keeps what came in from outside, so it is a read as well.
+        own = {name for name, value in re.findall(r"\b([A-Z][A-Z0-9_]*)=(\S*)", text) if not re.search(rf"\${{?{name}\b", value)}
         for name, default in re.findall(r"\$\{?([A-Z][A-Z0-9_]+)(?::-([^}]*)\})?", text):
             if name not in own:
                 found[name].add((path, default))
@@ -152,7 +162,7 @@ def same_default(cell, value):
     if value == "":
         return not re.fullmatch(r"`[^`]+`", cell)
     shown, wanted = {part.lower() for part in re.findall(r"`([^`]+)`", cell)}, str(value).lower()
-    return wanted in shown or (wanted in TRUE and bool(shown & TRUE))
+    return wanted in shown
 
 
 class ConfigurationPageTests(SimpleTestCase):
@@ -204,6 +214,10 @@ class ConfigurationPageTests(SimpleTestCase):
         self.assertEqual(sorted(found), ["AA", "BB", "CC", "DD", "EE", "FF", "GG", "HH", "II"])
         self.assertEqual((found["AA"], found["HH"]), ({("x.py", 6)}, {("x.py", COMPUTED_DEFAULT)}))
         self.assertEqual(unknown, [])
+        self.assertEqual(scan([("x.py", "_env_flag_enabled('AA', default=True)")])[0], {"AA": {("x.py", True)}})
+        for line in ("env.get(name)", "env[name]"):  # the environment only in a file that hands it on
+            with self.subTest(line=line):
+                self.assertEqual([len(scan([(file, line)])[1]) for file in ("x.py", "scripts/gate.py")], [0, 1])
         for line in (
             "os.environ.get(prefix + 'A')", "from os import getenv as g", "from os import environ as e",
             "os.getenv(key='A')", "values = os.environ", "dict(os.environ)['A']", "load(os.environ)",
@@ -214,10 +228,11 @@ class ConfigurationPageTests(SimpleTestCase):
     def test_the_scan_sees_what_a_shell_script_reads(self):
         found = scan_shell([("x.sh", 'OWN="${A_NAME:-demo}"\nif [ -n "$B_NAME" ]; then echo "$OWN ${A_NAME:-demo}"; fi\n')])
         self.assertEqual(found, {"A_NAME": {("x.sh", "demo")}, "B_NAME": {("x.sh", "")}})
+        self.assertEqual(scan_shell([("x.sh", 'MODE="${MODE:-normal}"\n')]), {"MODE": {("x.sh", "normal")}})
 
     def test_a_default_that_differs_is_seen(self):
         for cell, value, same in (
-            ("`600`", 600, True), ("`600`", 1200, False), ("`30` in lite", "30", True), ("`True`", "1", True),
+            ("`600`", 600, True), ("`600`", 1200, False), ("`30` in lite", "30", True), ("`True`", "1", False),
             ("empty", "", True), ("`600`", "", False), ("falls back to `X`", "", True), ("empty", "x", False),
         ):
             with self.subTest(cell=cell, value=value):

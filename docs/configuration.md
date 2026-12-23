@@ -23,7 +23,7 @@ plain default differs from the code. Docker Compose has a few of its own
 | `DB_POOL_MAX_SIZE` | unset (no pool) | Postgres only. A whole number caps each process at that many connections in a reused pool (`CONN_MAX_AGE` becomes 0, health checks off, 10 s wait for a free connection). Unset or `0` keeps persistent per-thread connections (600 s). Set it when the server has a small client limit, such as a hosted session pooler. The limit is per process: set it above that process's concurrent requests (web needs the most), and keep the sum across processes under the server's limit. A request that finds the pool full waits, then fails. Any other value refuses to boot. |
 | `REDIS_URL` | `redis://redis:6379/0` | Redis for Channels + cache + Celery. Required in production. |
 | `CHANNEL_LAYER_ENCRYPTION_KEYS` | unset | Encrypts every message on the Redis channel layer. **Required when `DEBUG` is off and the layer is Redis**: the process refuses to boot without it. One or more keys of at least 32 characters, comma-separated; the first encrypts, all decrypt. With `DEBUG` on and no key the layer runs unencrypted and logs a warning. The lite profile's in-memory layer never needs it. See [deploy-safely.md](deploy-safely.md) for generating and rotating keys. |
-| `REDIS_CACHE_IGNORE_EXCEPTIONS` | `True` | Fail-soft on Redis cache read errors (real-time features degrade, HTTP still serves). |
+| `REDIS_CACHE_IGNORE_EXCEPTIONS` | `1` | Fail-soft on Redis cache read errors (real-time features degrade, HTTP still serves). |
 | `CELERY_BROKER_URL` | `REDIS_URL` | Celery broker URL. |
 | `ENCRYPTION_KEY` | — | **Required in production.** Fernet key (URL-safe base64, 32 bytes) for per-room message encryption. In dev it's auto-generated and persisted to `Backend/.encryption.key`. A changed/lost key makes existing rooms undecryptable. |
 
@@ -388,7 +388,7 @@ is scheduled.
 | Variable | Default | Purpose |
 |---|---|---|
 | `KAZI_AGENT_NAME` | `Kazi` | The agent's display name. |
-| `KAZI_DEMO_MODE` | unset | Boot with example connectors and no real credentials. See [Demo Mode](demo-mode.md). |
+| `KAZI_DEMO_MODE` | `False` | Boot with example connectors and no real credentials. See [Demo Mode](demo-mode.md). |
 | `ORCHESTRATION_STRICT_STARTUP_CHECKS` | `True` | Fail fast on malformed connector catalog entries at boot rather than warn-and-skip. |
 
 ## Messaging
@@ -702,7 +702,8 @@ exists, and every rung-4 run writes a receipt.
 
 The scheduler is `django_celery_beat`'s database scheduler, fixed in
 `settings.py`. `python Backend/manage.py sync_beat_schedule` writes the beat
-schedule into the database, so edits made there survive deploys.
+schedule into the database, and `kazi up` runs it at each start. It puts the declared entries back and
+turns the others off, so a change made only in the database does not last: change `CELERY_BEAT_SCHEDULE`.
 
 ## The `kazi` command and repository scripts
 

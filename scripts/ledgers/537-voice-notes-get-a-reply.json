@@ -360,6 +360,116 @@
     "old": "            if (this.showBlocked(err)) return;\n",
     "new": ""
    }
+  },
+  {
+   "id": "V33",
+   "since": "r1",
+   "rule": "A yes written down after the approval ended cannot restart it.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_yes_written_down_after_the_approval_ended_cannot_restart_it",
+   "mutation": {
+    "file": "orchestration/turns.py",
+    "old": "                pk=paused_turn.pk,\n                version=paused_turn.version,\n                state=\"paused\",\n",
+    "new": "                pk=paused_turn.pk,\n"
+   }
+  },
+  {
+   "id": "V34",
+   "since": "r2",
+   "rule": "Escape in a text field, or with the list of chats open, does not drop a recording.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_button_or_a_dialog_keeps_its_own_keys_while_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "            if (event.target.closest('input, textarea, select') || document.body.classList.contains('people-open')) return;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "V35",
+   "since": "r2",
+   "rule": "Focus goes to Send while recording and back to the text box after it.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_focus_follows_the_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "        if (free) (this.wasTyping ? document.getElementById('chat-message-input') : this.recordBtn)?.focus();\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "V36",
+   "since": "r2",
+   "rule": "A recorder that does not start lets the microphone go.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_recorder_that_does_not_start_lets_the_microphone_go",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "            if (stream) stream.getTracks().forEach(track => track.stop());\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "V37",
+   "since": "r2",
+   "rule": "The sound level ends when the microphone stops by itself.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_level_ends_when_the_microphone_stops_by_itself",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "            this.stopWaveform();\n            this.showStatus();\n",
+    "new": "            this.showStatus();\n"
+   }
+  },
+  {
+   "id": "V38",
+   "since": "r2",
+   "rule": "The sound of a note is fetched when it comes near the screen.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_sound_of_a_note_is_fetched_when_it_comes_near_the_screen",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "            if (!seen.some((entry) => entry.isIntersecting)) return;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "V39",
+   "since": "r2",
+   "rule": "The text of a note too long to answer is moderated.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_the_text_of_a_note_too_long_to_answer_is_moderated",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "                await _buffer_message_for_moderation(room, room_id, message_id)\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "V40",
+   "since": "r2",
+   "rule": "OpenAI is told how the name is spelled.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_openai_is_told_how_the_name_is_spelled",
+   "mutation": {
+    "file": "chatbot/tasks.py",
+    "old": "prompt=\"Kazi\"",
+    "new": "prompt=\"\""
+   }
+  },
+  {
+   "id": "V41",
+   "since": "r2",
+   "rule": "A person muted while Kazi listens gets no answer.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_person_muted_while_kazi_listens_gets_no_answer",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if await sync_to_async(_user_is_muted)(user, room_id):\n        return InboundResult(\"muted\", message=message, committed=True)\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "V42",
+   "since": "r2",
+   "rule": "A message that is gone is not taken for a typed one.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_message_that_is_gone_is_not_taken_for_a_typed_one",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "return not Message.objects.filter(pk=message_id, is_voice=False).exists()",
+    "new": "return Message.objects.filter(pk=message_id, is_voice=True).exists()"
+   }
   }
  ]
 }

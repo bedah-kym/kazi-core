@@ -374,6 +374,8 @@ async def answer_saved_message(room_id, user, message, text) -> InboundResult:
     room, members = await sync_to_async(room_and_members)(room_id)
     if not any(m.User_id == user.id and m.User.is_active for m in members):
         return InboundResult("not_authorized", message=message, committed=True)
+    if await sync_to_async(_user_is_muted)(user, room_id):
+        return InboundResult("muted", message=message, committed=True)
     await _buffer_message_for_moderation(room, room.id, message.id)
     return await _route_to_kazi(room, user, message, None, text, is_kazi_chat(members), get_channel_layer())
 

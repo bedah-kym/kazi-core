@@ -23,7 +23,7 @@ from chatbot.kazi_messages import KAZI_USERNAME
 from chatbot.kazi_messages import encrypt_content_for_room
 from chatbot.models import Member, Message, UserModerationStatus
 from chatbot.stream_v2_testkit import StreamV2TestCase, _response, _text, _tool
-from orchestration import turns
+from orchestration import coordinator, turns
 from orchestration.models import Turn
 
 AUDIO = b"\x1aE\xdf\xa3 audio"
@@ -38,8 +38,9 @@ class _OpenAI:
     def OpenAI(self, **_options):
         return SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=self._create)))
 
-    def _create(self, *, model, file):
+    def _create(self, *, model, file, prompt):
         self.heard.append(file)
+        self.prompt = prompt
         if self.wait:
             self.wait.wait(20)
         if isinstance(self.said, Exception):
@@ -164,6 +165,33 @@ class VoiceNoteReplyTests(StreamV2TestCase):
         [notice] = self._saved_by_kazi()
         self.assertIn("too long", notice)
         self.assertEqual(Turn.objects.count(), 0)
+
+    def test_the_text_of_a_note_too_long_to_answer_is_moderated(self):
+        self._hears("a" * 5001)
+        with patch("chatbot.voice_notes._buffer_message_for_moderation", new_callable=AsyncMock) as moderate:
+            self._one_note()
+        moderate.assert_awaited_once_with(self.room, self.room.id, self._note().id)
+
+    def test_openai_is_told_how_the_name_is_spelled(self):
+        ear = self._hears("Hello")
+        self.llm.queue(_response([_text("Hi.")]))
+        self._one_note()
+        self.assertEqual(ear.prompt, "Kazi")
+
+    def test_a_person_muted_while_kazi_listens_gets_no_answer(self):
+        ear = self._hears("What is the weather?")
+        ear.wait = threading.Event()
+        self.addCleanup(ear.wait.set)
+
+        async def scenario():
+            comm, _ = await self._connect()
+            await self._speak(comm)
+            self.assertTrue(await self._wait_for(lambda: ear.heard))
+            await sync_to_async(UserModerationStatus.objects.create)(user=self.user, room=self.room, is_muted=True)
+            ear.wait.set()
+            await self.runner.drain(timeout=15)
+        self._run(scenario())
+        self.assertEqual((Turn.objects.count(), self.llm.calls), (0, []))
 
     def test_a_text_that_was_saved_stays_when_the_answer_cannot_start(self):
         self._hears("What is the weather?")
@@ -399,35 +427,25 @@ class VoiceNoteReplyTests(StreamV2TestCase):
                 grant.assert_not_called()
                 self.llm._responses.clear()
 
-    def test_a_yes_written_down_after_the_approval_ended_runs_nothing(self):
-        """The note was sent while the approval waited; the approval ends while Kazi listens."""
-        for ending, runs in (("expired", 0), ("yes", 1), ("no", 0)):
+    def test_a_yes_written_down_after_the_approval_ended_cannot_restart_it(self):
+        """The approval was read while it waited; it ended while Kazi listened. Handing it over is refused."""
+        for ending in ("expired", "completed", "cancelled"):
             with self.subTest(ending):
                 Turn.objects.all().delete()
-                self.room.chats.all().delete()
-                self.execute_tool.reset_mock()
-                ear = self._hears("Yes.")
-                ear.wait = threading.Event()
-                self.addCleanup(ear.wait.set)
 
                 async def scenario():
                     comm, _ = await self._connect()
                     await self._ask_for_approval(comm)
-                    await self._speak(comm)
-                    self.assertTrue(await self._wait_for(lambda: ear.heard))
-                    if ending == "expired":
-                        await sync_to_async(lambda: turns.expire_pause(Turn.objects.get(state="paused")))()
-                    else:
-                        await self._send(comm, ending)
-                    self.assertTrue(await self._wait_for(lambda: not Turn.objects.filter(
-                        state__in=("paused", "running", "committing", "queued")).exists()))
-                    self.assertEqual(self.execute_tool.await_count, runs)
-                    ear.wait.set()
-                    await self._settle(comm)
                 self._run(scenario())
-                self.assertEqual(self.execute_tool.await_count, runs)
-                self.assertFalse(Turn.objects.filter(state="paused").exists())
                 self.llm._responses.clear()
+                waiting = Turn.objects.get(state="paused")
+                note = Message.objects.create(member=self.member, content="x", is_voice=True, timestamp=timezone.now())
+                Turn.objects.filter(pk=waiting.pk).update(state=ending, version=waiting.version + 1)
+                claimed = turns.claim_turn(room_id=self.room.id, user_id=self.user.id).turn
+                with self.assertRaises(turns.PauseContinuationLost):
+                    turns.continue_pause(claimed, waiting, message_id=note.id)
+                self.assertEqual(Turn.objects.get(pk=waiting.pk).state, ending)
+                self.assertEqual(self.execute_tool.await_count, 0)
 
     def test_another_member_cannot_answer_an_approval_by_voice(self):
         self.room.participants.add(self.other_member)
@@ -437,21 +455,32 @@ class VoiceNoteReplyTests(StreamV2TestCase):
         async def scenario():
             comm, _ = await self._connect()
             short_id = await self._ask_for_approval(comm, "@kazi send it")
+            self.assertIsNone(await turns.aget_paused_turn(self.room.id, other.id))
             theirs, _ = await self._connect(user=other)
             for said in ("Yes.", "Kazi, yes.", f"Kazi, yes {short_id}", "Kazi, allow host example.com"):
                 ear.said = said
                 await self._speak(theirs, user=other)
                 await self._settle(theirs)
             before = (self.execute_tool.await_count, await sync_to_async(
-                lambda: list(Turn.objects.filter(state="paused").values_list("user__username", flat=True)))())
+                lambda: list(Turn.objects.filter(state="paused").values_list("user__username", flat=True)))(),
+                [text for text in await sync_to_async(self._saved_by_kazi)() if "can't approve" in text])
             await self._send(comm, "@kazi yes")
             await self._wait_for(lambda: not Turn.objects.filter(state="paused").exists())
             await self.runner.drain(timeout=15)
             return before
         with patch("orchestration.shell.host_grants.grant") as grant:
-            self.assertEqual(self._run(scenario()), (0, [self.user.username]))
+            runs, waiting, told = self._run(scenario())
+        # Only "allow host" gets the notice: a yes finds no approval of theirs to talk about.
+        self.assertEqual((runs, waiting, len(told)), (0, [self.user.username], 1), told)
         grant.assert_not_called()
         self.assertEqual(self.execute_tool.await_count, 1)
+
+    def test_a_message_that_is_gone_is_not_taken_for_a_typed_one(self):
+        typed = Message.objects.create(member=self.member, content="x", timestamp=timezone.now())
+        spoken = Message.objects.create(member=self.member, content="x", is_voice=True, timestamp=timezone.now())
+        gone = spoken.id + 1000
+        self.assertEqual([self._run(coordinator._is_voice_note(pk)) for pk in (typed.id, spoken.id, gone, None)],
+                         [False, True, True, False])
 
     def test_a_spoken_autopilot_arms_nothing(self):
         with patch("orchestration.shell.autopilot.arm") as arm:

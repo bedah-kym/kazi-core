@@ -300,10 +300,14 @@ SPOKEN_CONSENT_NOTICE = (
 
 
 async def _is_voice_note(message_id: Optional[int]) -> bool:
+    """A message that is gone counts as one: nobody can tell that it was typed."""
+    if message_id is None:
+        return False
+
     def _check() -> bool:
         from chatbot.models import Message
 
-        return Message.objects.filter(pk=message_id, is_voice=True).exists()
+        return not Message.objects.filter(pk=message_id, is_voice=False).exists()
 
     return await sync_to_async(_check)()
 

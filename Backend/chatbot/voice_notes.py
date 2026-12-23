@@ -12,7 +12,7 @@ from asgiref.sync import sync_to_async
 
 from . import tasks
 from .history import decrypt_stored
-from .inbound import answer_saved_message, is_kazi_chat, room_and_members
+from .inbound import _buffer_message_for_moderation, answer_saved_message, is_kazi_chat, room_and_members
 from .models import VOICE_MESSAGE_PLACEHOLDER, VOICE_TRANSCRIPTION_FAILED_MARKER, Message
 from .turn_runner import get_turn_runner, persist_turn_notice
 
@@ -85,8 +85,10 @@ async def _listen(room_id, user, message_id, name, audio) -> None:
                 result = await answer_saved_message(room_id, user, message, text)
                 if result.code != "server_error" or result.turn_queued:
                     return
-            else:
+            else:  # the room can read it all the same, so it is moderated
                 problem = TOO_LONG
+                room, _members = await sync_to_async(room_and_members)(room_id)
+                await _buffer_message_for_moderation(room, room_id, message_id)
         else:
             problem = NOTHING_HEARD
     except _NotSetUp:

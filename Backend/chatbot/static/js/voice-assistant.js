@@ -46,12 +46,14 @@ class VoiceAssistant {
 
     // Ctrl+M starts; while recording, Enter sends and Escape cancels. A focused button keeps its own Enter.
     onKey(event) {
-        if (event.repeat || event.defaultPrevented || event.target.closest('.modal, [role="dialog"], [role="menu"]')) return;
+        if (event.repeat || event.isComposing || event.defaultPrevented || event.target.closest('.modal, [role="dialog"], [role="menu"]')) return;
         const starts = event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'm';
         if (!this.isRecording) {
             if (!starts) return;
             this.toggleRecording();
         } else if (event.key === 'Escape') {
+            // There is no undo, so an Escape meant for a search box or the open list of chats is left to them.
+            if (event.target.closest('input, textarea, select') || document.body.classList.contains('people-open')) return;
             this.cancelRecording();
         } else if (event.key === 'Enter' && !event.target.closest('button, a, input, textarea, select')) {
             this.stopRecording();
@@ -93,8 +95,9 @@ class VoiceAssistant {
         const heading = document.querySelector('.chat-header h6');
         const note = { roomId: window.currentRoomId, roomName: heading ? heading.textContent.trim() : '', chunks: [], wanted: false, ended: false, unsent: false };
         this.asking = note;
+        let stream = null;
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             // Record was pressed again while the browser was asking: only the last press records.
             if (this.asking !== note) {
                 stream.getTracks().forEach(track => track.stop());
@@ -108,8 +111,11 @@ class VoiceAssistant {
             this.mediaRecorder.start();
             this.note = note;
             this.isRecording = true;
+            this.wasTyping = document.activeElement?.id === 'chat-message-input';
             this.showStatus();
             this.showOverlay();
+            this.recordBtn.ariaLabel = 'Send voice message';
+            this.recordBtn.focus(); // the text box is gone, and focus with it
             this.startTimer();
             this.startWaveform(stream);
 
@@ -118,6 +124,7 @@ class VoiceAssistant {
             if (this.blockedCard) this.blockedCard.hidden = true;
             this.announce('Recording');
         } catch (err) {
+            if (stream) stream.getTracks().forEach(track => track.stop());
             if (this.asking !== note) return;
             console.error("Error accessing microphone:", err);
             if (this.showBlocked(err)) return;
@@ -157,7 +164,10 @@ class VoiceAssistant {
         if (!this.note.ended) this.mediaRecorder.stop();
         this.mediaRecorder.stream.getTracks().forEach(track => track.stop());
         this.isRecording = false;
+        const at = document.activeElement;
+        const free = !at || [document.body, this.recordBtn, this.cancelBtn].includes(at);
         this.hideOverlay();
+        if (free) (this.wasTyping ? document.getElementById('chat-message-input') : this.recordBtn)?.focus();
         this.stopTimer();
         this.stopWaveform();
 
@@ -225,7 +235,7 @@ class VoiceAssistant {
                     const tall = Math.max(4 * sharp, (levels[i] || 0) * height);
                     this.waveformCtx.fillStyle = i < levels.length ? heard : ahead;
                     this.waveformCtx.beginPath();
-                    this.waveformCtx.roundRect(i * 6 * sharp, (height - tall) / 2, 3 * sharp, tall, 1.5 * sharp);
+                    (this.waveformCtx.roundRect || this.waveformCtx.rect).call(this.waveformCtx, i * 6 * sharp, (height - tall) / 2, 3 * sharp, tall, 1.5 * sharp);
                     this.waveformCtx.fill();
                 }
             };
@@ -273,6 +283,7 @@ class VoiceAssistant {
         if (note.wanted) return this.sendNote(note);
         if (this.isRecording && this.note === note) {
             clearInterval(this.recordingTimer);
+            this.stopWaveform();
             this.showStatus();
         }
     }

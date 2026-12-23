@@ -423,11 +423,43 @@ class RoomSwitchTests(TestCase):
 
     def test_a_button_or_a_dialog_keeps_its_own_keys_while_recording(self):
         steps = """await record();
-            for (const [key, within] of [['Enter', 'button'], ['Enter', '.modal'], ['Escape', '[role="dialog"]']]) {
-                page.run('document').dispatchEvent({ type: 'keydown', key, target: { closest: (parts) => parts.split(', ').includes(within) || null } });
+            for (const [key, within, isComposing] of [['Enter', 'button'], ['Enter', '.modal'], ['Escape', '[role="dialog"]'], ['Escape', 'input'], ['Escape', '', true], ['Escape', 'people']]) {
+                page.run('document.body').classList.toggle('people-open', within === 'people');
+                page.run('document').dispatchEvent({ type: 'keydown', key, isComposing, target: { closest: (parts) => parts.split(', ').includes(within) || null } });
                 await page.settle(); page.run('notes').push(page.run('voiceAssistant.isRecording'));
             }"""
-        self.assertEqual(self._record(steps), [[], True, True, True])
+        self.assertEqual(self._record(steps), [[], *[True] * 6])
+
+    def test_the_focus_follows_the_recording(self):
+        steps = """const doc = page.run('document'), look = () => page.run('notes').push(doc.activeElement.id);
+            const box = page.id('chat-message-input'), mic = page.id('voice-record-btn'), search = page.id('messageSearchInput');
+            [box, mic, search].forEach((el) => { el.focus = () => { doc.activeElement = el; }; });
+            box.focus(); await record(); look(); page.run('notes').push(mic.ariaLabel); await cancel(); look();
+            mic.focus(); await record(); await stop(); look();
+            box.focus(); await record(); search.focus(); await cancel(); look();"""
+        self.assertEqual(self._record(steps)[1:], [
+            "voice-record-btn", "Send voice message", "chat-message-input", "voice-record-btn", "messageSearchInput"])
+
+    def test_a_recorder_that_does_not_start_lets_the_microphone_go(self):
+        steps = """page.run('stopped = 0; MediaRecorder = class { constructor() { throw new Error("no recorder"); } };');
+            await press('voice-record-btn'); page.run('asks.pop()({ getTracks: () => [{ stop() { stopped += 1; } }] })'); await page.settle();
+            page.run('notes').push(page.run('stopped'), page.run('voiceAssistant.isRecording'));"""
+        self.assertEqual(self._record(steps), [[], 1, False])
+
+    def test_the_level_ends_when_the_microphone_stops_by_itself(self):
+        steps = """await record(); page.run('ends = 0; voiceAssistant.stopWaveform = () => { ends += 1; };');
+            await micStops(); page.run('notes').push(page.run('ends')); await cancel();"""
+        self.assertEqual(self._record(steps), [[], 1])
+
+    def test_the_sound_of_a_note_is_fetched_when_it_comes_near_the_screen(self):
+        seen = self._run("""page.run(`made = 0; watchers = []; WaveSurfer = { create: () => { made += 1; return { on() {} }; } };
+                getComputedStyle = () => ({ getPropertyValue: () => '' });
+                IntersectionObserver = class { constructor(fn) { this.fn = fn; watchers.push(this); } observe() {} disconnect() { this.off = true; } };
+                renderVoiceBubble(document.createElement('li'), { id: 5, audio_url: '/uploads/voice/2/a.webm' });`);
+            page.timers.pop()(); const seen = [page.run('made')];
+            for (const near of [false, true]) { page.run(`watchers[0].fn([{ isIntersecting: ${near} }], watchers[0])`); seen.push(page.run('made')); }
+            return [...seen, page.run('watchers[0].off')];""")
+        self.assertEqual(seen, [0, 0, 1, True])
 
     def test_a_note_that_was_not_written_down_says_so_in_plain_words(self):
         seen = self._run("""const text = page.id('message-5').querySelector('.voice-transcript');

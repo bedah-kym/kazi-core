@@ -339,8 +339,11 @@ check('voice: Cancel and Send can be reached while recording, and the level fill
             return [...reached, Math.abs(level.width / devicePixelRatio - level.clientWidth) <= 1];
         });
         assert.deepStrictEqual(seen, [true, true, true], `at ${width}`);
+        const focus = () => page.evaluate(() => document.activeElement.id);
+        assert.strictEqual(await focus(), 'voice-record-btn');
         await page.keyboard.press('Escape');
         await page.waitForSelector('#cancel-recording', { state: 'hidden', timeout: 5000 });
+        assert.strictEqual(await focus(), 'chat-message-input', 'typing goes on where it was');
     }
     assert.deepStrictEqual(await page.evaluate(() => window.sent), []);
     await page.focus('#chat-message-input');

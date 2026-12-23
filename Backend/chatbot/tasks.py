@@ -247,7 +247,8 @@ def speech_to_text(openai, audio, **options) -> str:
     client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'), base_url=base_url, **options)
     return client.audio.transcriptions.create(
         model=os.environ.get("STT_MODEL", "gpt-transcribe") or "gpt-transcribe",
-        file=audio
+        file=audio,
+        prompt="Kazi",  # else "Hey Kazi" is written down as "Hey Cassie", and nobody answers
     ).text
 
 

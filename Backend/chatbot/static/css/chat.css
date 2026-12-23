@@ -1565,6 +1565,7 @@
 #chatApp .voice-waveform {
     flex: 1;
     min-width: 0;
+    min-height: 28px; /* kept free until the sound is fetched */
 }
 
 #chatApp .voice-duration {
@@ -1825,7 +1826,7 @@
 }
 
 #chatApp .mic-blocked summary {
-    padding: 8px 0;
+    padding: 12px 0;
     color: var(--clay-fg-strong);
     font-weight: 600;
     cursor: pointer;

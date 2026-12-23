@@ -1342,8 +1342,7 @@ function renderVoiceBubble(container, data) {
 
     if (!audioUrl) return;
 
-    // Use a small timeout to ensure container is in DOM
-    setTimeout(() => {
+    const load = () => {
         const mine = data.member === currentUname; // on the dark bubble, light bars; the unplayed ones see-through
         const wavesurfer = WaveSurfer.create({
             container: `#waveform-${data.id}`,
@@ -1381,6 +1380,15 @@ function renderVoiceBubble(container, data) {
             const secs = Math.floor(current % 60);
             durationSpan.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
         });
+    };
+    // Use a small timeout to ensure container is in DOM. A note's sound is fetched once it comes near the screen.
+    setTimeout(() => {
+        if (typeof IntersectionObserver === 'undefined') return load();
+        new IntersectionObserver((seen, watcher) => {
+            if (!seen.some((entry) => entry.isIntersecting)) return;
+            watcher.disconnect();
+            load();
+        }, { rootMargin: '300px' }).observe(bubble);
     }, 50);
 }
 

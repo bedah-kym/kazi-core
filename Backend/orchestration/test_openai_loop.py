@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from chatbot.models import Chatroom
 from orchestration import llm_client as llm_client_module
+from orchestration import turn_leases
 from orchestration import turns as turns_mod
 from orchestration.agent_loop import (
     DEFAULT_TURN_TOKEN_BUDGET,
@@ -223,7 +224,11 @@ class OpenAITurnTests(TransactionTestCase):
                     "orchestration.agent_loop._search_backend_available",
                     return_value=False,
                 ):
-                    return await scenario()
+                    try:
+                        return await scenario()
+                    finally:
+                        # Left running, they break a later test on another event loop.
+                        await turn_leases.stop_heartbeat()
 
         first, paused, resumed = _run(run_with_client())
 

@@ -229,6 +229,17 @@
     "old": "and 'params' (an object with",
     "new": "and 'parameters' (an object with"
    }
+  },
+  {
+   "id": "H21",
+   "since": "r1",
+   "rule": "The result of a step whose approval timed out still reads as empty, so the run goes on as it was told to.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_whose_approval_timed_out_still_reads_as_empty",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "        if never_ran or step_failure",
+    "new": "        if step_failure"
+   }
   }
  ]
 }

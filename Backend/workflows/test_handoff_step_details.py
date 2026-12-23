@@ -47,8 +47,8 @@ class HandoffCase(TransactionTestCase):
     def _saved_steps(self):
         return UserWorkflow.objects.get().definition["steps"]
 
-    def _run_saved(self):
-        """Run the saved workflow through the real run code, with a yes to each approval.
+    def _run_saved(self, answered=True):
+        """Run the saved workflow through the real run code, with a yes to each approval, or no answer in time.
 
         Returns the details each approval showed, and the details each step ran with.
         """
@@ -68,6 +68,8 @@ class HandoffCase(TransactionTestCase):
             return None
 
         async def wait_condition(_condition, timeout=None):
+            if not answered:
+                raise asyncio.TimeoutError
             run._approval_response = {"decision": "approved"}
 
         with patch.object(ti.workflow, "execute_activity", execute_activity), \
@@ -153,6 +155,16 @@ class StepDetailsTests(HandoffCase):
             {"id": "skipped", "action": "create_itinerary", "params": TRIP, "condition": "trigger.go == 'yes'"},
             {"action": "create_itinerary", "params": {**TRIP, "title": "Coast {{bad.title}}{{skipped.title}}"}})
         self.assertEqual(said["status"], "success", said)
+        self.assertEqual(Itinerary.objects.get().title, "Coast")
+
+    def test_a_step_whose_approval_timed_out_still_reads_as_empty(self):
+        """The workflow says to go on without an answer, so the next step must run."""
+        self._handoff(
+            {"id": "mail", "action": "send_email", "params": NOTE, "on_timeout": "continue"},
+            {"action": "create_itinerary", "params": {**TRIP, "title": "Coast {{mail.message_id}}"}}, **DAILY)
+        shown, used = self._run_saved(answered=False)
+        self.assertEqual([action for _service, action, _params in shown], ["send_email"])
+        self.assertEqual([action for _service, action, _params in used], ["create_itinerary"])
         self.assertEqual(Itinerary.objects.get().title, "Coast")
 
     def test_a_step_with_a_number_for_a_name_is_told_as_done(self):

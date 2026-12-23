@@ -116,7 +116,10 @@ def missing_result_field(params: Any, context: Dict[str, Any]) -> str:
     for path in sorted(template_paths(params)):
         name, *fields = [part for part in path.split(".") if part] or [""]
         result = context.get(name)
-        if name in _RUN_NAMES or not isinstance(result, dict) or step_failure(result):
+        if name in _RUN_NAMES or not isinstance(result, dict):
+            continue
+        never_ran = result.get("status") in ("rejected", "timed_out")  # its approval
+        if never_ran or step_failure(result):
             continue
         value: Any = result
         for field in fields:

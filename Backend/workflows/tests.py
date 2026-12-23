@@ -240,6 +240,7 @@ class AdhocIdempotencyTests(TestCase):
         mock_run_inline.assert_awaited_once()
 
 
+@override_settings(TEMPORAL_DISABLED=False)  # a codespace sets it in the environment
 class WorkflowApiTests(TestCase):
     def setUp(self):
         self.client = APIClient()

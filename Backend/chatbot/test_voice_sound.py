@@ -290,6 +290,22 @@ class RecordingTests(SoundCase):
         with patch.object(voice_sound, "MAX_PARTS", 1000):
             self.assertIsNone(self._load(self._saved(webm(2) + b"\xec\x80" * 2000)))
 
+    def test_an_mp4_file_made_of_tiny_boxes_ends(self):
+        for kind in (b"free", b"trak"):
+            for count, heard in ((900, True), (2000, False)):
+                with self.subTest(kind=kind, count=count), patch.object(voice_sound, "MAX_PARTS", 1000):
+                    default_storage.delete(f"voice/{self.room.id}/{'a1' * 16}.webm")
+                    self.assertEqual(self._load(self._saved(mp4(2) + box(kind) * count)) is not None, heard)
+
+    def test_an_mp4_file_with_boxes_far_inside_each_other_goes_as_words(self):
+        for depth, heard in ((4, True), (50, False), (5000, False)):
+            with self.subTest(depth=depth):
+                boxes = b""
+                for _level in range(depth):
+                    boxes = box(b"trak", boxes)
+                default_storage.delete(f"voice/{self.room.id}/{'a1' * 16}.webm")
+                self.assertEqual(self._load(self._saved(mp4(2) + boxes)) is not None, heard)
+
     def test_nobody_gets_a_recording_that_is_not_theirs_to_use(self):
         """Asked at the time of the call, so a turn that waited for days finds out too."""
         note = self._saved(webm(2))

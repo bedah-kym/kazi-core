@@ -370,6 +370,28 @@
     "old": "        return self._url\n",
     "new": "        logger.info(\"%s\", self._url)\n        return self._url\n"
    }
+  },
+  {
+   "id": "S34",
+   "since": "r2",
+   "rule": "An MP4 file made of tiny boxes cannot keep the server busy either.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_an_mp4_file_made_of_tiny_boxes_ends",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        if parts > MAX_PARTS or len(ends) > MAX_DEPTH:\n",
+    "new": "        if len(ends) > MAX_DEPTH:\n"
+   }
+  },
+  {
+   "id": "S35",
+   "since": "r2",
+   "rule": "An MP4 file with boxes far inside each other goes as words only.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_an_mp4_file_with_boxes_far_inside_each_other_goes_as_words",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        if parts > MAX_PARTS or len(ends) > MAX_DEPTH:\n",
+    "new": "        if parts > MAX_PARTS:\n"
+   }
   }
  ]
 }

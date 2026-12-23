@@ -23,7 +23,8 @@ logger = logging.getLogger(__name__)
 MAX_BYTES = 10 * 1024 * 1024  # as for an upload
 MAX_SECONDS = 5 * 60  # few words can come with a long recording, and every model call pays for its length
 READ_SECONDS = 10
-MAX_PARTS = 200_000  # of a WebM file; five minutes have about 15,000
+MAX_PARTS = 200_000  # of a file; five minutes of WebM have about 15,000
+MAX_DEPTH = 8  # of an MP4 file, itself included; a recording has 4
 
 # WebM: the parts that hold the parts we read.
 _SEGMENT, _INFO, _CLUSTER, _BLOCK_GROUP = 0x18538067, 0x1549A966, 0x1F43B675, 0xA0
@@ -83,26 +84,35 @@ def _webm_seconds(data: bytes) -> float:
     return last * scale / 1_000_000_000
 
 
-def _boxes(data: bytes, at: int, end: int) -> Iterator[Tuple[bytes, int]]:
+def _boxes(data: bytes) -> Iterator[Tuple[bytes, int]]:
     """The boxes of an MP4 file: their kind and where their content starts."""
-    while at + 8 <= end:
+    at = parts = 0
+    ends = [len(data)]  # of the file and of the boxes we are in; no recursion, so depth does not slow a step
+    while ends:
+        if at + 8 > ends[-1]:
+            at = ends.pop()
+            continue
+        parts += 1
+        if parts > MAX_PARTS or len(ends) > MAX_DEPTH:
+            raise ValueError("too many parts, or too deep")
         size, kind, head = int.from_bytes(data[at:at + 4], "big"), data[at + 4:at + 8], 8
         if size == 1:
             size, head = int.from_bytes(data[at + 8:at + 16], "big"), 16
-        size = size or end - at
+        size = size or ends[-1] - at
         if size < head:
             raise ValueError("not MP4")
         if kind in (b"moov", b"trak", b"mdia", b"moof", b"traf"):
-            yield from _boxes(data, at + head, min(end, at + size))
+            ends.append(min(ends[-1], at + size))
+            at += head
         else:
             yield kind, at + head
-        at += size
+            at += size
 
 
 def _mp4_seconds(data: bytes) -> float:
     """The length in the header, or in a file written in pieces its AAC frames of 1,024 samples."""
     scale = length = frames = 0
-    for kind, at in _boxes(data, 0, len(data)):
+    for kind, at in _boxes(data):
         if kind == b"mdhd":
             size = 8 if data[at] == 1 else 4
             at += 4 + 2 * size

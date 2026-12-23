@@ -48,6 +48,22 @@ Sub-agents get a share of the parent's remaining budget and can never pause for
 confirmation. The model sees what is left and may ask for more, which the user
 grants in chat.
 
+### Uploaded files
+Without cloud storage, `/uploads/…` is served by `chatbot/uploads.py`. A file opens
+only for someone who is in its room now; everybody else gets the same 404 as for a
+file that does not exist. Pictures, sound, PDFs and plain text open in the browser
+with a fixed type and `nosniff`. Everything else is a download, so an uploaded page
+or SVG cannot run as part of Kazi. Files are not encrypted on the disk.
+
+Files from before 0.8 have no room in their address. Kazi finds it through the
+file's date and the first message that named it, so **keep file dates when you
+restore a backup** (`cp -a`, `rsync -t`). With lost dates the files stay closed for
+their room, and someone who still has a file's link could claim it by posting it.
+
+With R2/S3 the browser reads the bucket directly and there is **no room check**:
+anyone with a file's link can open it. Files sent in a chat get random names that
+cannot be guessed; AI documents sent before 0.8 kept the name the person gave them.
+
 ### Encryption at rest
 Optional AES-256-GCM encryption for per-room messages. Turn it on where the
 data warrants it.

@@ -1506,7 +1506,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 }, code="not_authorized")
                 return
 
-            upload_name = f"chat_uploads/{uuid.uuid4().hex}{ext}"
+            upload_name = f"chat_uploads/{current_chat.id}/{uuid.uuid4().hex}{ext}"
             file_path = default_storage.save(upload_name, ContentFile(file_bytes))
             file_url = default_storage.url(file_path)
 
@@ -1654,7 +1654,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 return
 
             file_path = default_storage.save(
-                f"voice/{uuid.uuid4().hex}{ext}",
+                f"voice/{current_chat.id}/{uuid.uuid4().hex}{ext}",
                 ContentFile(file_bytes)
             )
             file_url = default_storage.url(file_path)

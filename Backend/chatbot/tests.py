@@ -1044,7 +1044,7 @@ class UploadSecurityTests(TestCase):
         upload = SimpleUploadedFile(
             "bad\nname&#91;.txt", b"text", content_type="text/plain",
         )
-        request = SimpleNamespace(method="POST", FILES={"file": upload}, user=self.user)
+        request = SimpleNamespace(method="POST", POST={}, FILES={"file": upload}, user=self.user)
         with self.settings(MEDIA_ROOT=self.tmp):
             response = upload_file(request)
         self.assertEqual(response.status_code, 200)
@@ -1121,7 +1121,7 @@ class FileMessageUploadTests(TestCase):
         content = self._upload("report.pdf")
         self.assertRegex(
             content,
-            r"^\[report\\\.pdf\]\(<[^<>]*/chat_uploads/[0-9a-f]{32}\.pdf>\)$",
+            r"^\[report\\\.pdf\]\(<[^<>]*/chat_uploads/[0-9]+/[0-9a-f]{32}\.pdf>\)$",
         )
         self.assertNotIn("<a ", content)
 
@@ -1129,7 +1129,7 @@ class FileMessageUploadTests(TestCase):
         content = self._upload("a_b[c](d)`e.pdf")
         self.assertRegex(
             content,
-            r"^\[a\\_bcde\\\.pdf\]\(<[^<>]*/chat_uploads/[0-9a-f]{32}\.pdf>\)$",
+            r"^\[a\\_bcde\\\.pdf\]\(<[^<>]*/chat_uploads/[0-9]+/[0-9a-f]{32}\.pdf>\)$",
         )
 
 

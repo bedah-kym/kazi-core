@@ -1,6 +1,6 @@
 """REST Framework serializers for travel planner endpoints"""
 from rest_framework import serializers
-from .models import Itinerary, ItineraryItem, Event, SearchCache, BookingReference
+from .models import Itinerary, ItineraryItem, SearchCache, BookingReference
 
 
 class ItineraryItemSerializer(serializers.ModelSerializer):
@@ -44,22 +44,6 @@ class ItinerarySerializer(serializers.ModelSerializer):
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
-
-
-class EventSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Event
-        fields = [
-            'id', 'title', 'description', 'category',
-            'start_datetime', 'end_datetime',
-            'location_name', 'location_latitude', 'location_longitude',
-            'location_country',
-            'ticket_price_ksh', 'ticket_url',
-            'provider', 'provider_id',
-            'image_url', 'metadata',
-            'created_at', 'last_synced_at'
-        ]
-        read_only_fields = ['id', 'created_at', 'last_synced_at']
 
 
 class SearchCacheSerializer(serializers.ModelSerializer):

@@ -23,8 +23,7 @@ account or which room a tool call acts for.
 
 ### Risk-level gates
 Actions are graded by risk. Low-risk actions run immediately. High-risk
-actions — sending email, moving money, booking travel — pause for confirmation
-first.
+actions — sending email, moving money — pause for confirmation first.
 
 ### Room-scoped access
 Users can only act inside their own chatrooms. Someone who is in two rooms can link

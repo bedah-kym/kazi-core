@@ -18,7 +18,7 @@ NAV_SECTIONS = [
         "label": "Tools",
         "items": [
             {"key": "workflows", "label": "Automations", "icon": "fa-diagram-project", "url": "workflows:workflows_list"},
-            {"key": "wallet", "label": "Wallet", "icon": "fa-wallet", "url": "payments:wallet_dashboard"},
+            {"key": "wallet", "label": "Wallet", "icon": "fa-wallet", "url": "payments:wallet_dashboard", "payments": True},
             {"key": "reminders", "label": "Reminders", "icon": "fa-clock", "url": "users:reminders"},
             {"key": "notifications", "label": "Notifications", "icon": "fa-bell", "url": "notifications:notification-center"},
             {"key": "travel", "label": "Travel", "icon": "fa-plane", "url": "travel:plan_trip"},

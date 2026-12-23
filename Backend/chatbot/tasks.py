@@ -1585,11 +1585,6 @@ def _encrypt_message_for_room(room: Chatroom, content: str) -> Optional[Dict[str
 
 _SIGNAL_TTL_SECONDS = 60 * 60 * 48
 _SIGNAL_CATEGORY_MAP = {
-    "search_flights": "travel",
-    "search_hotels": "travel",
-    "search_buses": "travel",
-    "search_transfers": "travel",
-    "search_events": "travel",
     "create_itinerary": "travel",
     "send_email": "communication",
     "send_whatsapp": "communication",
@@ -1679,8 +1674,6 @@ def _build_nudge_message(user, room: Chatroom, signals: Optional[Dict[str, Any]]
     counts = signals.get("counts", {})
     categories = signals.get("categories", {})
 
-    if categories.get("travel", 0) >= 3 and counts.get("create_itinerary", 0) == 0:
-        return "Based on your recent travel searches, want me to build an itinerary for you?", "travel_itinerary"
     if categories.get("communication", 0) >= 3 and counts.get("workflow_run", 0) == 0:
         return "Based on your recent updates, want me to automate those messages as a workflow?", "communication_automation"
     if counts.get("set_reminder", 0) >= 3:
@@ -1699,7 +1692,7 @@ def _build_nudge_message(user, room: Chatroom, signals: Optional[Dict[str, Any]]
 
     if not has_workflow:
         return "Want me to set up a simple workflow for you? I can draft one based on what you're working on.", "no_workflow"
-    if not has_invoice:
+    if settings.PAYMENTS_ENABLED and not has_invoice:
         return "Need to get paid faster? I can create a quick invoice link you can share.", "no_invoice"
     if not has_reminder:
         return "Want me to set a reminder so nothing slips through the cracks?", "no_reminder"

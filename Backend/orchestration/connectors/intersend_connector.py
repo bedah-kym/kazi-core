@@ -1,6 +1,9 @@
 
 import logging
 import os
+
+from django.conf import settings
+
 from ..base_connector import BaseConnector
 from decimal import Decimal, InvalidOperation
 from users.models import WalletTransaction
@@ -44,6 +47,8 @@ class IntersendPayConnector(BaseConnector):
         alive), but it cannot serve: the registry drops its actions so the
         model is never offered a payment it cannot make (T-F2).
         """
+        if not settings.PAYMENTS_ENABLED:
+            return False, "Payments are turned off on this install"
         if not getattr(self, "intasend", None):
             return False, self.config_error or "IntaSend is not configured."
         return True, ""

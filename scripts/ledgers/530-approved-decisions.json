@@ -10,7 +10,6 @@
   "tests.test_generated_keys",
   "tests.test_settings_env",
   "tests.test_voice_service",
-  "orchestration.test_travel_search_errors",
   "orchestration.test_workflow_room_check",
   "orchestration.test_unified_orchestration"
  ],
@@ -420,6 +419,10 @@
     "file": "orchestration/connectors/base_travel_connector.py",
     "old": "if error and not result.get('results'):",
     "new": "if False:"
+   },
+   "retired": {
+    "pr": 546,
+    "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
    }
   },
   {
@@ -431,6 +434,10 @@
     "file": "orchestration/connectors/travel_hotels_connector.py",
     "old": "'notice': 'No hotel offers",
     "new": "'error': 'No hotel offers"
+   },
+   "retired": {
+    "pr": 546,
+    "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
    }
   },
   {
@@ -442,6 +449,10 @@
     "file": "orchestration/connectors/travel_transfers_connector.py",
     "old": "transfer search error: {e}\")\n            return None",
     "new": "transfer search error: {e}\")\n            return []"
+   },
+   "retired": {
+    "pr": 546,
+    "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
    }
   },
   {
@@ -453,6 +464,10 @@
     "file": "orchestration/connectors/base_travel_connector.py",
     "old": "if error and not result.get('results'):",
     "new": "if error:"
+   },
+   "retired": {
+    "pr": 546,
+    "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
    }
   },
   {
@@ -464,6 +479,10 @@
     "file": "orchestration/connectors/travel_events_connector.py",
     "old": "API error: {type(e).__name__}\"",
     "new": "API error: {e}\""
+   },
+   "retired": {
+    "pr": 546,
+    "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
    }
   },
   {
@@ -508,6 +527,10 @@
     "file": "orchestration/connectors/base_travel_connector.py",
     "old": "'harness_refusal': not metadata.get('provider_failed')",
     "new": "'harness_refusal': False"
+   },
+   "retired": {
+    "pr": 546,
+    "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
    }
   },
   {
@@ -519,6 +542,10 @@
     "file": "orchestration/connectors/base_travel_connector.py",
     "old": "'harness_refusal': not metadata.get('provider_failed')",
     "new": "'harness_refusal': True"
+   },
+   "retired": {
+    "pr": 546,
+    "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
    }
   },
   {

@@ -30,7 +30,7 @@ snapshotted first so it can be rolled back. *Read more:*
 
 ### ⏸️ Durable human approvals
 
-High-risk actions — sending email, moving money, booking travel — pause for a
+High-risk actions — sending email, moving money — pause for a
 human "yes" before they run. Inside the agent loop the paused call is stored as
 a room-scoped `WorkflowApprovalRecord` (`kind=agent_loop`) that survives Redis
 eviction, so it can be resumed later. An approval reply must be the whole
@@ -140,15 +140,15 @@ auto-discovers it on restart. *Build your own:*
 | Voice messages | Record a voice note: Kazi writes it down and answers it like a typed message, when an OpenAI key is set. In a room with more people, start with "Kazi, …" or "Hey Kazi …". A spoken "yes" never approves anything. Ctrl+M starts a note, Enter sends it, Esc cancels it. **Check first** shows the words to correct before the chat gets them (OpenAI hears the recording first, to write it down), and a note that could not be written down can be tried again |
 | Document uploads | PDFs and images, with text/metadata extraction |
 | Threaded replies | Parent–child threading for focused sub-conversations |
-| Double-entry ledger | ACID financial accounting — real debits and credits |
-| Recurring invoices | Monthly/quarterly/yearly billing cycles with dispute tracking |
+| Double-entry ledger | ACID financial accounting — real debits and credits. Part of payments, which are off by default |
+| Recurring invoices | Monthly/quarterly/yearly billing cycles with dispute tracking. Part of payments, which are off by default |
 | Reminders | *"Remind me to call John in 10 minutes"* — in the chat, and by email or WhatsApp when you ask |
 | Timezone-aware reminders | LLM time parser with clarification support, scheduled in your timezone |
 | Quota system | Transparent per-user rate limits with color-coded status |
 | Content moderation | Not working yet: messages are batched for checking, but no classifier is connected, so nothing is flagged and nobody is muted automatically |
 | Telemetry | JSONL event log for every loop, tool call, and memory update |
-| Payments | Wallet, invoices, and transactions with M-Pesa and card support via IntaSend |
-| Travel | Flights, hotels and transfers via Amadeus, buses from BuuPass, events from Eventbrite |
+| Payments | Not working yet, and off by default: the IntaSend link does not work yet (#535). Wallet, invoices and transactions, meant for M-Pesa and cards |
+| Trips | Saves trips and what is in them: dates, places, prices and links. Kazi does not search for travel or book it |
 | Retry backoff + circuit breaker | Exponential backoff and per-service degrade for flapping integrations |
 | Dependency cycle detection | Kahn's-algorithm check that rejects circular workflow definitions |
 | History compaction | Trims oldest turns to the context budget — on by default |

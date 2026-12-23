@@ -16,7 +16,6 @@ urlpatterns = [
     path('delete-item/<int:item_id>/', views.delete_itinerary_item_view, name='delete_itinerary_item'),
 
     # API endpoints
-    path('api/search/', views.search_travel, name='search'),
     path('api/itinerary/', views.itinerary_list_api, name='itinerary_list'),
     path('api/itinerary/<int:itinerary_id>/', views.itinerary_detail, name='itinerary_detail'),
     path('api/itinerary/<int:itinerary_id>/items/', views.itinerary_items, name='itinerary_items'),

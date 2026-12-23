@@ -52,6 +52,7 @@ export DJANGO_DEBUG=true
 export DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-I2m1pOTNatH-LkRdlnWXZXqZ9-8oQRm-JCwpwshx6dc=}"
 export KAZI_DEV_INMEMORY=1
+export PAYMENTS_ENABLED=true  # off by default; the wallet pages stay measured
 export PRESENCE_BEAT_SECONDS=5  # a sign-out shows on the next beat
 
 cd "$ROOT"

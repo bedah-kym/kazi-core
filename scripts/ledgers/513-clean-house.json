@@ -17,6 +17,10 @@
         "file": "orchestration/connectors/itinerary_connector.py",
         "old": "            if _is_placeholder_url(item.booking_url):\n",
         "new": "            if False:\n"
+      },
+      "retired": {
+        "pr": 546,
+        "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
       }
     },
     {
@@ -39,6 +43,10 @@
         "file": "orchestration/connectors/itinerary_connector.py",
         "old": "            if _is_placeholder_url(item.booking_url):\n",
         "new": "            if not item.booking_url:\n"
+      },
+      "retired": {
+        "pr": 546,
+        "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
       }
     },
     {
@@ -50,6 +58,10 @@
         "file": "orchestration/connectors/itinerary_connector.py",
         "old": "        booking_url = item_data.get('booking_url') or search_metadata",
         "new": "        booking_url = search_metadata"
+      },
+      "retired": {
+        "pr": 546,
+        "ok": "Bedan, 2026-12-23: \"yes to all four, approve the plan\" (to: docs/plans/422-travel-cleanup.md, decision 4: the ten ledger entries may be retired, because the travel search and booking code they describe is removed)"
       }
     }
   ]

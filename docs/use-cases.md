@@ -14,12 +14,11 @@ memory.
 
 ## 2. Travel with a paper trail
 
-*"Book a flight to Mombasa, find a hotel near the beach, and email my boss the
-itinerary."* The agent plans the multi-step run, verifies it, and executes it —
-pausing for your approval before anything is actually booked or charged.
+*"Add this concert to my Mombasa trip, and email my boss the itinerary."* The agent
+saves the date, place, price and link you gave it, then pauses for your approval
+before the email goes out. Kazi keeps the trip; you do the booking.
 
-Uses: the travel module (Amadeus), workflows with human checkpoints, and action
-receipts.
+Uses: the travel module, workflows with human checkpoints, and action receipts.
 
 ## 3. An ops inbox that waits for you
 
@@ -30,6 +29,9 @@ anything where "the model decided" isn't a good enough answer.
 Uses: durable checkpoints, the operator API, and notifications.
 
 ## 4. Payments for a Kenyan SME
+
+*Not usable yet: payments are off by default until the IntaSend link is redone
+(#535).*
 
 M-Pesa and card payments through IntaSend, a double-entry ledger that does real
 debits and credits, and recurring invoices with dispute tracking. The books

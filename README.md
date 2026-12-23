@@ -63,7 +63,7 @@ This is the line between an assistant you babysit and one you can leave alone.
 ## What you can do with it
 
 - **Run your home lab** — *"is the internet down?"* → pings the gateway, checks DNS, and offers to restart the Pi-hole: safe checks run silently, the restart waits for one tap, the receipt tells you what changed.
-- **Run a side business** — a WhatsApp order becomes an invoice, a payment, and a receipt — with every money step waiting for you.
+- **Run a side business** — a WhatsApp order becomes an invoice, a payment, and a receipt — with every money step waiting for you. *(Payments are off until the IntaSend link works.)*
 - **Run your life** — *"email John the invoice, remind me Thursday, and block my calendar for the trip."* One message, done.
 - **Teach it a routine** — walk it through a job once, save it as a skill, and let it run on a schedule you approve once.
 - **Do research and get an artifact** — a finished, formatted report instead of a wall of links.
@@ -174,7 +174,7 @@ class MyConnector(BaseConnector):
 A governed shell (sandboxed `run_command` + persistent workspace) · durable
 workflows · a 3-tier memory · skills · append-only receipts · a unified
 notification pipeline · connectors for weather, currency, web search, Gmail,
-WhatsApp, Telegram, payments (double-entry ledger + invoices), Calendly, travel,
+WhatsApp, Telegram, payments (double-entry ledger + invoices; off until its IntaSend link works), Calendly, travel,
 reminders, contacts, and notes.
 
 ## Docs

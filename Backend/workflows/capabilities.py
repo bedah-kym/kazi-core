@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from typing import Dict, List, Tuple
 
+from django.conf import settings
+
 from orchestration.action_catalog import build_capabilities_catalog
 
 from .capability_manifest import validate_declared_capabilities
@@ -58,16 +60,26 @@ def find_dependency_cycle(steps: List[Dict]) -> List[str]:
     return [sid for sid in step_ids if indegree[sid] > 0]
 
 
+def _offered_capabilities() -> Dict:
+    """What a new workflow may use. A saved payment step stays valid; it fails when it runs."""
+    if settings.PAYMENTS_ENABLED:
+        return SYSTEM_CAPABILITIES
+    offered = [item for item in SYSTEM_CAPABILITIES["integrations"] if item["service"] != "payments"]
+    return {**SYSTEM_CAPABILITIES, "integrations": offered}
+
+
 def get_capabilities_prompt() -> str:
+    withdrawals = settings.PAYMENTS_ENABLED
     lines = [
         "You are a workflow automation assistant.",
         "Only use the services/actions listed below.",
         "Gmail is user-connected (send-only). WhatsApp is system-owned.",
         "Webhooks are service-specific only.",
-        "If a workflow includes withdrawals, require a safety policy with allowed_phone_numbers and max_withdraw_amount.",
+        *(["If a workflow includes withdrawals, require a safety policy with allowed_phone_numbers and max_withdraw_amount."]
+          if withdrawals else []),
         "",
         "Available Integrations:",
-        json.dumps(SYSTEM_CAPABILITIES, indent=2),
+        json.dumps(_offered_capabilities(), indent=2),
         "",
         "Output JSON ONLY in this shape:",
         "{",
@@ -86,7 +98,8 @@ def get_capabilities_prompt() -> str:
         "  ],",
         '  "capabilities": ["service:action", ...] // optional; must cover every step if present',
         '  "routine": {"owner": "...", "inputs": [...], "output": "...", "approval_boundary": [...], "no_data_policy": "...", "partial_completion": "...", "idempotency": "execution"} // required when a schedule or webhook trigger is present',
-        '  "policy": {"allowed_phone_numbers": [...], "max_withdraw_amount": 0} // only if withdrawals',
+        *(['  "policy": {"allowed_phone_numbers": [...], "max_withdraw_amount": 0} // only if withdrawals']
+          if withdrawals else []),
         "}",
     ]
     return "\n".join(lines)

@@ -39,10 +39,6 @@ _ACTION_POLICIES: Dict[str, Dict[str, Any]] = {
         "requires_confirmation": True,
         "include_in_response": True,
     },
-    "book_travel_item": {
-        "requires_confirmation": True,
-        "include_in_response": True,
-    },
     "remove_from_itinerary": {
         "requires_confirmation": True,
         "include_in_response": True,
@@ -62,7 +58,6 @@ _AUDITED_ACTIONS = {
     "create_payment_link",
     "create_invoice",
     "withdraw",
-    "book_travel_item",
     "set_reminder",
     "add_to_itinerary",
     "remove_from_itinerary",
@@ -178,10 +173,6 @@ def summarize_action(action: str, params: Dict[str, Any]) -> str:
         amount = params.get("amount") or "amount"
         phone = params.get("phone_number") or "recipient"
         return f"Withdrawal {amount} to {phone}"
-    if action == "book_travel_item":
-        item_id = params.get("item_id") or "item"
-        item_type = params.get("item_type") or "travel item"
-        return f"Book {item_type} {item_id}"
     if action == "add_to_itinerary":
         item_type = params.get("item_type") or "item"
         return f"Added {item_type} to itinerary"

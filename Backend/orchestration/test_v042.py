@@ -5,7 +5,6 @@ import json
 import os
 import random
 import sys
-from datetime import datetime
 from pathlib import Path
 
 from django.test import SimpleTestCase
@@ -731,68 +730,3 @@ class OpenAIAdapterTests(SimpleTestCase):
         }
         out = self.client._openai_response_to_anthropic(data)
         self.assertEqual(out["stop_reason"], "tool_use")
-
-
-class _FakeItem:
-    def __init__(self, **kwargs):
-        self.item_type = kwargs.get("item_type")
-        self.title = kwargs.get("title")
-        self.metadata = kwargs.get("metadata", {})
-        self.location_name = kwargs.get("location_name")
-        self.start_datetime = kwargs.get("start_datetime")
-        self.end_datetime = kwargs.get("end_datetime")
-        self.booking_url = kwargs.get("booking_url")
-        self.provider = kwargs.get("provider")
-
-
-class BookingLinksTests(SimpleTestCase):
-    def _item(self, **kwargs):
-        return _FakeItem(**kwargs)
-
-    def test_flight_with_iata_codes(self):
-        from travel.booking_links import build_booking_link
-        item = self._item(
-            item_type="flight",
-            title="NBO to LHR",
-            metadata={"origin_code": "NBO", "destination_code": "LHR"},
-            start_datetime=datetime(2026, 8, 20),
-            booking_url="https://amadeus.com/x",
-            provider="Amadeus",
-        )
-        url, provider = build_booking_link(item)
-        self.assertIn("skyscanner.net", url)
-        self.assertIn("nbo", url)
-        self.assertEqual(provider, "Skyscanner")
-
-    def test_hotel_uses_booking_com(self):
-        from travel.booking_links import build_booking_link
-        item = self._item(
-            item_type="hotel",
-            title="Sarova",
-            start_datetime=datetime(2026, 8, 20),
-            end_datetime=datetime(2026, 8, 23),
-            booking_url="",
-            location_name="Nairobi",
-        )
-        url, _ = build_booking_link(item)
-        self.assertIn("booking.com", url)
-        self.assertIn("checkin=2026-08-20", url)
-
-    def test_existing_real_link_is_kept(self):
-        from travel.booking_links import build_booking_link
-        item = self._item(
-            item_type="bus",
-            title="x",
-            booking_url="https://buupass.com/",
-            provider="BuuPass",
-        )
-        url, provider = build_booking_link(item)
-        self.assertEqual(url, "https://buupass.com/")
-        self.assertEqual(provider, "BuuPass")
-
-    def test_bus_defaults_to_buupass(self):
-        from travel.booking_links import build_booking_link
-        item = self._item(item_type="bus", title="x", booking_url="")
-        url, provider = build_booking_link(item)
-        self.assertEqual(url, "https://buupass.com/")
-        self.assertEqual(provider, "BuuPass")

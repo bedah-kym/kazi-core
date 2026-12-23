@@ -12,8 +12,10 @@ nothing is locked to OpenAI. ``TTS_API_KEY`` (or a provider-specific key like
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
+import os
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -45,7 +47,41 @@ _PROVIDERS: Dict[str, Dict[str, Any]] = {
 }
 
 
-def _setting(name: str, default: Any = None) -> Any:
+_REFUSALS = {
+    404: ("model_missing", (
+        "The voice service does not have the model {model!r}, or its address is wrong. Set TTS_MODEL, "
+        "or use another service with TTS_PROVIDER=openai_compatible, TTS_URL and TTS_MODEL."
+    )),
+    429: ("limit_reached", "The voice service's limit is reached. Try again later."),
+}
+
+
+# A busy or restarting service gets this many seconds before each new try.
+_RETRY_PAUSES = (0.5, 1.5)
+
+
+async def _post(url: str, headers: Dict[str, str], payload: Dict[str, Any]) -> httpx.Response:
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        for pause in _RETRY_PAUSES:
+            try:
+                response = await client.post(url, headers=headers, json=payload)
+                if response.status_code != 429 and response.status_code < 500:
+                    return response
+            except httpx.ConnectError:
+                pass
+            await asyncio.sleep(pause)
+        return await client.post(url, headers=headers, json=payload)
+
+
+def _error(reason: str, message: str) -> Dict[str, Any]:
+    return {"status": "error", "message": message, "reason": reason}
+
+
+def _env_setting(name: str, default: Any = None) -> Any:
+    """The environment first, then Django settings, as ``get_credential`` does."""
+    value = os.environ.get(name)
+    if value:
+        return value
     try:
         from django.conf import settings
         return getattr(settings, name, default)
@@ -85,28 +121,29 @@ class TTSConnector(BaseConnector):
 
     def _resolve_provider(self) -> Dict[str, Any]:
         """Return the resolved provider config or an error dict."""
-        name = str(_setting("TTS_PROVIDER", "openai") or "openai").strip().lower()
+        name = str(_env_setting("TTS_PROVIDER", "openai") or "openai").strip().lower()
         spec = _PROVIDERS.get(name)
         if not spec:
             supported = ", ".join(sorted(_PROVIDERS))
             return {"error": f"Unknown TTS provider {name!r}; supported: {supported}."}
 
-        key: Optional[str] = self.get_credential("TTS_API_KEY")
-        if not key and spec["credential"]:
-            key = self.get_credential(spec["credential"])
-        if spec["requires_key"] and not key:
-            return {"error": "Voice is not configured (no TTS API key)."}
-
-        url = str(_setting("TTS_URL", "") or spec["url"])
+        url = str(_env_setting("TTS_URL", "") or spec["url"])
         if not url:
             return {"error": f"TTS provider {name!r} needs TTS_URL (no built-in endpoint)."}
+
+        key: Optional[str] = self.get_credential("TTS_API_KEY")
+        # The provider's own key goes to the provider's own address only.
+        if not key and spec["credential"] and url == spec["url"]:
+            key = self.get_credential(spec["credential"])
+        if spec["requires_key"] and not key:
+            return {"error": "Voice is not configured (no TTS API key). A server without a key needs TTS_PROVIDER=openai_compatible."}
 
         return {
             "name": name,
             "url": url,
             "key": key,
-            "model": str(_setting("TTS_MODEL", "") or spec["model"]),
-            "voice": str(_setting("TTS_VOICE", "") or spec["voice"]),
+            "model": str(_env_setting("TTS_MODEL", "") or spec["model"]),
+            "voice": str(_env_setting("TTS_VOICE", "") or spec["voice"]),
         }
 
     async def execute(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
@@ -120,7 +157,7 @@ class TTSConnector(BaseConnector):
 
         provider = self._resolve_provider()
         if provider.get("error"):
-            return {"status": "error", "message": provider["error"]}
+            return _error("not_configured", provider["error"])
 
         fmt = str(parameters.get("format") or "mp3").lower()
         if fmt not in _VALID_FORMATS:
@@ -138,14 +175,17 @@ class TTSConnector(BaseConnector):
         }
 
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                response = await client.post(provider["url"], headers=headers, json=payload)
+            response = await _post(provider["url"], headers, payload)
         except httpx.HTTPError as exc:
             logger.warning("TTS provider unreachable: %s", exc)
             return {"status": "error", "message": "The voice provider is unreachable."}
 
         if response.status_code != 200:
-            return {"status": "error", "message": f"The voice provider returned status {response.status_code}."}
+            reason, message = _REFUSALS.get(
+                response.status_code, ("failed", f"The voice provider returned status {response.status_code}."),
+            )
+            logger.warning("TTS provider refused: status=%s model=%s", response.status_code, provider["model"])
+            return _error(reason, message.format(model=provider["model"]))
 
         audio = response.content or b""
         if not audio:

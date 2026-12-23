@@ -243,7 +243,7 @@ def process_pending_batches():
 
 @shared_task(bind=True, max_retries=3, ignore_result=True)
 def transcribe_voice_note(self, message_id):
-    """Transcribe user voice note using OpenAI Whisper"""
+    """Turn a user's voice note into text with OpenAI."""
     try:
         message = Message.objects.get(id=message_id)
         if not message.audio_url:
@@ -260,15 +260,16 @@ def transcribe_voice_note(self, message_id):
         if room is None:
             return "No room found"
 
-        # OpenAI Whisper
         openai = _get_openai_module()
         if not openai:
             return "OpenAI not installed"
-        client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'))
+        # The setting names the chat endpoint; without this the client would read it as its base address.
+        base_url = settings.OPENAI_BASE_URL.rstrip("/").removesuffix("/responses")
+        client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'), base_url=base_url)
 
         with open(file_path, "rb") as audio_file:
             transcript = client.audio.transcriptions.create(
-                model="whisper-1",
+                model=os.environ.get("STT_MODEL", "gpt-transcribe") or "gpt-transcribe",
                 file=audio_file
             )
 
@@ -316,8 +317,7 @@ def transcribe_voice_note(self, message_id):
 
 @shared_task(bind=True, max_retries=1, default_retry_delay=300, ignore_result=True)
 def generate_voice_response(self, message_id):
-    """Generate audio for AI response using OpenAI TTS"""
-    OpenAIError = Exception
+    """Speak a saved reply with the voice service set by ``TTS_*``."""
     try:
         if not getattr(settings, "AI_VOICE_ENABLED", True):
             return {"status": "skipped", "reason": "disabled"}
@@ -350,18 +350,14 @@ def generate_voice_response(self, message_id):
         if not text:
             return {"status": "skipped", "reason": "empty_text"}
 
-        # OpenAI TTS
-        openai = _get_openai_module()
-        if not openai:
-            return {"status": "skipped", "reason": "openai_not_installed"}
-        OpenAIError = getattr(openai, "OpenAIError", Exception)
-        client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'))
-
-        response = client.audio.speech.create(
-            model="tts-1",
-            voice="alloy",  # alloy, echo, fable, onyx, nova, shimmer
-            input=text
-        )
+        from orchestration.connectors.tts_connector import TTSConnector
+        speech = async_to_sync(TTSConnector().execute)({"action": "generate_speech", "text": text, "format": "mp3"}, {})
+        if speech["status"] != "success":
+            reason = speech.get("reason", "failed")
+            if reason in ("not_configured", "model_missing", "limit_reached"):
+                logger.warning("No spoken reply for message %s: %s", message.id, speech["message"])
+                return {"status": "skipped", "reason": reason}
+            raise RuntimeError(speech["message"])
 
         # Save audio file
         room_id = message.chatroom_set.first().id
@@ -370,7 +366,8 @@ def generate_voice_response(self, message_id):
 
         file_name = f"reply_{message.id}.mp3"
         file_path = os.path.join(voice_dir, file_name)
-        response.stream_to_file(file_path)
+        with open(file_path, "wb") as audio_file:
+            audio_file.write(b64decode(speech["data"]["audio_base64"]))
 
         message.audio_url = os.path.join('ai_speech', str(room_id), file_name)
         message.has_ai_voice = True
@@ -378,7 +375,6 @@ def generate_voice_response(self, message_id):
 
         # Notify room via WebSocket
         from channels.layers import get_channel_layer
-        from asgiref.sync import async_to_sync
         channel_layer = get_channel_layer()
         async_to_sync(channel_layer.group_send)(
             f"chat_{room_id}",
@@ -390,12 +386,6 @@ def generate_voice_response(self, message_id):
         )
 
         return message.audio_url
-    except OpenAIError as e:
-        error_text = str(e)
-        logger.error("TTS provider error class=%s chars=%d", type(e).__name__, len(error_text))
-        if "insufficient_quota" in error_text or "Error code: 429" in error_text:
-            return {"status": "skipped", "reason": "quota_exceeded"}
-        raise self.retry(exc=e)
     except Exception as e:
         logger.error("TTS error class=%s", type(e).__name__)
         raise self.retry(exc=e)

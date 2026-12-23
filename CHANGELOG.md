@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inviting someone works without a mail server: the invite is kept and you get a link to copy. **Set `EMAIL_HOST` to have invites emailed**; a mail server on `localhost` is no longer assumed. An expired invite no longer uses up one of the three places (#381).
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.
 
+### Fixed — a failed workflow run ends in Temporal
+
+- A run that failed because nobody answered an approval (`on_timeout: fail`) stayed
+  open in Temporal, so its schedule skipped every later run. It now ends as failed
+  there too (#522).
+
 ### Changed — a new chat screen
 
 - The chat page has a new layout and look: one type scale, our own copy of the

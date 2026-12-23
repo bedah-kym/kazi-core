@@ -1,0 +1,31 @@
+{
+  "pr": 524,
+  "branch": "fix/workflow-run-ends",
+  "suites": [
+    "workflows.test_run_ends"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A run Kazi records as failed also ends in Temporal.",
+      "test": "workflows.test_run_ends.RunEndsTests.test_a_run_that_fails_on_an_approval_timeout_ends_in_temporal",
+      "mutation": {
+        "file": "workflows/temporal_integration.py",
+        "old": "            raise ApplicationError(str(exc), type=type(exc).__name__, non_retryable=True) from exc\n",
+        "new": "            raise\n"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A failed step's own error reaches Temporal unchanged.",
+      "test": "workflows.test_run_ends.RunEndsTests.test_a_failed_steps_own_error_reaches_temporal_unchanged",
+      "mutation": {
+        "file": "workflows/temporal_integration.py",
+        "old": "            if isinstance(exc, FailureError):\n                raise\n",
+        "new": ""
+      }
+    }
+  ]
+}

@@ -10,7 +10,6 @@ Backend/orchestration/action_catalog.py
 Backend/orchestration/connector_registry.py
 Backend/orchestration/contracts.py
 Backend/orchestration/base_connector.py
-Backend/orchestration/connectors/base_travel_connector.py
 Backend/**/migrations/*
 Backend/payments/*
 docs/contracts/*

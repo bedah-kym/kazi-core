@@ -360,11 +360,6 @@ def _load_legacy_connectors() -> Dict[str, Any]:
         from orchestration.connectors.quota_connector import QuotaConnector
         from orchestration.connectors.payment_connector import ReadOnlyPaymentConnector
         from orchestration.connectors.invoice_connector import InvoiceConnector
-        from orchestration.connectors.travel_buses_connector import TravelBusesConnector
-        from orchestration.connectors.travel_hotels_connector import TravelHotelsConnector
-        from orchestration.connectors.travel_flights_connector import TravelFlightsConnector
-        from orchestration.connectors.travel_transfers_connector import TravelTransfersConnector
-        from orchestration.connectors.travel_events_connector import TravelEventsConnector
         from orchestration.connectors.itinerary_connector import ItineraryConnector
         from orchestration.tool_router import (
             CalendarConnector,
@@ -397,16 +392,10 @@ def _load_legacy_connectors() -> Dict[str, Any]:
             "create_payment_link": IntersendPayConnector(),
             "withdraw": IntersendPayConnector(),
             "check_status": IntersendPayConnector(),
-            "search_buses": TravelBusesConnector(),
-            "search_hotels": TravelHotelsConnector(),
-            "search_flights": TravelFlightsConnector(),
-            "search_transfers": TravelTransfersConnector(),
-            "search_events": TravelEventsConnector(),
             "create_itinerary": ItineraryConnector(),
             "view_itinerary": ItineraryConnector(),
             "add_to_itinerary": ItineraryConnector(),
             "remove_from_itinerary": ItineraryConnector(),
-            "book_travel_item": ItineraryConnector(),
         }
     except Exception as exc:
         logger.warning("Failed to load legacy connectors: %s", exc)

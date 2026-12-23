@@ -59,10 +59,7 @@ class MCPRouter:
     # "same dates" or provide only the destination after a previous travel query.
     DIALOG_STATE_TTL_SECONDS = 60 * 60 * 6  # 6 hours
     TRAVEL_ACTIONS = {
-        "search_buses", "search_hotels", "search_flights",
-        "search_transfers", "search_events",
         "create_itinerary", "add_to_itinerary", "view_itinerary",
-        "book_travel_item",
     }
     DEFAULT_CAPABILITY_PREFS = {
         "capability_mode": "custom",

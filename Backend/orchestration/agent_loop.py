@@ -1973,7 +1973,7 @@ META_TOOL_DEFINITIONS = [
         "name": "delegate_task",
         "description": (
             "Delegate a sub-task to a focused assistant. Use this for complex requests "
-            "that benefit from breaking into parts (e.g., comparing flights AND hotels "
+            "that benefit from breaking into parts (e.g., checking the weather AND the calendar "
             "separately, then combining results). The sub-assistant has access to the "
             "same tools but focuses on one specific goal."
         ),

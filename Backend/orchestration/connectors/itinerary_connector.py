@@ -116,6 +116,16 @@ def _shown(at: Optional[datetime], date_only: bool = False) -> Optional[str]:
     return local.date().isoformat() if date_only else local.isoformat()
 
 
+def _removed_facts(item) -> Dict[str, Any]:
+    """No saved text: only view_itinerary returns that."""
+    shown = _shown_item(item)
+    return {
+        "item_id": shown["id"],
+        "item_type": shown["type"] if shown["type"] in ITEM_TYPES else "other",
+        "start_datetime": shown["start_datetime"],
+    }
+
+
 def _shown_item(item) -> Dict[str, Any]:
     date_only = item.metadata.get("date_only") or [] if isinstance(item.metadata, dict) else []
     return {
@@ -285,7 +295,8 @@ class ItineraryConnector:
             "message": "Item added to itinerary",
             "item_id": item.id,
             "itinerary_id": item.itinerary_id,
-            "itinerary_title": item.itinerary.title,
+            "trip_start_date": _shown(item.itinerary.start_date, date_only=True),
+            "trip_end_date": _shown(item.itinerary.end_date, date_only=True),
         }
 
     async def remove_from_itinerary(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
@@ -320,9 +331,9 @@ class ItineraryConnector:
                     id=item_id, itinerary__user_id=user_id
                 ).first()
                 if item:
-                    removed_title = item.title
+                    facts = _removed_facts(item)
                     item.delete()
-                    return removed_title, None
+                    return facts, None
 
             # Fall back to a title match within the target/active itinerary.
             itin = _resolve_itin()
@@ -331,18 +342,14 @@ class ItineraryConnector:
             if title:
                 item = itin.items.filter(title__icontains=title).first()
                 if item:
-                    removed_title = item.title
+                    facts = _removed_facts(item)
                     item.delete()
-                    return removed_title, None
+                    return facts, None
 
             return None, "Couldn't find that item — view the itinerary and pass the item's id."
 
-        removed_title, error = await sync_to_async(_delete)()
+        facts, error = await sync_to_async(_delete)()
         if error:
             return {"status": "error", "message": error}
 
-        return {
-            "status": "success",
-            "message": f"Removed '{removed_title}' from your itinerary",
-            "removed_title": removed_title,
-        }
+        return {"status": "success", "message": "Item removed from the itinerary", **facts}

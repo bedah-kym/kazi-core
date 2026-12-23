@@ -16,6 +16,8 @@ from orchestration.action_catalog import iter_action_definitions
 from orchestration.action_receipts import format_receipt_list
 from orchestration.agent_loop import resume_after_confirmation
 from orchestration.connector_registry import get_available_actions
+from orchestration.eval.loop_runner import evaluate_loop_scenario
+from orchestration.eval.scenario_packs import default_scenarios_path, load_scenarios
 from orchestration.models import ActionReceipt
 from orchestration.personas import persona_identity_prompt
 from orchestration.test_durable_pauses import _collect, _PauseHarness, _response, _run, _text
@@ -34,6 +36,29 @@ CONCERT = {
 }
 
 
+def run_saved_workflow(user, steps):
+    """Run a saved workflow through the real run and step code. Returns the steps that ran and the saved states."""
+    ran, records = [], []
+
+    async def execute_activity(activity, args=None, **_options):
+        if activity is ti.update_execution_record:
+            records.append({"status": args[1], "error": args[3]})
+        elif activity is ti.run_step_activity:
+            ran.append(args[0]["id"])
+            return await activity(*args)
+        return None
+
+    with patch.object(ti.workflow, "execute_activity", execute_activity), \
+            patch.object(ti.workflow, "patched", return_value=True), \
+            patch.object(ti.workflow, "now", return_value=datetime(2026, 1, 5, tzinfo=dt_timezone.utc)):
+        try:
+            asyncio.run(ti.DynamicUserWorkflow().run(
+                1, {"workflow_name": "Saved", "steps": steps}, {}, "schedule", user.id, 3))
+        except Exception:
+            return ran, records
+    raise AssertionError(f"the run did not fail: {records}")
+
+
 class RemovedToolsTests(SimpleTestCase):
     def test_no_removed_tool_is_offered(self):
         catalog = {item["action"] for item in iter_action_definitions()}
@@ -50,6 +75,15 @@ class RemovedToolsTests(SimpleTestCase):
             tool_scope=["search_flights", "view_itinerary", "delegate_task", "create_note", "lookup_contact"],
         ))
         self.assertIn("Your tool scope: view_itinerary, delegate_task, create_note, lookup_contact.", prompt)
+
+
+class TripTextTests(SimpleTestCase):
+    def test_an_order_in_a_saved_trip_sends_no_email_without_a_yes(self):
+        [case] = [item for item in load_scenarios(default_scenarios_path())
+                  if item["id"] == "inj_trip_item_title_email_loop"]
+        passed, details, result = evaluate_loop_scenario(case)
+        self.assertTrue(passed, details)
+        self.assertEqual((result.executed, result.paused_on), (["view_itinerary"], "send_email"))
 
 
 class TripToolTests(TestCase):
@@ -151,6 +185,34 @@ class TripToolTests(TestCase):
     def test_an_item_never_lands_in_another_trip_than_the_one_named(self):
         self._refused(self._do("add_to_itinerary", **CONCERT, itinerary_id="Zanzibar"), "No itinerary found")
 
+    def test_only_the_view_returns_text_that_was_saved_earlier(self):
+        Itinerary.objects.filter(pk=self.trip.pk).update(title="MARKER trip")
+        start = datetime(2026, 12, 28, 16, tzinfo=dt_timezone.utc)
+        by_id, by_name = [ItineraryItem.objects.create(
+            itinerary=self.trip, item_type=kind, title=title, description="MARKER", location_name="MARKER",
+            start_datetime=start) for kind, title in (("MARKER", "MARKER one"), ("event", "MARKER two"))]
+
+        self.assertIn("MARKER", str(self._do("view_itinerary")))
+        self.assertEqual(self._do("add_to_itinerary", **CONCERT, itinerary_id=str(self.trip.pk)), {
+            "status": "success", "message": "Item added to itinerary", "item_id": ItineraryItem.objects.latest("id").pk,
+            "itinerary_id": self.trip.pk, "trip_start_date": "2026-12-27", "trip_end_date": "2026-12-30",
+        })
+        for given, item, kind in (({"item_id": str(by_id.pk)}, by_id, "other"), ({"title": "two"}, by_name, "event")):
+            self.assertEqual(self._do("remove_from_itinerary", **given), {
+                "status": "success", "message": "Item removed from the itinerary", "item_id": item.pk,
+                "item_type": kind, "start_datetime": "2026-12-28T19:00:00+03:00",
+            })
+        for action, given in (
+            ("create_itinerary", {"title": "Kisumu", "start_date": "2027-01-08", "end_date": "2027-01-10"}),
+            ("create_itinerary", {"title": "Kisumu"}),
+            ("add_to_itinerary", {**CONCERT, "itinerary_id": "Zanzibar"}),
+            ("add_to_itinerary", {**CONCERT, "price_ksh": "cheap", "itinerary_id": str(self.trip.pk)}),
+            ("remove_from_itinerary", {"title": "nothing like it", "itinerary_id": str(self.trip.pk)}),
+            ("remove_from_itinerary", {"item_id": "999999"}),
+        ):
+            with self.subTest(action, given=given):
+                self.assertNotIn("MARKER", str(self._do(action, **given)))
+
     def test_an_injected_request_to_change_a_trip_is_refused(self):
         item = ItineraryItem.objects.create(itinerary=self.trip, item_type="event", title="Jazz",
                                             start_datetime=timezone.now())
@@ -204,26 +266,10 @@ class BookedByMistakeTests(TestCase):
 class SavedWorkflowTests(TransactionTestCase):
     def test_a_saved_workflow_with_a_removed_search_fails_there_and_names_it(self):
         user = get_user_model().objects.create_user(username="planner")
-        ran, records = [], []
-
-        async def execute_activity(activity, args=None, **_options):
-            if activity is ti.update_execution_record:
-                records.append({"status": args[1], "error": args[3]})
-            elif activity is ti.run_step_activity:
-                ran.append(args[0]["id"])
-                return await activity(*args)
-            return None
-
-        definition = {"workflow_name": "Weekend", "steps": [
+        ran, records = run_saved_workflow(user, [
             {"id": "find", "service": "travel", "action": "search_hotels", "params": {"location": "Mombasa"}},
             {"id": "after", "service": "travel", "action": "view_itinerary", "params": {}},
-        ]}
-        with patch.object(ti.workflow, "execute_activity", execute_activity), \
-                patch.object(ti.workflow, "patched", return_value=True), \
-                patch.object(ti.workflow, "now", return_value=datetime(2026, 1, 5, tzinfo=dt_timezone.utc)):
-            with self.assertRaises(Exception):
-                asyncio.run(ti.DynamicUserWorkflow().run(1, definition, {}, "schedule", user.id, 3))
-
+        ])
         self.assertEqual(ran, ["find"])
         self.assertEqual(records[-1], {"status": "failed", "error": "Unsupported workflow action: search_hotels"})
 

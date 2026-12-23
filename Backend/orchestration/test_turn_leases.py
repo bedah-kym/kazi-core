@@ -1073,7 +1073,10 @@ class DirectiveOwnershipTests(SimpleTestCase):
         grant = MagicMock(return_value="example.com")
         self._run(
             "allow host example.com",
-            patches={"orchestration.shell.host_grants.grant": grant},
+            patches={
+                "orchestration.shell.host_grants.grant": grant,
+                "orchestration.coordinator._is_voice_note": AsyncMock(return_value=False),
+            },
         )
         grant.assert_not_called()
 

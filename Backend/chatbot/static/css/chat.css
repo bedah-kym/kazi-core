@@ -1548,11 +1548,6 @@
     cursor: pointer;
 }
 
-#chatApp .play-btn .icon {
-    width: 16px;
-    height: 16px;
-}
-
 #chatApp .my-message .voice-bubble {
     background: var(--bubble-own-inset);
 }

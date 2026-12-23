@@ -313,8 +313,8 @@
    "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_voice_note_is_the_same_after_a_reload",
    "mutation": {
     "file": "chatbot/history.py",
-    "old": "if waiting and not failed else",
-    "new": "if not failed else"
+    "old": "        if waiting and not failed:\n",
+    "new": "        if not failed:\n"
    }
   },
   {

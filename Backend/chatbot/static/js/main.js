@@ -380,7 +380,7 @@ function applyVoiceTranscript(data) {
     if (msgEl) {
         msgEl.textContent = data.transcript;
         msgEl.style.display = 'block';
-        markVoiceText(msgEl);
+        window.markVoiceText?.(msgEl);
     }
 }
 
@@ -863,7 +863,7 @@ function connectToChat(roomId) {
             if (msgEl) {
                 msgEl.textContent = data.transcript;
                 msgEl.style.display = 'block';
-                markVoiceText(msgEl);
+                window.markVoiceText?.(msgEl);
             }
             return;
         }
@@ -1317,8 +1317,11 @@ function renderVoiceBubble(container, data) {
     playBtnEl.className = 'play-btn';
     playBtnEl.id = `play-${data.id}`;
     playBtnEl.type = 'button';
+    const playIcon = document.createElement('i');
+    playIcon.setAttribute('aria-hidden', 'true');
+    playBtnEl.appendChild(playIcon);
     const showPlaying = (playing) => {
-        playBtnEl.innerHTML = `<svg class="icon" aria-hidden="true"><use href="${window.KAZI_ICONS_URL}#${playing ? 'pause' : 'play'}"/></svg>`;
+        playIcon.className = playing ? 'fas fa-pause' : 'fas fa-play';
         playBtnEl.setAttribute('aria-label', playing ? 'Pause voice note' : 'Play voice note');
     };
     showPlaying(false);
@@ -1336,7 +1339,7 @@ function renderVoiceBubble(container, data) {
     transcriptEl.className = 'voice-transcript';
     if (!transcript) transcriptEl.style.display = 'none';
     transcriptEl.textContent = transcript;
-    markVoiceText(transcriptEl);
+    window.markVoiceText?.(transcriptEl);
     container.appendChild(bubble);
     container.appendChild(transcriptEl);
 

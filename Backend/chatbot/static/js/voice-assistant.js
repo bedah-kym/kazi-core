@@ -167,12 +167,13 @@ class VoiceAssistant {
         const at = document.activeElement;
         const free = !at || [document.body, this.recordBtn, this.cancelBtn].includes(at);
         this.hideOverlay();
-        if (free) (this.wasTyping ? document.getElementById('chat-message-input') : this.recordBtn)?.focus();
         this.stopTimer();
         this.stopWaveform();
 
         this.recordBtn.classList.remove('recording');
         this.recordBtn.setAttribute('aria-label', 'Record or stop voice message');
+        // Last: the text box is out of sight, and cannot take the focus, until 'recording' is gone.
+        if (free) (this.wasTyping ? document.getElementById('chat-message-input') : this.recordBtn)?.focus();
     }
 
     showOverlay() {

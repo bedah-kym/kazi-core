@@ -37,7 +37,7 @@
     --bubble-own: linear-gradient(135deg, #4a463c, #57513f);
     --bubble-own-inset: rgba(255, 255, 255, 0.14);
     --bubble-own-text: #f6f3ec;
-    --bubble-own-ink: #3d3929; /* on --bubble-own-text, in both themes */
+    --bubble-own-ink: #3d3929;
     --bubble-own-line: transparent;
     --code-bg: #2f2d28;
     --code-fg: #edeae2;
@@ -144,6 +144,7 @@
     --clay-line: rgba(239, 132, 96, 0.35);
     --bubble-own: linear-gradient(135deg, #57513f, #665f4a);
     --bubble-own-inset: rgba(0, 0, 0, 0.22);
+    --bubble-own-ink: #3d3929; /* on --bubble-own-text, which is light in both themes */
     --bubble-own-line: rgba(255, 255, 255, 0.08);
     --code-bg: #1e1e1c;
     --code-dim: #a5a098;

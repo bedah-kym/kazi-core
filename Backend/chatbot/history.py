@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from django.utils import timezone
 
 from .kazi_messages import KAZI_USERNAME, room_cipher
-from .models import VOICE_MESSAGE_PLACEHOLDER, VOICE_STATUS_MARKER, VOICE_TRANSCRIPTION_FAILED_MARKER
+from .models import VOICE_MESSAGE_PLACEHOLDER, VOICE_TRANSCRIPTION_FAILED_MARKER
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +28,15 @@ def voice_fields(message, content) -> Dict[str, Any]:
     """What the page needs to draw a voice note again after a reload."""
     if not message.is_voice:
         return {}
-    text = content
+    fields = {"audio_url": message.audio_url, "is_voice": True}
     if content == VOICE_MESSAGE_PLACEHOLDER:
         # Nothing writes a note down after this long: the process that listened to it has ended.
         waiting = timezone.now() - message.timestamp < timedelta(minutes=3)
         failed = message.voice_transcript == VOICE_TRANSCRIPTION_FAILED_MARKER
-        text = VOICE_STATUS_MARKER if waiting and not failed else VOICE_TRANSCRIPTION_FAILED_MARKER
-    return {"is_voice": True, "audio_url": message.audio_url, "voice_transcript": text}
+        if waiting and not failed:
+            return fields  # no words yet, as in the echo of a new note
+        content = VOICE_TRANSCRIPTION_FAILED_MARKER
+    return {**fields, "voice_transcript": content}
 
 
 def _normalize_base64(value: Any) -> Optional[str]:

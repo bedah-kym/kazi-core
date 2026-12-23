@@ -345,13 +345,13 @@ class VoiceNoteReplyTests(StreamV2TestCase):
         self.assertEqual((rows[spoken_reply.id]["content"], voice(rows[spoken_reply.id])), ("Sunny.", {}))
         encrypted = json.dumps(encrypt_content_for_room(self.room, "[Voice Message]"))
         for marker, minutes, want in (
-            ("Transcribing...", 1, "Transcribing..."), ("Transcribing...", 4, "Transcription failed"),
+            ("Transcribing...", 1, None), ("Transcribing...", 4, "Transcription failed"),
             ("Transcription failed", 1, "Transcription failed"),
         ):
             with self.subTest(marker=marker, minutes=minutes):
                 Message.objects.filter(pk=note.pk).update(
                     content=encrypted, voice_transcript=marker, timestamp=timezone.now() - timedelta(minutes=minutes))
-                self.assertEqual(voice(self._run(reload())[note.id])["voice_transcript"], want)
+                self.assertEqual(voice(self._run(reload())[note.id]).get("voice_transcript"), want)
 
     def test_a_muted_person_cannot_send_one(self):
         ear = self._hears("Hello")

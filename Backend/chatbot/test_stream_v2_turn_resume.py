@@ -2046,8 +2046,9 @@ class ResumeTestCase(StreamV2TestCase):
                 return super().execute()
 
         with patch.object(turn_buffer.TurnBuffer, "_client", return_value=fake):
-            worker, _lost = self._overflowing_worker(fake)
+            # Before the retries start: a pipeline they already hold would not change.
             fake.pipeline = lambda: MarksFail(fake.store, fake.expires, fake)
+            worker, _lost = self._overflowing_worker(fake)
             fake.down = False
             healthy = str(self.turn.pk)
             sent = [_frame(healthy, 0), _frame(healthy, 1)]

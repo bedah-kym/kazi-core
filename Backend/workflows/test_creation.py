@@ -67,6 +67,21 @@ class CreateWorkflowWithTriggersTests(TestCase):
         )
 
     @patch("workflows.creation.create_schedule_for_trigger", new_callable=AsyncMock)
+    def test_a_name_that_was_chosen_stays_with_its_step(self, _schedule):
+        from workflows.creation import create_workflow_with_triggers
+
+        step = {"service": "weather", "action": "get_weather", "params": {}}
+        async_to_sync(create_workflow_with_triggers)(
+            user_id=self.user.id, room_id=None,
+            definition={**_definition(), "steps": [step, {**step, "id": "get_weather"}]},
+        )
+
+        self.assertEqual(
+            [saved.get("id") for saved in UserWorkflow.objects.get().definition["steps"]],
+            ["get_weather_2", "get_weather"],
+        )
+
+    @patch("workflows.creation.create_schedule_for_trigger", new_callable=AsyncMock)
     def test_schedule_registration_failure_marks_workflow_failed(self, mock_schedule):
         from workflows.creation import (
             WorkflowCreationError,

@@ -73,6 +73,17 @@
     "old": "                            receipt_ids=list(self._state.get(\"receipt_ids\") or []),\n                            failure_summary=summary,\n",
     "new": "                            failure_summary=summary,\n"
    }
+  },
+  {
+   "id": "N07",
+   "since": "r2",
+   "rule": "A name that was chosen for a step stays with that step.",
+   "test": "workflows.test_creation.CreateWorkflowWithTriggersTests.test_a_name_that_was_chosen_stays_with_its_step",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": " or (name in chosen and not step.get(\"id\"))",
+    "new": ""
+   }
   }
  ]
 }

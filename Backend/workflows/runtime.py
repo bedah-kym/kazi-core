@@ -22,9 +22,10 @@ def own_step_names(definition: Dict[str, Any]) -> Dict[str, Any]:
     """Number a step whose name is taken: results are kept by name, so the later one would replace the earlier."""
     steps = [dict(step) if isinstance(step, dict) else step for step in definition.get("steps") or []]
     names = [get_step_id(step, index) if isinstance(step, dict) else None for index, step in enumerate(steps)]
+    chosen = {name for step, name in zip(steps, names) if name is not None and step.get("id")}
     taken, seen = set(names), set()
     for step, name in zip(steps, names):
-        if name is not None and name in seen:
+        if name is not None and (name in seen or (name in chosen and not step.get("id"))):
             number = 2
             while f"{name}_{number}" in taken:
                 number += 1

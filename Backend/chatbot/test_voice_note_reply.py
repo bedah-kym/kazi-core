@@ -61,9 +61,9 @@ class VoiceNoteReplyTests(StreamV2TestCase):
         self.enterContext(patch("chatbot.tasks._get_openai_module", return_value=ear))
         return ear
 
-    async def _speak(self, comm, audio=AUDIO, name="voice_1.webm"):
+    async def _speak(self, comm, audio=AUDIO, name="voice_1.webm", user=None):
         await comm.send_json_to({
-            "command": "voice_message", "from": self.user.username, "chatid": str(self.room.id),
+            "command": "voice_message", "from": (user or self.user).username, "chatid": str(self.room.id),
             "file_name": name, "file_data": base64.b64encode(audio).decode(),
         })
 
@@ -310,22 +310,27 @@ class VoiceNoteReplyTests(StreamV2TestCase):
 
     # --- a spoken yes is not consent ---------------------------------
 
-    def _after_an_approval_card(self, said, then=None, by_id=False):
-        """Kazi waits for approval, a voice note says ``said``, then ``then`` is typed. Returns runs after each."""
+    async def _ask_for_approval(self, comm, text="send it"):
+        """An email waits for this person's approval. Returns the id on its card."""
         self.llm.queue(
             _response([_tool("c1", "send_email", {"to": "a@b.c", "body": "hi"})], stop_reason="tool_use"),
             _response([_text("Sent.")]),
         )
+        await self._send(comm, text)
+        self.assertTrue(await self._wait_for(lambda: Turn.objects.filter(state="paused").exists()))
+        await self.runner.drain(timeout=15)
+        card = "\n".join(await sync_to_async(self._saved_by_kazi)())
+        return re.search(r"approval id (\w{8})", card)[1]
+
+    def _after_an_approval_card(self, said, then=None, by_id=False):
+        """Kazi waits for approval, a voice note says ``said``, then ``then`` is typed. Returns runs after each."""
         ear = self._hears(said)
 
         async def scenario():
             comm, _ = await self._connect()
-            await self._send(comm, "send it")
-            self.assertTrue(await self._wait_for(lambda: Turn.objects.filter(state="paused").exists()))
-            await self.runner.drain(timeout=15)
+            short_id = await self._ask_for_approval(comm)
             if by_id:
-                card = "\n".join(await sync_to_async(self._saved_by_kazi)())
-                ear.said = "Yes " + re.search(r"approval id (\w{8})", card)[1]
+                ear.said = f"Yes {short_id}"
             await self._speak(comm)
             await self._settle(comm)
             runs = [self.execute_tool.await_count]
@@ -349,6 +354,70 @@ class VoiceNoteReplyTests(StreamV2TestCase):
         runs, states = self._after_an_approval_card("", by_id=True)
         self.assertEqual((runs, states), ([0], ["completed", "paused"]))
         self.assertIn("a voice note can't approve", "\n".join(self._saved_by_kazi()))
+
+    def test_no_spoken_way_of_agreeing_approves(self):
+        for said in ("Approve.", "OK, go ahead.", "Do it please", "Allow.", "Allow host example.com", "Yes, allow it."):
+            with self.subTest(said), patch("orchestration.shell.host_grants.grant") as grant:
+                Turn.objects.all().delete()
+                self.room.chats.all().delete()
+                runs, states = self._after_an_approval_card(said)
+                self.assertEqual((runs, states.count("paused")), ([0], 1))
+                grant.assert_not_called()
+                self.llm._responses.clear()
+
+    def test_a_yes_written_down_after_the_approval_ended_runs_nothing(self):
+        """The note was sent while the approval waited; the approval ends while Kazi listens."""
+        for ending, runs in (("expired", 0), ("yes", 1), ("no", 0)):
+            with self.subTest(ending):
+                Turn.objects.all().delete()
+                self.room.chats.all().delete()
+                self.execute_tool.reset_mock()
+                ear = self._hears("Yes.")
+                ear.wait = threading.Event()
+                self.addCleanup(ear.wait.set)
+
+                async def scenario():
+                    comm, _ = await self._connect()
+                    await self._ask_for_approval(comm)
+                    await self._speak(comm)
+                    self.assertTrue(await self._wait_for(lambda: ear.heard))
+                    if ending == "expired":
+                        await sync_to_async(lambda: turns.expire_pause(Turn.objects.get(state="paused")))()
+                    else:
+                        await self._send(comm, ending)
+                    self.assertTrue(await self._wait_for(lambda: not Turn.objects.filter(
+                        state__in=("paused", "running", "committing", "queued")).exists()))
+                    self.assertEqual(self.execute_tool.await_count, runs)
+                    ear.wait.set()
+                    await self._settle(comm)
+                self._run(scenario())
+                self.assertEqual(self.execute_tool.await_count, runs)
+                self.assertFalse(Turn.objects.filter(state="paused").exists())
+                self.llm._responses.clear()
+
+    def test_another_member_cannot_answer_an_approval_by_voice(self):
+        self.room.participants.add(self.other_member)
+        other = self.other_member.User
+        ear = self._hears("")
+
+        async def scenario():
+            comm, _ = await self._connect()
+            short_id = await self._ask_for_approval(comm, "@kazi send it")
+            theirs, _ = await self._connect(user=other)
+            for said in ("Yes.", "Kazi, yes.", f"Kazi, yes {short_id}", "Kazi, allow host example.com"):
+                ear.said = said
+                await self._speak(theirs, user=other)
+                await self._settle(theirs)
+            before = (self.execute_tool.await_count, await sync_to_async(
+                lambda: list(Turn.objects.filter(state="paused").values_list("user__username", flat=True)))())
+            await self._send(comm, "@kazi yes")
+            await self._wait_for(lambda: not Turn.objects.filter(state="paused").exists())
+            await self.runner.drain(timeout=15)
+            return before
+        with patch("orchestration.shell.host_grants.grant") as grant:
+            self.assertEqual(self._run(scenario()), (0, [self.user.username]))
+        grant.assert_not_called()
+        self.assertEqual(self.execute_tool.await_count, 1)
 
     def test_a_spoken_autopilot_arms_nothing(self):
         with patch("orchestration.shell.autopilot.arm") as arm:

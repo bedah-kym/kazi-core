@@ -18,6 +18,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from chatbot import voice_notes
+from chatbot.consumers import ChatConsumer
 from chatbot.history import decrypt_stored
 from chatbot.kazi_messages import KAZI_USERNAME
 from chatbot.kazi_messages import encrypt_content_for_room
@@ -320,6 +321,58 @@ class VoiceNoteReplyTests(VoiceNoteCase):
         self._run(scenario())
         self.assertEqual(decrypt_stored(self.room, self._note())[0], "What is the weather?")
         self.assertEqual((self._note().voice_transcript, self._saved_by_kazi()), ("Transcribing...", ["Sunny."]))
+
+    def test_a_redis_that_hangs_holds_up_neither_the_answer_nor_the_database(self):
+        self._hears("What is the weather?")
+        self.llm.queue(_response([_text("Sunny.")]))
+
+        async def scenario():
+            comm, _ = await self._connect()
+            real, let_go, asked = channels.layers.InMemoryChannelLayer.group_send, asyncio.Event(), []
+
+            async def group_send(layer, group, message):
+                if message["type"] == "voice_transcription_ready":
+                    asked.append(message["transcript"])
+                    # Without a limit this holds the thread the test needs too, so it ends by itself to fail there.
+                    asyncio.get_running_loop().call_later(6, let_go.set)
+                    await let_go.wait()
+                await real(layer, group, message)
+            with patch.object(channels.layers.InMemoryChannelLayer, "group_send", group_send), \
+                    patch("chatbot.stream_protocol.TRANSPORT_SEND_SECONDS", 0.3):
+                await self._speak(comm)
+                answered = await self._wait_for(lambda: Turn.objects.filter(state="completed").exists(), timeout=15)
+                held = not let_go.is_set()
+                let_go.set()
+                await self.runner.drain(timeout=15)
+            return asked, answered, held
+        self.assertEqual(self._run(scenario()), (["What is the weather?"], True, True))
+        self.assertEqual(decrypt_stored(self.room, self._note())[0], "What is the weather?")
+        self.assertEqual(self._saved_by_kazi(), ["Sunny."])
+
+    def test_a_note_whose_sender_leaves_during_the_echo_is_still_answered(self):
+        self._hears("What is the weather?")
+        real = ChatConsumer.send
+        for hello, checked in ((False, {}), (True, {}), (False, {"text": "What is the weather?"})):
+            with self.subTest(v2=hello, **checked):
+                self.room.chats.all().delete()
+                self.llm.queue(_response([_text("Sunny.")]))
+                refused = []
+
+                async def send(consumer, text_data=None, **more):
+                    if (json.loads(text_data).get("message") or {}).get("is_voice"):
+                        refused.append(text_data)
+                        raise OSError("client disconnected")  # as uvicorn does
+                    await real(consumer, text_data=text_data, **more)
+
+                async def scenario():
+                    comm, _ = await self._connect(hello=hello)
+                    with patch.object(ChatConsumer, "send", send):
+                        await self._speak(comm, **checked)
+                        self.assertTrue(await self._wait_for(lambda: "Sunny." in self._saved_by_kazi()))
+                        await self.runner.drain(timeout=15)
+                self._run(scenario())
+                self.assertEqual(len(refused), 1)
+                self.assertEqual(decrypt_stored(self.room, self._note())[0], "What is the weather?")
 
     def test_in_a_chat_with_kazi_the_words_stay_as_they_were_said(self):
         self._hears("Hey Kazi.")

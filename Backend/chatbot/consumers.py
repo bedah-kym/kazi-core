@@ -1831,7 +1831,14 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         await self._send_v2_frames([frame])
 
     async def _echo_new_message(self, message, message_json) -> None:
-        """Echo a saved human message: v1 to the sender, ``message.created`` to every v2 socket."""
+        """Echo a saved human message; what comes after it goes on when the sender has just left."""
+        try:
+            await self._echo_to_everyone(message, message_json)
+        except Exception as exc:
+            logger.warning("Message %s was not echoed: %s", message.id, type(exc).__name__)
+
+    async def _echo_to_everyone(self, message, message_json) -> None:
+        """v1 to the sender, ``message.created`` to every v2 socket."""
         if getattr(self, "stream_protocol", 1) != 2:
             await self.send_chat_message({
                 "command": "new_message",

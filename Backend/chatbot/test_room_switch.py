@@ -430,6 +430,14 @@ class RoomSwitchTests(TestCase):
             }"""
         self.assertEqual(self._record(steps), [[], *[True] * 6])
 
+    def test_escape_on_a_button_of_the_search_panel_leaves_the_recording(self):
+        steps = """await record();
+            for (const within of ['#searchPanel', '#voice-recording-overlay']) {
+                page.run('document').dispatchEvent({ type: 'keydown', key: 'Escape', target: { closest: (parts) => parts.split(', ').includes(within) || null }, preventDefault() {} });
+                await page.settle(); page.run('notes').push(page.run('voiceAssistant.isRecording'));
+            }"""
+        self.assertEqual(self._record(steps), [[], True, False])
+
     def test_the_focus_follows_the_recording(self):
         steps = """const doc = page.run('document'), look = () => page.run('notes').push(doc.activeElement.id);
             const box = page.id('chat-message-input'), mic = page.id('voice-record-btn'), search = page.id('messageSearchInput');

@@ -55,6 +55,7 @@ class VoiceAssistant {
         } else if (event.key === 'Escape') {
             // There is no undo, so an Escape meant for a search box or the open list of chats is left to them.
             if (event.target.closest('input, textarea, select') || document.body.classList.contains('people-open')) return;
+            if (event.target.closest('#searchPanel')) return;
             this.cancelRecording();
         } else if (event.key === 'Enter' && !event.target.closest('button, a, input, textarea, select')) {
             this.stopRecording();

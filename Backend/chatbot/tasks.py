@@ -254,17 +254,14 @@ def speech_to_text(openai, audio, **options) -> str:
 
 def announce_transcript(room_id, message_id, text) -> None:
     from channels.layers import get_channel_layer
-    from asgiref.sync import async_to_sync
 
+    from .stream_protocol import send_group_sync
+
+    frame = {"type": "voice_transcription_ready", "message_id": message_id, "transcript": text}
     try:
-        async_to_sync(get_channel_layer().group_send)(
-            f"chat_{room_id}",
-            {
-                "type": "voice_transcription_ready",
-                "message_id": message_id,
-                "transcript": text
-            }
-        )
+        # Bounded: in the web process this holds the one thread that all database work shares.
+        if not send_group_sync(get_channel_layer(), f"chat_{room_id}", frame, room_id=room_id):
+            raise ConnectionError("the room was not told")
     except Exception as exc:  # the text is saved already; a reload shows it
         logger.warning("Voice note %s was not shown live: %s", message_id, type(exc).__name__)
 

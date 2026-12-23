@@ -678,6 +678,39 @@
     "old": "[...this.words.value.trim()].length - 5000",
     "new": "this.words.value.trim().length - 5000"
    }
+  },
+  {
+   "id": "C62",
+   "since": "r3",
+   "rule": "A Redis that hangs holds up neither the answer to a note nor the database work of others.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_redis_that_hangs_holds_up_neither_the_answer_nor_the_database",
+   "mutation": {
+    "file": "chatbot/tasks.py",
+    "old": "if not send_group_sync(get_channel_layer(), f\"chat_{room_id}\", frame, room_id=room_id):",
+    "new": "if async_to_sync(get_channel_layer().group_send)(f\"chat_{room_id}\", frame):"
+   }
+  },
+  {
+   "id": "C63",
+   "since": "r3",
+   "rule": "A note is answered, checked or not, when its sender leaves while it is echoed.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_note_whose_sender_leaves_during_the_echo_is_still_answered",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            await self._echo_to_everyone(message, message_json)\n        except Exception as exc:\n",
+    "new": "            await self._echo_to_everyone(message, message_json)\n        except KeyError as exc:\n"
+   }
+  },
+  {
+   "id": "C64",
+   "since": "r3",
+   "rule": "Escape on a button of the search panel closes the search and keeps the recording.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_escape_on_a_button_of_the_search_panel_leaves_the_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": "            if (event.target.closest('#searchPanel')) return;\n",
+    "new": ""
+   }
   }
  ]
 }

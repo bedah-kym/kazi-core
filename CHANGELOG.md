@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - With a provider that sends tool calls without ids, the second action you approved in a turn never ran. Now every call has its own id (#520).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
-- A voice note recorded in the chat is written down and answered; before, nothing happened (#475). With an OpenAI key set, **every voice note is now sent to OpenAI** to be written down, in rooms with more people too. If it can't be, the chat says so. One person can have two notes listened to at a time. A spoken "yes", "autopilot", "continue" or "allow host" approves nothing: type it.
+- A voice note recorded in the chat is written down and answered; before, nothing happened (#475). With an OpenAI key set, **every voice note is now sent to OpenAI** to be written down, in rooms with more people too. If it can't be, the chat says so. One person can have about two notes listened to at a time: each web process counts for itself, and `docker-compose.yml` starts four. A spoken "yes", "autopilot", "continue" or "allow host" approves nothing: type it.
 - Voice notes have their new look: a recording bar with the sound level and the time, and a player with the words under it. Ctrl+M starts a note, Enter sends it, Esc cancels it. A blocked microphone is explained in the page. Voice notes also play again after a reload (#418); before, they turned into plain text.
 - **Check first**, beside Send while you record, shows the words of a voice note to read and correct before the chat gets it. OpenAI hears the recording first, to write it down. What you send is what Kazi gets, and it is not written down a second time. If a note can't be written down you can try again with the same recording, also after it was sent (#538). A corrected note is still a voice note: it approves nothing. In a room with more people, the recording bar says that voice notes go to OpenAI to be written down, when a key is set.
 - The list of who is online comes in one order, not in whatever order the database gives (#541).
@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed — read this before you update
 
+- **Stop all Kazi processes (web, worker, beat), then start them together.** An old worker that is still
+  running would take a spoken "yes" as a typed one. The same holds when you go back to an older version (#475).
 - **To keep spoken replies after 6 January 2027**, when OpenAI removes its speech models, turn on
   the new voice service: Kokoro, free and on your own machine. With `docker-compose.yml`, copy the
   five lines under "Kazi's voice" from `.env.example` to your `.env` without the `#`, then run

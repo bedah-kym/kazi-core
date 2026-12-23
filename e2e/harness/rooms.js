@@ -321,6 +321,39 @@ check('voice: a note goes to the room it was started in, says so, and Cancel sen
     assert.deepStrictEqual(await sent(), [[DIRECT, DIRECT, 'voice_message true']]);
 });
 
+check('sign out: another tab says so once, and its link leads back to the room', async (browser) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));
+    const signIn = async (page) => {
+        await page.fill('input[name="username"]', seed.username);
+        await page.fill('input[name="password"]', 'harness-pass-not-secret');
+        await page.press('input[name="password"]', 'Enter');
+        await page.waitForURL((url) => url.pathname.startsWith('/chatbot/home/'));
+        await onScreen(page, TEAM);
+    };
+    const reader = await context.newPage(); // its own login: the seeded one serves the steps after this
+    await reader.goto(`${base}/accounts/login/?next=/chatbot/home/${TEAM}/`);
+    const renewed = reader.waitForResponse('**/accounts/active/'); // opening the page renews the login
+    await signIn(reader);
+    assert.strictEqual((await renewed).status(), 204);
+    const other = await context.newPage();
+    await other.goto(`${base}/chatbot/home/${AI}/`);
+    assert.strictEqual(await other.evaluate(async () => (await fetch('/accounts/logout/', {
+        method: 'POST', headers: { 'X-CSRFToken': getCookie('csrftoken') },
+    })).ok), true);
+    const line = reader.locator('[data-access-lost="1"]');
+    await line.waitFor({ timeout: 40000 });
+    assert.strictEqual(await line.count(), 1);
+    assert.strictEqual(await line.textContent(), 'You are signed out. Sign in to keep chatting.');
+    // A room opened after that must say it too, not load for ever (a trial click fails while covered).
+    await reader.click(`#room-li-${AI} a`);
+    await reader.locator(`#messages-room-${AI} [data-access-lost="1"] a`).click({ trial: true, timeout: 5000 });
+    await reader.click(`#room-li-${TEAM} a`);
+    await reader.locator(`#messages-room-${TEAM} [data-access-lost="1"] a`).click();
+    await signIn(reader);
+    assert.strictEqual(new URL(reader.url()).pathname, `/chatbot/home/${TEAM}/`);
+});
+
 (async () => {
     const browser = await launchBrowser();
     let failed = 0;

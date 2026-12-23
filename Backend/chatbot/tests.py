@@ -55,6 +55,7 @@ class ChatConsumerContractTests(SimpleTestCase):
             "user": MagicMock(is_authenticated=False),
             "url_route": {"kwargs": {"room_name": "1"}},
         }
+        consumer.accept = AsyncMock()  # a browser only sees 4001 on a socket that opened (#365)
         consumer.close = AsyncMock()
         await consumer.connect()
         consumer.close.assert_awaited_once_with(code=4001)

@@ -127,4 +127,6 @@
 </section>
 {% endblock %}
 
-{% block scripts %}{% if step == 2 %}<script src="{% static 'js/setup.js' %}"></script>{% endif %}{% endblock %}
+{% block scripts %}
+    <script src="{% static 'js/activity.js' %}"></script>
+{% if step == 2 %}<script src="{% static 'js/setup.js' %}"></script>{% endif %}{% endblock %}

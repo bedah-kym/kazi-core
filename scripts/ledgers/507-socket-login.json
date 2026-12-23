@@ -1,0 +1,564 @@
+{
+  "pr": 507,
+  "branch": "fix/365-socket-login",
+  "suites": [
+    "chatbot.test_socket_login",
+    "chatbot.test_client_access_close",
+    "chatbot.test_room_membership",
+    "chatbot.test_presence",
+    "notifications",
+    "users.test_login_renewal"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "The chat beat closes the socket once its login ended.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_signing_out_closes_the_sockets_of_that_login",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if await self.close_if_login_ended():",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The notifications beat closes the socket once its login ended.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_an_expired_login_closes_its_sockets",
+      "mutation": {
+        "file": "notifications/consumers.py",
+        "old": "        while not await self.close_if_login_ended():",
+        "new": "        while True:"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "Production sockets sit under the auth stack, so each one carries a session to check.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_an_expired_login_closes_its_sockets",
+      "mutation": {
+        "file": "Backend/asgi.py",
+        "old": "            AuthMiddlewareStack(URLRouter(",
+        "new": "            (lambda app: app)(URLRouter("
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "An expired session ends its sockets with 4001.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_an_expired_login_closes_its_sockets",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "    return user.is_authenticated and await asyncio.to_thread(_remember_live, key)",
+        "new": "    return _remember_live(key)"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "A changed password ends the sockets opened before it.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_changed_password_closes_the_sockets",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "    return user.is_authenticated and await asyncio.to_thread(_remember_live, key)",
+        "new": "    return _remember_live(key)"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "An account switched off without a signal ends its sockets.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_an_account_switched_off_closes_the_sockets",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "    return user.is_authenticated and await asyncio.to_thread(_remember_live, key)",
+        "new": "    return _remember_live(key)"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A live login keeps its sockets open.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_live_login_stays_open",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "        return cached == \"live\"",
+        "new": "        return False"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "Signing out ends every tab of that login and no other login of the same person.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_both_tabs_of_a_login_close_and_another_login_stays",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "hashlib.sha256(session_key.encode()).hexdigest()",
+        "new": "\"everyone\""
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "Signing out overrides the cached answer at once.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_signing_out_overrides_the_cached_answer_at_once",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "        cache.set(_cache_key(session_key), \"ended\", CACHE_SECONDS)",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A sign-out that lands during a check wins over that check's answer.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_sign_out_during_the_check_wins",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "        if cache.add(key, \"live\", CACHE_SECONDS):",
+        "new": "        if cache.set(key, \"live\", CACHE_SECONDS) is None:"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A cached answer costs no database query.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_second_check_runs_no_query",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "    if cached is not None:",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "The session key is never used as a cache key.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_the_session_key_is_never_a_cache_key",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "hashlib.sha256(session_key.encode()).hexdigest()",
+        "new": "session_key"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "A check that errors closes with 1011, so the browser may reconnect.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_check_that_errors_closes_1011_and_logs_no_key",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "            code = CHECK_FAILED",
+        "new": "            code = None"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r1",
+      "rule": "A failed check never logs the session key.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_check_that_errors_closes_1011_and_logs_no_key",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "logger.warning(\"Socket login check failed (%s); closing the socket\", type(exc).__name__)",
+        "new": "logger.warning(\"Socket login check failed (%s); closing the socket\", exc)"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r1",
+      "rule": "A check that hangs on the database closes with 1011 within its bound.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_check_that_hangs_closes_1011",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "login_is_live(self.scope), CHECK_TIMEOUT_SECONDS)",
+        "new": "login_is_live(self.scope), None)"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r1",
+      "rule": "A cancel raised inside the check, not asked for by the task, is a failed check.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_check_cancelled_by_nobody_closes_1011",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "asyncio.CancelledError) and asyncio.current_task().cancelling() > 0",
+        "new": "asyncio.CancelledError)"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r1",
+      "rule": "A cancel raised by the channel layer does not end the chat beat.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_cancel_from_the_channel_layer_does_not_end_the_chat_beat",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                if really_cancelled(exc):",
+        "new": "                if isinstance(exc, asyncio.CancelledError):"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r1",
+      "rule": "With a cache that raises, the database decides.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_without_a_cache_the_database_decides",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "        logger.warning(\"Socket login cache unavailable (%s)\", type(exc).__name__)\n        return None",
+        "new": "        raise"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r1",
+      "rule": "With a cache that answers None, as django_redis does in production, the database decides.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_without_a_cache_the_database_decides",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "    return _read(key) != \"ended\"",
+        "new": "    return _read(key) == \"live\""
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r1",
+      "rule": "A closed socket has left its groups and receives nothing more.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_signed_out_socket_receives_nothing_more",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "            await self.leave_groups()",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r1",
+      "rule": "Groups that cannot be left do not keep the socket open.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_socket_whose_groups_cannot_be_left_still_closes",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "        await self.close(code=code)\n        return True",
+        "new": "            return True\n        await self.close(code=code)\n        return True"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r1",
+      "rule": "A removal that arrives during the login close does not close the socket twice.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_removal_during_the_close_does_not_close_twice",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "        if getattr(self, \"_membership_closed\", False) or self._login_over:",
+        "new": "        if getattr(self, \"_membership_closed\", False):"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r1",
+      "rule": "The notifications beat stops with its socket.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_the_notifications_beat_ends_with_its_socket",
+      "mutation": {
+        "file": "notifications/consumers.py",
+        "old": "                task.cancel()",
+        "new": "                pass"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r1",
+      "rule": "A socket opened without a login is told 4001, which a browser only sees after accept.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_reconnect_after_the_login_ended_is_told_so_and_nothing_else",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "        await self.accept(subprotocol=next((p for p in offered if p in SUBPROTOCOLS), None))",
+        "new": "        del offered"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r1",
+      "rule": "A socket opened without a login can run no command.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_reconnect_after_the_login_ended_is_told_so_and_nothing_else",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "        if not self._login_over:",
+        "new": "        if True:"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r1",
+      "rule": "On 4001 the chat stops reconnecting and says once that the person is signed out.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_4001_stops_the_chat_and_says_so_once_with_a_link_back_to_the_room",
+      "mutation": {
+        "file": "chatbot/static/js/access-close.js",
+        "old": "        if (code === SIGNED_OUT_CODE) return endSocket(options, code, writeSignedOut);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r1",
+      "rule": "The sign-in link leads back to the room the line stands in.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_4001_stops_the_chat_and_says_so_once_with_a_link_back_to_the_room",
+      "mutation": {
+        "file": "chatbot/static/js/access-close.js",
+        "old": "link.href = room ? '/chatbot/home/' + room + '/' : '/accounts/login/';",
+        "new": "link.href = '/accounts/login/';"
+      }
+    },
+    {
+      "id": "L28",
+      "since": "r1",
+      "rule": "A final close takes the loading cover off the room, so its line can be read.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_a_final_close_takes_the_loading_cover_off_the_room",
+      "mutation": {
+        "file": "chatbot/static/js/access-close.js",
+        "old": "            if (room && global.hideRoomLoader) global.hideRoomLoader(room);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L29",
+      "since": "r1",
+      "rule": "The line scrolls into view only for a reader who was at the end.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_the_line_scrolls_into_view_only_for_a_reader_at_the_end",
+      "mutation": {
+        "file": "chatbot/static/js/access-close.js",
+        "old": "global.chatScroll.isFollowing()) line",
+        "new": "true) line"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r1",
+      "rule": "On 4001 the bell opens no new socket and stops polling.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_the_bell_stops_on_4001_and_reconnects_on_anything_else",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "usePolling = event.code !== 4001;",
+        "new": "usePolling = true;"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r1",
+      "rule": "Doing something gives the login a full hour again.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_doing_something_gives_the_login_a_full_hour_again",
+      "mutation": {
+        "file": "users/views.py",
+        "old": ".update(expire_date=request.session.get_expiry_date())",
+        "new": ".update(session_key=request.session.session_key)"
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r1",
+      "rule": "A socket of someone who is active outlives the first hour.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_an_active_person_stays_connected_past_the_first_hour",
+      "mutation": {
+        "file": "users/views.py",
+        "old": ".update(expire_date=request.session.get_expiry_date())",
+        "new": ".update(session_key=request.session.session_key)"
+      }
+    },
+    {
+      "id": "L33",
+      "since": "r1",
+      "rule": "What a page does by itself does not renew the login.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_what_a_page_does_by_itself_renews_nothing",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "SESSION_COOKIE_AGE = 3600  # 1 hour",
+        "new": "SESSION_COOKIE_AGE = 3600\nSESSION_SAVE_EVERY_REQUEST = True"
+      }
+    },
+    {
+      "id": "L34",
+      "since": "r1",
+      "rule": "A login that ended cannot be renewed.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_a_login_that_ended_cannot_be_renewed",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "    if not request.user.is_authenticated:\n        return HttpResponse(status=403)",
+        "new": "    if False:\n        return HttpResponse(status=403)"
+      }
+    },
+    {
+      "id": "L35",
+      "since": "r1",
+      "rule": "Renewing never undoes a sign-out or a change made meanwhile.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_a_sign_out_or_a_change_during_the_renewal_is_kept",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "    renewed = Session.objects.filter(",
+        "new": "    request.session.save()\n    renewed = Session.objects.filter("
+      }
+    },
+    {
+      "id": "L36",
+      "since": "r1",
+      "rule": "Another site cannot renew the login.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_another_site_cannot_renew_it",
+      "mutation": {
+        "file": "users/views.py",
+        "old": "@require_POST\ndef active(request):",
+        "new": "def active(request):"
+      }
+    },
+    {
+      "id": "L37",
+      "since": "r1",
+      "rule": "The cookie carries no age of its own, so renewing the server's hour is enough.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_the_cookie_does_not_end_before_the_login",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "SESSION_EXPIRE_AT_BROWSER_CLOSE = True",
+        "new": "SESSION_EXPIRE_AT_BROWSER_CLOSE = False"
+      }
+    },
+    {
+      "id": "L38",
+      "since": "r1",
+      "rule": "The page reports activity at most once in five minutes, and only when someone acts.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_opening_a_page_counts_then_one_call_in_five_minutes_and_only_when_someone_acts",
+      "mutation": {
+        "file": "chatbot/static/js/activity.js",
+        "old": "        if (now < next && next - now <= EVERY_MS) return;",
+        "new": ""
+      }
+    },
+    {
+      "id": "L39",
+      "since": "r1",
+      "rule": "Opening a page counts as activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_opening_a_page_counts_then_one_call_in_five_minutes_and_only_when_someone_acts",
+      "mutation": {
+        "file": "chatbot/static/js/activity.js",
+        "old": "    active();\n})();",
+        "new": "})();"
+      }
+    },
+    {
+      "id": "L40",
+      "since": "r1",
+      "rule": "A report that failed is tried again at the next action.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_a_call_that_failed_is_tried_again_at_the_next_action_after_half_a_minute",
+      "mutation": {
+        "file": "chatbot/static/js/activity.js",
+        "old": "}).catch(() => { next = now + RETRY_MS; });",
+        "new": "}).catch(() => {});"
+      }
+    },
+    {
+      "id": "L41",
+      "since": "r1",
+      "rule": "The chat reports activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "    <script src=\"{% static 'js/activity.js'%}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L42",
+      "since": "r1",
+      "rule": "The other signed-in pages report activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
+      "mutation": {
+        "file": "users/templates/users/base_app.html",
+        "old": "    <script src=\"{% static 'js/activity.js' %}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L43",
+      "since": "r1",
+      "rule": "A login that runs out while the renewal is on its way stays ended.",
+      "test": "users.test_login_renewal.LoginRenewalTests.test_a_login_that_runs_out_during_the_renewal_stays_ended",
+      "mutation": {
+        "file": "users/views.py",
+        "old": ", expire_date__gt=timezone.now(),",
+        "new": ","
+      }
+    },
+    {
+      "id": "L44",
+      "since": "r1",
+      "rule": "A clock set back does not stop the page from reporting activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_a_clock_set_back_does_not_silence_the_page",
+      "mutation": {
+        "file": "chatbot/static/js/activity.js",
+        "old": " && next - now <= EVERY_MS",
+        "new": ""
+      }
+    },
+    {
+      "id": "L45",
+      "since": "r1",
+      "rule": "The first-steps page reports activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
+      "mutation": {
+        "file": "users/templates/users/onboarding.html",
+        "old": "    <script src=\"{% static 'js/activity.js' %}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L46",
+      "since": "r1",
+      "rule": "The trial applications page reports activity.",
+      "test": "users.test_login_renewal.ActivityScriptTests.test_every_signed_in_page_loads_it",
+      "mutation": {
+        "file": "users/templates/users/trial_applications_admin.html",
+        "old": "    <script src=\"{% static 'js/activity.js' %}\"></script>\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L47",
+      "since": "r2",
+      "rule": "A stalled cache read holds up neither the other sockets nor the check's timeout.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_check_that_hangs_closes_1011",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "await asyncio.to_thread(_read, key)",
+        "new": "_read(key)"
+      }
+    },
+    {
+      "id": "L48",
+      "since": "r2",
+      "rule": "A stalled cache write holds up neither the other sockets nor the check's timeout.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_check_that_hangs_closes_1011",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "await asyncio.to_thread(_remember_live, key)",
+        "new": "_remember_live(key)"
+      }
+    },
+    {
+      "id": "L49",
+      "since": "r2",
+      "rule": "Signing out replaces an earlier line about lost access.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_signing_out_later_replaces_the_line_about_access",
+      "mutation": {
+        "file": "chatbot/static/js/access-close.js",
+        "old": "!(existing && existing.closeCode === code)",
+        "new": "!existing"
+      }
+    },
+    {
+      "id": "L50",
+      "since": "r2",
+      "rule": "A signed-out bell marks nothing read for the account that signed in next.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_a_signed_out_bell_does_nothing_for_whoever_signed_in_next",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "    const markAllRead = () => {\n        if (loginOver) return;\n",
+        "new": "    const markAllRead = () => {\n"
+      }
+    }
+  ]
+}

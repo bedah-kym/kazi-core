@@ -3,7 +3,8 @@ from django.contrib import messages
 from django.core.cache import cache
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.http import JsonResponse
+from django.contrib.sessions.models import Session
+from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from datetime import timedelta
@@ -46,6 +47,22 @@ class CustomLoginView(LoginView):
             attempts = cache.get(key, 0)
             cache.set(key, attempts + 1, 300)  # 5 minutes timeout
         return super().form_invalid(form)
+
+
+@require_POST
+def active(request):
+    """The person did something, so their login lasts another hour (#365, activity.js).
+
+    Only the expiry is written. Saving the whole session could undo what another
+    request just stored in it, or bring back a login that was just signed out.
+    The cookie has no expiry of its own, so it needs no renewal.
+    """
+    if not request.user.is_authenticated:
+        return HttpResponse(status=403)
+    renewed = Session.objects.filter(
+        session_key=request.session.session_key, expire_date__gt=timezone.now(),
+    ).update(expire_date=request.session.get_expiry_date())
+    return HttpResponse(status=204 if renewed else 403)
 
 
 def landing_page(request):

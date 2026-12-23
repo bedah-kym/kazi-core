@@ -13,6 +13,7 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from chatbot import voice_sound
 from chatbot.models import Chatroom, Message
@@ -28,7 +29,8 @@ ASTRA, SOL = "gpt-6.3-astra", "gpt-6.1-sol"
 STREAMED = (True, False)
 SOUND = "data:audio/webm;base64," + base64.b64encode(b"the sound of a voice " * 5000).decode()
 KEYS = {
-    "OPENAI_API_KEY": "fake-token", "ANTHROPIC_API_KEY": "", "DEEPSEEK_API_KEY": "", "HF_API_TOKEN": "",
+    "OPENAI_API_KEY": "fake-token", "ANTHROPIC_API_KEY": "", "DEEPSEEK_API_KEY": "",
+    "HF_API_TOKEN": "",  # nosec B105 - test fixture: an empty token, not a credential
     "LLM_DEFAULT_PROVIDER": "",
 }
 
@@ -243,7 +245,7 @@ class ModelTests(SimpleTestCase):
 
     def test_the_model_that_hears_is_only_picked_by_hand(self):
         self.assertEqual([(info.provider, info.model) for info in CATALOG if info.hears], [("openai", ASTRA)])
-        self.assertEqual([pick("openai", tier).model for tier in ("high", "fast")], [SOL, "gpt-6.1-terra"])
+        self.assertEqual([pick("openai", tier) for tier in ("high", "fast")], [SOL, "gpt-6.1-terra"])
         self.assertEqual(find_model("openai", ASTRA).label, "GPT-6.3 Astra")
 
 
@@ -257,7 +259,7 @@ class SoundCase(VoiceNoteCase):
     def _saved(self, audio, **fields):
         path = default_storage.save(f"voice/{self.room.id}/{'a1' * 16}.webm", ContentFile(audio))
         note = Message.objects.create(**{
-            "member": self.member, "content": "x", "is_voice": True, "voice_transcript": "Transcribing...",
+            "member": self.member, "content": "x", "timestamp": timezone.now(), "is_voice": True, "voice_transcript": "Transcribing...",
             "audio_url": f"http://elsewhere.example/{path}?signed=1", **fields})
         self.room.chats.add(note)
         return note

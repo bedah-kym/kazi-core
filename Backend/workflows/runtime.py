@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from orchestration.action_catalog import get_action_definition, is_high_risk_action, resolve_action_alias
 from orchestration.action_receipts import requires_confirmation
 
-from .utils import get_context_value, names_read_by
+from .utils import get_context_value, names_read_by, template_paths
 
 
 APPROVAL_TIMEOUT_POLICIES = {"cancel", "continue", "fail"}
@@ -109,6 +109,22 @@ def get_step_max_attempts(step: Dict[str, Any], default: int = 3) -> int:
     except (TypeError, ValueError):
         return default
     return max(1, value)
+
+
+def missing_result_field(params: Any, context: Dict[str, Any]) -> str:
+    """Why a template would give nothing: the step it names ran well but gave back no such field. Else ""."""
+    for path in sorted(template_paths(params)):
+        name, *fields = [part for part in path.split(".") if part] or [""]
+        result = context.get(name)
+        if name in _RUN_NAMES or not isinstance(result, dict) or step_failure(result):
+            continue
+        value: Any = result
+        for field in fields:
+            if not isinstance(value, dict) or field not in value:
+                known = ", ".join(sorted(str(key) for key in result)[:20])
+                return f"Step '{name}' gave back no '{'.'.join(fields)}'. It gave back: {known}."
+            value = value[field]
+    return ""
 
 
 def step_failure(result: Any) -> str:

@@ -21,7 +21,7 @@ from orchestration.action_catalog import (
 from orchestration.security_policy import SENSITIVE_CAPABILITY_GATES, should_block_action, sanitize_parameters
 
 from .capability_manifest import capability_for_step
-from .runtime import resolve_step_idempotency_key
+from .runtime import missing_result_field, resolve_step_idempotency_key
 from .utils import resolve_parameters
 
 _AUTO_EMAIL_SUMMARY_TOKEN = "__AUTO_SUMMARY__"  # nosec B105 — sentinel marker, not a credential
@@ -308,6 +308,10 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
                 "status": "error",
                 "error": f"I need results from {joined} before I can continue.",
             }
+
+    missing_field = missing_result_field(step.get("params"), context)
+    if missing_field:
+        return {"status": "error", "error": missing_field}
 
     if _needs_option_context(step.get("params")) and not _has_prior_results(context, allowed_steps=depends_on or None):
         return {

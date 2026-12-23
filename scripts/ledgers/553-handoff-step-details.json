@@ -94,7 +94,7 @@
    "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_a_step_cannot_use_a_result_that_comes_later",
    "mutation": {
     "file": "workflows/utils.py",
-    "old": " | _template_roots(step.get(\"params\"))",
+    "old": " | {path.split(\".\")[0] for path in template_paths(step.get(\"params\"))}",
     "new": ""
    }
   },
@@ -167,6 +167,28 @@
   {
    "id": "H15",
    "since": "r1",
+   "rule": "A step that uses a field an earlier step did not give back stops, and is told the real ones.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_that_uses_a_field_nobody_gave_back_stops_and_names_the_real_ones",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "    if missing_field:",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "H16",
+   "since": "r1",
+   "rule": "The result of a step that failed or was skipped still reads as empty.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_that_failed_or_was_skipped_still_reads_as_empty",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": " or step_failure(result):\n            continue",
+    "new": ":\n            continue"
+   }
+  },
+  {
+   "id": "H17",
+   "since": "r1",
    "rule": "An option number without a list to pick from is still refused.",
    "test": "workflows.test_handoff_step_details.StepDetailsTests.test_an_option_number_without_a_list_is_still_refused",
    "mutation": {
@@ -176,7 +198,7 @@
    }
   },
   {
-   "id": "H16",
+   "id": "H18",
    "since": "r1",
    "rule": "A step whose name is a number is told as done, so it is not repeated.",
    "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_with_a_number_for_a_name_is_told_as_done",
@@ -187,7 +209,7 @@
    }
   },
   {
-   "id": "H17",
+   "id": "H19",
    "since": "r1",
    "rule": "A draft that would lose a detail is refused before the person approves it.",
    "test": "workflows.test_handoff_step_details.BuilderTests.test_a_draft_that_would_lose_a_detail_is_refused_before_the_person_approves",
@@ -198,7 +220,7 @@
    }
   },
   {
-   "id": "H18",
+   "id": "H20",
    "since": "r1",
    "rule": "The tool tells the model the key that the run reads.",
    "test": "workflows.test_handoff_step_details.ToolTextTests.test_the_model_is_told_the_key_that_the_run_reads",

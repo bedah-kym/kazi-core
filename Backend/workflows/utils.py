@@ -63,14 +63,15 @@ def resolve_parameters(params: Any, context: Dict[str, Any]) -> Any:
     return resolve_template(params, context)
 
 
-def _template_roots(value: Any) -> Set[str]:
+def template_paths(value: Any) -> Set[str]:
+    """Every ``{{path}}`` written in a value, at any depth."""
     if isinstance(value, dict):
         value = list(value.values())
     if isinstance(value, list):
-        return {root for item in value for root in _template_roots(item)}
+        return {path for item in value for path in template_paths(item)}
     if not isinstance(value, str):
         return set()
-    return {path.strip().split(".")[0] for path in _TEMPLATE_RE.findall(value)}
+    return {path.strip() for path in _TEMPLATE_RE.findall(value)}
 
 
 def names_read_by(step: Dict[str, Any]) -> Set[str]:
@@ -79,7 +80,7 @@ def names_read_by(step: Dict[str, Any]) -> Set[str]:
     names = {depends_on} if isinstance(depends_on, str) else set()
     if isinstance(depends_on, list):
         names = {name for name in depends_on if isinstance(name, str)}
-    names = {name.strip() for name in names} | _template_roots(step.get("params"))
+    names = {name.strip() for name in names} | {path.split(".")[0] for path in template_paths(step.get("params"))}
     try:
         tree = ast.parse(str(step.get("condition") or "None"), mode="eval")
     except (SyntaxError, ValueError, RecursionError, MemoryError):

@@ -134,6 +134,27 @@ class StepDetailsTests(HandoffCase):
         self._run_saved()
         self.assertEqual(ItineraryItem.objects.get().itinerary_id, Itinerary.objects.get().id)
 
+    def test_a_step_that_uses_a_field_nobody_gave_back_stops_and_names_the_real_ones(self):
+        """An empty trip id would add the beach day to the newest trip, whichever that is."""
+        for wrong in ("trip.id", "trip.itinerary.id"):
+            with self.subTest(wrong=wrong):
+                trip, beach = self._trip_and_its_beach_day("trip")
+                beach["params"]["itinerary_id"] = "{{%s}}" % wrong
+                said = self._handoff(trip, beach)
+                self.assertIn(
+                    f"Step 'trip' gave back no '{wrong[5:]}'. It gave back: end_date, itinerary_id, message, ",
+                    said["message"])
+                self.assertIn("(Already done, do not repeat: trip)", said["message"])
+                self.assertFalse(ItineraryItem.objects.exists())
+
+    def test_a_step_that_failed_or_was_skipped_still_reads_as_empty(self):
+        said = self._handoff(
+            {"id": "bad", "action": "create_itinerary", "on_error": "continue"},
+            {"id": "skipped", "action": "create_itinerary", "params": TRIP, "condition": "trigger.go == 'yes'"},
+            {"action": "create_itinerary", "params": {**TRIP, "title": "Coast {{bad.title}}{{skipped.title}}"}})
+        self.assertEqual(said["status"], "success", said)
+        self.assertEqual(Itinerary.objects.get().title, "Coast")
+
     def test_a_step_with_a_number_for_a_name_is_told_as_done(self):
         said = self._handoff(
             {"id": 1, "action": "create_itinerary", "params": TRIP}, {"id": 2, "action": "create_itinerary"})

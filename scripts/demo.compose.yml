@@ -6,6 +6,7 @@
 # The demo adds a staff user with a public password, so it always uses this
 # stack's own database and Redis, whatever .env names.
 x-kazi: &kazi
+  user: ${KAZI_RUN_AS:-}  # set by demo.sh on Linux; empty keeps the image's user
   volumes:
     - ./scripts/demo.settings:/app/.env:ro
   environment:

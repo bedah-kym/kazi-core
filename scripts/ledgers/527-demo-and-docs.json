@@ -117,6 +117,17 @@
         "old": "drf_create_token \"$DEMO_USER\" 2>&1)\" || true\n",
         "new": "drf_create_token \"$DEMO_USER\" 2>/dev/null)\"\n"
       }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "On Linux the demo's containers write into the checkout as the person who started them.",
+      "test": "tests.test_demo_script.DemoScriptTests.test_on_linux_the_containers_write_as_the_person_who_started_them",
+      "mutation": {
+        "file": "../scripts/demo.sh",
+        "old": "  KAZI_RUN_AS=\"$(id -u):$(id -g)\"\n",
+        "new": "  KAZI_RUN_AS=\"\"\n"
+      }
     }
   ]
 }

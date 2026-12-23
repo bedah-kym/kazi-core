@@ -22,7 +22,7 @@ class DemoStackTests(SimpleTestCase):
         demo = _services("scripts/demo.compose.yml")
         self.assertEqual(set(demo), runs_kazi)
         for name, service in demo.items():
-            self.assertEqual(service["volumes"], [SETTINGS_MOUNT], name)
+            self.assertEqual((service["volumes"], service["user"]), ([SETTINGS_MOUNT], "${KAZI_RUN_AS:-}"), name)
 
     def test_the_demo_uses_its_own_database_and_redis_whatever_env_names(self):
         """It adds a staff user with a public password: that must never reach a hosted database."""

@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess  # nosec B404 - fixed argv, runs our own script
+import sys
 import tempfile
 from pathlib import Path
 from unittest import skipIf, skipUnless
@@ -33,6 +34,11 @@ class DemoScriptTests(SimpleTestCase):
             env={**os.environ, "PATH": f"{folder}/bin{os.pathsep}{os.environ['PATH']}"},
         )
         return proc.returncode, proc.stdout + proc.stderr
+
+    def test_on_linux_the_containers_write_as_the_person_who_started_them(self):
+        _, said = self._run('case "$*" in *up*) echo "as=$KAZI_RUN_AS;" ;; esac')
+        me = f"{os.getuid()}:{os.getgid()}" if sys.platform == "linux" else ""
+        self.assertIn(f"as={me};", said)
 
     def test_a_login_token_that_cannot_be_made_is_said_with_the_reason(self):
         code, said = self._run(

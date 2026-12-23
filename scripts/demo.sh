@@ -41,6 +41,12 @@ if [[ ! -f .env ]]; then
   ok "Made .env from .env.example. It holds no keys; add yours there later."
 fi
 
+# On Linux a container writes into this folder as itself, so it must be you.
+if [[ "$(uname -s)" == Linux ]]; then
+  KAZI_RUN_AS="$(id -u):$(id -g)"
+  export KAZI_RUN_AS
+fi
+
 step "Booting Kazi Core in demo mode (the first build takes several minutes)"
 "${COMPOSE[@]}" up --build -d "${COMPOSE_SERVICES[@]}"
 ok "Stack started."

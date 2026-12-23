@@ -5,15 +5,24 @@ from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 
+from chatbot.models import Chatroom, Member
 from workflows.models import UserWorkflow, WorkflowTrigger
 
 User = get_user_model()
+
+
+def _room_with(user):
+    member, _ = Member.objects.get_or_create(User=user)
+    room = Chatroom.objects.create()
+    room.participants.add(member)
+    return room
 
 
 class WorkflowHandoffTests(SimpleTestCase):
     """_create_workflow_handoff routes through execute_adhoc_workflow with
     the validated definition shape (Phase 3)."""
 
+    @patch("orchestration.agent_loop.user_has_room_access", new=AsyncMock(return_value=True))
     @patch(
         "orchestration.workflow_planner.execute_adhoc_workflow",
         new_callable=AsyncMock,
@@ -69,7 +78,7 @@ class ScheduledHandoffTests(TestCase):
             username="handoff-owner", email="example@example.com",
             password="fake-token",  # nosec B106 — test fixture — fake credential
         )
-        self.context = {"user_id": self.user.id, "room_id": None}
+        self.context = {"user_id": self.user.id, "room_id": _room_with(self.user).id}
 
     def _tool_input(self, **overrides):
         payload = {
@@ -216,7 +225,7 @@ class HandoffResumeTests(TestCase):
             username="handoff-resume", email="example@example.com",
             password="fake-token",  # nosec B106 — test fixture — fake credential
         )
-        self.context = {"user_id": self.user.id, "room_id": None}
+        self.context = {"user_id": self.user.id, "room_id": _room_with(self.user).id}
 
     def _pending_handoff(self):
         return {

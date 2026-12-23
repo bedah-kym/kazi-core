@@ -61,9 +61,7 @@ class TravelEventsConnector(BaseTravelConnector):
         if not results:
             return {
                 'results': [],
-                'metadata': {
-                    'error': api_error or 'No events returned from Eventbrite.'
-                }
+                'metadata': {'error': api_error} if api_error else {'notice': 'No events returned from Eventbrite.'}
             }
 
         return {
@@ -134,7 +132,8 @@ class TravelEventsConnector(BaseTravelConnector):
                 msg = "Eventbrite rate limit encountered"
                 logger.warning(msg)
                 return [], msg
-            msg = f"Eventbrite API error: {str(e)}"
+            # Its text can hold the request address, and the key is part of that.
+            msg = f"Eventbrite API error: {type(e).__name__}"
             logger.error(msg)
             return [], msg
 

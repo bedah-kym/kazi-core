@@ -81,6 +81,7 @@ class TemporalRunTests(SimpleTestCase):
 
 
 @override_settings(TEMPORAL_DISABLED=True)
+@patch.object(agent_loop, "user_has_room_access", AsyncMock(return_value=True))
 class InlineRunTests(SimpleTestCase):
     """What the chat model is told, through the real handoff."""
 
@@ -124,6 +125,7 @@ class InlineRunTests(SimpleTestCase):
 
 
 @override_settings(TEMPORAL_DISABLED=False)
+@patch.object(agent_loop, "user_has_room_access", AsyncMock(return_value=True))
 class FailedRunIsToldTests(SimpleTestCase):
     def test_a_run_that_failed_at_once_is_not_reported_as_started(self):
         failed = MagicMock(id=5, status="failed", result={"send": SENT, "after": REFUSED},

@@ -3,7 +3,7 @@ Travel Transfers Connector
 Searches for ground transfers using Amadeus Transfer Offers API
 """
 import logging
-from typing import Dict, List
+from typing import Dict, List, Optional
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from orchestration.connectors.base_travel_connector import BaseTravelConnector
@@ -75,8 +75,8 @@ class TravelTransfersConnector(BaseTravelConnector):
             else:
                 return {
                     'results': [],
-                    'metadata': {
-                        'error': 'No transfer offers returned from Amadeus.'
+                    'metadata': {'error': 'The transfer search at Amadeus failed.'} if offers is None else {
+                        'notice': 'No transfer offers returned from Amadeus.'
                     }
                 }
 
@@ -104,10 +104,11 @@ class TravelTransfersConnector(BaseTravelConnector):
         passengers: int,
         luggage: int,
         service_type: str,
-    ) -> List[Dict]:
+    ) -> Optional[List[Dict]]:
+        """The offers, or None when the search itself failed."""
         client = get_amadeus_client()
         if client is None:
-            return []
+            return None
 
         start_dt = f"{travel_date}T{travel_time}:00"
 
@@ -135,7 +136,7 @@ class TravelTransfersConnector(BaseTravelConnector):
             data = await sync_to_async(_call_api)()
         except Exception as e:
             logger.error(f"Amadeus transfer search error: {e}")
-            return []
+            return None
 
         return self._parse_transfer_offers(data)
 

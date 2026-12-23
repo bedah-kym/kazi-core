@@ -10,6 +10,8 @@ from asgiref.sync import async_to_sync
 import logging
 import os
 
+from orchestration.security_policy import user_has_room_access
+
 from .models import DeferredWorkflowExecution, WorkflowApprovalRecord, WorkflowExecution
 from .runtime import build_failure_summary
 from .temporal_integration import start_workflow_execution
@@ -121,6 +123,9 @@ def replay_deferred_workflows(limit: int = None) -> Dict[str, int]:
                 run_id = cache.get(f"workflow_deferred_run:{deferred_id}")
             except Exception:
                 run_id = None
+            # The person may have left the room while the workflow waited.
+            if deferred.room_id and not async_to_sync(user_has_room_access)(deferred.user_id, deferred.room_id):
+                raise RuntimeError("Room access check failed for this request.")
             execution = async_to_sync(start_workflow_execution)(
                 workflow_obj,
                 deferred.trigger_data or {},

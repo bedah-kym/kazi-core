@@ -38,7 +38,7 @@ window.KAZI_ARCH = {
          "mem": "1.3 GB",
          "role": "Turns replies into sound. Without it, an OpenAI key speaks until 6 January 2027.",
          "refs": [{"file": "Backend/orchestration/connectors/tts_connector.py", "symbol": "TTSConnector"}, {"file": "Backend/chatbot/tasks.py", "symbol": "generate_voice_response"}],
-         "facts": ["Web calls it when the model speaks (generate_speech); the Celery worker calls it for spoken replies", "Starts with COMPOSE_PROFILES=voice; TTS_URL points at it", "Gets no keys or settings, and has no published port"]},
+         "facts": ["Web calls it when the model speaks (generate_speech); the Celery worker calls it for spoken replies", "Starts with COMPOSE_PROFILES=voice; TTS_URL points at it", "Gets no keys or settings, and has no published port", "On its own network without internet, Redis or the database"]},
         {"id": "telemetry", "x": 860, "y": 625, "kind": "store", "label": "Telemetry", "sub": "orchestration.jsonl",
          "role": "Append-only JSON lines: agent_loop_start, progress_event, agent_loop_done, action_receipt.",
          "refs": [{"file": "Backend/orchestration/telemetry.py", "symbol": "record_event"}],

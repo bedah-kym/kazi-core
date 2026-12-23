@@ -40,6 +40,7 @@ services:
     # KAZI_RUN_AS=<uid>:<gid> in .env. Empty keeps the image's own user.
     user: ${KAZI_RUN_AS:-}
     command: sh -c "gunicorn Backend.asgi:application -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --workers 4"
+    networks: [ default, voice ]
     volumes:
       - .:/app
     ports:
@@ -66,6 +67,7 @@ services:
     image: kazi-web:latest
     user: ${KAZI_RUN_AS:-}
     command: sh -c "python /app/wait_for_db.py && sh /app/scripts/railway/celery_worker.sh"
+    networks: [ default, voice ]
     volumes:
       - .:/app
     env_file:
@@ -104,6 +106,7 @@ services:
     image: kazi-web:latest
     user: ${KAZI_RUN_AS:-}
     command: sh -c "python /app/wait_for_db.py && python /app/Backend/manage.py start_temporal_worker"
+    networks: [ default, voice ]
     volumes:
       - .:/app
     env_file:
@@ -121,11 +124,17 @@ services:
     restart: unless-stopped
 
   # Optional: Kazi's voice on this machine (Kokoro, Apache 2.0). COMPOSE_PROFILES=voice in .env
-  # starts it. It gets no settings or keys, and only the other containers can reach it.
+  # starts it. It gets no settings or keys. Its own network has no way to the internet, Redis
+  # or the database; only the services that speak join it.
   voice:
     image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
     profiles: [ "voice" ]
+    networks: [ voice ]
     restart: unless-stopped
+
+networks:
+  voice:
+    internal: true
 
 volumes:
   postgres_data:

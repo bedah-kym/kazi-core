@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the new voice service: Kokoro, free and on your own machine. With `docker-compose.yml`, copy the
   five lines under "Kazi's voice" from `.env.example` to your `.env` without the `#`, then run
   `docker compose up -d`. The quick start has the way for other installs (#519).
+- **A travel search that could not run is now an error**, for example without an Amadeus key, so a
+  workflow stops there instead of going on without results. A search that finds nothing is still a
+  success; its reason moved from `metadata.error` to `metadata.notice` (#531).
 - **A workflow step that returns an error now stops the run**, which ends as `failed`
   instead of `completed`. To go on after a failed step, give it `"on_error": "continue"`.
   Runs that already went past such a step finish the way they started. The chat is told

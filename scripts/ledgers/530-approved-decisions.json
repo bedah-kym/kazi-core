@@ -9,7 +9,10 @@
   "workflows.test_run_ends",
   "tests.test_generated_keys",
   "tests.test_settings_env",
-  "tests.test_voice_service"
+  "tests.test_voice_service",
+  "orchestration.test_travel_search_errors",
+  "orchestration.test_workflow_room_check",
+  "orchestration.test_unified_orchestration"
  ],
  "entries": [
   {
@@ -384,6 +387,116 @@
     "file": "../.env.example",
     "old": "# TTS_URL=http://voice:8880/v1/audio/speech\n",
     "new": "# TTS_URL=http://localhost:8880/v1/audio/speech\n"
+   }
+  },
+  {
+   "id": "L35",
+   "since": "r3",
+   "rule": "The voice service cannot reach the database, Redis or the internet.",
+   "test": "tests.test_voice_service.VoiceServiceTests.test_it_shares_a_network_only_with_the_services_that_speak",
+   "mutation": {
+    "file": "../docker-compose.yml",
+    "old": "    networks: [ voice ]\n",
+    "new": "    networks: [ default, voice ]\n"
+   }
+  },
+  {
+   "id": "L36",
+   "since": "r3",
+   "rule": "The OCI containers can run as the owner of the folder too.",
+   "test": "tests.test_generated_keys.ComposeUserTests.test_every_container_that_writes_into_the_folder_can_run_as_its_owner",
+   "mutation": {
+    "file": "../docker-compose.oci.yml",
+    "old": "    user: ${KAZI_RUN_AS:-}\n    command: sh -c \"python /app/wait_for_db.py && sh /app/scripts",
+    "new": "    command: sh -c \"python /app/wait_for_db.py && sh /app/scripts"
+   }
+  },
+  {
+   "id": "L37",
+   "since": "r3",
+   "rule": "A travel search that cannot run is an error that says why.",
+   "test": "orchestration.test_travel_search_errors.TravelSearchErrorTests.test_without_a_key_it_is_an_error_that_says_why",
+   "mutation": {
+    "file": "orchestration/connectors/base_travel_connector.py",
+    "old": "if error and not result.get('results'):",
+    "new": "if False:"
+   }
+  },
+  {
+   "id": "L38",
+   "since": "r3",
+   "rule": "A travel search that finds nothing is a success.",
+   "test": "orchestration.test_travel_search_errors.TravelSearchErrorTests.test_a_search_that_finds_nothing_is_a_success",
+   "mutation": {
+    "file": "orchestration/connectors/travel_hotels_connector.py",
+    "old": "'notice': 'No hotel offers",
+    "new": "'error': 'No hotel offers"
+   }
+  },
+  {
+   "id": "L39",
+   "since": "r3",
+   "rule": "A travel request that failed is not reported as finding nothing.",
+   "test": "orchestration.test_travel_search_errors.TravelSearchErrorTests.test_a_request_that_fails_is_an_error",
+   "mutation": {
+    "file": "orchestration/connectors/travel_transfers_connector.py",
+    "old": "transfer search error: {e}\")\n            return None",
+    "new": "transfer search error: {e}\")\n            return []"
+   }
+  },
+  {
+   "id": "L40",
+   "since": "r3",
+   "rule": "Travel results next to an error stay a success.",
+   "test": "orchestration.test_travel_search_errors.TravelSearchErrorTests.test_results_next_to_an_error_stay_a_success",
+   "mutation": {
+    "file": "orchestration/connectors/base_travel_connector.py",
+    "old": "if error and not result.get('results'):",
+    "new": "if error:"
+   }
+  },
+  {
+   "id": "L41",
+   "since": "r3",
+   "rule": "The Eventbrite key is not in the error or the log.",
+   "test": "orchestration.test_travel_search_errors.TravelSearchErrorTests.test_the_eventbrite_key_is_not_in_the_error",
+   "mutation": {
+    "file": "orchestration/connectors/travel_events_connector.py",
+    "old": "API error: {type(e).__name__}\"",
+    "new": "API error: {e}\""
+   }
+  },
+  {
+   "id": "L42",
+   "since": "r3",
+   "rule": "A workflow made in chat starts, and is scheduled, only for someone in the room.",
+   "test": "orchestration.test_workflow_room_check.StartFromChatTests.test_someone_who_left_starts_and_schedules_nothing",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "if not await user_has_room_access(context.get(\"user_id\"), context.get(\"room_id\")):",
+    "new": "if False:"
+   }
+  },
+  {
+   "id": "L43",
+   "since": "r3",
+   "rule": "A queued workflow does not start for someone who left the room.",
+   "test": "orchestration.test_workflow_room_check.QueuedStartTests.test_it_waits_when_the_person_left_the_room",
+   "mutation": {
+    "file": "workflows/tasks.py",
+    "old": "if deferred.room_id and not async_to_sync(user_has_room_access)(deferred.user_id, deferred.room_id):",
+    "new": "if False:"
+   }
+  },
+  {
+   "id": "L44",
+   "since": "r3",
+   "rule": "One person's lost room does not hold up the other queued workflows.",
+   "test": "orchestration.test_workflow_room_check.QueuedStartTests.test_it_waits_when_the_person_left_the_room",
+   "mutation": {
+    "file": "workflows/tasks.py",
+    "old": "raise RuntimeError(\"Room access",
+    "new": "raise PermissionError(\"Room access"
    }
   }
  ]

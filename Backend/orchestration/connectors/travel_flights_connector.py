@@ -146,7 +146,7 @@ class TravelFlightsConnector(BaseTravelConnector):
                 return {
                     'results': [],
                     'metadata': {
-                        'error': 'No flight offers returned from Amadeus.'
+                        'notice': 'No flight offers returned from Amadeus.'
                     }
                 }
 

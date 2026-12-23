@@ -34,6 +34,7 @@ from orchestration.security_policy import (
     RESTRICTED_PARAM_KEYS,
     redact_sensitive_text,
     sanitize_parameters,
+    user_has_room_access,
 )
 from orchestration.telemetry import record_event
 from orchestration.token_stream import ModelStep, model_failure_note, token_streaming_enabled
@@ -2589,6 +2590,9 @@ async def _create_workflow_handoff(
     try:
         from asgiref.sync import sync_to_async
         from orchestration.workflow_planner import execute_adhoc_workflow
+
+        if not await user_has_room_access(context.get("user_id"), context.get("room_id")):
+            return {"status": "error", "message": "Room access check failed for this request."}
 
         # Build the same definition shape the planner/validator consumes
         # (workflow_name / workflow_description / triggers / steps) instead of

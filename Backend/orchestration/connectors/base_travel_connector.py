@@ -135,6 +135,18 @@ class BaseTravelConnector(BaseConnector):
             if result.get('results'):
                 await self._cache_result(query_hash, parameters, result)
 
+            # A search that could not run is an error; one that found nothing says so in 'notice'.
+            error = (result.get('metadata') or {}).get('error')
+            if error and not result.get('results'):
+                return {
+                    'status': 'error',
+                    'count': 0,
+                    'results': [],
+                    'cached': False,
+                    'message': str(error),
+                    'metadata': result['metadata']
+                }
+
             return {
                 'status': 'success',
                 'count': len(result.get('results', [])),

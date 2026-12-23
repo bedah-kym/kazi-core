@@ -130,8 +130,10 @@ class RefuseToStartTests(SimpleTestCase):
 
 class ComposeUserTests(SimpleTestCase):
     def test_every_container_that_writes_into_the_folder_can_run_as_its_owner(self):
-        services = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
-        mounted = {name: service.get("user") for name, service in services.items()
-                   if ".:/app" in service.get("volumes", [])}
-        self.assertEqual(mounted, dict.fromkeys(
-            ("web", "celery_worker", "celery_beat", "temporal_worker"), "${KAZI_RUN_AS:-}"))
+        for file in ("docker-compose.yml", "docker-compose.oci.yml"):
+            services = yaml.safe_load((REPO_ROOT / file).read_text(encoding="utf-8"))["services"]
+            mounted = {name: service.get("user") for name, service in services.items()
+                       if any(volume.startswith(".:/app") for volume in service.get("volumes", []))}
+            with self.subTest(file):
+                self.assertEqual(mounted, dict.fromkeys(
+                    ("web", "celery_worker", "celery_beat", "temporal_worker"), "${KAZI_RUN_AS:-}"))

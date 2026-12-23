@@ -16,8 +16,12 @@ from orchestration.connectors import tts_connector
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _compose():
+    return yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+
+
 def _voice_service():
-    return yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["voice"]
+    return _compose()["services"]["voice"]
 
 
 def _example_settings():
@@ -30,8 +34,16 @@ def _example_settings():
 class VoiceServiceTests(SimpleTestCase):
     def test_it_starts_only_when_asked_and_gets_no_keys_or_open_port(self):
         service = _voice_service()
-        self.assertEqual(set(service), {"image", "profiles", "restart"})
+        self.assertEqual(set(service), {"image", "profiles", "networks", "restart"})
         self.assertEqual(service["profiles"], [_example_settings()["COMPOSE_PROFILES"]])
+
+    def test_it_shares_a_network_only_with_the_services_that_speak(self):
+        """The database and Redis are on the default network, which it does not join."""
+        compose = _compose()
+        self.assertEqual(compose["networks"], {"voice": {"internal": True}})
+        self.assertEqual({name: service["networks"] for name, service in compose["services"].items()
+                          if "networks" in service}, {
+            "voice": ["voice"], **dict.fromkeys(("web", "celery_worker", "temporal_worker"), ["default", "voice"])})
 
     def test_the_image_cannot_change_under_the_same_name(self):
         self.assertRegex(_voice_service()["image"], r"^ghcr\.io/remsky/kokoro-fastapi-cpu:v[\d.]+@sha256:[0-9a-f]{64}$")

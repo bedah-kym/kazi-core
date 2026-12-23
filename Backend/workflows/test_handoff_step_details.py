@@ -73,7 +73,7 @@ class HandoffCase(TransactionTestCase):
                 patch.object(ti.workflow, "patched", return_value=True), \
                 patch.object(ti.workflow, "now", return_value=datetime(2026, 1, 5, tzinfo=dt_timezone.utc)):
             asyncio.run(run.run(
-                saved.id, saved.definition, {}, "schedule", self.user.id, execution.id))
+                saved.id, saved.definition, {}, "schedule", execution.id, self.user.id))
         return shown, used
 
 

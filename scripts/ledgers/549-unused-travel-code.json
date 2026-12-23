@@ -1,0 +1,54 @@
+{
+  "pr": 549,
+  "branch": "fix/422-unused-travel-code",
+  "suites": [
+    "travel",
+    "tests.test_dead_weight"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A trip made by the removed trip builder is still shown whole to its owner, booked items too.",
+      "test": "travel.tests.SavedTripTests.test_the_owner_still_sees_the_whole_trip",
+      "mutation": {
+        "file": "travel/views.py",
+        "old": "        items = itinerary.items.all().order_by(",
+        "new": "        items = itinerary.items.filter(status='planned').order_by("
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A trip page is only for the owner of the trip.",
+      "test": "travel.tests.SavedTripTests.test_another_person_sees_none_of_it",
+      "mutation": {
+        "file": "travel/views.py",
+        "old": "    \"\"\"Render the Itinerary Detail View\"\"\"\n    itinerary = get_object_or_404(Itinerary, id=itinerary_id, user=request.user)\n",
+        "new": "    \"\"\"Render the Itinerary Detail View\"\"\"\n    itinerary = get_object_or_404(Itinerary, id=itinerary_id)\n"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The list of trips holds only the person's own.",
+      "test": "travel.tests.SavedTripTests.test_another_person_sees_none_of_it",
+      "mutation": {
+        "file": "travel/views.py",
+        "old": "        itineraries = Itinerary.objects.filter(user=request.user)\n",
+        "new": "        itineraries = Itinerary.objects.all()\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "The address of the empty event list stays gone.",
+      "test": "travel.tests.SavedTripTests.test_the_address_of_the_empty_event_list_is_gone",
+      "mutation": {
+        "file": "travel/urls.py",
+        "old": "    path('api/itinerary/', views.itinerary_list_api, name='itinerary_list'),\n",
+        "new": "    path('api/itinerary/', views.itinerary_list_api, name='itinerary_list'),\n    path('api/events/', views.itinerary_list_api),\n"
+      }
+    }
+  ]
+}

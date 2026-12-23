@@ -20,6 +20,11 @@ class TripInputError(ValueError):
     """What the person has to supply before anything is saved."""
 
 
+def _refused(message: str) -> Dict[str, Any]:
+    """Something to put right in the call. The mark keeps it from counting as a failure of the trip service."""
+    return {"status": "error", "message": message, "harness_refusal": True}
+
+
 class When(NamedTuple):
     at: datetime
     date_only: bool
@@ -127,7 +132,10 @@ def _removed_facts(item) -> Dict[str, Any]:
 
 
 def _shown_item(item) -> Dict[str, Any]:
-    date_only = item.metadata.get("date_only") or [] if isinstance(item.metadata, dict) else []
+    metadata = item.metadata if isinstance(item.metadata, dict) else {}
+    date_only = metadata.get("date_only") or []
+    # The old search saved 0 when it had no price.
+    price = None if not item.price_ksh and "raw_result" in metadata else item.price_ksh
     return {
         "id": item.id,
         "type": item.item_type,
@@ -136,7 +144,7 @@ def _shown_item(item) -> Dict[str, Any]:
         "start_datetime": _shown(item.start_datetime, "start_datetime" in date_only),
         "end_datetime": _shown(item.end_datetime, "end_datetime" in date_only),
         "location": item.location_name,
-        "price_ksh": float(item.price_ksh) if item.price_ksh is not None else None,
+        "price_ksh": float(price) if price is not None else None,
         "status": item.status,
         "booking_url": None if _is_placeholder_url(item.booking_url) else item.booking_url,
     }
@@ -162,6 +170,12 @@ class ItineraryConnector:
                 return match
         newest = qs.order_by('-created_at', '-id')
         return newest.filter(status='active').first() or newest.first()
+
+    @staticmethod
+    def _names_no_trip(trips, reference) -> bool:
+        """True when a trip is named and there is none like it. Another trip is never changed instead."""
+        named = str(reference or "").strip()
+        return bool(named) and _as_int(named) is None and not trips.filter(title__icontains=named).exists()
 
     async def execute(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
         action = parameters.get("action")
@@ -191,7 +205,7 @@ class ItineraryConnector:
             _check_order(start, end, "end_date")
             budget = _amount(parameters, "budget_ksh")
         except TripInputError as exc:
-            return {"status": "error", "message": str(exc)}
+            return _refused(str(exc))
 
         itin = await sync_to_async(Itinerary.objects.create)(
             user_id=user_id, title=title, region="worldwide", status="active",
@@ -222,7 +236,7 @@ class ItineraryConnector:
 
         itin = await sync_to_async(_get_itin)()
         if not itin:
-            return {"status": "error", "message": "No itinerary found"}
+            return _refused("No itinerary found")
 
         items = await sync_to_async(lambda: list(itin.items.order_by('start_datetime')[:20]))()
 
@@ -248,7 +262,7 @@ class ItineraryConnector:
 
         item_type = str(parameters.get("item_type") or "").strip().lower()
         if item_type not in ITEM_TYPES:
-            return {"status": "error", "message": f"item_type must be one of: {', '.join(ITEM_TYPES)}."}
+            return _refused(f"item_type must be one of: {', '.join(ITEM_TYPES)}.")
 
         try:
             title = _text(parameters, "title", required=True)
@@ -259,16 +273,15 @@ class ItineraryConnector:
             price = _amount(parameters, "price_ksh")
             link = _link(parameters, "booking_url")
         except TripInputError as exc:
-            return {"status": "error", "message": str(exc)}
+            return _refused(str(exc))
 
         date_only = [key for key, when in (("start_datetime", start), ("end_datetime", end)) if when and when.date_only]
         reference = parameters.get("itinerary_id")
 
         def _create_item():
             trips = Itinerary.objects.filter(user_id=user_id)
-            named = str(reference or "").strip()
-            if named and _as_int(named) is None and not trips.filter(title__icontains=named).exists():
-                return None  # Never put it in another trip than the one that was named.
+            if self._names_no_trip(trips, reference):
+                return None
             itin = self._match_itinerary(trips, reference)
             if not itin:
                 return None
@@ -288,7 +301,7 @@ class ItineraryConnector:
 
         item = await sync_to_async(_create_item)()
         if not item:
-            return {"status": "error", "message": "No itinerary found. Nothing was saved."}
+            return _refused("No itinerary found. Nothing was saved.")
 
         return {
             "status": "success",
@@ -322,7 +335,7 @@ class ItineraryConnector:
 
         def _resolve_itin():
             qs = Itinerary.objects.filter(user_id=user_id)
-            return self._match_itinerary(qs, itinerary_id)
+            return None if self._names_no_trip(qs, itinerary_id) else self._match_itinerary(qs, itinerary_id)
 
         def _delete():
             # Prefer an exact id match scoped to the user's own itineraries.
@@ -350,6 +363,6 @@ class ItineraryConnector:
 
         facts, error = await sync_to_async(_delete)()
         if error:
-            return {"status": "error", "message": error}
+            return _refused(error)
 
         return {"status": "success", "message": "Item removed from the itinerary", **facts}

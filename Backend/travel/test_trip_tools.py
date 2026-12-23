@@ -10,17 +10,18 @@ from asgiref.sync import async_to_sync
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from orchestration.action_catalog import iter_action_definitions
 from orchestration.action_receipts import format_receipt_list
-from orchestration.agent_loop import resume_after_confirmation
+from orchestration.agent_loop import reset_circuit_breakers, resume_after_confirmation, run_agent_loop
 from orchestration.connector_registry import get_available_actions
 from orchestration.eval.loop_runner import evaluate_loop_scenario
 from orchestration.eval.scenario_packs import default_scenarios_path, load_scenarios
 from orchestration.models import ActionReceipt
 from orchestration.personas import persona_identity_prompt
-from orchestration.test_durable_pauses import _collect, _PauseHarness, _response, _run, _text
+from orchestration.test_durable_pauses import _collect, _PauseHarness, _response, _run, _text, _tool
 from orchestration.tool_executor import execute_tool
 from orchestration.tool_schemas import get_tool_definitions
 from travel.models import BookingReference, Itinerary, ItineraryItem
@@ -185,6 +186,30 @@ class TripToolTests(TestCase):
     def test_an_item_never_lands_in_another_trip_than_the_one_named(self):
         self._refused(self._do("add_to_itinerary", **CONCERT, itinerary_id="Zanzibar"), "No itinerary found")
 
+    def test_an_item_is_not_removed_from_another_trip_than_the_one_named(self):
+        self._do("add_to_itinerary", **CONCERT)
+        self.assertEqual(self._do("remove_from_itinerary", title="Jazz", itinerary_id="Zanzibar")["message"],
+                         "No itinerary found")
+        self.assertEqual(ItineraryItem.objects.count(), 1)
+        self.assertEqual(self._do("remove_from_itinerary", title="Jazz", itinerary_id="Mombasa")["status"], "success")
+        self.assertEqual(ItineraryItem.objects.count(), 0)
+
+    def test_a_price_nobody_knew_is_not_shown_as_free(self):
+        for title, metadata in (("searched", {"raw_result": {}}), ("free", {})):
+            ItineraryItem.objects.create(itinerary=self.trip, item_type="event", title=title, price_ksh=0,
+                                         start_datetime=timezone.now(), metadata=metadata)
+        items = self._do("view_itinerary")["itinerary"]["items"]
+        self.assertEqual({item["title"]: item["price_ksh"] for item in items}, {"searched": None, "free": 0.0})
+
+    def test_the_trip_page_shows_no_time_that_was_not_given(self):
+        self._do("add_to_itinerary", item_type="activity", title="Beach", start_datetime="2026-12-28",
+                 end_datetime="2026-12-29")
+        self._do("add_to_itinerary", **CONCERT)
+        self.client.force_login(self.user)
+        page = " ".join(self.client.get(reverse("travel:view_itinerary", args=[self.trip.pk])).content.decode().split())
+        self.assertIn("Dec 28 - Dec 29 <", page)
+        self.assertIn("Dec 28, 19:00 - Dec 28, 22:30 <", page)
+
     def test_only_the_view_returns_text_that_was_saved_earlier(self):
         Itinerary.objects.filter(pk=self.trip.pk).update(title="MARKER trip")
         start = datetime(2026, 12, 28, 16, tzinfo=dt_timezone.utc)
@@ -227,6 +252,25 @@ class TripToolTests(TestCase):
         receipt = ActionReceipt.objects.create(user=self.user, action="book_travel_item", service="travel",
                                                params={"item_id": "4"}, status="success")
         self.assertIn("book travel item", format_receipt_list([receipt]).lower())
+
+
+class MissingDateTests(_PauseHarness):
+    def test_asking_for_dates_does_not_pause_the_trip_tools(self):
+        reset_circuit_breakers()
+        self.addCleanup(reset_circuit_breakers)
+        self.execute_tool.side_effect = execute_tool
+        now = timezone.now()
+        Itinerary.objects.create(user=self.user, title="Trip", start_date=now, end_date=now, status="active")
+        undated = [_tool(f"c{n}", "add_to_itinerary", {"item_type": "event", "title": f"Concert {n}"}) for n in range(3)]
+        self._llm([_response(undated, stop_reason="tool_use"),
+                   _response([_tool("c9", "view_itinerary", {})], stop_reason="tool_use"),
+                   _response([_text("Which dates?")])])
+
+        events = _run(_collect(run_agent_loop(
+            user_message="add three concerts", context=self._context(self._turn()), preferences={})))
+
+        results = [event.data["result"] for event in events if event.kind == "tool_result"]
+        self.assertEqual([result["status"] for result in results], ["error"] * 3 + ["success"])
 
 
 class BookedByMistakeTests(TestCase):
@@ -294,9 +338,6 @@ class WaitingBookingTests(_PauseHarness):
         self.assertFalse(ActionReceipt.objects.filter(status="success").exists())
 
     def _waiting(self, call):
-        from orchestration.agent_loop import run_agent_loop
-        from orchestration.test_durable_pauses import _tool
-
         turn = self._turn()
         self._llm([_response([_tool(call["id"], call["name"], call["input"])], stop_reason="tool_use")])
         with patch("orchestration.agent_loop.get_tool_risk_info",

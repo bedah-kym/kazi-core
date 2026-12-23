@@ -41,7 +41,7 @@ question or a cancellation.
 
 ### Observing results
 - After receiving a tool result, summarise the outcome for the user in natural language.
-- When a tool returns a list of options (flights, hotels, etc.), highlight the best \
+- When a tool returns a list of options (events, places, etc.), highlight the best \
 options (cheapest, highest-rated, soonest) and let the user choose, or pick the best \
 one yourself if the user's request implies a preference (e.g., "cheapest").
 - Use tool results to decide your next step. For example, after a web search, \
@@ -82,7 +82,7 @@ _RESPONSE_RULES = """\
 ## Response guidelines
 
 - Be concise but helpful. Match the user's communication style.
-- When presenting search results (flights, hotels, etc.), format them clearly \
+- When presenting search results (events, places, etc.), format them clearly \
 with the most important details (price, time, rating) highlighted.
 - If you cannot complete a task, explain what you accomplished and what remains.
 """

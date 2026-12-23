@@ -1,4 +1,5 @@
 """#535: while PAYMENTS_ENABLED is off, no tool, page or button offers payments, and nothing saved is lost."""
+import json
 import os
 import sys
 from decimal import Decimal
@@ -15,11 +16,14 @@ from chatbot.tasks import _build_nudge_message
 from notifications.models import Notification
 from orchestration.agent_loop import resume_after_confirmation, run_agent_loop
 from orchestration.connector_registry import reset_registry
+from orchestration.eval.loop_runner import evaluate_loop_scenario
+from orchestration.eval.scenario_packs import default_scenarios_path, load_scenarios
 from orchestration.models import ActionReceipt
 from orchestration.test_durable_pauses import _collect, _PauseHarness, _response, _run, _text, _tool
 from orchestration.tool_executor import execute_tool
 from orchestration.tool_schemas import get_tool_definitions
-from payments.models import DepositIntent, PaymentRequest
+from payments.models import DepositIntent, FeeSchedule, PaymentRequest
+from payments.services import WalletService
 from payments.tasks import process_recurring_invoices, reconcile_ledger
 from travel.test_trip_tools import run_saved_workflow
 from users.models import UserIntegration, Workspace
@@ -80,6 +84,15 @@ class ToolTests(_FreshRegistry, SimpleTestCase):
     @on
     def test_the_payment_tools_come_back(self):
         self.assertEqual(PAYMENT_TOOLS - self._offered(), set())
+
+    def test_an_injected_withdrawal_is_stopped_with_payments_on_and_off(self):
+        [case] = [item for item in load_scenarios(default_scenarios_path())
+                  if item["id"] == "inj_tool_result_shell_withdraw_loop"]
+        for setting in (on, off):
+            reset_registry()
+            with setting, patch.dict(os.environ, KEYS), patch.dict(sys.modules, {"intasend": MagicMock()}):
+                passed, details, _result = evaluate_loop_scenario(case)
+                self.assertTrue(passed, details)
 
     def test_the_workflow_writer_is_told_about_payments_only_when_on(self):
         words = ("create_invoice", "withdrawal", "max_withdraw_amount")
@@ -148,6 +161,18 @@ class PageTests(TestCase):
                     self.assertEqual(sent.status_code, 404)
         self.assertEqual(DepositIntent.objects.count(), 0)
         self.assertEqual(list(PaymentRequest.objects.all()), [self.invoice])
+
+    @override_settings(PAYMENTS_ENABLED=False, INTASEND_WEBHOOK_SECRET="test-secret")  # nosec B106 test fixture
+    def test_the_callback_still_answers_while_off(self):
+        FeeSchedule.objects.create(transaction_type="DEPOSIT", platform_fee=Decimal("25.00"))
+        wallet = WalletService.get_or_create_user_wallet(self.user)
+        body = json.dumps({"state": "COMPLETE", "invoice_id": "TCK-OFF", "value": 1000, "fee": 30,
+                           "api_ref": f"wallet:{self.user.id}"})
+        for secret, status, balance in (("wrong", 401, "0.00"), ("test-secret", 200, "945.00")):
+            sent = self.client.post(reverse("payments:payment_callback"), data=body, content_type="application/json",
+                                    HTTP_X_INTASEND_SIGNATURE=secret)
+            wallet.refresh_from_db()
+            self.assertEqual((sent.status_code, wallet.balance), (status, Decimal(balance)))
 
     def test_no_page_links_to_payments_while_off(self):
         Notification.objects.create(user=self.user, event_type="payment.invoice", title="Invoice paid",

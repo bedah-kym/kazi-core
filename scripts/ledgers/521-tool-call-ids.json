@@ -1,0 +1,54 @@
+{
+  "pr": 521,
+  "branch": "fix/tool-call-ids",
+  "suites": [
+    "orchestration.test_stream_compat",
+    "orchestration.test_agent_loop_facts"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "Every action a person approves in one turn runs, also when the provider sends no call ids.",
+      "test": "orchestration.test_agent_loop_facts.LoopFactsTests.test_a_second_approved_action_runs_when_the_provider_sends_no_call_ids",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "        if call_id in used:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A streamed tool call never has the id of an earlier call in the turn.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_tool_call_never_reuses_an_id_from_an_earlier_step",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "                tool_id = self._unused_call_id(tool_id, used_call_ids)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A whole reply's tool call never has the id of an earlier call in the turn.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_tool_call_never_reuses_an_id_from_an_earlier_step",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": ", self._call_ids(body))",
+        "new": ")"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "Two calls in one reply never share an id.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_tool_call_never_reuses_an_id_from_an_earlier_step",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "        used.add(call_id)\n",
+        "new": ""
+      }
+    }
+  ]
+}

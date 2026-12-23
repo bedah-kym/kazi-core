@@ -1646,6 +1646,51 @@ class DeepSeekParityTests(SimpleTestCase):
                 if name == "tool_index_gap_no_ids":
                     self.assertEqual([s["id"] for s in starts], ["call_0", "call_1"])
 
+    def test_a_tool_call_never_reuses_an_id_from_an_earlier_step(self):
+        """#520: without ids from the provider, every step began at ``call_0`` again."""
+        def calls(given):
+            return [
+                {"index": n, "type": "function", "function": {"name": "get_weather", "arguments": "{}"},
+                 **({"id": given} if given else {})}
+                for n in range(2)
+            ]
+
+        messages = MESSAGES + [
+            {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "call_0", "name": "get_weather", "input": {}},
+                {"type": "tool_use", "id": "call_1", "name": "get_weather", "input": {}},
+            ]},
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "call_0", "content": "23C"},
+                {"type": "tool_result", "tool_use_id": "call_1", "content": "24C"},
+            ]},
+        ]
+        for given in (None, "call_1", "same"):
+            def handler(request, given=given):
+                if not json.loads(request.content).get("stream"):
+                    return httpx.Response(200, json={"id": "r", "choices": [{
+                        "message": {"tool_calls": calls(given)}, "finish_reason": "tool_calls",
+                    }]})
+                return _sse_response([{"id": "r", "choices": [{
+                    "index": 0, "delta": {"tool_calls": calls(given)}, "finish_reason": "tool_calls",
+                }]}])
+
+            client = _client(deepseek="fake-deepseek-key")  # nosec B106 - test fixture
+            request = dict(messages=messages, system="sys", tools=[TOOL], provider="deepseek")
+
+            async def scenario():
+                return await client.create_message(**request), [e async for e in client.stream_message(**request)]
+
+            with self.subTest(given=given):
+                whole, events = _run(_with_transport(httpx.MockTransport(handler), scenario))
+                for content in (whole["content"], events[-1]["content"]):
+                    ids = [block["id"] for block in content if block["type"] == "tool_use"]
+                    self.assertEqual(len({*ids, "call_0", "call_1"}), 4, ids)
+                    if given == "same":
+                        self.assertEqual(ids[0], "same")
+                for kind in ("tool_use_start", "tool_use_end"):
+                    self.assertEqual([e["id"] for e in events if e["type"] == kind], ids)
+
     def test_out_of_order_late_tool_ids_and_empty_names_stay_consistent(self):
         for name in (
             "late_id_after_new_index",

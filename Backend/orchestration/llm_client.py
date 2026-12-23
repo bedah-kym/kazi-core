@@ -10,6 +10,7 @@ import re
 import time
 import asyncio
 import threading
+import uuid
 import contextlib
 import logging
 import weakref
@@ -684,7 +685,27 @@ class LLMClient:
             })
         return out
 
-    def _openai_response_to_anthropic(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    @staticmethod
+    def _call_ids(body: Dict[str, Any]) -> set:
+        """The ids of the tool calls this request already holds, from earlier steps."""
+        return {
+            call.get("id") for message in body.get("messages") or [] for call in message.get("tool_calls") or []
+        }
+
+    @staticmethod
+    def _unused_call_id(call_id: str, used: set) -> str:
+        """``call_id``, or a new one when an earlier call has it.
+
+        The loop takes a second call with the same id for one that already ran.
+        """
+        if call_id in used:
+            call_id = f"call_{uuid.uuid4().hex}"
+        used.add(call_id)
+        return call_id
+
+    def _openai_response_to_anthropic(
+        self, data: Dict[str, Any], used_call_ids: Optional[set] = None,
+    ) -> Dict[str, Any]:
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message", {}) or {}
         finish = choice.get("finish_reason")
@@ -693,6 +714,7 @@ class LLMClient:
         if text:
             blocks.append({"type": "text", "text": text})
         tool_calls = message.get("tool_calls") or []
+        used_call_ids = set() if used_call_ids is None else used_call_ids
         for idx, tc in enumerate(tool_calls):
             fn = tc.get("function", {}) or {}
             try:
@@ -701,7 +723,7 @@ class LLMClient:
                 args = {}
             blocks.append({
                 "type": "tool_use",
-                "id": tc.get("id") or f"call_{idx}",
+                "id": self._unused_call_id(tc.get("id") or f"call_{idx}", used_call_ids),
                 "name": fn.get("name"),
                 "input": args,
             })
@@ -791,7 +813,7 @@ class LLMClient:
         if len(usage) < 2:
             message = (data.get("choices") or [{}])[0].get("message") or {}
             usage = self._estimate_missing_usage(usage, body, message)
-        result = self._openai_response_to_anthropic({**data, "usage": usage})
+        result = self._openai_response_to_anthropic({**data, "usage": usage}, self._call_ids(body))
         if usage.get("estimated"):
             result["usage"]["estimated"] = True
         return result
@@ -2274,12 +2296,14 @@ class LLMClient:
             thought_parts: List[str] = []
             tool_states: Dict[Any, Dict[str, Any]] = {}
             started_tools = set()
+            used_call_ids = self._call_ids(body)
 
             def _start_tool_event(idx, state):
                 if state["id"]:
                     tool_id = state["id"]
                 else:
                     tool_id = f"call_{sorted(tool_states).index(idx)}"
+                tool_id = self._unused_call_id(tool_id, used_call_ids)
                 state["started_id"] = tool_id
                 state["started_name"] = state["name"]
                 return {

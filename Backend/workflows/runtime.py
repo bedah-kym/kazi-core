@@ -5,22 +5,58 @@ import hashlib
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from orchestration.action_catalog import is_high_risk_action, resolve_action_alias
+from orchestration.action_catalog import get_action_definition, is_high_risk_action, resolve_action_alias
 from orchestration.action_receipts import requires_confirmation
 
-from .utils import get_context_value
+from .utils import get_context_value, names_read_by
 
 
 APPROVAL_TIMEOUT_POLICIES = {"cancel", "continue", "fail"}
+
+# What a run itself puts beside the results of its steps.
+_RUN_NAMES = {"trigger", "workflow", "user_id", "room_id", "execution_id", "preferences"}
 
 
 def get_step_id(step: Dict[str, Any], index: int = 0) -> str:
     return str(step.get("id") or step.get("action") or f"step_{index + 1}")
 
 
+def _readable_step(step: Dict[str, Any], name: str) -> Dict[str, Any]:
+    """The step as the run and its approval read it: details under ``params``, and the service of its action."""
+    step = dict(step)
+    params, parameters = step.get("params"), step.pop("parameters", None)
+    if params and parameters and params != parameters:
+        raise ValueError(f"Step '{name}' has both 'params' and 'parameters'. Put all its details in 'params'.")
+    if params or parameters:
+        step["params"] = params or parameters
+        if not isinstance(step["params"], dict):
+            raise ValueError(f"The 'params' of step '{name}' must be an object.")
+    service = (get_action_definition(step.get("action")) or {}).get("service")
+    if service and not step.get("service"):
+        step["service"] = service
+    return step
+
+
+def _refuse_results_that_come_later(steps: List[Any]) -> None:
+    places = {get_step_id(step, index): index for index, step in enumerate(steps) if isinstance(step, dict)}
+    for name, index in places.items():
+        for wanted in sorted(names_read_by(steps[index]) - _RUN_NAMES):
+            if places.get(wanted, -1) >= index:
+                raise ValueError(
+                    f"Step '{name}' uses the result of '{wanted}', which has not run by then. Give the step "
+                    "it needs its own 'id', put that step first, and use that id."
+                )
+
+
 def own_step_names(definition: Dict[str, Any]) -> Dict[str, Any]:
-    """Number a step whose name is taken: results are kept by name, so the later one would replace the earlier."""
-    steps = [dict(step) if isinstance(step, dict) else step for step in definition.get("steps") or []]
+    """Make the steps of a new workflow ready to save, or raise ValueError with the reason.
+
+    A step whose name is taken gets a number: results are kept by name, so the later one would replace the earlier.
+    """
+    steps = [
+        _readable_step(step, get_step_id(step, index)) if isinstance(step, dict) else step
+        for index, step in enumerate(definition.get("steps") or [])
+    ]
     names = [get_step_id(step, index) if isinstance(step, dict) else None for index, step in enumerate(steps)]
     chosen = {name for step, name in zip(steps, names) if name is not None and step.get("id")}
     taken, seen = set(names), set()
@@ -32,6 +68,7 @@ def own_step_names(definition: Dict[str, Any]) -> Dict[str, Any]:
             name = step["id"] = f"{name}_{number}"
             taken.add(name)
         seen.add(name)
+    _refuse_results_that_come_later(steps)
     return {**definition, "steps": steps}
 
 

@@ -1,0 +1,178 @@
+"""#551: a workflow started from the chat runs its steps with the details the model wrote.
+
+Every test goes through the real handoff. Only Temporal's own calls and the outside world are replaced.
+"""
+import asyncio
+import json
+from datetime import datetime
+from datetime import timezone as dt_timezone
+from unittest.mock import AsyncMock, patch
+
+from asgiref.sync import async_to_sync
+from django.contrib.auth import get_user_model
+from django.core.cache import caches
+from django.test import SimpleTestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+
+from chatbot.models import Chatroom, Member
+from orchestration.agent_loop import META_TOOL_DEFINITIONS, _create_workflow_handoff
+from travel.models import Itinerary
+from workflows import temporal_integration as ti
+from workflows.models import UserWorkflow
+
+TRIP = {"title": "Mombasa Weekend", "start_date": "2026-12-27", "end_date": "2026-12-29"}
+NOTE = {"to": "example@example.com", "subject": "Weekly report", "text": "The report is ready."}
+WEATHER = {"action": "get_weather", "params": {"city": "Nairobi"}}
+DAILY = {"trigger_type": "schedule", "schedule": "0 9 * * *", "timezone": "Africa/Nairobi"}
+
+
+class HandoffCase(TransactionTestCase):
+    def setUp(self):
+        caches["default"].clear()
+        self.addCleanup(caches["default"].clear)
+        self.user = get_user_model().objects.create_user(username="planner", password="fake-token")  # nosec B106
+        member, _ = Member.objects.get_or_create(User=self.user)
+        self.room = Chatroom.objects.create()
+        self.room.participants.add(member)
+
+    def _handoff(self, *steps, **extra):
+        """What the chat model is told, for the steps it wrote as the JSON text the tool asks for."""
+        with patch("workflows.creation.create_schedule_for_trigger", AsyncMock()):
+            return async_to_sync(_create_workflow_handoff)(
+                {"description": "Plan the week", "steps": json.dumps(steps), **extra},
+                {"user_id": self.user.id, "room_id": self.room.id})
+
+    def _saved_steps(self):
+        return UserWorkflow.objects.get().definition["steps"]
+
+    def _run_saved(self):
+        """Run the saved workflow through the real run code, with a yes to each approval.
+
+        Returns the details each approval showed, and the details each step ran with.
+        """
+        shown, used, run = [], [], ti.DynamicUserWorkflow()
+
+        async def execute_activity(activity, args=None, **_options):
+            if activity is ti.create_approval_record:
+                shown.append((args[4], args[5], args[7]))
+            elif activity is ti.run_step_activity:
+                used.append((args[0].get("service"), args[0]["action"], args[0].get("params")))
+                if args[0]["action"] == "send_email":
+                    return {"status": "success"}
+                return await activity(*args)
+            return None
+
+        async def wait_condition(_condition, timeout=None):
+            run._approval_response = {"decision": "approved"}
+
+        with patch.object(ti.workflow, "execute_activity", execute_activity), \
+                patch.object(ti.workflow, "wait_condition", wait_condition), \
+                patch.object(ti.workflow, "patched", return_value=True), \
+                patch.object(ti.workflow, "now", return_value=datetime(2026, 1, 5, tzinfo=dt_timezone.utc)):
+            asyncio.run(run.run(
+                1, {"workflow_name": "Plan", "steps": self._saved_steps()}, {}, "schedule", self.user.id, 3))
+        return shown, used
+
+
+@override_settings(TEMPORAL_DISABLED=True)
+class StepDetailsTests(HandoffCase):
+    def _saved_trip(self):
+        trip = Itinerary.objects.get(user=self.user)
+        days = [timezone.localtime(day).date().isoformat() for day in (trip.start_date, trip.end_date)]
+        return (trip.title, *days)
+
+    def test_a_run_started_now_uses_details_written_as_parameters(self):
+        said = self._handoff({"service": "travel", "action": "create_itinerary", "parameters": TRIP})
+
+        self.assertEqual(said["status"], "success", said)
+        self.assertEqual(self._saved_trip(), tuple(TRIP.values()))
+
+    def test_a_scheduled_run_uses_details_written_as_parameters(self):
+        said = self._handoff({"service": "travel", "action": "create_itinerary", "parameters": TRIP}, **DAILY)
+        self.assertEqual(said["status"], "success", said)
+
+        self._run_saved()
+
+        self.assertEqual(self._saved_trip(), tuple(TRIP.values()))
+
+    def test_an_approval_shows_the_details_that_then_run(self):
+        self._handoff({"service": "gmail", "action": "send_email", "parameters": NOTE}, **DAILY)
+
+        self.assertEqual(self._run_saved(), (
+            [("gmail", "send_email", NOTE)], [("gmail", "send_email", NOTE)]))
+
+    def test_a_step_without_a_service_gets_the_one_of_its_action(self):
+        said = self._handoff({"action": "create_itinerary", "params": TRIP})
+
+        self.assertEqual(said["status"], "success", said)
+        self.assertEqual(self._saved_steps(), [{"service": "travel", "action": "create_itinerary", "params": TRIP}])
+
+    def test_a_service_that_does_not_fit_the_action_is_still_refused(self):
+        said = self._handoff({"service": "itinerary", "action": "create_itinerary", "params": TRIP})
+
+        self.assertEqual(said["status"], "error")
+        self.assertIn("Action 'create_itinerary' is not valid for service 'itinerary'.", said["message"])
+        self.assertFalse(Itinerary.objects.exists())
+
+
+@override_settings(TEMPORAL_DISABLED=True)
+class RefusedHandoffTests(HandoffCase):
+    """A workflow that would lose a detail is not saved, and the model is told why."""
+
+    def _refused(self, reason, *steps):
+        for extra in ({}, DAILY):
+            with self.subTest(extra=extra):
+                said = self._handoff(*steps, **extra)
+                self.assertEqual(said["status"], "error")
+                self.assertIn(reason, said["message"])
+                self.assertFalse(UserWorkflow.objects.exists())
+
+    def test_details_written_twice_are_not_half_dropped(self):
+        self._refused(
+            "Step 'create_itinerary' has both 'params' and 'parameters'.",
+            {"action": "create_itinerary", "params": {"title": "Mombasa"}, "parameters": TRIP})
+
+    def test_details_that_are_not_an_object_are_not_dropped(self):
+        for key in ("params", "parameters"):
+            with self.subTest(key=key):
+                self._refused(
+                    "The 'params' of step 'create_itinerary' must be an object.",
+                    {"action": "create_itinerary", key: json.dumps(TRIP)})
+
+    def test_a_step_cannot_use_a_result_that_comes_later(self):
+        """The first step loses its name to the last one, so the name in between means a step that has not run."""
+        for uses in (
+            {"params": {"city": "{{get_weather.city}}"}},
+            {"params": {"city": "Nairobi", "notes": ["near {{ get_weather.city }}"]}},
+            {"depends_on": ["get_weather"]},
+            {"depends_on": "get_weather"},
+            {"condition": "get_weather.status == 'success'"},
+        ):
+            with self.subTest(uses=uses):
+                self._refused(
+                    "Step 'between' uses the result of 'get_weather', which has not run by then.",
+                    WEATHER, {**WEATHER, **uses, "id": "between"}, {**WEATHER, "id": "get_weather"})
+
+    def test_a_step_cannot_use_its_own_result(self):
+        self._refused(
+            "Step 'look' uses the result of 'look', which has not run by then.",
+            {**WEATHER, "id": "look", "params": {"city": "{{look.city}}"}})
+
+    def test_a_result_that_comes_earlier_and_what_the_run_knows_are_accepted(self):
+        said = self._handoff(
+            WEATHER,
+            {**WEATHER, "id": "next", "depends_on": ["get_weather"],
+             "params": {"city": "{{get_weather.city}} {{trigger.city}}"}, "condition": "get_weather.status == 'success'"},
+            {**WEATHER, "id": "trigger"},
+            **DAILY)
+
+        self.assertEqual(said["status"], "success", said)
+
+
+class ToolTextTests(SimpleTestCase):
+    def test_the_model_is_told_the_key_that_the_run_reads(self):
+        [tool] = [tool for tool in META_TOOL_DEFINITIONS if tool["name"] == "handoff_to_workflow"]
+        text = tool["input_schema"]["properties"]["steps"]["description"]
+        self.assertIn("'params'", text)
+        self.assertNotIn("'parameters'", text)
+        self.assertNotIn("'service', 'action'", text)

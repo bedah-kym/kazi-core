@@ -2,7 +2,7 @@
 import ast
 import operator
 import re
-from typing import Any, Dict
+from typing import Any, Dict, Set
 
 _TEMPLATE_RE = re.compile(r"{{\s*([^{}]+?)\s*}}")
 
@@ -61,6 +61,30 @@ def resolve_parameters(params: Any, context: Dict[str, Any]) -> Any:
     if isinstance(params, list):
         return [resolve_parameters(v, context) for v in params]
     return resolve_template(params, context)
+
+
+def _template_roots(value: Any) -> Set[str]:
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return {root for item in value for root in _template_roots(item)}
+    if not isinstance(value, str):
+        return set()
+    return {path.strip().split(".")[0] for path in _TEMPLATE_RE.findall(value)}
+
+
+def names_read_by(step: Dict[str, Any]) -> Set[str]:
+    """The names a step looks up in the run: in its params, its condition and ``depends_on``."""
+    depends_on = step.get("depends_on")
+    names = {depends_on} if isinstance(depends_on, str) else set()
+    if isinstance(depends_on, list):
+        names = {name for name in depends_on if isinstance(name, str)}
+    names = {name.strip() for name in names} | _template_roots(step.get("params"))
+    try:
+        tree = ast.parse(str(step.get("condition") or "None"), mode="eval")
+    except (SyntaxError, ValueError):
+        return names  # such a condition is never true, so it reads nothing
+    return names | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
 
 
 _ALLOWED_NODES = (

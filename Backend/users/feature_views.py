@@ -182,7 +182,9 @@ def settings(request):
             'notify_matrix': notify_matrix,
             # Preserve table column order: In-App, Email, WhatsApp.
             'notify_channels': ['in_app', 'email', 'whatsapp'],
-            'notify_event_labels': notify_event_labels,
+            'notify_event_labels': {
+                event: label for event, label in notify_event_labels.items() if not _hidden_event(event)
+            },
         }
 
     if request.method == 'POST':

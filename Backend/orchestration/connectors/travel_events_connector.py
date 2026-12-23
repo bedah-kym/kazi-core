@@ -128,6 +128,10 @@ class TravelEventsConnector(BaseTravelConnector):
                         logger.warning(msg)
                         return [], msg
                     data = await response.json()
+        except ImportError as e:
+            msg = f"Eventbrite API error: {e}"
+            logger.error(msg)
+            return [], msg
         except Exception as e:
             error_str = str(e).lower()
             if "429" in str(e) or "rate" in error_str:

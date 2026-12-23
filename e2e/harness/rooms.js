@@ -385,8 +385,14 @@ check('voice: the words can be checked, corrected and sent, or tried again, on a
         await page.click('#voice-check-again');
         await card('ready');
         assert.deepStrictEqual(await reached(...all), ['voice-check-play', 'voice-check-discard', 'voice-check-send'], `ready at ${width}`);
+        await page.evaluate(() => {
+            const Real = window.Audio;
+            window.heardToTheEnd = false;
+            window.Audio = function (src) { const sound = new Real(src); sound.addEventListener('ended', () => { window.heardToTheEnd = true; }); window.Audio = Real; return sound; };
+        });
         await page.click('#voice-check-play');
-        await page.waitForSelector('#voice-check-play:not(.playing)', { timeout: 5000 }); // it plays to its end
+        await page.waitForFunction(() => window.heardToTheEnd, null, { timeout: 5000 });
+        await page.waitForSelector('#voice-check-play:not(.playing)', { timeout: 5000 });
         await page.fill('#voice-check-words', 'What is the weather in Kisumu?');
         assert.deepStrictEqual(await sent(), [], 'nothing goes before Send');
         await page.click('#voice-check-send');

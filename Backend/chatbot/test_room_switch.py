@@ -577,7 +577,7 @@ class RoomSwitchTests(TestCase):
 
     def test_words_that_cannot_be_sent_keep_the_send_button_off(self):
         seen = self._check("""await record(); await check(); await page.answer('voice/words', { text: 'Hello' }); const off = () => note(part('send').disabled, part('hint').textContent);
-            off(); type('   '); off(); type('x'.repeat(5003)); off(); type('x'.repeat(5000)); off(); look();""")
+            off(); type('   '); off(); type('x'.repeat(5003)); off(); type('x'.repeat(4999) + '😀'); off(); look();""")
         self.assertEqual(seen, [[False, ""], [True, ""], [True, "Too long by 3 characters"], [False, ""], ["ready", 0]])
 
     def test_nothing_records_over_a_recording_that_is_being_checked(self):

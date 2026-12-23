@@ -32,6 +32,7 @@ from chatbot.kazi_messages import (
 )
 from chatbot.models import Chatroom, Message, Member, RoomReadState, UserModerationStatus
 from chatbot.stream_v2_testkit import (
+    _is_presence,
     GatedLayer,
     StreamV2TestCase,
     _ForceUser,
@@ -845,6 +846,20 @@ class TypedFrameTests(StreamV2TestCase):
             [self._shape(f) for f in seen.frames],
             [json.dumps(f) for f in self._expected_v1_session()],
         )
+
+    def test_the_online_list_is_by_id_whatever_order_the_rows_are_stored_in(self):
+        self.assertLess(self.member.id, self.other_member.id)
+        self.room.participants.clear()
+        for member in (self.other_member, self.member):
+            self.room.participants.add(member)
+        self.member.save()  # Postgres stores a changed row behind the others
+
+        seen = []
+        with patch("chatbot.stream_v2_testkit._is_presence", side_effect=lambda frame: seen.append(frame) or _is_presence(frame)):
+            self._run(self._connect())
+        [snapshot] = [frame for frame in seen if frame.get("command") == "presence_snapshot"]
+        self.assertEqual([entry["user"] for entry in snapshot["presence"]],
+                         [self.member.User.username, self.other_member.User.username])
 
     def _expected_v1_session(self):
         user = self.user.username

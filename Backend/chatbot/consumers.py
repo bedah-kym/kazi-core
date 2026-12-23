@@ -1977,7 +1977,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         """Get all participants in a chatroom"""
         try:
             def _fetch():
-                return list(chat.participants.select_related('User'))
+                return list(chat.participants.select_related('User').order_by('id'))
             participants_list = await sync_to_async(_fetch)()
             logger.info(f"get_chatroom_participants returned {len(participants_list)} participants")
             return participants_list

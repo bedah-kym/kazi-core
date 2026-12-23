@@ -4,15 +4,17 @@ import io
 import os
 import re
 import threading
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from asgiref.sync import sync_to_async
 from django.core.files.storage import default_storage
 from django.urls import reverse
+from django.utils import timezone
 
 from chatbot import voice_notes
-from chatbot.history import decrypt_stored
+from chatbot.history import decrypt_stored, voice_fields
 from chatbot.models import Chatroom, Message, UserModerationStatus
 from chatbot.stream_v2_testkit import _response, _text
 from chatbot.test_voice_note_reply import AUDIO, VoiceNoteCase
@@ -94,6 +96,15 @@ class CheckedWordsTests(VoiceNoteCase):
         [notice] = self._saved_by_kazi()
         self.assertIn("couldn't start on an answer", notice)
         self.assertEqual(decrypt_stored(self.room, self._note())[0], "What is the weather?")
+
+    def test_in_a_room_with_more_people_only_someone_who_called_kazi_is_told(self):
+        self.room.participants.add(self.other_member)
+        with patch("chatbot.voice_notes.answer_saved_message", side_effect=RuntimeError("down")):
+            self._send_checked("See you at noon.")
+            self.assertEqual(self._saved_by_kazi(), [])
+            self._send_checked("Hey Kazi, what is the weather?")
+        [notice] = self._saved_by_kazi()
+        self.assertIn("couldn't start on an answer", notice)
 
     def test_a_restart_before_the_answer_starts_is_told(self):
         async def scenario():
@@ -234,6 +245,19 @@ class TryAgainTests(VoiceNoteCase):
         self.assertEqual([audio for _name, audio in ear.heard], [AUDIO])
         self.assertEqual(decrypt_stored(self.room, self._note())[0], "What is the weather?")
         self.assertEqual(self._saved_by_kazi()[-1], "Sunny.")
+
+    def test_an_old_note_that_is_tried_again_shows_as_waiting_after_a_reload(self):
+        note = self._failed(self._hears(""))
+        Message.objects.filter(pk=note.pk).update(timestamp=timezone.now() - timedelta(hours=1))
+
+        def shown():
+            note = self._note()
+            return voice_fields(note, decrypt_stored(self.room, note)[0]).get("voice_transcript")
+        _refusal, sound = voice_notes._claim(self.room.id, self.user, note.id)
+        self.assertEqual((sound[1], shown()), (AUDIO, None))
+        voice_notes._let_go(note.id)  # as when the claim ends by itself after a restart
+        self.assertEqual(shown(), "Transcription failed")
+        self.assertEqual(voice_notes._claim(self.room.id, self.user, note.id)[1][1], AUDIO)
 
     def test_two_taps_are_one_listening_and_a_later_tap_is_another(self):
         ear = self._hears("")

@@ -84,7 +84,7 @@ class VoiceCheck {
     }
 
     look() {
-        const over = this.words.value.trim().length - 5000; // as for a typed message
+        const over = [...this.words.value.trim()].length - 5000; // as for a typed message; an emoji is one
         if (over > 0) this.hint.textContent = `Too long by ${over} characters`;
         else if (this.hint.textContent.startsWith('Too long')) this.hint.textContent = '';
         this.sendBtn.disabled = over > 0 || !this.words.value.trim();

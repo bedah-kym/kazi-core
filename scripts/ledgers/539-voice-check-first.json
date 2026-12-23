@@ -191,7 +191,7 @@
    "test": "chatbot.test_voice_check_first.TryAgainTests.test_two_taps_are_one_listening_and_a_later_tap_is_another",
    "mutation": {
     "file": "chatbot/voice_notes.py",
-    "old": "    if not cache.add(f\"voice-again:{message_id}\", 1, timeout=GIVE_UP_SECONDS + 30):\n",
+    "old": "    if not cache.add(voice_again_key(message_id), 1, timeout=GIVE_UP_SECONDS + 30):\n",
     "new": "    if False:\n"
    }
   },
@@ -622,6 +622,61 @@
     "file": "chatbot/static/js/voice-check.js",
     "old": "headers: { 'X-CSRFToken': window.voiceAssistant.getCookie('csrftoken') },",
     "new": ""
+   }
+  },
+  {
+   "id": "C57",
+   "since": "r2",
+   "rule": "The online list comes in one order, whatever order the database stores the members in (#541).",
+   "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_the_online_list_is_by_id_whatever_order_the_rows_are_stored_in",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "select_related('User').order_by('id'))",
+    "new": "select_related('User'))"
+   }
+  },
+  {
+   "id": "C58",
+   "since": "r2",
+   "rule": "Who called Kazi by name in a room with more people is told when no answer can start.",
+   "test": "chatbot.test_voice_check_first.CheckedWordsTests.test_in_a_room_with_more_people_only_someone_who_called_kazi_is_told",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        return persist_turn_notice(room, problem)  # called by name in a room with more people\n",
+    "new": "        return\n"
+   }
+  },
+  {
+   "id": "C59",
+   "since": "r2",
+   "rule": "An old note that is tried again shows as waiting after a reload.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_an_old_note_that_is_tried_again_shows_as_waiting_after_a_reload",
+   "mutation": {
+    "file": "chatbot/history.py",
+    "old": "            waiting = _tried_again_now(message)\n",
+    "new": "            pass\n"
+   }
+  },
+  {
+   "id": "C60",
+   "since": "r2",
+   "rule": "A note whose second try was cut off by a restart can be tried again.",
+   "test": "chatbot.test_voice_check_first.TryAgainTests.test_an_old_note_that_is_tried_again_shows_as_waiting_after_a_reload",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": ", claimed=True)",
+    "new": ")"
+   }
+  },
+  {
+   "id": "C61",
+   "since": "r2",
+   "rule": "An emoji counts as one character, as on the server.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_cannot_be_sent_keep_the_send_button_off",
+   "mutation": {
+    "file": "chatbot/static/js/voice-check.js",
+    "old": "[...this.words.value.trim()].length - 5000",
+    "new": "this.words.value.trim().length - 5000"
    }
   }
  ]

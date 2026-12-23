@@ -14,9 +14,10 @@ from django.core.cache import cache
 from django.core.files.storage import default_storage
 
 from . import tasks
-from .history import decrypt_stored, voice_fields
+from .history import decrypt_stored, voice_again_key, voice_fields
 from .inbound import _buffer_message_for_moderation, answer_saved_message, is_kazi_chat, room_and_members
 from .models import VOICE_MESSAGE_PLACEHOLDER, VOICE_STATUS_MARKER, VOICE_TRANSCRIPTION_FAILED_MARKER, Message
+from .transcript import strip_wake_word
 from .turn_runner import get_turn_runner, persist_turn_notice
 
 logger = logging.getLogger(__name__)
@@ -72,6 +73,8 @@ def _tell(room_id, message_id, problem) -> None:
     if decrypt_stored(room, message)[0] == VOICE_MESSAGE_PLACEHOLDER:
         Message.objects.filter(pk=message_id).update(voice_transcript=VOICE_TRANSCRIPTION_FAILED_MARKER)
         tasks.announce_transcript(room.id, message_id, VOICE_TRANSCRIPTION_FAILED_MARKER)
+    if not is_kazi_chat(members) and strip_wake_word(decrypt_stored(room, message)[0]) is not None:
+        return persist_turn_notice(room, problem)  # called by name in a room with more people
     if is_kazi_chat(members):  # people talking to each other did not ask Kazi anything
         persist_turn_notice(room, problem)
 
@@ -179,12 +182,12 @@ def _claim(room_id, user, message_id):
     message = room and room.chats.filter(pk=message_id, is_voice=True, member__User=user).first()
     if not message:
         return "not_authorized", None
-    if not cache.add(f"voice-again:{message_id}", 1, timeout=GIVE_UP_SECONDS + 30):
+    if not cache.add(voice_again_key(message_id), 1, timeout=GIVE_UP_SECONDS + 30):
         return "", None
     try:
         # Asked after the claim: whoever held it before may have written the note down.
         message.refresh_from_db()
-        said = voice_fields(message, decrypt_stored(room, message)[0]).get("voice_transcript")
+        said = voice_fields(message, decrypt_stored(room, message)[0], claimed=True).get("voice_transcript")
         stored = re.search(rf"voice/{room.id}/[0-9a-f]{{32}}(\.[a-z0-9]+)$", (message.audio_url or "").split("?")[0])
         if said != VOICE_TRANSCRIPTION_FAILED_MARKER or not stored:
             _let_go(message_id)
@@ -201,7 +204,7 @@ def _claim(room_id, user, message_id):
 
 def _let_go(message_id) -> None:
     try:
-        cache.delete(f"voice-again:{message_id}")
+        cache.delete(voice_again_key(message_id))
     except Exception as exc:  # it ends by itself
         logger.warning("Voice note %s stays claimed: %s", message_id, type(exc).__name__)
 

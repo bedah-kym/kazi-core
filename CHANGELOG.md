@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Files, pictures and voice notes sent in a chat open on installs without cloud storage; with debug off they gave 404. Only people in the room can open them, and an uploaded page or SVG is a download (#489).
 - Scripts, styles and fonts are sent compressed and kept by the browser until they change, on every install; before, only with R2. `collectstatic` takes about 10 seconds longer. Run it after each update, as before (#432).
 - Run `migrate` after this update: five apps had model changes without a migration. They rename 12 indexes, add one on action receipts and change no data. A test now fails when a model changes without its migration (#380).
-  - **Docker Compose:** run `docker compose run --rm web true` before `docker compose up -d`. Every container migrates at start, and two at once can fail on a rename.
   - **If you ran `makemigrations` yourself** for notifications, travel, users, workflows or orchestration: delete the files it made, then run `migrate <app> --fake` for each of those apps where you had applied them.
 - Removed code that did nothing or made things up: a made-up Booking.com partner id, a fixed list of WhatsApp templates, travel safety rules based on words in a place's name, a reminder email that was never sent, and four unused modules. `orchestration.mcp_router` is gone, as announced for 0.6; import `orchestration.tool_router` (#419, #421).
 - After a booking, the itinerary shows a link that works instead of a bare `https://amadeus.com` (#421).
@@ -36,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A run that failed because nobody answered an approval (`on_timeout: fail`) stayed
   open in Temporal, so its schedule skipped every later run. It now ends as failed
   there too (#522).
+
 ### Fixed — the first start and the demo
 
 - `docker compose up` on an empty database no longer fails because every container

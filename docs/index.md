@@ -6,7 +6,7 @@
 call their own tools and run on your own infrastructure. Your data stays on your
 server, except what goes to the model provider and the services you connect. Some
 pages load scripts from public CDNs, and a default profile picture from
-`ui-avatars.com`, which sees your first name or its initial.
+`ui-avatars.com`, which sees your initial.
 
 ## Why people pick Kazi
 

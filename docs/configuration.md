@@ -9,6 +9,10 @@ that is not on this page, when a row names one that nothing reads, or when a
 plain default differs from the code. Docker Compose has a few of its own
 (`POSTGRES_*`, `WEB_IMAGE`, `TZ`); see `docker-compose.yml`.
 
+**On Linux with Docker, also set `KAZI_RUN_AS`** in `.env` to `<uid>:<gid>`, the
+output of `echo "$(id -u):$(id -g)"`. The containers write into your folder, so
+they must run as you.
+
 ## Bootstrap (required)
 
 | Variable | Default | Purpose |
@@ -26,7 +30,6 @@ plain default differs from the code. Docker Compose has a few of its own
 | `REDIS_CACHE_IGNORE_EXCEPTIONS` | `True` | Fail-soft on Redis cache read errors (real-time features degrade, HTTP still serves). Room-access checks never use it: while Redis is down they refuse. |
 | `CELERY_BROKER_URL` | `REDIS_URL` | Celery broker URL. |
 | `ENCRYPTION_KEY` | — | **Required in production.** Fernet key (URL-safe base64, 32 bytes) for per-room message encryption. In dev it's auto-generated and saved, readable by its owner only, to `Backend/.encryption.key`. A changed/lost key makes existing rooms undecryptable. |
-| `KAZI_RUN_AS` | — | `<uid>:<gid>` the containers run as; read by `docker-compose.yml`. **Set it on Linux** (`$(id -u):$(id -g)`), where they write into your folder. Empty keeps the image's own user. |
 
 ## Dev without Redis/Postgres (in-memory fallback)
 

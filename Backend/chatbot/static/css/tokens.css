@@ -119,9 +119,7 @@
 /* ------------------------------------------------------------------ */
 /*  Design tokens (dark)                                               */
 /* ------------------------------------------------------------------ */
-[data-theme="dark"],
-.dark-mode,
-body.dark-mode {
+[data-theme="dark"] {
     color-scheme: dark;
 
     --clay-tint: rgba(var(--clay-rgb), 0.18);

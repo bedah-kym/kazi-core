@@ -1,7 +1,8 @@
 # Run Locally
 
 The first developer flow. From a clean clone to **a paused workflow
-waiting on operator approval in under 10 minutes**, no real API keys.
+waiting on operator approval**, no real API keys. On a small machine without
+Docker, Redis or Postgres, use the [lite profile](run-lite.md) instead.
 
 ## Prerequisites
 
@@ -22,24 +23,24 @@ and runs `manage.py check`. Skip the clone step
 below and run the rest in the codespace terminal. Put API keys in Codespaces
 secrets (GitHub **Settings → Codespaces → Secrets**), never in the repo.
 
-## The 10-minute path
+## The demo path
 
 ```bash
 git clone https://github.com/bedah-kym/kazi-core.git
 cd kazi-core
 
-# 1. The single-command demo driver (~90s on a warm Docker cache)
+# The single-command demo driver. The first run builds the image.
 bash scripts/demo.sh
 ```
 
-`scripts/demo.sh` boots the stack with `KAZI_DEMO_MODE=true`, runs
-migrations, ensures a demo user exists, seeds the canonical demo
-workflow, and prints the curl commands to drive it through the
-**human-gated runtime loop** (start → pause for approval → approve →
-complete → replay-safety check).
+`scripts/demo.sh` makes a `.env` when there is none, boots the stack in demo
+mode with a Temporal server, runs migrations, ensures a demo user exists, seeds
+the canonical demo workflow, and prints the curl commands to drive it through
+the **human-gated runtime loop** (start → pause for approval → approve →
+complete → replay-safety check). The commands already hold the demo user's login
+token and the workflow's id.
 
-If the script printed a workflow id, you're done with the boot. Walk
-through the operator commands it printed. The full walkthrough lives
+When it has printed them, you're done with the boot. The full walkthrough lives
 at [`examples/workflows/follow_up_email/README.md`](https://github.com/bedah-kym/kazi-core/blob/main/examples/workflows/follow_up_email/README.md).
 
 > **On Windows:** run `bash scripts/demo.sh` from Git Bash or WSL, or skip the
@@ -56,6 +57,8 @@ The stack you booted has:
 | `web` | The Django ASGI server. Runs the agent loop, the workflow runtime, and the operator API. |
 | `celery_worker` | Background tasks (notifications, deferred-run watchdog). |
 | `celery_beat` | Periodic scheduling (watchdog ticks, retries). |
+| `temporal`, `postgresql` | The Temporal server and its own database. |
+| `temporal_worker` | Runs the workflows. |
 
 `KAZI_DEMO_MODE=true` (logged loudly at boot) enables the example
 connector at `examples/connectors/echo/` and is the reason the demo
@@ -67,6 +70,7 @@ workflow can run with no credentials. See
 If you want the manual path:
 
 ```bash
+cp .env.example .env
 docker compose up --build -d db redis web celery_worker celery_beat
 docker compose exec web python Backend/manage.py migrate
 docker compose exec web python Backend/manage.py createsuperuser
@@ -108,9 +112,10 @@ and the doctor checks.
 | Symptom | Likely cause |
 |---|---|
 | `web` container exits immediately | Postgres or Redis health check is still failing — wait 30s and retry. |
-| Browser hits `502` | Daphne is still starting — the demo script's health-poll handles this; retry after 5s. |
-| Boot banner missing in logs | `KAZI_DEMO_MODE` not set; check your env or `.env`. |
-| `demo_seed` errors with "User not found" | The demo script creates the user automatically; if you ran without it, `createsuperuser` first. |
+| The browser cannot connect | The web server is still starting — the demo script's health-poll handles this; retry after 5s. |
+| Boot banner missing in logs | `KAZI_DEMO_MODE` is not set in `.env`. Setting it in your shell does not reach the containers. |
+| A run is `queued` and never starts | No Temporal server, or `TEMPORAL_DISABLED=1` in `.env`. See [the quick start](quickstart.md#optional-temporal-for-durable-workflows). |
+| `seed_demo_workflow` says the user does not exist | The demo script creates the user automatically; if you ran without it, `createsuperuser` first. |
 | Tests use SQLite, want real Postgres | Set `DATABASE_URL=postgres://...` in your env before `manage.py test`. |
 
 ## Next

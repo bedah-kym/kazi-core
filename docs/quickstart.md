@@ -92,9 +92,26 @@ This key encrypts every room's message key in the database. In development it's
 handled for you: the first time the app boots it generates a key and persists it
 to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
 
+!!! danger "On Linux: set it now, before the first start"
+    The containers run as their own user, which may not write into your folder.
+    The key then cannot be saved: each start makes a new one, and rooms from
+    before can no longer be read. Give both keys a value and open the two folders
+    the web server writes to:
+
+    ```bash
+    sed -i "s|^ENCRYPTION_KEY=$|ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" .env
+    sed -i "s|^DJANGO_SECRET_KEY=$|DJANGO_SECRET_KEY=$(openssl rand -hex 32)|" .env
+    mkdir -p Backend/staticfiles Backend/uploads
+    chmod a+rwx Backend/staticfiles Backend/uploads
+    ```
+
+    `scripts/demo.sh` does not need this. Docker Desktop on Windows and macOS does
+    not either.
+
 !!! danger "Production: set it yourself"
-    In production (`DJANGO_DEBUG=0`) the app **refuses to start** if
-    `ENCRYPTION_KEY` is blank. Generate a permanent key once and keep it:
+    In production (`DJANGO_DEBUG=0`) the app starts without `ENCRYPTION_KEY`,
+    but creating a user or a room **fails**, and no message can be read or
+    saved. Generate a permanent key once, before the first user, and keep it:
 
     ```bash
     python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -113,7 +130,7 @@ to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
 docker compose up --build -d
 ```
 
-This one command builds the image and starts five services. The `web` service's
+This one command builds the image and starts six services. The `web` service's
 entrypoint waits for Postgres, then **automatically** runs migrations, seeds the
 Kazi bot user, and collects static files — no manual `migrate` step.
 
@@ -124,6 +141,7 @@ Kazi bot user, and collects static files — no manual `migrate` step.
 | `web` | Django ASGI server | Runs the agent loop and serves the chat UI. |
 | `celery_worker` | Background tasks | Notifications, deferred-run watchdog. |
 | `celery_beat` | Scheduler | Watchdog ticks, retries. |
+| `temporal_worker` | Durable workflows | Restarts again and again until a Temporal server runs. Harmless; see [Temporal](#optional-temporal-for-durable-workflows). |
 
 ### Confirm it's up
 
@@ -200,8 +218,9 @@ these to prove the loop works end-to-end:
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `ERROR: Couldn't find env file .env` | You skipped step 1. | `cp .env.example .env`, then `docker compose up -d` again. |
-| No AI reply — your message just sits there | No LLM key set, or an invalid key. | Add a key to `.env`, then `docker compose restart web celery_worker`. |
+| Kazi answers that the server has no API key, or that the model provider failed | No LLM key set, or an invalid key. | Add a key to `.env`, then `docker compose restart web celery_worker`. |
 | Room won't load; browser console shows a `403` on `/ws/chat/...` | `ENCRYPTION_KEY` (or `Backend/.encryption.key`) changed/lost after rooms were created. | Restore the original key, or wipe the DB volume (`docker compose down -v`) and start over. |
+| On Linux, `web` stops with `Permission denied: '/app/Backend/staticfiles'` | The container runs as its own user, which may not write into your folder. | Follow the Linux box in [step 1b](#1b-leave-encryption_key-blank-for-dev), then `docker compose up -d` again. |
 | `web` container exits immediately | Postgres/Redis health check still failing. | Wait ~30s and retry; check `docker compose logs db`. |
 | `set: Illegal option -` in container logs | Scripts have `CRLF` line endings. | Re-clone (`.gitattributes` fixes this on checkout). |
 | "Kazi user not found" warning in logs | You created a user *before* the web container finished seeding. | Run `docker compose exec web python Backend/manage.py seed_kazi`. |
@@ -216,15 +235,20 @@ these to prove the loop works end-to-end:
 
 ## Local development without Docker
 
-Prefer the host? You'll need Postgres and Redis running locally, plus Python
-3.11 or 3.12.
+Prefer the host? You need Python 3.11 or 3.12. Postgres and Redis are optional
+for a trial with `DJANGO_DEBUG=1`: set `KAZI_DEV_INMEMORY=1` and Kazi uses SQLite
+and memory. Reminders for later are then not delivered. To run without them for
+real, use the [lite profile](run-lite.md).
+
+Kazi reads `.env` from the repo root by itself, and its values win over the ones
+in your shell. `.env.example` is written for Docker: to use a Postgres and Redis on
+your machine, change the hosts `db` and `redis` to `localhost`.
 
 === "Linux / macOS"
 
     ```bash
     python -m venv .venv && source .venv/bin/activate
     pip install -r requirements.lock
-    # export the .env vars into your shell, then:
     python Backend/manage.py migrate
     python Backend/manage.py seed_kazi
     python Backend/manage.py runserver
@@ -236,13 +260,12 @@ Prefer the host? You'll need Postgres and Redis running locally, plus Python
     python -m venv .venv
     . .venv/Scripts/Activate.ps1
     pip install -r requirements.lock
-    # set the .env vars in your session, then:
     python Backend/manage.py migrate
     python Backend/manage.py seed_kazi
     python Backend/manage.py runserver
     ```
 
-In two more terminals:
+With Redis running, in two more terminals, from the `Backend/` folder:
 
 ```bash
 celery -A Backend worker -l info
@@ -256,11 +279,22 @@ celery -A Backend beat -l info --scheduler django_celery_beat.schedulers:Databas
 
 ## Optional: Temporal for durable workflows
 
+Without a Temporal server, a workflow you ask for in the chat runs at once when no
+step needs approval. One that needs approval is only queued, and schedules and
+webhooks do not start. For those, set these in `.env`:
+
 ```bash
-docker compose up -d temporal_worker
+TEMPORAL_DISABLED=0
+TEMPORAL_HOST=temporal:7233
 ```
 
-Workflows then survive restarts via Temporal. See
+Then start the stack together with the Temporal server:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.temporal.yml up -d
+```
+
+Workflows then pause for approval and survive restarts. See
 [Operate a Workflow](operate-a-workflow.md) for what that unlocks.
 
 ---

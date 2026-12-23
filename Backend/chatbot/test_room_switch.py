@@ -1,7 +1,7 @@
 """After a room switch, every room control acts on the room on screen (#485).
 
 Runs the inline script of the served page with the shipped ``main.js``, ``calendar.js``,
-``search.js``, ``context-panel.js`` and ``message-actions.js`` on a small DOM. The network's answers are held until a
+``search.js``, ``context-panel.js``, ``message-actions.js`` and ``voice-assistant.js`` on a small DOM. The network's answers are held until a
 scenario gives them. The same promises are checked in a real browser by ``e2e/harness/rooms.js``.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ Object.assign(document, {
 const asked = [], timers = [], log = { alerts: [], opened: [], closed: 0 };
 const sandbox = {
     document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: { OPEN: 1 },
-    FormData: class { append() {} }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
+    FormData: class { constructor() { this.sent = []; } append(name, value) { this.sent.push([name, value]); } }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
     localStorage: { getItem: () => null, setItem() {} }, history: { pushState() {} }, location: { host: 'test', protocol: 'http:' }, NodeFilter: {},
     CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
     bootstrap: { Modal: class { show() {} static getInstance() { return { hide() { log.closed += 1; } }; } } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
@@ -123,7 +123,7 @@ class RoomSwitchTests(TestCase):
         inline = [s for s in scripts if "handleInviteUser" in s or "model-selector-menu" in s]
         self.assertEqual(len(inline), 2)
         first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
-        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js")]
+        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js")]
         payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot)}
         proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
@@ -259,6 +259,154 @@ class RoomSwitchTests(TestCase):
             await page.answer('/uploads/', { content: 'the file' });
             return [page.run('frames').map(([id, f]) => [id, String(f.chatid), f.message, f.reply_to]), page.run('replyToMessageId')];""")
         self.assertEqual(seen, [[["901", "901", "the file", 77]], 88])
+
+    def _record(self, steps):
+        """[socket's room, room named in the frame] of each voice note sent, then whatever the steps note down.
+
+        The recorder is a browser's: it hands over the audio only after stop() has returned."""
+        return self._run("""page.run(`window.frames = []; window.notes = []; window.recorders = 0; window.asks = []; window.refusals = [];
+                for (const id of ['901', '2']) activeRooms[id] = { socket: { readyState: 1, send: (frame) => frames.push([id, String(JSON.parse(frame).chatid)]) } };
+                window.navigator = { mediaDevices: { getUserMedia: () => new Promise((yes, no) => { asks.push(yes); refusals.push(no); }) } };
+                window.MediaRecorder = class { constructor(stream) { this.stream = stream; recorders += 1; window.recorder = this; } start() {}
+                    stop() { Promise.resolve().then(() => { this.ondataavailable({ data: 'sound' }); this.onstop(); }); } };
+                window.Blob = class { constructor(parts) { this.parts = parts; } async arrayBuffer() { return new Uint8Array(this.parts.length).buffer; } };
+                window.btoa = (text) => text;
+                document.querySelector('.chat-header h6').textContent = 'Room one';`);
+            const press = async (id) => { page.id(id).dispatchEvent({ type: 'click' }); await page.settle(); };
+            const allow = async () => { page.run('asks.splice(0).forEach((yes) => yes({ getTracks: () => [] }))'); await page.settle(); };
+            // Unplugged, or the permission taken back: the recorder ends without being asked to.
+            const micStops = async () => { page.run("recorder.ondataavailable({ data: 'sound' }); recorder.onstop();"); await page.settle(); };
+            const record = async () => { await press('voice-record-btn'); await allow(); };
+            const stop = () => press('voice-record-btn'), cancel = () => press('cancel-recording');
+            const label = () => ['.recording-room', '.recording-state'].map((part) => page.id('voice-recording-overlay').querySelector(part).textContent).filter(Boolean).join('. ');
+            const online = (id, yes) => page.run(`activeRooms['${id}'].socket.readyState = ${yes ? 1 : 3};`);
+            %s return [page.run('frames'), ...page.run('notes')];""" % steps, boot=["new VoiceAssistant"])
+
+    def test_a_cancelled_voice_note_is_never_sent(self):
+        self.assertEqual(self._record("await record(); await cancel();"), [[]])
+        self.assertEqual(self._record("await record(); await cancel(); await record(); await stop();"), [[["901", "901"]]])
+
+    def test_a_voice_note_goes_to_the_room_it_was_started_in(self):
+        self.assertEqual(self._record("await record(); await page.go('2'); await stop();"), [[["901", "901"]]])
+        self.assertEqual(self._record("await page.go('2'); await record(); await stop();"), [[["2", "2"]]])
+
+    def test_a_switch_while_the_microphone_is_asked_for_does_not_move_the_note(self):
+        steps = "await press('voice-record-btn'); await page.go('2'); await allow(); await stop();"
+        self.assertEqual(self._record(steps), [[["901", "901"]]])
+
+    def test_recording_says_which_room_it_is_for_only_in_another_room(self):
+        steps = """const saw = []; await record(); saw.push(label()); await page.go('2'); saw.push(label());
+            await page.go('901'); saw.push(label()); await cancel(); await page.go('2'); await record(); saw.push(label()); page.run('notes').push(saw);"""
+        self.assertEqual(self._record(steps), [[], ["", "For Room one", "", ""]])
+
+    def test_a_second_press_while_the_microphone_is_asked_for_starts_nothing_more(self):
+        steps = "await press('voice-record-btn'); await press('voice-record-btn'); await allow(); page.run('notes.push(recorders)');"
+        self.assertEqual(self._record(steps), [[], 1])
+
+    def test_an_ignored_microphone_question_does_not_block_the_next_press(self):
+        steps = "await press('voice-record-btn'); page.run('asks.length = 0'); await page.go('2'); await record(); await stop();"
+        self.assertEqual(self._record(steps), [[["2", "2"]]])
+
+    def test_a_refused_microphone_says_so_and_can_be_asked_for_again(self):
+        steps = """await press('voice-record-btn'); page.run("refusals[0](new Error('refused'))"); await page.settle();
+            page.run('notes').push(page.log.alerts); page.run('asks.length = 0'); await record(); await stop();"""
+        self.assertEqual(self._record(steps), [[["901", "901"]], ["Please allow microphone access to record voice notes."]])
+
+    def test_a_note_whose_microphone_stops_waits_for_stop_or_cancel(self):
+        said = "page.run('notes').push([page.run('frames').length, label()]);"
+        self.assertEqual(self._record(f"await record(); await micStops(); {said} await cancel();"), [[], [0, "Mic stopped"]])
+        self.assertEqual(self._record(f"await record(); await page.go('2'); await micStops(); {said} await stop();"),
+                         [[["901", "901"]], [0, "For Room one. Mic stopped"]])
+
+    def test_the_recording_bar_has_a_place_that_is_read_out(self):
+        bar = self.html.split('id="voice-recording-overlay"')[1].split('id="voice-record-btn"')[0]
+        self.assertIn('<span class="recording-room" role="status"></span>', bar)
+        self.assertIn('<span class="recording-state" role="status"></span>', bar)
+
+    def test_a_note_whose_room_is_offline_is_kept_and_stop_tries_again(self):
+        said = "page.run('notes').push([page.run('frames').length, label(), page.id('voice-recording-overlay').style.display]);"
+        self.assertEqual(
+            self._record(f"await record(); online('901', false); await stop(); {said} await stop(); {said} online('901', true); await stop(); {said}"),
+            [[["901", "901"]], [0, "Not sent, try again", "flex"], [0, "Not sent, try again", "flex"], [1, "Not sent, try again", "none"]])
+        self.assertEqual(
+            self._record(f"await record(); await page.go('2'); online('901', false); await stop(); {said} online('901', true); await stop();"),
+            [[["901", "901"]], [0, "For Room one. Not sent, try again", "flex"]])
+
+    def test_an_unsent_note_can_be_cancelled_and_the_next_one_starts_clean(self):
+        steps = """const bar = () => page.run('notes').push([label(), page.id('voice-recording-overlay').style.display]);
+            await record(); online('901', false); await stop(); bar(); await cancel(); bar(); online('901', true); await record();
+            page.run('notes').push(label()); await stop();"""
+        self.assertEqual(self._record(steps), [[["901", "901"]], ["Not sent, try again", "flex"], ["Not sent, try again", "none"], ""])
+
+    def test_an_unsent_note_shows_send_in_place_of_stop_until_it_is_gone(self):
+        steps = """const look = () => page.run('notes').push(['voice-recording-overlay', 'voice-record-btn'].map((id) => page.id(id).classList.contains('unsent')));
+            await record(); look(); online('901', false); await stop(); look(); await cancel(); await record(); look();"""
+        self.assertEqual(self._record(steps), [[], [False, False], [True, True], [False, False]])
+        self.assertIn('class="when-unsent"', self.html.split('id="voice-record-btn"')[1].split("</button>")[0])
+
+    def test_a_connection_lost_while_the_audio_is_read_keeps_the_note(self):
+        steps = """await record(); page.run(`const read = Blob.prototype.arrayBuffer;
+                Blob.prototype.arrayBuffer = async function () { activeRooms['901'].socket.readyState = 3; return read.call(this); };`);
+            await stop(); page.run('notes').push(label());"""
+        self.assertEqual(self._record(steps), [[], "Not sent, try again"])
+
+    def test_a_connection_that_is_closing_does_not_swallow_the_note(self):
+        # The browser drops what is sent on a closing connection without an error, and the page's socket still says open.
+        wrapper = (JS / "reconnecting-websocket.js").read_text(encoding="utf-8")
+        steps = """page.El.prototype.removeEventListener = () => {};
+            page.run(`window.native = [];
+                WebSocket = class { constructor() { this.readyState = 1; native.push(this); }
+                    send(frame) { if (this.readyState === 1) frames.push(['901', String(JSON.parse(frame).chatid)]); } };
+                Object.assign(WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+                document.createEvent = () => ({ initCustomEvent(type) { this.type = type; } });`);
+            page.run(%s);
+            page.run(`activeRooms['901'].socket = new ReconnectingWebSocket('ws://test'); native[0].onopen({});`);
+            const said = () => page.run('notes').push([page.run("activeRooms['901'].socket.readyState"), page.run('frames').length, label(), page.id('voice-recording-overlay').style.display]);
+            await record(); page.run('native[0].readyState = 2'); await stop(); said();
+            page.run('native[0].readyState = 1'); await stop(); said();""" % json.dumps(wrapper)
+        self.assertEqual(self._record(steps), [[["901", "901"]], [1, 0, "Not sent, try again", "flex"], [1, 1, "Not sent, try again", "none"]])
+
+    def test_the_button_is_named_send_only_while_a_note_is_unsent(self):
+        name = re.search(r'id="voice-record-btn"[^>]*aria-label="([^"]*)"', self.html).group(1)
+        steps = """const button = page.id('voice-record-btn'), named = () => page.run('notes').push(button.getAttribute('aria-label'));
+            button.setAttribute('aria-label', %s); await record(); named(); online('901', false); await stop(); named(); await cancel(); named();
+            await record(); await stop(); named(); online('901', true); await stop(); named();""" % json.dumps(name)
+        self.assertEqual(self._record(steps), [[["901", "901"]], name, "Send voice message", name, "Send voice message", name])
+
+    def test_a_cancelled_note_leaves_no_audio_in_the_page(self):
+        held = "page.run('notes').push(page.run('[voiceAssistant.note, voiceAssistant.mediaRecorder]'));"
+        self.assertEqual(self._record(f"await record(); await cancel(); {held}"), [[], [None, None]])
+        self.assertEqual(self._record(f"await record(); online('901', false); await stop(); await cancel(); {held}"), [[], [None, None]])
+
+    def test_record_pressed_while_a_note_is_leaving_starts_nothing_and_loses_nothing(self):
+        steps = """await record(); online('901', false);
+            page.run(`const read = Blob.prototype.arrayBuffer; window.reads = [];
+                Blob.prototype.arrayBuffer = function () { return new Promise((yes) => reads.push(() => yes(read.call(this)))); };`);
+            const finish = async () => { page.run('reads.splice(0).forEach((go) => go())'); await page.settle(); };
+            await stop(); await record(); page.run('notes.push(recorders)'); await finish(); page.run('notes').push(label());
+            online('901', true); await stop(); await finish(); await record(); page.run('notes.push(recorders)');"""
+        self.assertEqual(self._record(steps), [[["901", "901"]], 1, "Not sent, try again", 2])
+
+    def test_a_note_whose_audio_cannot_be_read_is_kept(self):
+        steps = """await record(); page.run(`const read = Blob.prototype.arrayBuffer;
+                Blob.prototype.arrayBuffer = async function () { Blob.prototype.arrayBuffer = read; throw new Error('unreadable'); };`);
+            await stop(); page.run('notes').push([page.run('frames').length, label()]); await stop();"""
+        self.assertEqual(self._record(steps), [[["901", "901"]], [0, "Not sent, try again"]])
+
+    def test_an_upload_names_the_room_it_was_attached_in(self):
+        seen = self._run("""page.run('initFileHandlers()'); await page.go('2');
+            page.id('fileInput').files = [{ name: 'a.txt', type: 'text/plain' }]; page.id('fileInput').dispatchEvent({ type: 'change' });
+            return page.asked.find((r) => r.url === '/uploads/').body.sent.map(([name, value]) => [name, value.name || String(value)]);""")
+        self.assertEqual(seen, [["room_id", "2"], ["file", "a.txt"]])
+
+    def test_a_voice_note_is_played_from_the_uploads_address(self):
+        seen = self._run("""page.run(`played = []; WaveSurfer = { create: (o) => { played.push(o.url); return { on() {} }; } };
+                getComputedStyle = () => ({ getPropertyValue: () => '' }); KAZI_MEDIA_URL = 'https://files.example/';`);
+            for (const url of ['/uploads/voice/2/a.webm', 'https://files.example/a.webm', 'ai_speech/2/a.mp3']) {
+                page.run(`renderVoiceBubble(document.createElement('li'), { id: 5, audio_url: '${url}' })`); page.timers.pop()();
+            }
+            return page.run('played');""")
+        self.assertEqual(seen, ["/uploads/voice/2/a.webm", "https://files.example/a.webm", "/uploads/ai_speech/2/a.mp3"])
 
     def test_a_late_upload_leaves_the_reader_where_they_are(self):
         scenario = """page.run("connectToChat('901'); initFileHandlers();");

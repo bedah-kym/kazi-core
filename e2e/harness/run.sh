@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # F-01 harness, end to end: throwaway SQLite DB -> migrate -> seed -> dev server
 # -> node run.js (args passed through, e.g. --check, --update, --strict).
+# HARNESS_STEPS picks the checks to run, e.g. HARNESS_STEPS="theme contrast".
 # Run from a checkout with no repo-root env file (settings load it with
 # override=True, which would point migrate and the seed at a real database),
 # in a Python 3.11/3.12 env with requirements.lock installed and Playwright
@@ -12,6 +13,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PORT="${HARNESS_PORT:-8765}"
 OUT_LOG="$ROOT/e2e/harness/out/server.log"
+STEPS="${HARNESS_STEPS:-scroll theme look rooms run contrast}"
+for step in $STEPS; do
+    case $step in
+        scroll | theme | look | rooms | run | contrast) ;;
+        *) echo "run.sh: no such check: $step" >&2; exit 2 ;;
+    esac
+done
+case " $STEPS " in
+    *" run "*) ;;
+    *) if [ $# -gt 0 ]; then echo "run.sh: $* is for the run check, which HARNESS_STEPS leaves out" >&2; exit 2; fi ;;
+esac
 
 if [ -e "$ROOT/.env" ]; then
     echo "run.sh refuses to run: $ROOT/.env exists and would override the throwaway database." >&2
@@ -40,6 +52,7 @@ export DJANGO_DEBUG=true
 export DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-I2m1pOTNatH-LkRdlnWXZXqZ9-8oQRm-JCwpwshx6dc=}"
 export KAZI_DEV_INMEMORY=1
+export PRESENCE_BEAT_SECONDS=5  # a sign-out shows on the next beat
 
 cd "$ROOT"
 python Backend/manage.py migrate --noinput -v0
@@ -60,8 +73,12 @@ if [ -z "$ready" ]; then
     exit 1
 fi
 
-node e2e/harness/scroll.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
-node e2e/harness/theme.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
-node e2e/harness/look.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
-node e2e/harness/rooms.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
-node e2e/harness/run.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json" "$@"
+for step in $STEPS; do
+    # Last by default: these rows would change what the steps before it measure.
+    if [ "$step" = contrast ]; then python Backend/manage.py shell < e2e/harness/seed_pages.py; fi
+    if [ "$step" = run ]; then
+        node e2e/harness/run.js --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json" "$@"
+    else
+        node "e2e/harness/$step.js" --base-url "http://127.0.0.1:$PORT" --seed "$WORK/seed.json"
+    fi
+done

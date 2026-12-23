@@ -22,7 +22,7 @@ from temporalio.client import (
     WorkflowUpdateFailedError,
 )
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ApplicationError, FailureError
 
 from orchestration.security_policy import sanitize_parameters, user_has_room_access
 from orchestration.tool_executor import preview_tool
@@ -258,6 +258,7 @@ async def notify_workflow_event(
             event_type=event_type,
             title=title,
             body=body,
+            email_body="Open Kazi to see the details.",
             severity="warning" if event_type != "workflow.approval" else "info",
             metadata=metadata or {},
         )
@@ -829,7 +830,11 @@ class DynamicUserWorkflow:
                 ],
                 schedule_to_close_timeout=timedelta(seconds=30),
             )
-            raise
+            if isinstance(exc, FailureError):
+                raise
+            # Temporal retries any other exception without end, so the run would
+            # stay open and its schedule would skip every later run.
+            raise ApplicationError(str(exc), type=type(exc).__name__, non_retryable=True) from exc
 
 
 async def get_temporal_client() -> Client:

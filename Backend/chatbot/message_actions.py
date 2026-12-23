@@ -3,6 +3,8 @@ Message Actions API Views
 Endpoints for pinning messages, replying, retrying,and document uploads
 """
 import logging
+import os
+import uuid
 
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -321,7 +323,8 @@ def upload_document_to_ai(request, room_id):
             )
 
         # Save file correctly using Django's storage system
-        file_path = f"documents/{room_id}/{uploaded_file.name}"
+        # A random name: with cloud storage, whoever knows the address can open the file.
+        file_path = f"documents/{room_id}/{uuid.uuid4()}{os.path.splitext(file_name)[1]}"
         stored_path = default_storage.save(file_path, ContentFile(uploaded_file.read()))
 
         # Create upload record with pending status

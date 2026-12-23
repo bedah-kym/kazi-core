@@ -261,5 +261,6 @@ def onboarding(request):
             return redirect('users:dashboard')
 
     return render(request, 'users/onboarding.html', {
-        'step': step
+        'step': step,
+        'step_names': ['Account type', 'Your profile', 'Workspace', 'Plan', 'Tools'],
     })

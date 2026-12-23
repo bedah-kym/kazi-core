@@ -623,6 +623,23 @@ class ResponsesStreamTests(SimpleTestCase):
         self.assertEqual([(e["id"], e["input"]) for e in ends], expected_calls)
         self.assertEqual(events[-1]["stop_reason"], "tool_use")
 
+    def test_each_piece_of_a_tool_call_names_its_call(self):
+        first = _function_call("fc_1", "call_1", args='{"city": "Nairobi"}')
+        second = _function_call("fc_2", "call_2", args='{"city": "Mombasa"}')
+        pieces = [(0, '{"city": '), (1, '{"city": "Mom'), (0, '"Nairobi"}'), (1, 'basa"}')]
+        events = self._stream([
+            *(
+                {"type": "response.function_call_arguments.delta", "output_index": index, "delta": delta}
+                for index, delta in pieces
+            ),
+            {"type": "response.completed", "response": _body([first, second])},
+        ])
+        joined = {}
+        for event in events:
+            if event["type"] == "tool_use_input":
+                joined[event.get("id")] = joined.get(event.get("id"), "") + event["partial_json"]
+        self.assertEqual(joined, {"call_1": '{"city": "Nairobi"}', "call_2": '{"city": "Mombasa"}'})
+
     def test_cut_off_stream_yields_no_tool_events(self):
         partial = _function_call("fc_x", "call_x", name="set_reminder", args='{"text": "re')
         events = self._stream([

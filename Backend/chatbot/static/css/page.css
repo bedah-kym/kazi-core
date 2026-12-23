@@ -1,0 +1,456 @@
+/* Pages outside the app: sign in, sign up, setup, chat export.
+   No Bootstrap here. Colours and sizes come from tokens.css. */
+.page,
+.page *,
+.page *::before,
+.page *::after {
+    box-sizing: border-box;
+}
+
+.page {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+}
+
+.page h1 {
+    margin: 0 0 6px;
+    font-size: var(--text-phone-title);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+}
+
+.page p {
+    margin: 0;
+}
+
+.page a {
+    color: var(--clay-fg);
+}
+
+.page :focus-visible {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: 2px;
+}
+
+.page .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+
+.page .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+    white-space: nowrap;
+}
+
+/* ---------- Top row ---------- */
+.page-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px;
+}
+
+.page .page-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    color: var(--ink);
+    font-size: var(--text-title);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.page .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-2);
+    cursor: pointer;
+}
+
+.page .icon-btn:hover {
+    background: var(--fill-1);
+    color: var(--ink);
+}
+
+.page .when-light,
+[data-theme="dark"] .page .when-dark {
+    display: inline-flex;
+}
+
+.page .when-dark,
+[data-theme="dark"] .page .when-light {
+    display: none;
+}
+
+/* ---------- Card ---------- */
+.page-main {
+    width: 100%;
+    max-width: 460px;
+    margin: auto;
+    padding: 16px 16px 64px;
+}
+
+.page-main.is-wide {
+    max-width: 680px;
+}
+
+.page-card {
+    padding: 32px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow-composer);
+    overflow-wrap: anywhere; /* a chat can have a long name */
+}
+
+.page .lead,
+.page .page-foot {
+    color: var(--ink-soft);
+}
+
+.page .page-foot {
+    margin-top: 18px;
+    font-size: var(--text-control);
+    text-align: center;
+}
+
+.page .notice {
+    margin-top: 16px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--note-bg);
+    color: var(--note-text);
+    font-size: var(--text-control);
+}
+
+.page .notice.is-error {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+/* ---------- Fields ---------- */
+.page .stack {
+    display: grid;
+    gap: 18px;
+    margin-top: 24px;
+}
+
+.page-main.is-wide .stack {
+    margin-top: 0;
+}
+
+.page .field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.page .field label,
+.page .choices legend {
+    font-size: var(--text-control);
+    font-weight: 600;
+}
+
+.page .field input,
+.page .field select {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--raised);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-title); /* 16px: iPhones zoom into anything smaller */
+}
+
+.page .field input::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
+.page .field-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 18px;
+}
+
+/* ---------- Buttons ---------- */
+.page .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-control);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.page .btn:hover {
+    border-color: var(--clay-fg);
+    background: var(--clay-tint);
+}
+
+.page .btn.is-primary {
+    border-color: var(--clay);
+    background: var(--clay);
+    color: #fff;
+}
+
+.page .btn.is-primary:hover {
+    border-color: var(--clay-strong);
+    background: var(--clay-strong);
+}
+
+.page .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 6px;
+}
+
+.page .btn-row .is-primary {
+    margin-left: auto;
+}
+
+.page .btn-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.page .or-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 24px 0 14px;
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+}
+
+.page .or-line::before,
+.page .or-line::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+}
+
+/* ---------- Choices: real radio buttons, drawn as cards ---------- */
+.page .choices {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.page .choices legend {
+    margin-bottom: 8px;
+    padding: 0;
+}
+
+.page .choices.is-row {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+.page .choice {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-content: start;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: var(--raised);
+    cursor: pointer;
+}
+
+.page .choice:hover {
+    border-color: var(--clay-fg);
+}
+
+.page .choice:has(input:checked) {
+    border-color: var(--clay-fg);
+    background: var(--clay-tint);
+}
+
+.page .choice input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--clay-fg);
+}
+
+.page .choice-name {
+    font-weight: 600;
+}
+
+.page .choice-price {
+    color: var(--ink-2);
+    font-weight: 500;
+}
+
+.page .choice-text {
+    grid-column: 2;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+}
+
+/* The dates matter only for "Between two dates". A browser without :has() always shows them. */
+.page form:has([name="range"][value="all"]:checked) .export-dates {
+    display: none;
+}
+
+/* ---------- Setup ---------- */
+.page .steps {
+    display: flex;
+    gap: 8px;
+    margin: 0 0 24px;
+    padding: 0;
+    list-style: none;
+}
+
+.page .steps li {
+    display: grid;
+    flex: 1;
+    justify-items: center;
+    gap: 6px;
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+    text-align: center;
+}
+
+.page .step-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--fill-2);
+    color: var(--ink-2);
+    font-weight: 600;
+}
+
+.page .steps .is-now {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.page .is-now .step-dot {
+    background: var(--clay);
+    color: #fff;
+}
+
+.page .is-done .step-dot {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.page .photo-field {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.page .photo {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: var(--clay-tint) center / cover;
+    color: var(--clay-fg-strong);
+    font-size: var(--text-stat);
+    font-weight: 600;
+}
+
+.page .photo:not(.has-picture)::before {
+    content: attr(data-initial);
+}
+
+.page .photo-field input:focus-visible + .btn {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: 2px;
+}
+
+.page .tool-list {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.page .tool-list li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: var(--ink-2);
+}
+
+.page .tool-list strong {
+    display: block;
+    color: var(--ink);
+}
+
+@media (max-width: 560px) {
+    .page-card {
+        padding: 24px 18px;
+    }
+
+    /* Out of sight, but still read out. */
+    .page .steps li {
+        position: relative;
+    }
+
+    .page .steps li:not(.is-now) .step-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}

@@ -332,6 +332,8 @@
                         </button>
                         <span class="recording-pulse"></span>
                         <div id="recording-waveform"></div>
+                        <span class="recording-room" role="status"></span>
+                        <span class="recording-state" role="status"></span>
                         <span class="recording-timer">0:00</span>
                     </div>
                     <button class="icon-btn not-phone" id="emoji" type="button" title="Emoji" aria-label="Emoji picker">
@@ -341,6 +343,7 @@
                         aria-label="Record or stop voice message">
                         <span class="when-idle">{% include "brand/icon.html" with name="mic" only %}</span>
                         <span class="when-recording">{% include "brand/icon.html" with name="square" only %}</span>
+                        <span class="when-unsent">{% include "brand/icon.html" with name="send" only %}</span>
                     </button>
                     <button class="icon-btn is-primary" id="chat-message-submit" type="button" title="Send"
                         aria-label="Send message">
@@ -797,6 +800,7 @@
 
     <script src="{% static 'js/message-format.js'%}"></script>
     <script src="{% static 'js/kazi-render.js'%}"></script>
+    <script src="{% static 'js/activity.js'%}"></script>
     <script src="{% static 'js/access-close.js'%}"></script>
     <script src="{% static 'js/turn-store.js'%}"></script>
     <script src="{% static 'js/turn-view.js'%}"></script>

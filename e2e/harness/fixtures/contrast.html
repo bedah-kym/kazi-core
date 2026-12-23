@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- A dark page for selftest.js. Ids that start with "bad" must be found, and nothing else. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+    body { margin: 20px; background: #262624; color: #f5f1e8; font: 15px/1.5 sans-serif; }
+    p, div { margin: 0 0 8px; }
+    .faint { color: #8a867c; }
+    .light { background: #ffffff; color: #262624; width: 200px; height: 40px; }
+    #ok-placeholder::placeholder { color: #c9c4b8; opacity: 1; }
+    #bad-placeholder::placeholder { color: #c9c4b8; opacity: 0.4; }
+    .written { color: #8a867c; }
+    .written::before { content: "Written by the stylesheet"; }
+    .letter { color: #8a867c; }
+    .letter::before { content: attr(data-letter); }
+    .tick::before { content: "\2713"; color: #8a867c; }
+    input { background: #30302d; color: #f5f1e8; }
+</style>
+</head>
+<body>
+    <p id="ok-text">Readable text</p>
+    <p id="bad-text" class="faint">4.05:1, too faint at this size</p>
+    <p id="ok-large" class="faint" style="font-size: 24px">4.05:1 is enough for large text</p>
+    <p id="ok-hidden" class="faint" style="display: none">Not shown</p>
+    <p id="ok-see-through" class="faint" style="opacity: 0">Not shown either</p>
+    <p id="ok-switched-off"><button disabled class="faint" style="background: none">Switched off</button></p>
+    <div style="opacity: 0.4"><p id="bad-faded">Faded by the box around it</p></div>
+    <p id="bad-tint" style="background: rgba(255, 255, 255, 0.45)">Readable on the page, not on this tint</p>
+    <p id="bad-gradient" style="background: linear-gradient(to right, #262624, #8f8b80)">Readable at one end only</p>
+    <p id="ok-gradient" style="background: linear-gradient(to right, #262624, #30302d)">Readable at both ends</p>
+    <div id="bad-box" class="light">A light box, though its text is readable</div>
+    <span id="ok-dot" style="display: inline-block; width: 10px; height: 10px; background: #ffffff"></span>
+    <svg id="bad-icon" class="icon" width="16" height="16" style="color: #5c5a54"></svg>
+    <input id="ok-value" value="Readable">
+    <input id="bad-empty" style="color: #212529">
+    <input id="bad-value" value="Dark on dark" style="color: #212529">
+    <select id="bad-choice" style="background: #30302d; color: #212529"><option>Dark on dark</option></select>
+    <div id="bad-written" class="written"></div>
+    <div id="bad-letter" class="letter" data-letter="A"></div>
+    <div id="ok-written" class="written" style="color: #f5f1e8"></div>
+    <div id="ok-tick" class="tick"></div>
+    <div id="bad-sheen" style="width: 200px; height: 40px; background: linear-gradient(#ffffff, #f5f1e8)"></div>
+    <details><summary>Closed</summary><p id="hidden-details" class="faint">Faint</p></details>
+    <div class="modal" style="display: none"><p id="hidden-modal" class="faint">Faint</p></div>
+    <div class="wizard-step" style="display: none"><p id="hidden-step" class="faint">Faint</p></div>
+    <input id="ok-placeholder" placeholder="A readable hint">
+    <input id="bad-placeholder" placeholder="A faint hint">
+</body>
+</html>

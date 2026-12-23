@@ -15,77 +15,74 @@ The demo uses the `echo` example connector (from
 
 ## Run it
 
-### 1. Boot in demo mode
+### 1. Boot and seed
 
 ```bash
-KAZI_DEMO_MODE=true docker compose up --build -d db redis web celery_worker celery_beat
-docker compose exec web python Backend/manage.py migrate
-docker compose exec web python Backend/manage.py createsuperuser   # any user works
+bash scripts/demo.sh
 ```
 
-### 2. Seed the demo workflow
+It boots the stack in demo mode with a Temporal server, makes a demo user, creates
+a `UserWorkflow` row from `workflow.json`, and prints the commands below with the
+workflow's id and the demo user's login token filled in.
+
+### 2. Start an execution
 
 ```bash
-docker compose exec web python Backend/manage.py seed_demo_workflow --user <your_username>
-```
-
-This creates a `UserWorkflow` row from `workflow.json` and prints the
-workflow ID.
-
-### 3. Start an execution
-
-```bash
-curl -X POST -H "Content-Type: application/json" \
-  http://localhost:8000/api/workflows/<workflow_id>/run/ \
+TOKEN=<the token the script printed>
+curl -X POST http://localhost:8000/api/workflows/<workflow_id>/run/ \
+  -H "Authorization: Token $TOKEN" -H "Content-Type: application/json" \
   -d '{"trigger_data": {}}'
 # -> { "status": "started", "workflow_id": ..., "execution_id": ... }
 ```
 
-### 4. Watch it pause for approval
+### 3. Watch it pause for approval
 
 ```bash
-curl http://localhost:8000/api/workflows/executions/<execution_id>/
+curl http://localhost:8000/api/workflows/executions/<execution_id>/ \
+  -H "Authorization: Token $TOKEN"
 ```
 
-The execution detail will show:
+The answer holds, among other fields:
 
 ```json
 {
-  "status": "waiting",
-  "current_step": "send_follow_up",
-  "waiting_reason": "approval",
-  "pending_approval": {
-    "step_id": "send_follow_up",
-    "step_action": "echo",
-    "summary": "Sending follow-up email to alex@example.com"
-  },
-  "receipts": [ /* draft_follow_up's receipt */ ]
+  "execution": {
+    "status": "waiting",
+    "current_step": "send_follow_up",
+    "waiting_on": "approval",
+    "pending_approval": {
+      "step_id": "send_follow_up",
+      "action": "echo",
+      "status": "pending",
+      "sanitized_params": {"message": "Sending follow-up email to alex@example.com"}
+    }
+  }
 }
 ```
 
-### 5. Approve
+### 4. Approve
 
 ```bash
 curl -X POST http://localhost:8000/api/workflows/executions/<execution_id>/approve/ \
-  -H "Content-Type: application/json" \
-  -d '{"note": "ok send it"}'
+  -H "Authorization: Token $TOKEN" -H "Content-Type: application/json" \
+  -d '{"comment": "ok send it"}'
 ```
 
 The workflow resumes, runs `send_follow_up`, and reaches `status: "completed"`.
 
-### 6. Try a replay-safety check
+### 5. Try a replay-safety check
 
 ```bash
-# Try to rerun from the unsafe step — refused
+# Refused, also from the safe first step: the unsafe one comes after it
 curl -X POST http://localhost:8000/api/workflows/executions/<execution_id>/rerun/ \
-  -H "Content-Type: application/json" \
-  -d '{"from_step": "send_follow_up"}'
-# -> 400, "Replay is blocked because these steps are not safe to replay: send_follow_up."
-
-# Rerun from the safe step — allowed
-curl -X POST http://localhost:8000/api/workflows/executions/<execution_id>/rerun/ \
-  -H "Content-Type: application/json" \
+  -H "Authorization: Token $TOKEN" -H "Content-Type: application/json" \
   -d '{"from_step": "draft_follow_up"}'
+# -> 400, "Replay is blocked because the selected steps are not safe to replay."
+
+# With force it starts, and waits for approval again
+curl -X POST http://localhost:8000/api/workflows/executions/<execution_id>/rerun/ \
+  -H "Authorization: Token $TOKEN" -H "Content-Type: application/json" \
+  -d '{"from_step": "draft_follow_up", "force": true}'
 # -> 200
 ```
 
@@ -97,7 +94,7 @@ curl -X POST http://localhost:8000/api/workflows/executions/<execution_id>/rerun
 | `GET /executions/<id>/` returns the operator-readable state | M3-2 execution detail records |
 | `approve` / `reject` / `rerun` HTTP endpoints work | M3-3 operator controls |
 | Replay refuses unsafe steps without `force` | M3-5 replay safety surfaced |
-| Watchdog dead-letters runs that wait too long | M3-4 deferred-run watchdog *(uncomment the short timeout in workflow.json to see it)* |
+| Watchdog dead-letters runs that wait too long | M3-4 deferred-run watchdog |
 
 ## Adapt to a production workflow
 

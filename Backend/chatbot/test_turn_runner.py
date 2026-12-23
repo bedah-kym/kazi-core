@@ -568,8 +568,9 @@ class TurnRunnerWebsocketTests(TransactionTestCase):
             # The late submitter checks while the owner is still finishing.
             late = TurnRunner()
             await late.submit(self.room.id, self.user.id)
-            await asyncio.sleep(0.05)
+            await late.drain(timeout=10)
             self.assertFalse(late._tasks)
+            self.assertEqual(len(self.llm.calls), 1)
             release.set()
             await owner.drain(timeout=15)
             await late.drain(timeout=15)

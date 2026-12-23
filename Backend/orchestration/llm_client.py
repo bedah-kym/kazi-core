@@ -10,6 +10,7 @@ import re
 import time
 import asyncio
 import threading
+import uuid
 import contextlib
 import logging
 import weakref
@@ -684,24 +685,52 @@ class LLMClient:
             })
         return out
 
-    def _openai_response_to_anthropic(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    @staticmethod
+    def _call_ids(body: Dict[str, Any]) -> set:
+        """The ids of the tool calls this request already holds, from earlier steps."""
+        return {
+            call.get("id") for message in body.get("messages") or [] for call in message.get("tool_calls") or []
+        }
+
+    @staticmethod
+    def _unused_call_id(call_id: str, used: set) -> str:
+        """``call_id``, or a new one when an earlier call has it.
+
+        The loop takes a second call with the same id for one that already ran.
+        """
+        if call_id in used:
+            call_id = f"call_{uuid.uuid4().hex}"
+        used.add(call_id)
+        return call_id
+
+    def _openai_response_to_anthropic(
+        self, data: Dict[str, Any], used_call_ids: Optional[set] = None,
+    ) -> Dict[str, Any]:
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message", {}) or {}
         finish = choice.get("finish_reason")
         blocks: List[Dict[str, Any]] = []
         text = message.get("content")
+        if isinstance(text, list):
+            # Some compatible servers send the content in pieces, as they accept it.
+            text = "".join(
+                part["text"] for part in text if isinstance(part, dict) and isinstance(part.get("text"), str)
+            )
         if text:
             blocks.append({"type": "text", "text": text})
         tool_calls = message.get("tool_calls") or []
+        used_call_ids = set() if used_call_ids is None else used_call_ids
         for idx, tc in enumerate(tool_calls):
             fn = tc.get("function", {}) or {}
-            try:
-                args = json.loads(fn.get("arguments") or "{}")
-            except Exception:
-                args = {}
+            args = fn.get("arguments")
+            if not isinstance(args, dict):
+                try:
+                    args = json.loads(args or "{}")
+                except Exception:
+                    args = {}
             blocks.append({
                 "type": "tool_use",
-                "id": tc.get("id") or f"call_{idx}",
+                "id": self._unused_call_id(tc.get("id") or f"call_{idx}", used_call_ids),
                 "name": fn.get("name"),
                 "input": args,
             })
@@ -787,8 +816,81 @@ class LLMClient:
             ))
         data = response.json()
 
-        result = self._openai_response_to_anthropic(data)
+        usage = self._real_token_counts(data.get("usage"))
+        if len(usage) < 2:
+            message = (data.get("choices") or [{}])[0].get("message") or {}
+            usage = self._estimate_missing_usage(usage, body, message)
+        result = self._openai_response_to_anthropic({**data, "usage": usage}, self._call_ids(body))
+        if usage.get("estimated"):
+            result["usage"]["estimated"] = True
         return result
+
+    @staticmethod
+    def _real_token_counts(usage: Any) -> Dict[str, Any]:
+        """The provider's counts. A 0, or anything that is no number of tokens, is a missing count."""
+        counts = usage if isinstance(usage, dict) else {}
+        return {
+            name: counts[name] for name in ("prompt_tokens", "completion_tokens")
+            if type(counts.get(name)) is int and counts[name] > 0
+        }
+
+    def _estimate_missing_usage(
+        self, usage: Dict[str, Any], body: Dict[str, Any], message: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Without a count the reply would be free: the hourly limit would never see it."""
+        # The tools are part of what a provider counts. Left out, the next real count would bill them as new work.
+        asked = [body.get("messages") or [], *([body["tools"]] if body.get("tools") else [])]
+        replied = [message.get("content"), message.get("reasoning_content")]
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            replied += [function.get("name"), function.get("arguments")]
+        for name, parts in (("prompt_tokens", asked), ("completion_tokens", replied)):
+            if name not in usage:
+                usage = {**usage, name: self._estimate_parts(parts), "estimated": True}
+        return usage
+
+    @staticmethod
+    def _estimate_parts(parts: List[Any]) -> int:
+        """A quarter of the bytes: about 1 token for 4 English letters, 2 Arabic letters or 1.3 Chinese characters."""
+        text = "".join(
+            part if isinstance(part, str) else json.dumps(part, default=str, ensure_ascii=False) for part in parts if part
+        )
+        return max(1, len(text.encode("utf-8", "replace")) // 4) if text else 0
+
+    @classmethod
+    def _without_ciphertext(cls, part: Any) -> Any:
+        """A copy without the encrypted thinking a request carries back: its length says nothing about tokens."""
+        if isinstance(part, list):
+            return [cls._without_ciphertext(item) for item in part]
+        if not isinstance(part, dict):
+            return part
+        hidden = {"reasoning": "encrypted_content", "thinking": "signature", "redacted_thinking": "data"}
+        secret = hidden.get(str(part.get("type")))
+        return {name: cls._without_ciphertext(value) for name, value in part.items() if name != secret}
+
+    def _charge_missing_counts(self, reply: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+        """``_estimate_missing_usage`` for a reply in Anthropic's shape: Anthropic's own and OpenAI Responses."""
+        usage = {
+            name: value for name, value in (reply["usage"] if isinstance(reply.get("usage"), dict) else {}).items()
+            if not name.endswith("_tokens") or (type(value) is int and value >= 0)
+        }
+        missing = {}
+        if not any(usage.get(f"{kind}input_tokens") for kind in ("", "cache_read_", "cache_creation_")):
+            asked = ("system", "instructions", "messages", "input", "tools")
+            missing["input_tokens"] = self._estimate_parts([self._without_ciphertext(body.get(part)) for part in asked])
+        if not usage.get("output_tokens"):
+            content = reply.get("content") or []
+            replied = []
+            for block in content if isinstance(content, list) else [content]:
+                kinds = ("text", "thinking", "name", "input")
+                replied += [block.get(part) for part in kinds] if isinstance(block, dict) else [block]
+            # A reply cut off by its limit used all of it, also when the thinking that filled it is not shown.
+            limit = body.get("max_tokens") or body.get("max_output_tokens")
+            cut = reply.get("stop_reason") == "max_tokens" and limit
+            missing["output_tokens"] = limit if cut else self._estimate_parts(replied)
+        if any(missing.values()):
+            reply["usage"] = {**usage, **missing, "estimated": True}
+        return reply
 
     async def _create_openai_responses(
         self,
@@ -840,7 +942,7 @@ class LLMClient:
         data = response.json()
         if capture is not None:
             capture["body"] = data
-        return parse_responses_body(data, body["model"])
+        return self._charge_missing_counts(parse_responses_body(data, body["model"]), body)
 
     async def _stream_openai_responses(
         self,
@@ -891,7 +993,10 @@ class LLMClient:
                         ),
                     )
                 async with contextlib.aclosing(
-                    iter_responses_stream(response.aiter_lines(), body["model"])
+                    iter_responses_stream(
+                        response.aiter_lines(), body["model"],
+                        finish=lambda reply: self._charge_missing_counts(reply, body),
+                    )
                 ) as events:
                     async for event in events:
                         yield event
@@ -1143,8 +1248,6 @@ class LLMClient:
                         + int(usage.get("cache_creation_input_tokens", 0) or 0)
                         + int(usage.get("output_tokens", 0) or 0)
                     )
-                    if not used:
-                        used = estimated_tokens + self._estimate_tokens(response)
                     # Charge what OpenAI billed even when the reply is rejected below.
                     self._record_token_usage(used, user_id)
                     stop_reason = result.get("stop_reason")
@@ -1390,9 +1493,7 @@ class LLMClient:
                 response.text,
             ))
 
-        data = response.json()
-
-        return data
+        return self._charge_missing_counts(response.json(), body)
 
     async def create_message(
         self,
@@ -1736,7 +1837,7 @@ class LLMClient:
         Yields event dicts:
             {"type": "text", "text": "..."}
             {"type": "tool_use_start", "id": "...", "name": "..."}
-            {"type": "tool_use_input", "partial_json": "..."}
+            {"type": "tool_use_input", "id": "...", "partial_json": "..."}
             {"type": "tool_use_end", "id": "...", "name": "...", "input": {...}}
             {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}}
         """
@@ -1806,7 +1907,7 @@ class LLMClient:
         Stream from the Anthropic Messages API, yielding event dicts:
             {"type": "text", "text": "..."}
             {"type": "tool_use_start", "id": "...", "name": "..."}
-            {"type": "tool_use_input", "partial_json": "..."}
+            {"type": "tool_use_input", "id": "...", "partial_json": "..."}
             {"type": "tool_use_end", "id": "...", "name": "...", "input": {...}}
             {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}}
         Raises on any transport/API error — fallback policy lives in stream_message.
@@ -1985,7 +2086,7 @@ class LLMClient:
                     }
                     if stop_sequence is not None:
                         done["stop_sequence"] = stop_sequence
-                    yield done
+                    yield self._charge_missing_counts(done, body)
 
                 elif event_type == "error":
                     raise Exception(_provider_error(
@@ -2210,14 +2311,17 @@ class LLMClient:
             response_id = None
             usage: Dict[str, Any] = {}
             text_parts: List[str] = []
+            thought_parts: List[str] = []
             tool_states: Dict[Any, Dict[str, Any]] = {}
             started_tools = set()
+            used_call_ids = self._call_ids(body)
 
             def _start_tool_event(idx, state):
                 if state["id"]:
                     tool_id = state["id"]
                 else:
                     tool_id = f"call_{sorted(tool_states).index(idx)}"
+                tool_id = self._unused_call_id(tool_id, used_call_ids)
                 state["started_id"] = tool_id
                 state["started_name"] = state["name"]
                 return {
@@ -2278,6 +2382,8 @@ class LLMClient:
                         delta = choice.get("delta") or {}
                         if not isinstance(delta, dict):
                             continue
+                        if isinstance(delta.get("reasoning_content"), str):
+                            thought_parts.append(delta["reasoning_content"])
                         content = delta.get("content")
                         if isinstance(content, str) and content:
                             text_parts.append(content)
@@ -2363,23 +2469,15 @@ class LLMClient:
                 })
             message: Dict[str, Any] = {
                 "content": "".join(text_parts) if text_parts else None,
+                "reasoning_content": "".join(thought_parts),
             }
             if raw_tool_calls:
                 message["tool_calls"] = raw_tool_calls
+            usage = self._real_token_counts(usage)
             prompt_tokens = usage.get("prompt_tokens")
             completion_tokens = usage.get("completion_tokens")
             if prompt_tokens is None or completion_tokens is None:
-                request_text = json.dumps(body.get("messages") or [], default=str)
-                reply_text = "".join(text_parts)
-                for state in tool_states.values():
-                    reply_text += state["arguments"]
-                usage = dict(usage)
-                if prompt_tokens is None:
-                    usage["prompt_tokens"] = self._estimate_tokens(request_text)
-                    usage["estimated"] = True
-                if completion_tokens is None:
-                    usage["completion_tokens"] = self._estimate_tokens(reply_text)
-                    usage["estimated"] = True
+                usage = self._estimate_missing_usage(usage, body, message)
             synthetic: Dict[str, Any] = {
                 "choices": [{
                     "message": message,

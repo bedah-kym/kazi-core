@@ -9,18 +9,22 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
 from django.core.cache import cache
+from django.db import connection
 from django.db.models import F
 from django.db.models.query import QuerySet
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 import chatbot.turn_runner as runner_mod
+from chatbot.history import decrypt_stored
+from chatbot.kazi_messages import ORIGIN_TURN, persist_kazi_message
 from chatbot.models import Message
 from chatbot.stream_v2_testkit import (
     TERMINAL_TYPES,
@@ -453,18 +457,28 @@ class StopNoticeOrderTests(StreamV2TestCase):
         self._queue_long_reply()
         provider = _provider_gate(self)
         reply_gate = _save_gate()
-        with patch.object(token_stream, "LIVE_CHECK_SECONDS", 1.0), \
+        # The reply looks for a stop at every new word, when held text is due and
+        # every LIVE_CHECK_SECONDS. With these values only a new word is left, so
+        # the turn cannot end before both stops are registered (#518).
+        with patch.object(token_stream, "LIVE_CHECK_SECONDS", 30), \
+                patch.object(token_stream, "STREAM_WINDOW_SECONDS", 0), \
                 _gated_layer(reply_gate):
             comm, _ = await self._connect(hello=True)
             await self._send(comm, "@kazi tell me")
             await asyncio.wait_for(provider.reached.wait(), timeout=5)
+            self.assertTrue(await self._wait_for_socket(
+                comm,
+                lambda f: f.get("type") == "text.delta"
+                and "The" in (f.get("text") or ""),
+            ))
             turn = await self._running_turn()
             await self._send_stop(comm, path, turn)
             await self._send_stop(comm, path, turn)
             self.assertTrue(await self._wait_for(
                 lambda: len(self.runner._notice_tasks) == 2,
-                timeout=3,
+                timeout=8,
             ), "the second stop did not register its notice")
+            provider.go.set()
             try:
                 await asyncio.wait_for(reply_gate.entered.wait(), timeout=6)
                 self.assertEqual(
@@ -472,7 +486,6 @@ class StopNoticeOrderTests(StreamV2TestCase):
                 )
             finally:
                 reply_gate.release.set()
-                provider.go.set()
             self.assertTrue(await self._wait_for(
                 lambda: len(self._notice_texts()) == 2, timeout=6,
             ))
@@ -621,6 +634,71 @@ class StopNoticeOrderTests(StreamV2TestCase):
             terminals=["turn.cancelled"],
         )
 
+    def test_a_reply_that_finishes_as_the_stop_lands_releases_the_notice(self):
+        """#483: the turn ends ``completed`` on another worker, so there is no mark and no wake."""
+        turn = self._create_turn("running")
+        ref = turns_mod._ref(turn)
+        before = self.room.chats.count()
+        polls = []
+        real_check = runner_mod._stop_turn_done
+
+        def counted(turn_id):
+            polls.append(turn_id)
+            return real_check(turn_id)
+
+        async def scenario():
+            self.runner.defer_stop_notice(self.room.pk, STOP_NOTICE, str(turn.pk))
+            self.assertTrue(await self._wait_for(lambda: len(polls) > 1))
+            committing = await sync_to_async(turns_mod.advance)(ref, "committing")
+            seen = len(polls)
+            self.assertTrue(await self._wait_for(lambda: len(polls) > seen + 1))
+            self.assertEqual(await sync_to_async(self._notice_texts)(), [], "the notice came before the reply was saved")
+            await sync_to_async(finish)(committing)
+            self.assertTrue(await self._wait_for(self._notice_texts, timeout=3), "the notice still waits after the reply")
+            await self.runner.drain(timeout=15)
+
+        def finish(committing):
+            persist_kazi_message(
+                self.room, content="the whole reply", origin=ORIGIN_TURN, turn=turn.pk, by=self.user.id, broadcast=False,
+            )
+            self.assertTrue(turns_mod.finalize_turn(committing.id, committing.version, reply_saved=True))
+
+        with patch.object(runner_mod, "_stop_turn_done", new=counted), patch.object(
+            runner_mod, "STOP_NOTICE_WAIT_SECONDS", 30,
+        ):
+            self._run(scenario())
+        saved = [decrypt_stored(self.room, message)[0] for message in self.room.chats.order_by("timestamp", "id")]
+        self.assertEqual(saved[before:], ["the whole reply", STOP_NOTICE])
+
+    def test_a_cancelled_row_alone_does_not_release_the_notice(self):
+        """The row says ``cancelled`` before the cut reply is saved; the mark comes after it."""
+        turn = self._create_turn("running")
+        checks = []
+        real_check = runner_mod._turn_completed
+
+        def counted(turn_id):
+            checks.append(turn_id)
+            return real_check(turn_id)
+
+        async def scenario():
+            self.runner.defer_stop_notice(self.room.pk, STOP_NOTICE, str(turn.pk))
+            self.assertTrue(await sync_to_async(turns_mod.advance)(
+                turns_mod._ref(turn), "cancelled", end_reason=USER_CANCEL,
+            ))
+            seen = len(checks)
+            self.assertTrue(await self._wait_for(
+                lambda: len(checks) > seen + 1 or self._notice_texts(), timeout=5,
+            ))
+            self.assertEqual(await sync_to_async(self._notice_texts)(), [])
+            await sync_to_async(runner_mod._mark_stop_turns_done)({str(turn.pk)})
+            await self.runner.drain(timeout=15)
+
+        with patch.object(runner_mod, "_turn_completed", new=counted), patch.object(
+            runner_mod, "STOP_NOTICE_WAIT_SECONDS", 30,
+        ):
+            self._run(scenario())
+        self.assertEqual(self._notice_texts(), [STOP_NOTICE])
+
     def test_a_shutdown_during_the_wait_still_saves_the_notice_once(self):
         for path in ("typed", "cancel"):
             with self.subTest(path=path):
@@ -758,9 +836,10 @@ class StopNoticeOrderTests(StreamV2TestCase):
                 ).exists(),
             ))
             self.assertTrue(await self._wait_for(
+                # Not the stopped turn: it ends the same way a moment later.
                 lambda: Turn.objects.filter(
                     state="cancelled", end_reason=USER_CANCEL,
-                ).count() == 2,
+                ).exclude(pk=turn.pk).count() == 2,
                 timeout=5,
             ))
             if path == "typed":
@@ -934,3 +1013,23 @@ class StopNoticeOrderTests(StreamV2TestCase):
                     frames, turn_id=turn.pk, types=TERMINAL_TYPES,
                 )), 1,
             )
+
+
+class CompletedReadClosesItsConnectionTests(SimpleTestCase):
+    """On Postgres the poll reads the row on a loop executor thread; its connection must not outlive the read."""
+
+    def _read(self, *, sqlite, **exists):
+        with patch.object(runner_mod, "_writes_are_thread_sensitive", return_value=sqlite), patch.object(
+            QuerySet, "exists", **exists,
+        ), patch.object(connection, "close") as close:
+            try:
+                return runner_mod._turn_completed(str(uuid.uuid4())), close.call_count
+            except RuntimeError:
+                return "error", close.call_count
+
+    def test_the_connection_is_closed_after_a_result_and_after_an_error(self):
+        self.assertEqual(self._read(sqlite=False, return_value=True), (True, 1))
+        self.assertEqual(self._read(sqlite=False, side_effect=RuntimeError("down")), ("error", 1))
+
+    def test_the_shared_sqlite_connection_stays_open(self):
+        self.assertEqual(self._read(sqlite=True, return_value=False), (False, 0))

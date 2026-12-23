@@ -7,16 +7,19 @@ prompt and a mistake.
 ## The layers
 
 ### Prompt-injection detection
-Regex-based checks run before anything reaches the LLM, catching common
-injection attempts with zero added latency. It won't catch every novel attack —
-nothing will — but it stops the scripted ones cold. A golden injection corpus
-(`orchestration/eval/golden_scenarios.json`) runs in the eval harness so a
-regression in the detector fails CI.
+Pattern checks catch common injection attempts at two points. When a message or a
+tool call's own parameters match, a sensitive action is refused; the message itself
+still reaches the model. A command's own text is left to the sandbox. Text that comes back from a tool has known injection
+phrases replaced by `[FILTERED]` before the model reads it. Patterns miss new
+attacks and new wordings, so they are a first filter, not the boundary: approvals,
+taint and the sandbox are what hold when a prompt gets through. Tests run a set of
+known injections (`orchestration/eval/golden_scenarios.json`), so a detector that
+stops catching one fails CI.
 
 ### Parameter sanitization
-Every tool call is scrubbed of restricted keys — `api_key`, `token`,
-`password`, and friends — before it goes out. The model can ask for a token;
-it can't accidentally get one back.
+Restricted keys — `api_key`, `token`, `password`, `user_id`, `room_id` and a few
+more — are removed from the parameters the model writes, so it cannot choose whose
+account or which room a tool call acts for.
 
 ### Risk-level gates
 Actions are graded by risk. Low-risk actions run immediately. High-risk
@@ -24,10 +27,20 @@ actions — sending email, moving money, booking travel — pause for confirmati
 first.
 
 ### Room-scoped access
-Users can only act inside their own chatrooms. Cross-room access is resolved
-through explicit linking, not by default. The access check is cached but
+Users can only act inside their own chatrooms. Someone who is in two rooms can link
+them; from then on each room's shared notes and its latest daily summary are part of
+the other room's context, for everyone in it. Private notes are not shared, but the
+summary covers what was said in the chat. The access check is cached but
 **fails closed** — a membership change invalidates the cache, and a missing or
 unresolvable lookup denies access rather than allowing it.
+
+### Logins and open connections
+A login ends an hour after the last thing the person did (a page opened, a click,
+a key or a scroll), and at once when they sign out. A browser reports activity at
+most every five minutes, so the hour can be up to five minutes shorter. Polling and open connections do not keep it alive. Its chat and
+notification connections close with it. There is no maximum age: a login in
+constant use never expires by itself. Django's own admin pages do not report
+activity.
 
 ### Agent budget caps
 The agent loop and its sub-agents run under one **work-token budget** per turn
@@ -40,14 +53,39 @@ Sub-agents get a share of the parent's remaining budget and can never pause for
 confirmation. The model sees what is left and may ask for more, which the user
 grants in chat.
 
+### Uploaded files
+Without cloud storage, `/uploads/…` is served by `chatbot/uploads.py`. A chat file opens
+only for someone who is in its room now; everybody else gets the same 404 as for a
+file that does not exist. Two kinds of picture are not chat files: a profile picture
+opens for anyone signed in, a persona's picture for its owner and its room. Pictures, sound, PDFs and plain text open in the browser
+with a fixed type and `nosniff`. Everything else is a download, so an uploaded page
+or SVG cannot run as part of Kazi. Files are not encrypted on the disk.
+
+Files from before 0.8 have no room in their address. Kazi finds it through the
+file's date and the first message that named it, so **keep file dates when you
+restore a backup** (`cp -a`, `rsync -t`). With lost dates the files stay closed for
+their room, and someone who still has a file's link could claim it by posting it.
+When a message from that time cannot be read any more, the file stays closed too.
+
+With R2/S3 the browser reads the bucket directly and there is **no room check**:
+anyone with a file's link can open it. Only spoken replies stay on the server's disk,
+behind the check. Files sent in a chat get random names that
+cannot be guessed; AI documents sent before 0.8 kept the name the person gave them.
+
 ### Encryption at rest
-Optional AES-256-GCM encryption for per-room messages. Turn it on where the
-data warrants it.
+Message text is stored encrypted with AES-256-GCM, with one key per room, always.
+The room keys are encrypted with `ENCRYPTION_KEY`. The server holds that key, so
+this protects a copied database, not against someone who controls the server.
+Other data is stored as it is: for example room notes, summaries, reminders,
+contacts, uploaded files and voice notes. An install that is older than 0.8 may also
+hold plain voice transcripts and pinned notes until you run
+`manage.py fix_chat_text_encryption`.
 
 ### Action receipts
 Sensitive actions leave a sanitized audit record: what ran, with which
-parameters, and whether it's reversible. You can review what the agent did and
-undo what it shouldn't have. Receipts are **append-only** — once written, an
+parameters, and whether it's reversible. You can review what the agent did. Undo
+works for reminders; an email or a payment that went out cannot be taken back,
+which is why those ask first. Receipts are **append-only** — once written, an
 undo cannot resurrect earlier state.
 
 The database enforces this too. A trigger on `orchestration_actionreceipt`
@@ -87,8 +125,9 @@ so a malformed connector can't silently redefine the tool surface.
 Shell reach (`run_command`) runs behind a deliberately dumb sidecar inside a
 sandboxed container — non-root, read-only root filesystem, `--cap-drop=ALL`,
 network off by default, memory/PID caps. The **sandbox is the boundary**; the
-command classifier is UX and a tripwire, so a classifier false negative costs
-nothing. The exact rules for what the environment may touch are in the
+command classifier is UX and a tripwire: in a container, a command it misjudges is
+still held by the sandbox. On the `open` profile there is no sandbox, so there a
+misjudged command runs on the host. The exact rules for what the environment may touch are in the
 [credential-scoping contract](contracts/credential-scoping.md).
 
 What a command may see and write depends on the room's profile:

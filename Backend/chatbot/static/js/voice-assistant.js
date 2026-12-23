@@ -6,8 +6,10 @@
 class VoiceAssistant {
     constructor() {
         this.mediaRecorder = null;
-        this.audioChunks = [];
+        this.note = null; // the latest recording: its room, its audio, whether Stop was pressed
+        this.asking = null; // the note the microphone was last asked for
         this.isRecording = false;
+        this.delivering = false; // Stop was pressed and the note is on its way out
         this.recordingTimer = null;
         this.startTime = 0;
         this.audioContext = null;
@@ -24,6 +26,8 @@ class VoiceAssistant {
         this.waveformContainer = document.getElementById('recording-waveform');
         // Tests and headless pages may have a minimal DOM without the overlay.
         this.timerDisplay = this.overlay ? this.overlay.querySelector('.recording-timer') : null;
+        this.roomDisplay = this.overlay ? this.overlay.querySelector('.recording-room') : null;
+        this.stateDisplay = this.overlay ? this.overlay.querySelector('.recording-state') : null;
 
         this.init();
     }
@@ -35,30 +39,38 @@ class VoiceAssistant {
         if (this.cancelBtn) {
             this.cancelBtn.addEventListener('click', () => this.cancelRecording());
         }
+        document.addEventListener('kazi:room-changed', () => this.showStatus());
     }
 
     async toggleRecording() {
         if (this.isRecording) {
             this.stopRecording();
-        } else {
+        } else if (!this.delivering) { // the bar may be needed again for the note that is leaving
             await this.startRecording();
         }
     }
 
     async startRecording() {
+        // The room of the click: the reader may be in another one once the microphone is allowed, or at the end.
+        const heading = document.querySelector('.chat-header h6');
+        const note = { roomId: window.currentRoomId, roomName: heading ? heading.textContent.trim() : '', chunks: [], wanted: false, ended: false, unsent: false };
+        this.asking = note;
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            // Record was pressed again while the browser was asking: only the last press records.
+            if (this.asking !== note) {
+                stream.getTracks().forEach(track => track.stop());
+                return;
+            }
             this.mediaRecorder = new MediaRecorder(stream);
-            this.audioChunks = [];
-
-            this.mediaRecorder.ondataavailable = (event) => {
-                this.audioChunks.push(event.data);
-            };
-
-            this.mediaRecorder.onstop = () => this.handleRecordingStop();
+            // The last piece of audio comes after stop(), so a note is marked as wanted, not emptied when it is not.
+            this.mediaRecorder.ondataavailable = (event) => note.chunks.push(event.data);
+            this.mediaRecorder.onstop = () => this.handleRecordingStop(note);
 
             this.mediaRecorder.start();
+            this.note = note;
             this.isRecording = true;
+            this.showStatus();
             this.showOverlay();
             this.startTimer();
             this.startWaveform(stream);
@@ -66,36 +78,48 @@ class VoiceAssistant {
             // Visual feedback
             this.recordBtn.classList.add('recording');
         } catch (err) {
+            if (this.asking !== note) return;
             console.error("Error accessing microphone:", err);
             alert("Please allow microphone access to record voice notes.");
         }
     }
 
-    stopRecording() {
-        if (this.mediaRecorder && this.isRecording) {
-            this.mediaRecorder.stop();
-            this.mediaRecorder.stream.getTracks().forEach(track => track.stop());
-            this.isRecording = false;
-            this.hideOverlay();
-            this.stopTimer();
-            this.stopWaveform();
+    // Says where the note will go when that is not the room on screen, and why it is still waiting.
+    showStatus() {
+        if (!this.roomDisplay || !this.stateDisplay || !this.note) return;
+        const elsewhere = String(this.note.roomId) !== String(window.currentRoomId);
+        this.roomDisplay.textContent = elsewhere ? `For ${this.note.roomName}` : '';
+        // The styles then show a send button in place of Stop, and no timer or sound level.
+        [this.overlay, this.recordBtn].forEach((el) => el.classList.toggle('unsent', this.note.unsent));
+        this.stateDisplay.textContent = this.note.unsent ? 'Not sent, try again' : this.note.ended ? 'Mic stopped' : '';
+    }
 
-            this.recordBtn.classList.remove('recording');
-        }
+    stopRecording() {
+        if (!this.isRecording) return;
+        const note = this.note;
+        note.wanted = true;
+        this.delivering = true;
+        this.endRecording();
+        if (note.ended) this.sendNote(note); // the microphone had stopped before
     }
 
     cancelRecording() {
-        if (this.mediaRecorder && this.isRecording) {
-            this.mediaRecorder.stop();
-            this.mediaRecorder.stream.getTracks().forEach(track => track.stop());
-            this.isRecording = false;
-            this.audioChunks = [];
-            this.hideOverlay();
-            this.stopTimer();
-            this.stopWaveform();
+        if (!this.isRecording) return;
+        this.endRecording();
+        this.note = null; // with the recorder, all that holds the audio
+        this.mediaRecorder = null;
+    }
 
-            this.recordBtn.classList.remove('recording');
-        }
+    endRecording() {
+        if (!this.note.ended) this.mediaRecorder.stop();
+        this.mediaRecorder.stream.getTracks().forEach(track => track.stop());
+        this.isRecording = false;
+        this.hideOverlay();
+        this.stopTimer();
+        this.stopWaveform();
+
+        this.recordBtn.classList.remove('recording');
+        this.recordBtn.setAttribute('aria-label', 'Record or stop voice message');
     }
 
     showOverlay() {
@@ -218,36 +242,62 @@ class VoiceAssistant {
         if (this.timerDisplay) this.timerDisplay.textContent = '0:00';
     }
 
-    async handleRecordingStop() {
-        if (this.audioChunks.length === 0) return;
-
-        const audioBlob = new Blob(this.audioChunks, { type: 'audio/webm' });
-        await this.uploadVoiceNote(audioBlob);
+    // Also runs when the microphone is unplugged or refused halfway: the note then waits for Stop or Cancel.
+    handleRecordingStop(note) {
+        note.ended = true;
+        if (note.wanted) return this.sendNote(note);
+        if (this.isRecording && this.note === note) {
+            clearInterval(this.recordingTimer);
+            this.showStatus();
+        }
     }
 
-    async uploadVoiceNote(blob) {
-        const roomId = window.currentRoomId; // Assuming this is set globally in main.js
-        if (!roomId) return;
-
-        const socket = (typeof getCurrentSocket === 'function') ? getCurrentSocket() : null;
-        if (!socket || socket.readyState !== WebSocket.OPEN) {
-            console.error('Socket not ready for voice upload');
-            return;
+    async sendNote(note) {
+        const audioBlob = new Blob(note.chunks, { type: 'audio/webm' });
+        let sent = note.chunks.length === 0; // nothing was recorded, so there is nothing to keep
+        try {
+            if (!sent) sent = await this.uploadVoiceNote(audioBlob, note.roomId);
+        } catch (err) {
+            console.error('Voice note not sent:', err);
         }
+        this.delivering = false;
+        if (!sent) this.keepUnsent(note);
+    }
 
+    // The note's room has no connection: the bar comes back, Stop tries again and Cancel lets the note go.
+    keepUnsent(note) {
+        note.wanted = false;
+        note.unsent = true;
+        this.isRecording = true;
+        this.recordBtn.classList.add('recording');
+        this.recordBtn.setAttribute('aria-label', 'Send voice message');
+        this.showOverlay();
+        this.showStatus();
+    }
+
+    // Answers whether the note was handed to its room's connection.
+    async uploadVoiceNote(blob, roomId) {
         const arrayBuffer = await blob.arrayBuffer();
         const base64 = this.arrayBufferToBase64(arrayBuffer);
+
+        // Asked last: the connection can drop while the audio is read.
+        const socket = activeRooms[roomId]?.socket;
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+            console.error('Socket not ready for voice upload');
+            return false;
+        }
 
         // Route through the WebSocket voice_message path (the working one):
         // it validates, encrypts, persists and echoes the new voice message
         // back so it appears in the chat instantly.
-        socket.send(JSON.stringify({
+        const handedOver = socket.send(JSON.stringify({
             command: 'voice_message',
             from: window.usernameGlobal,
             chatid: roomId,
             file_data: base64,
             file_name: 'voice_' + Date.now() + '.webm'
         }));
+        return handedOver !== false;
     }
 
     arrayBufferToBase64(buffer) {

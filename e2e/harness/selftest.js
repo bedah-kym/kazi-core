@@ -4,11 +4,14 @@
 // Run: node e2e/harness/selftest.js
 const assert = require('assert');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const vm = require('vm');
 
 const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
+const { findUnreadable, openEverything, openPage, report, tooWide } = require('./contrast');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
 const { parseArgs } = require('./run');
 let accessClose = null;
@@ -37,6 +40,15 @@ async function metricsFor(browser, fixture, width) {
     const metrics = await page.evaluate(collectPageMetrics);
     await context.close();
     return metrics;
+}
+
+async function unreadableIn(browser, fixture, dark) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await page.setContent(fs.readFileSync(path.join(__dirname, 'fixtures', fixture), 'utf8'), { waitUntil: 'load' });
+    const found = await page.evaluate(findUnreadable, { dark });
+    await context.close();
+    return found;
 }
 
 const ids = (items) => items.map((item) => item.id).sort();
@@ -161,6 +173,80 @@ async function main() {
         await check('smallText counts the 10 px paragraph and the aria-hidden 9 px badge', () => {
             assert.deepStrictEqual(ids(defects.smallText), ['badge', 'fine']);
         });
+        await check('contrast finds each kind of unreadable thing, and nothing readable', async () => {
+            const found = await unreadableIn(browser, 'contrast.html', true);
+            assert.deepStrictEqual(found.map((item) => `${item.kind}: ${item.id}`).sort(), [
+                'icon: bad-icon', 'light box: bad-box', 'light box: bad-sheen', 'placeholder: bad-placeholder',
+                'text: bad-faded', 'text: bad-gradient', 'text: bad-text', 'text: bad-tint',
+                'value: bad-choice', 'value: bad-empty', 'value: bad-value', 'written by css: bad-letter', 'written by css: bad-written',
+            ]);
+            assert.match(found.find((item) => item.id === 'bad-text').detail, /^4\.\d\d:1, #8a867c on #262624$/);
+        });
+        await check('contrast does not call a light box wrong on a light page', async () => {
+            const found = await unreadableIn(browser, 'contrast.html', false);
+            assert.deepStrictEqual(found.filter((item) => item.kind === 'light box'), []);
+        });
+        await check('contrast finds what is wrong inside closed details, a dialog and a form step', async () => {
+            const page = await browser.newPage();
+            await page.goto(pathToFileURL(path.join(__dirname, 'fixtures', 'contrast.html')).href);
+            const hidden = async () => (await page.evaluate(findUnreadable, { dark: true })).map((item) => item.id).filter((id) => id.startsWith('hidden-')).sort();
+            assert.deepStrictEqual(await hidden(), []);
+            assert.deepStrictEqual(await openEverything(page), ['.modal', '.wizard-step']);
+            assert.deepStrictEqual(await hidden(), ['hidden-details', 'hidden-modal', 'hidden-step']);
+            await page.close();
+        });
+        await check('contrast fails on a chat whose dialogs it cannot open', async () => {
+            const page = await browser.newPage();
+            await page.setContent('<div id="chatApp"></div>');
+            await assert.rejects(openEverything(page), /null/);
+            await page.close();
+        });
+        const answers = {
+            '/right/': [200, '<html data-theme="dark"><link rel="stylesheet" href="/here.css">'],
+            '/broken/': [500, '<html data-theme="dark">'],
+            '/moved/': [302, ''],
+            '/lost/': [200, '<html data-theme="dark"><link rel="stylesheet" href="/lost.css">'],
+            '/light/': [200, '<html data-theme="light">'],
+            '/empty-chat/': [200, '<html data-theme="dark"><div id="chatApp"></div><div id="contextPanel"></div>'],
+            '/login/': [200, '<html data-theme="dark">'],
+            '/here.css': [200, 'p { color: red; }', 'text/css'],
+        };
+        const server = http.createServer((request, response) => {
+            const [status, body, type = 'text/html'] = answers[request.url] || [404, ''];
+            response.writeHead(status, { 'content-type': type, ...(status === 302 ? { location: '/login/' } : {}) });
+            response.end(body);
+        });
+        await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
+        for (const [name, at, refused] of [
+            ['a page that is right', '/right/', null],
+            ['a page that answers 500', '/broken/', /answered 500/],
+            ['a page sent somewhere else', '/moved/', /answered 200 at \/login\//],
+            ['a page that lost a stylesheet', '/lost/', /did not load.*lost\.css/],
+            ['a page in the other theme', '/light/', /is light, not dark/],
+            ['a chat whose messages never come', '/empty-chat/', /never came/],
+        ]) {
+            await check(`contrast ${refused ? 'refuses' : 'looks at'} ${name}`, async () => {
+                const page = await browser.newPage();
+                const opened = openPage(page, `http://127.0.0.1:${server.address().port}${at}`, 'dark', 500);
+                await (refused ? assert.rejects(opened, refused) : opened);
+                await page.close();
+            });
+        }
+        server.close();
+        await check('contrast names what is wider than the screen, and nothing when all fits', async () => {
+            const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
+            await page.setContent('<body style="margin: 0"><p>Fits</p><div style="overflow: auto"><div style="width: 900px">Scrolls in its own box</div></div>');
+            assert.deepStrictEqual(await page.evaluate(tooWide), []);
+            await page.setContent('<body style="margin: 0"><p>Fits</p><div id="wide" style="width: 441px">Hangs off</div>');
+            assert.deepStrictEqual((await page.evaluate(tooWide)).map((f) => [f.id, f.detail]), [['wide', '51px past the edge']]);
+            await page.close();
+        });
+        await check('contrast reports one line for the same thing on many pages', () => {
+            const item = { kind: 'text', where: 'p > a', detail: '2.00:1', text: 'Hi' };
+            const lines = report([{ ...item, at: 'wallet dark laptop' }, { ...item, at: 'trips dark laptop' }]);
+            assert.strictEqual(lines.length, 1);
+            assert.match(lines[0], /wallet dark laptop, trips dark laptop/);
+        });
         await check('clean page has zero on every metric', () => {
             assert.deepStrictEqual(
                 Object.fromEntries(Object.entries(clean).map(([k, v]) => [k, v.length])),
@@ -175,6 +261,11 @@ async function main() {
                 assert.ok(result.initial >= 1, 'the page must open a socket');
                 assert.strictEqual(result.count, result.initial, '4003 must not reconnect');
                 assert.strictEqual(result.message, 'You no longer have access to this room.');
+            });
+            await check(`${path.basename(template)}: 4001 says signed out and opens no socket`, async () => {
+                const result = await runClientPage(browser, template, 4001);
+                assert.strictEqual(result.count, result.initial, '4001 must not reconnect');
+                assert.strictEqual(result.message, 'You are signed out. Sign in to keep chatting.');
             });
             await check(`${path.basename(template)}: 1006 reconnects`, async () => {
                 const result = await runClientPage(browser, template, 1006);

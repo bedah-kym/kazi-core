@@ -101,7 +101,6 @@ class ModelStep:
         elif kind == "tool_use_input":
             self._raw_chars += len(event.get("partial_json") or "")
             # Only a call that Kazi runs is announced with ``tool_use_start``.
-            # OpenAI's inputs carry no id; they always follow their own start.
             if "id" in event and event["id"] not in self._our_calls:
                 self._provider_calls.add(event.get("id"))
 

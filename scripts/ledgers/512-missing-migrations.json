@@ -1,0 +1,54 @@
+{
+  "pr": 512,
+  "branch": "fix/missing-migrations",
+  "suites": [
+    "tests.test_migrations_match_models",
+    "orchestration.test_receipt_trigger"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A model change without its migration fails the tests.",
+      "test": "tests.test_migrations_match_models.DriftTests.test_every_model_change_has_its_migration",
+      "mutation": {
+        "file": "orchestration/models.py",
+        "old": "models.Index(fields=[\"user\", \"action\", \"created_at\"]),",
+        "new": "models.Index(fields=[\"user\", \"action\"]),"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "An older database gets every index the models declare.",
+      "test": "tests.test_migrations_match_models.UpgradeTests.test_an_older_database_gets_the_indexes_and_keeps_its_receipts",
+      "mutation": {
+        "file": "orchestration/migrations/0009_receipt_indexes.py",
+        "old": "fields=['user', 'action', 'created_at']",
+        "new": "fields=['user', 'action']"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "An older database keeps no index under its old name.",
+      "test": "tests.test_migrations_match_models.UpgradeTests.test_an_older_database_gets_the_indexes_and_keeps_its_receipts",
+      "mutation": {
+        "file": "users/migrations/0019_index_names_and_choices.py",
+        "old": "        migrations.RenameIndex(\n            model_name='correctionsignal',\n            new_name='users_corre_correct_6de1ad_idx',\n            old_name='users_corre_correction_type_idx',\n        ),\n",
+        "new": "        migrations.AddIndex(\n            model_name='correctionsignal',\n            index=models.Index(fields=['correction_type'], name='users_corre_correct_6de1ad_idx'),\n        ),\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "After the upgrade the database still refuses an edit of a receipt.",
+      "test": "tests.test_migrations_match_models.UpgradeTests.test_an_older_database_gets_the_indexes_and_keeps_its_receipts",
+      "mutation": {
+        "file": "orchestration/migrations/0009_receipt_indexes.py",
+        "old": "    operations = [\n",
+        "new": "    operations = [\n        migrations.RunSQL('DROP TRIGGER IF EXISTS kazi_receipt_append_only', migrations.RunSQL.noop),\n"
+      }
+    }
+  ]
+}

@@ -114,8 +114,6 @@ class WhatsAppConnector(BaseConnector):
                 to=parameters.get("phone_number"),
                 body=parameters.get("message") or f"Hello, here is your invoice: {parameters.get('payment_link')}"
             )
-        elif action == "get_templates":
-            return {"status": "success", "templates": ["hello_world", "payment_reminder", "shipping_update"]}  # Mock for now
 
         return {"status": "error", "message": f"Unknown WhatsApp action: {action}"}
 

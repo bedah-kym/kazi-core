@@ -12,7 +12,7 @@ Nothing here is an OpenAI-style Chat Completions path. Those live in
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 PROVIDER_STATE_TYPE = "provider_state"
 OPENAI_PROVIDER = "openai"
@@ -312,15 +312,19 @@ def build_responses_request(
     return body
 
 
-def _normalise_usage(usage: Optional[Dict[str, Any]]) -> Dict[str, int]:
-    usage = usage or {}
-    total_input = int(usage.get("input_tokens") or 0)
-    details = usage.get("input_tokens_details") or {}
-    cached = int(details.get("cached_tokens") or 0)
-    written = int(details.get("cache_write_tokens") or 0)
+def _normalise_usage(usage: Any) -> Dict[str, int]:
+    """OpenAI's counts in Anthropic's names. What is not a number of tokens becomes 0, which means missing."""
+    def count(source: Any, name: str) -> int:
+        value = source.get(name) if isinstance(source, dict) else None
+        return value if type(value) is int and value > 0 else 0
+
+    total_input = count(usage, "input_tokens")
+    details = usage.get("input_tokens_details") if isinstance(usage, dict) else None
+    cached = count(details, "cached_tokens")
+    written = count(details, "cache_write_tokens")
     return {
         "input_tokens": max(0, total_input - cached - written),
-        "output_tokens": int(usage.get("output_tokens") or 0),
+        "output_tokens": count(usage, "output_tokens"),
         "cache_read_input_tokens": cached,
         "cache_creation_input_tokens": written,
     }
@@ -415,6 +419,7 @@ def parse_responses_body(
 
 async def iter_responses_stream(
     lines: AsyncIterator[Any], requested_model: Optional[str] = None,
+    finish: Callable[[Dict[str, Any]], Any] = lambda reply: None,
 ) -> AsyncIterator[Dict[str, Any]]:
     """Parse a Responses SSE stream into Kazi's event dicts.
 
@@ -485,6 +490,7 @@ async def iter_responses_stream(
         )
 
     parsed = parse_responses_body(terminal, requested_model)
+    finish(parsed)
 
     if not saw_text:
         text = "".join(
@@ -505,7 +511,7 @@ async def iter_responses_stream(
             name = item.get("name") or ""
             yield {"type": "tool_use_start", "id": call_id, "name": name}
             for partial in inputs.get(index) or []:
-                yield {"type": "tool_use_input", "partial_json": partial}
+                yield {"type": "tool_use_input", "id": call_id, "partial_json": partial}
             yield {
                 "type": "tool_use_end",
                 "id": call_id,

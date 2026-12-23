@@ -7,11 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Files, pictures and voice notes sent in a chat open on installs without cloud storage; with debug off they gave 404. Only people in the room can open them, and an uploaded page or SVG is a download (#489).
+- Scripts, styles and fonts are sent compressed and kept by the browser until they change, on every install; before, only with R2. `collectstatic` takes about 10 seconds longer. Run it after each update, as before (#432).
+- Run `migrate` after this update (Docker does it at start, so not there): five apps had model changes without a migration. They rename 12 indexes, add one on action receipts and change no data. A test now fails when a model changes without its migration (#380).
+  - **If you ran `makemigrations` yourself** for notifications, travel, users, workflows or orchestration: delete the files it made, then run `migrate <app> --fake` for each of those apps where you had applied them.
+- Removed code that did nothing or made things up: a made-up Booking.com partner id, a fixed list of WhatsApp templates, travel safety rules based on words in a place's name, a reminder email that was never sent, and four unused modules. `orchestration.mcp_router` is gone, as announced for 0.6; import `orchestration.tool_router` (#419, #421).
+- After a booking, the itinerary shows a link that works instead of a bare `https://amadeus.com` (#421).
+- A reply without a token count is charged an estimate against the hourly limit, whichever provider sent it. Before, only streamed replies from DeepSeek and other OpenAI-compatible providers were (#402, #516).
+- After a slow moment in Redis, a browser that reconnects is no longer told that a finished part of a reply is still open (#462). The "Stopped" notice comes at once when the reply finished as the stop landed (#483).
+- Voice notes are transcribed with `gpt-transcribe`, because OpenAI removes `whisper-1` on 26 February 2027; `STT_MODEL` changes it. Spoken replies now follow the `TTS_*` settings. **OpenAI also removes its speech models on 6 January 2027: to keep spoken replies, use another service: set `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`** (#519).
+- `TTS_PROVIDER`, `TTS_URL`, `TTS_MODEL` and `TTS_VOICE` work from the environment, as the docs said. Until now only the key was read, so a self-hosted voice server could not be used. `docs/configuration.md` lists every variable the code reads, and a test keeps it that way. `MANAGER_LLM_ENABLED` did nothing and is gone (#424).
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
+- With a provider that sends tool calls without ids, the second action you approved in a turn never ran. Now every call has its own id (#520).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
+- Cancel on a voice note no longer sends it, and a note goes to the room it was started in, which the recording bar names when you are in another one (#496, #495). If that room has no connection, the note is kept and Stop tries again.
 - The chat page stops following on one upward scroll, opens rooms at the newest message without a sweep, and waits for an upward scroll before loading older pages (#469).
 - `turn.resync` now names the open part, `resume_limited` names the refused turn, provider error logs never include a response body, and the stop notice reflects live replies.
+- Open chat and notification connections end with the login that opened them, and the chat says so once (#365).
+- A login lasts an hour from the last thing you did instead of an hour from signing in (#365).
+- Notification emails are really sent on installs with Mailgun keys; a bug had stopped every one. Six workflow events can now be turned off in Settings. Text people write (an @admin message, a reminder, a workflow's approval text) stays in the app: the email says to open Kazi (#363).
+- Without Mailgun keys, sending an email fails and says why, instead of reporting success; so does an email Mailgun refuses. Demo mode still simulates (#364).
+- Inviting someone works without a mail server: the invite is kept and you get a link to copy. **Set `EMAIL_HOST` to have invites emailed**; a mail server on `localhost` is no longer assumed. An expired invite no longer uses up one of the three places (#381).
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.
+
+### Fixed — a failed workflow run ends in Temporal
+
+- A run that failed because nobody answered an approval (`on_timeout: fail`) stayed
+  open in Temporal, so its schedule skipped every later run. It now ends as failed
+  there too (#522).
+
+### Fixed — the first start and the demo
+
+- `docker compose up` on an empty database no longer fails because every container
+  migrates at the same moment: they take turns (#526).
+- `scripts/demo.sh` reaches the approval step from a clean clone. It makes a `.env`
+  when there is none, starts Temporal, really turns demo mode on, and prints commands
+  that log in (#525).
+- The architecture, features, security, Telegram and set-up pages and `AGENTS.md`
+  say what the code does (#423).
 
 ### Changed — a new chat screen
 
@@ -32,6 +65,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Bootstrap takes its colours from our tokens in `css/bootstrap-theme.css`.
 - The browser's own controls and its top bar follow the theme too.
 - Status badges and grey text are easier to read in light mode as well.
+- CI opens every page that has a theme, light and dark, and fails on unreadable text, a light box in dark
+  or a page wider than the phone (`e2e/harness/contrast.js`).
+- Sign in, sign up, setup and chat export are rebuilt with one look and follow the theme.
+  A wrong password now says so, a refused sign up keeps what was typed, and setup works
+  with the keyboard and no longer sends names to an avatar service. Usernames of one or
+  two letters can sign in.
 
 ### Added — each kind of content in a message has its own look
 

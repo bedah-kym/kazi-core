@@ -1,0 +1,56 @@
+{
+  "pr": 513,
+  "branch": "fix/clean-house",
+  "suites": [
+    "orchestration.test_whatsapp_connector",
+    "travel.tests",
+    "tests.test_dead_weight",
+    "orchestration.test_v042"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "After a booking, an item whose search result had no link shows the booking's link.",
+      "test": "travel.tests.BookedLinkTests.test_a_search_result_without_a_link_gets_a_working_one",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "            if _is_placeholder_url(item.booking_url):\n",
+        "new": "            if False:\n"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "The WhatsApp connector has no made-up list of templates.",
+      "test": "orchestration.test_whatsapp_connector.TemplateTests.test_there_is_no_made_up_list_of_templates",
+      "mutation": {
+        "file": "orchestration/connectors/whatsapp_connector.py",
+        "old": "        return {\"status\": \"error\", \"message\": f\"Unknown WhatsApp action: {action}\"}",
+        "new": "        return {\"status\": \"success\", \"templates\": [\"hello_world\"]}"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r2",
+      "rule": "Booking replaces an old stand-in link on the item.",
+      "test": "travel.tests.BookedLinkTests.test_an_item_saved_with_the_old_stand_in_gets_a_working_link",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "            if _is_placeholder_url(item.booking_url):\n",
+        "new": "            if not item.booking_url:\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r2",
+      "rule": "A link from the provider is kept.",
+      "test": "travel.tests.BookedLinkTests.test_a_link_from_the_provider_is_kept",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "        booking_url = item_data.get('booking_url') or search_metadata",
+        "new": "        booking_url = search_metadata"
+      }
+    }
+  ]
+}

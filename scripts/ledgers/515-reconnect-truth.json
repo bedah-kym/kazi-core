@@ -1,0 +1,123 @@
+{
+  "pr": 515,
+  "branch": "fix/resume-tells-the-truth",
+  "suites": [
+    "chatbot.test_stream_v2_turn_resume",
+    "chatbot.test_stop_notice_order",
+    "chatbot.test_stream_contract",
+    "orchestration.test_openai_provider",
+    "orchestration.test_token_stream"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "An update of the open part that timed out never lands after a newer one.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_stalled_older_update_never_brings_back_an_ended_part",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                waiting.extend(frames)\n",
+        "new": "                self._write_active_part(turn_id, frames)\n"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "Changes that arrive while an update is stuck are applied after it.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_stalled_older_update_never_brings_back_an_ended_part",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                    frames = list(waiting)\n",
+        "new": "                    frames = []\n"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "A stop's notice follows at once when the reply finished as the stop landed.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_reply_that_finishes_as_the_stop_lands_releases_the_notice",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "state=\"completed\").exists()",
+        "new": "state=\"completed\").exists() and False"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A cancelled row alone does not release the notice: the cut reply is saved after it.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_cancelled_row_alone_does_not_release_the_notice",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "state=\"completed\").exists()",
+        "new": "state__in=(\"completed\", \"cancelled\")).exists()"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Each piece of an OpenAI tool call names its call.",
+      "test": "orchestration.test_openai_provider.ResponsesStreamTests.test_each_piece_of_a_tool_call_names_its_call",
+      "mutation": {
+        "file": "orchestration/llm_openai.py",
+        "old": "\"tool_use_input\", \"id\": call_id, ",
+        "new": "\"tool_use_input\", "
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "Once Redis is back every broken mark is written, forgotten here, and the retries end.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_after_redis_recovers_every_mark_is_written_and_the_retries_end",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                        self._overflow_marks.pop(tid, None)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A turn that lost nothing is still replayed while other turns' marks wait.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_turn_that_lost_nothing_replays_while_other_marks_wait",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                or turn_id in self._overflow_marks\n",
+        "new": "                or bool(self._overflow_marks)\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "The check of a stopped turn's row closes the connection its worker thread opened.",
+      "test": "chatbot.test_stop_notice_order.CompletedReadClosesItsConnectionTests.test_the_connection_is_closed_after_a_result_and_after_an_error",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        if not _writes_are_thread_sensitive():\n            connection.close()\n",
+        "new": "        pass\n"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A write that is killed does not hold back later updates of the turn.",
+      "test": "chatbot.test_stream_v2_turn_resume.ResumeTestCase.test_a_write_that_is_killed_does_not_hold_back_later_updates",
+      "mutation": {
+        "file": "orchestration/turn_buffer.py",
+        "old": "                if self._active_waiting.get(turn_id) is waiting:\n",
+        "new": "                if False:\n"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r2",
+      "rule": "The notice of a stop that came too late is saved after the whole reply, never while the reply is still being saved.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_reply_that_finishes_as_the_stop_lands_releases_the_notice",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "Turn.objects.filter(pk=turn_id, state=\"completed\").exists()",
+        "new": "Turn.objects.filter(pk=turn_id, state__in=(\"committing\", \"completed\")).exists()"
+      }
+    }
+  ]
+}

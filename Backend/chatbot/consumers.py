@@ -19,6 +19,7 @@ from base64 import b64encode, b64decode
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidKey
 from users.encryption import TokenEncryption
+from users.socket_login import LoginBoundSocket, really_cancelled
 import logging
 import asyncio
 from .models import Message, Member, Chatroom, RoomReadState
@@ -201,7 +202,7 @@ def _markdown_image(url, alt) -> str:
     return f'![{_escape_markdown_text(alt)}](<{_markdown_destination(url)}>)'
 
 
-class ChatConsumer(AsyncWebsocketConsumer):
+class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.aes_gcm = None
@@ -214,7 +215,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def connect(self):
         # 1. Auth check
         if not self.scope["user"].is_authenticated:
-            await self.close(code=4001)
+            await self.refuse_signed_out()
             return
 
         # 2. Room setup
@@ -429,16 +430,20 @@ class ChatConsumer(AsyncWebsocketConsumer):
             keep_going = True
             try:
                 keep_going = await self._presence_tick(room_id, user_id, connection_id)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logger.warning("Presence tick skipped: %s", exc)
+            except (Exception, asyncio.CancelledError) as exc:
+                # Only a real cancel ends the beat: without it nothing checks the login or the room.
+                if really_cancelled(exc):
+                    raise
+                logger.warning("Presence tick skipped: %r", exc)
             if keep_going is False:
                 return
             await asyncio.sleep(presence.beat_interval_seconds())
 
     async def _presence_tick(self, room_id, user_id, connection_id):
-        # Membership is re-checked before anything else: a removed member must
+        # The login comes first: without one, nothing below may run.
+        if await self.close_if_login_ended():
+            return False
+        # Membership is re-checked before anything it guards: a removed member must
         # not keep receiving, and a check that errors denies. This sits outside
         # the presence-store catch-all below on purpose.
         if not await self._membership_allows(room_id, user_id):
@@ -554,9 +559,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
             )
         await self._leave_v2_group()
 
+    async def leave_groups(self) -> None:
+        await self._leave_room_groups()
+
     async def _close_removed(self, *, from_beat: bool = False) -> None:
         """Leave both room groups and close 4003; the beat task stops itself."""
-        if getattr(self, "_membership_closed", False):
+        if getattr(self, "_membership_closed", False) or self._login_over:
             return
         self._membership_closed = True
         if not from_beat:
@@ -1498,7 +1506,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 }, code="not_authorized")
                 return
 
-            upload_name = f"chat_uploads/{uuid.uuid4().hex}{ext}"
+            upload_name = f"chat_uploads/{current_chat.id}/{uuid.uuid4().hex}{ext}"
             file_path = default_storage.save(upload_name, ContentFile(file_bytes))
             file_url = default_storage.url(file_path)
 
@@ -1646,7 +1654,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 return
 
             file_path = default_storage.save(
-                f"voice/{uuid.uuid4().hex}{ext}",
+                f"voice/{current_chat.id}/{uuid.uuid4().hex}{ext}",
                 ContentFile(file_bytes)
             )
             file_url = default_storage.url(file_path)
@@ -1874,13 +1882,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             'has_more': has_more,
             'oldest_id': oldest_id
         }
-
-    # Legacy method for backwards compatibility
-    @classmethod
-    async def get_last_10_messages(cls, chatid):
-        """Legacy method - use get_paginated_messages instead."""
-        result = await cls.get_paginated_messages(chatid, before_id=None, limit=10)
-        return result['messages']
 
     @sync_to_async
     def get_chatroom_for_user(self, chatid, user):

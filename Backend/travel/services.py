@@ -474,40 +474,8 @@ class ExportService:
 
 class BookingOrchestrator:
     """
-    Service to manage bookings and redirect to partner booking pages
     Tracks confirmation codes and booking status
     """
-
-    async def get_booking_url(self, item_id: int, user_id: int) -> str:
-        """
-        Get booking URL for an itinerary item
-        Adds affiliate parameters and tracking
-        """
-        item = await sync_to_async(ItineraryItem.objects.get)(id=item_id)
-
-        # Extract booking URL from metadata
-        booking_url = item.metadata.get('booking_url', '')
-
-        # Add affiliate parameters based on provider
-        provider = item.metadata.get('provider', '')
-
-        if provider == 'booking':
-            # Add Booking.com affiliate ID
-            affiliate_id = 'Kazi-TRAVEL-2025'  # Placeholder
-            if '?' in booking_url:
-                booking_url += f"&aid={affiliate_id}"
-            else:
-                booking_url += f"?aid={affiliate_id}"
-
-        elif provider == 'buupass':
-            # Add Buupass referral code
-            if '?' in booking_url:
-                booking_url += "&ref=Kazi"
-            else:
-                booking_url += "?ref=Kazi"
-
-        logger.info(f"Generated booking URL for item {item_id}: {booking_url}")
-        return booking_url
 
     async def record_booking(self, item_id: int, confirmation_code: str, booking_reference: str) -> BookingReference:
         """Record a completed booking"""
@@ -523,7 +491,7 @@ class BookingOrchestrator:
             booking_reference=booking_reference,
             confirmation_code=confirmation_code,
             status='confirmed',
-            booking_url=booking_url or item.booking_url or "https://amadeus.com",
+            booking_url=booking_url or item.booking_url or "",
             metadata={'booked_at': datetime.now().isoformat()}
         )
 

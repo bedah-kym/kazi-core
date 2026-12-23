@@ -1,0 +1,176 @@
+{
+  "pr": 517,
+  "branch": "fix/one-list-of-settings",
+  "suites": [
+    "tests.test_configuration_page",
+    "orchestration.test_tts_connector",
+    "chatbot.test_voice_models"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A variable the code reads is on the settings page.",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_the_page_lists_every_variable_the_code_reads",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get('TURN_QUEUE_MAX', 3)",
+        "new": "os.environ.get('TURN_QUEUE_LIMIT', 3)"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A row on the settings page names a variable something reads.",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_the_page_lists_nothing_the_code_does_not_read",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get('TURN_QUEUE_MAX', 3)",
+        "new": "3"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The settings page shows the default the code uses.",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_each_variable_has_one_row_with_its_real_default",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get('TURN_QUEUE_MAX', 3)",
+        "new": "os.environ.get('TURN_QUEUE_MAX', 4)"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "A variable read by a computed name must be declared in the test.",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_no_variable_is_read_in_a_way_the_scan_cannot_follow",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get('TURN_QUEUE_MAX', 3)",
+        "new": "os.environ.get('TURN_QUEUE_' + 'MAX', 3)"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "The voice server can be set up from the environment alone.",
+      "test": "orchestration.test_tts_connector.TTSConnectorTests.test_the_environment_alone_sets_up_a_self_hosted_server",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "    if value:\n        return value\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r1",
+      "rule": "The OpenAI key is never sent to another speech server.",
+      "test": "orchestration.test_tts_connector.TTSConnectorTests.test_the_openai_key_never_goes_to_another_address",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": " and url == spec[\"url\"]",
+        "new": ""
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r1",
+      "rule": "A voice note is transcribed by the model that is set, and by one OpenAI keeps when none is.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_voice_note_is_sent_to_the_model_that_is_set",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "os.environ.get(\"STT_MODEL\", \"gpt-transcribe\") or \"gpt-transcribe\"",
+        "new": "\"whisper-1\""
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r1",
+      "rule": "A spoken reply uses the voice service set by TTS_*, and its sound is saved and announced.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_spoken_reply_uses_the_voice_service_that_is_set",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "b64decode(speech[\"data\"][\"audio_base64\"])",
+        "new": "b\"\""
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r1",
+      "rule": "A reply that cannot be spoken stays text, without retries, and the log says why.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_reply_that_cannot_be_spoken_stays_text_and_the_log_says_why",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "if reason in (\"not_configured\", \"model_missing\", \"limit_reached\"):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r1",
+      "rule": "A passing fault of the voice service is tried again.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_passing_fault_is_tried_again",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "raise RuntimeError(speech[\"message\"])",
+        "new": "return {\"status\": \"skipped\", \"reason\": reason}"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r1",
+      "rule": "A model the voice service no longer has is named, with the setting to change.",
+      "test": "orchestration.test_tts_connector.TTSConnectorTests.test_a_removed_model_is_named_with_the_setting_to_change",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "    404: (\"model_missing\"",
+        "new": "    499: (\"model_missing\""
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r1",
+      "rule": "A short fault of the voice service is tried again at once, at most twice.",
+      "test": "orchestration.test_tts_connector.TTSConnectorTests.test_a_short_fault_is_tried_again_at_once",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "for pause in _RETRY_PAUSES:",
+        "new": "for pause in ():"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r1",
+      "rule": "A voice note goes to OpenAI's address for audio, also when OPENAI_BASE_URL names the chat endpoint.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_voice_note_is_sent_to_the_model_that_is_set",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": ".removesuffix(\"/responses\")",
+        "new": ""
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r2",
+      "rule": "A default given by name is compared with the page too.",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_each_variable_has_one_row_with_its_real_default",
+      "mutation": {
+        "file": "orchestration/connector_registry.py",
+        "old": "_env_flag_enabled(\"KAZI_DEMO_MODE\", default=False)",
+        "new": "_env_flag_enabled(\"KAZI_DEMO_MODE\", default=True)"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "The page shows the default as the code writes it, not another word for it.",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_each_variable_has_one_row_with_its_real_default",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get('REDIS_CACHE_IGNORE_EXCEPTIONS', '1')",
+        "new": "os.environ.get('REDIS_CACHE_IGNORE_EXCEPTIONS', 'True')"
+      }
+    }
+  ]
+}

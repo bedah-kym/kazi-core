@@ -1,0 +1,231 @@
+{
+  "pr": 497,
+  "branch": "fix/495-voice-note-room",
+  "suites": [
+    "chatbot.test_room_switch",
+    "tests.test_chat_look",
+    "tests.test_css_tokens"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r1",
+      "rule": "A cancelled voice note never leaves the browser.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_cancelled_voice_note_is_never_sent",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        if (note.wanted) return this.sendNote(note);\n",
+        "new": "        return this.sendNote(note);\n"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r1",
+      "rule": "A voice note goes to the room it was started in.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_voice_note_goes_to_the_room_it_was_started_in",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "await this.uploadVoiceNote(audioBlob, note.roomId);",
+        "new": "await this.uploadVoiceNote(audioBlob, window.currentRoomId);"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r1",
+      "rule": "The room is the one of the click, not the one on screen when the microphone is allowed.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_switch_while_the_microphone_is_asked_for_does_not_move_the_note",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "            this.note = note;\n",
+        "new": "            this.note = note; note.roomId = window.currentRoomId;\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r1",
+      "rule": "In another room, the recording bar says which room the note is for.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_recording_says_which_room_it_is_for_only_in_another_room",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        document.addEventListener('kazi:room-changed', () => this.showStatus());\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r1",
+      "rule": "Pressing record twice while the browser asks for the microphone starts one recording.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_second_press_while_the_microphone_is_asked_for_starts_nothing_more",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "            if (this.asking !== note) {\n",
+        "new": "            if (false) {\n"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r2",
+      "rule": "A note whose microphone stops halfway is not sent until Stop is pressed, and the bar says the microphone stopped.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_note_whose_microphone_stops_waits_for_stop_or_cancel",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        if (note.ended) this.sendNote(note); // the microphone had stopped before\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r2",
+      "rule": "A microphone question left unanswered does not block the next press.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_ignored_microphone_question_does_not_block_the_next_press",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        this.asking = note;\n",
+        "new": "        if (this.asking) return; this.asking = note;\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r2",
+      "rule": "A refused microphone says so, and record can be pressed again.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_microphone_says_so_and_can_be_asked_for_again",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "            alert(\"Please allow microphone access to record voice notes.\");\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r2",
+      "rule": "The recording bar has a live region for its room.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_recording_bar_has_a_place_that_is_read_out",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "<span class=\"recording-room\" role=\"status\"></span>",
+        "new": "<span class=\"recording-room\"></span>"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r3",
+      "rule": "A note whose room has no connection is kept, says so, and Stop sends it to that room later.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_note_whose_room_is_offline_is_kept_and_stop_tries_again",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        if (!sent) this.keepUnsent(note);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r3",
+      "rule": "An unsent note can be cancelled.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_unsent_note_can_be_cancelled_and_the_next_one_starts_clean",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        note.unsent = true;\n        this.isRecording = true;\n",
+        "new": "        note.unsent = true;\n"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r3",
+      "rule": "A connection lost while the audio is read does not lose the note.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_connection_lost_while_the_audio_is_read_keeps_the_note",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        const arrayBuffer = await blob.arrayBuffer();\n",
+        "new": "        if (activeRooms[roomId]?.socket?.readyState === WebSocket.OPEN) { await blob.arrayBuffer(); return true; }\n        const arrayBuffer = await blob.arrayBuffer();\n"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r3",
+      "rule": "The state of the recording has its own live region, so a long room name cannot hide it.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_recording_bar_has_a_place_that_is_read_out",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "<span class=\"recording-state\" role=\"status\"></span>",
+        "new": "<span class=\"recording-state\"></span>"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r4",
+      "rule": "No recording starts while the last note is still leaving, so a note that fails cannot replace another.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_record_pressed_while_a_note_is_leaving_starts_nothing_and_loses_nothing",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        } else if (!this.delivering) {",
+        "new": "        } else if (true) {"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r4",
+      "rule": "A note whose audio cannot be read is kept.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_note_whose_audio_cannot_be_read_is_kept",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "            console.error('Voice note not sent:', err);\n",
+        "new": "            sent = true;\n"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r4",
+      "rule": "An unsent note shows a send button in place of Stop, and the next recording does not.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_unsent_note_shows_send_in_place_of_stop_until_it_is_gone",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        [this.overlay, this.recordBtn].forEach((el) => el.classList.toggle('unsent', this.note.unsent));\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r5",
+      "rule": "A note sent while the connection is closing is kept, not dropped by the browser.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_connection_that_is_closing_does_not_swallow_the_note",
+      "mutation": {
+        "file": "chatbot/static/js/reconnecting-websocket.js",
+        "old": "                return open;\n",
+        "new": "                return true;\n"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r5",
+      "rule": "The button is named Send while a note is unsent.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_button_is_named_send_only_while_a_note_is_unsent",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        this.recordBtn.setAttribute('aria-label', 'Send voice message');\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r5",
+      "rule": "The button gets its own name back when the unsent note is sent or cancelled.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_button_is_named_send_only_while_a_note_is_unsent",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        this.recordBtn.setAttribute('aria-label', 'Record or stop voice message');\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r5",
+      "rule": "A cancelled note leaves no audio in the page.",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_cancelled_note_leaves_no_audio_in_the_page",
+      "mutation": {
+        "file": "chatbot/static/js/voice-assistant.js",
+        "old": "        this.note = null; // with the recorder, all that holds the audio\n",
+        "new": ""
+      }
+    }
+  ]
+}

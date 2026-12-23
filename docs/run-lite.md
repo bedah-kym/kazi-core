@@ -26,6 +26,10 @@ DJANGO_ALLOWED_HOSTS=kazi.example.com
 DJANGO_CSRF_TRUSTED_ORIGINS=https://kazi.example.com
 KAZI_LITE_PROFILE=1
 
+# Keep this key for good: rooms cannot be read without it. Make one with
+# python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+ENCRYPTION_KEY=
+
 # Empty disables run_command. Set a long random value to enable the sidecar.
 SHELL_EXEC_TOKEN=replace-with-a-shared-token
 
@@ -54,7 +58,9 @@ profile uses it unchanged.
 
 With `DJANGO_DEBUG=False`, static files are served only from the collected
 folder. Skip `collectstatic` and the chat page loads without its styles and
-scripts, so messages cannot be sent. Run it again after each update.
+scripts, so messages cannot be sent. Run it again after each update. It also
+compresses the files and puts a short code in each name, so after
+`collectstatic` and a restart no browser pairs a new page with an old script.
 
 If you have the repository dependencies in `.venv`, `./kazi up` runs migrate,
 collectstatic and the two processes for you (web plus sidecar; no worker or
@@ -144,7 +150,18 @@ in chat shortly after it is due. The delivery claim works on LocMem and Redis
 and fails closed: if the claim store cannot be written, the reminder is not
 delivered twice.
 
+## Workflows
+
+There is no Temporal here. A workflow you ask for in the chat runs at once when no
+step needs approval. The rest needs the full profile:
+
+- a workflow with an approval step is queued and never starts here;
+- a workflow with a schedule is refused when you make it;
+- a webhook does not start its workflow.
+
 ## Moderation
+
+Moderation does not flag anything yet, on any profile: no classifier is connected.
 
 Moderation needs the Redis profile: the message buffer and moderation batches
 live in Redis. The lite profile therefore treats moderation explicitly:

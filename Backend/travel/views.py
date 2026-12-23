@@ -1,5 +1,4 @@
 """Travel app views (REST API endpoints)"""
-import logging
 import datetime
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
@@ -9,10 +8,8 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.contrib import messages
 
-from .models import Itinerary, ItineraryItem, Event
-from .serializers import ItinerarySerializer, ItineraryItemSerializer, EventSerializer
-
-logger = logging.getLogger(__name__)
+from .models import Itinerary, ItineraryItem
+from .serializers import ItinerarySerializer, ItineraryItemSerializer
 
 
 @api_view(['GET', 'POST'])
@@ -83,36 +80,6 @@ def itinerary_items(request, itinerary_id):
             serializer.save()
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def search_events(request):
-    """
-    Search for events
-    Query params: location, category, date_range
-    """
-    try:
-        location = request.query_params.get('location')
-        category = request.query_params.get('category')
-
-        events = Event.objects.all()
-
-        if location:
-            events = events.filter(location_country__icontains=location)
-
-        if category:
-            events = events.filter(category__icontains=category)
-
-        serializer = EventSerializer(events, many=True)
-        return Response(serializer.data)
-
-    except Exception as e:
-        logger.error(f"Event search error: {e}")
-        return Response(
-            {'error': 'An unexpected error occurred. Please try again.'},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
 
 
 # --- HTML Views ---

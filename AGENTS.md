@@ -71,7 +71,7 @@ Backend/
     management/commands/
       seed_demo_workflow.py
       sync_beat_schedule.py  # Mirror settings.CELERY_BEAT_SCHEDULE into the DB scheduler
-  travel/                  # Travel models, services and pages (showcase module; its connectors are in orchestration/connectors/)
+  travel/                  # Trip models, pages and API (showcase module; its tools are in orchestration/connectors/itinerary_connector.py)
   payments/                # Double-entry ledger, invoices, wallets (showcase module)
   users/                   # Auth, profiles, quotas, encryption keys
   tests/                   # Cross-cutting test scripts (see Section 6)
@@ -169,7 +169,7 @@ Full guide: [`docs/add-a-connector.md`](docs/add-a-connector.md) (workflow-orien
 
 ### Touching the LLM client
 
-Keep `create_message` and `stream_message` semantics stable: the agent loop depends on them. `generate_text` serves the smaller callers (`chatbot/tasks.py`, `orchestration/initiative.py`, `travel/`, `workflows/`). Use `get_llm_client()` to reuse the singleton; don't instantiate provider clients directly. Use `extract_json()` when expecting structured output.
+Keep `create_message` and `stream_message` semantics stable: the agent loop depends on them. `generate_text` serves the smaller callers (`chatbot/tasks.py`, `orchestration/initiative.py`, `workflows/`). Use `get_llm_client()` to reuse the singleton; don't instantiate provider clients directly. Use `extract_json()` when expecting structured output.
 
 ### Touching security boundaries
 

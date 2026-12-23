@@ -786,6 +786,14 @@ SESSION_COOKIE_SAMESITE = 'Lax'
 MEDIA_URL = '/uploads/'  # Base URL for media files
 MEDIA_ROOT = os.path.join(BASE_DIR, 'uploads')  # Directory to store uploaded files
 
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'Backend.static_storage.StaticStorage'},
+}
+# Only a name with the content's hash may be kept for years. WhiteNoise's own test asks the
+# storage for names that do not exist, which would read as files that were not collected.
+WHITENOISE_IMMUTABLE_FILE_TEST = r'\.[0-9a-f]{12}\.[^/]+$'
+
 R2_ENABLED = os.environ.get('R2_ENABLED', 'False').lower() in ('1', 'true', 'yes')
 if R2_ENABLED:
     AWS_ACCESS_KEY_ID = os.environ.get('R2_ACCESS_KEY_ID')
@@ -810,21 +818,13 @@ if R2_ENABLED:
     else:
         MEDIA_URL = f"{AWS_S3_ENDPOINT_URL.rstrip('/')}/{AWS_STORAGE_BUCKET_NAME}/"
 
-    STORAGES = {
-        'default': {
-            'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
-        },
-        'staticfiles': {
-            'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
-        },
-    }
+    STORAGES['default'] = {'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage'}
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [
     BASE_DIR / 'chatbot/static',
 ]
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
 LOGIN_REDIRECT_URL = 'users:dashboard'
 LOGIN_URL = 'users:login'
@@ -1110,6 +1110,8 @@ if sys.argv[1:2] == ['test']:
         }
     }
     SILENCED_SYSTEM_CHECKS = ['django_ratelimit.E003']
+    # A checkout that once ran collectstatic must not change the addresses the tests see.
+    STORAGES['staticfiles'] = {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}
     # Test runs create users by the thousand; the production hasher's work factor costs ~0.5 s each.
     PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
     # Test runs never reach a broker and never run a task body inline, whatever

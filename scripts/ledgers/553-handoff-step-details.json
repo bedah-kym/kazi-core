@@ -240,6 +240,72 @@
     "old": "        if never_ran or step_failure",
     "new": "        if step_failure"
    }
+  },
+  {
+   "id": "H22",
+   "since": "r1",
+   "rule": "A number that no earlier step gave back is still an option number, also when the run knows it.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_number_that_no_step_gave_back_is_still_an_option_number",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "name in context and name not in _RUN_NAMES for name",
+    "new": "True for name"
+   }
+  },
+  {
+   "id": "H23",
+   "since": "r1",
+   "rule": "A step named 0 gives its result to a later step.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_named_zero_gives_its_id_to_a_later_step",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "if step.get(\"id\") is not None:",
+    "new": "if step.get(\"id\"):"
+   }
+  },
+  {
+   "id": "H24",
+   "since": "r1",
+   "rule": "A demo step that uses a field nobody gave back stops too.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_demo_step_that_uses_a_field_nobody_gave_back_stops_too",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "\"error\": missing_field}",
+    "new": "\"error\": missing_field} if get_action_definition(action) else {\"status\": \"success\"}"
+   }
+  },
+  {
+   "id": "H25",
+   "since": "r1",
+   "rule": "Empty details that are not an object are refused too.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_empty_details_that_are_not_an_object_are_refused_too",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "if params is not None or parameters is not None:",
+    "new": "if params or parameters:"
+   }
+  },
+  {
+   "id": "H26",
+   "since": "r1",
+   "rule": "A later result written with a leading dot is refused too.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_a_later_result_written_with_a_leading_dot_is_refused_too",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "\".\".join(part for part in path.split(\".\") if part)",
+    "new": "path.strip()"
+   }
+  },
+  {
+   "id": "H27",
+   "since": "r1",
+   "rule": "A step saved long ago with text for its details is told what it needs, as before.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_saved_long_ago_with_text_for_details_is_told_what_it_needs",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "    if isinstance(written, dict):",
+    "new": "    if written:"
+   }
   }
  ]
 }

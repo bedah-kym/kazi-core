@@ -64,14 +64,14 @@ def resolve_parameters(params: Any, context: Dict[str, Any]) -> Any:
 
 
 def template_paths(value: Any) -> Set[str]:
-    """Every ``{{path}}`` written in a value, at any depth."""
+    """Every ``{{path}}`` written in a value, at any depth, with its parts as ``get_context_value`` reads them."""
     if isinstance(value, dict):
         value = list(value.values())
     if isinstance(value, list):
         return {path for item in value for path in template_paths(item)}
     if not isinstance(value, str):
         return set()
-    return {path.strip() for path in _TEMPLATE_RE.findall(value)}
+    return {".".join(part for part in path.split(".") if part) for path in _TEMPLATE_RE.findall(value)}
 
 
 def names_read_by(step: Dict[str, Any]) -> Set[str]:

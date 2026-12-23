@@ -21,7 +21,7 @@ from orchestration.action_catalog import (
 from orchestration.security_policy import SENSITIVE_CAPABILITY_GATES, should_block_action, sanitize_parameters
 
 from .capability_manifest import capability_for_step
-from .runtime import missing_result_field, resolve_step_idempotency_key
+from .runtime import comes_from_a_step, missing_result_field, resolve_step_idempotency_key
 from .utils import resolve_parameters
 
 _AUTO_EMAIL_SUMMARY_TOKEN = "__AUTO_SUMMARY__"  # nosec B105 — sentinel marker, not a credential
@@ -71,7 +71,7 @@ def _has_prior_results(context: Dict[str, Any], allowed_steps: Optional[list] = 
 
 
 def _needs_option_context(params: Any) -> bool:
-    """Whether a step names an option by a number written in it. An id taken from an earlier result is none."""
+    """Whether a step names an option by a number."""
     for key, value in (params if isinstance(params, dict) else {}).items():
         if key in _OPTION_PARAM_HINTS or key.endswith("_id"):
             if isinstance(value, int):
@@ -249,6 +249,10 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
         context["preferences"] = prefs
         return prefs
 
+    missing_field = missing_result_field(step.get("params"), context)
+    if missing_field:
+        return {"status": "error", "error": missing_field}
+
     action_def = get_action_definition(action)
     if not action_def:
         # Fallback: registry-only connectors (e.g. example connectors loaded
@@ -309,10 +313,11 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
                 "error": f"I need results from {joined} before I can continue.",
             }
 
-    missing_field = missing_result_field(step.get("params"), context)
-    if missing_field:
-        return {"status": "error", "error": missing_field}
-
+    # An id that an earlier step gave back is not an option number; any other number is.
+    written = step.get("params")
+    if isinstance(written, dict):
+        step = {**step, "params": {
+            key: value if comes_from_a_step(value, context) else params.get(key) for key, value in written.items()}}
     if _needs_option_context(step.get("params")) and not _has_prior_results(context, allowed_steps=depends_on or None):
         return {
             "status": "error",

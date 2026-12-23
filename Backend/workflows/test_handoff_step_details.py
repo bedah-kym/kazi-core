@@ -16,9 +16,11 @@ from django.utils import timezone
 
 from chatbot.models import Chatroom, Member
 from orchestration.agent_loop import META_TOOL_DEFINITIONS, _create_workflow_handoff
+from orchestration.connector_registry import reset_registry
 from travel.models import Itinerary, ItineraryItem
 from workflows import temporal_integration as ti
 from workflows import workflow_agent
+from workflows.activity_executors import execute_workflow_step
 from workflows.models import UserWorkflow, WorkflowDraft, WorkflowExecution
 
 TRIP = {"title": "Mombasa Weekend", "start_date": "2026-12-27", "end_date": "2026-12-29"}
@@ -176,6 +178,36 @@ class StepDetailsTests(HandoffCase):
         said = self._handoff({"action": "view_itinerary", "params": {"itinerary_id": "2"}})
         self.assertIn("I need a recent list of options", said["message"])
 
+    def test_a_number_that_no_step_gave_back_is_still_an_option_number(self):
+        for written in ("{{user_id}}", "{{ .user_id }}", "2{{nobody.id}}"):
+            with self.subTest(written=written):
+                said = self._handoff({"action": "view_itinerary", "params": {"itinerary_id": written}})
+                self.assertIn("I need a recent list of options", said["message"])
+
+    def test_a_step_named_zero_gives_its_id_to_a_later_step(self):
+        """Without its name the id reads as empty, and the beach day goes to the newest trip."""
+        trip, beach = self._trip_and_its_beach_day(0)
+        said = self._handoff(trip, {"id": "newest", "action": "create_itinerary", "params": TRIP}, beach)
+        self.assertEqual(said["status"], "success", said)
+        self.assertEqual(ItineraryItem.objects.get().itinerary_id, Itinerary.objects.earliest("id").id)
+
+    def test_a_step_saved_long_ago_with_text_for_details_is_told_what_it_needs(self):
+        said = async_to_sync(execute_workflow_step)(
+            {"action": "create_itinerary", "params": json.dumps(TRIP)}, {"user_id": self.user.id})
+        self.assertEqual(said["message"], "title is needed. Nothing was saved.")
+
+    def test_a_demo_step_that_uses_a_field_nobody_gave_back_stops_too(self):
+        self.addCleanup(reset_registry)
+        with patch.dict("os.environ", {"KAZI_DEMO_MODE": "true"}):
+            reset_registry()
+            for field, status in (("title", "success"), ("absent", "error")):
+                with self.subTest(field=field):
+                    said = self._handoff(
+                        {"id": "trip", "action": "create_itinerary", "params": TRIP},
+                        {"action": "echo", "params": {"message": "{{trip.%s}}" % field}})
+                    self.assertEqual(said["status"], status, said)
+        self.assertIn("Step 'trip' gave back no 'absent'.", said["message"])
+
     def test_a_service_that_does_not_fit_the_action_is_still_refused(self):
         said = self._handoff({"service": "itinerary", "action": "create_itinerary", "params": TRIP})
 
@@ -207,6 +239,19 @@ class RefusedHandoffTests(HandoffCase):
                 self._refused(
                     "The 'params' of step 'create_itinerary' must be an object.",
                     {"action": "create_itinerary", key: json.dumps(TRIP)})
+
+    def test_empty_details_that_are_not_an_object_are_refused_too(self):
+        for key in ("params", "parameters"):
+            for empty in ([], "", 0, False):
+                with self.subTest(key=key, empty=empty):
+                    self._refused(
+                        "The 'params' of step 'create_itinerary' must be an object.",
+                        {"action": "create_itinerary", key: empty})
+
+    def test_a_later_result_written_with_a_leading_dot_is_refused_too(self):
+        self._refused(
+            "Step 'between' uses the result of 'last', which has not run by then.",
+            {**WEATHER, "id": "between", "params": {"city": "{{.last.city}}"}}, {**WEATHER, "id": "last"})
 
     def test_a_step_cannot_use_a_result_that_comes_later(self):
         """The first step loses its name to the last one, so the name in between means a step that has not run."""

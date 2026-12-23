@@ -37,7 +37,9 @@ None. No new action, no risk level or approval rule changes.
 - Injection corpus cases added: none, no new input reaches the model
 
 ## Rollback
-Revert the PR. Workflows saved meanwhile use `params` and stay valid.
+Revert the PR. Workflows saved meanwhile use `params` and keep their details. A step in them that takes a number
+from an earlier result (`{{trip.itinerary_id}}`) is refused again after a revert, as it was before this PR; the steps
+before it have already run, so pause such a workflow before reverting.
 
 ## Open questions for the human
 None.

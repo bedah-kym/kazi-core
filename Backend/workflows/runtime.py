@@ -24,13 +24,13 @@ def get_step_id(step: Dict[str, Any], index: int = 0) -> str:
 def _readable_step(step: Dict[str, Any], name: str) -> Dict[str, Any]:
     """The step as the run and its approval read it: details under ``params``, and the service of its action."""
     step = dict(step)
-    if step.get("id"):
+    if step.get("id") is not None:
         step["id"] = str(step["id"])  # results are looked up by text: {{1.title}}
     params, parameters = step.get("params"), step.pop("parameters", None)
     if params and parameters and params != parameters:
         raise ValueError(f"Step '{name}' has both 'params' and 'parameters'. Put all its details in 'params'.")
-    if params or parameters:
-        step["params"] = params or parameters
+    if params is not None or parameters is not None:
+        step["params"] = params or parameters or params
         if not isinstance(step["params"], dict):
             raise ValueError(f"The 'params' of step '{name}' must be an object.")
     service = (get_action_definition(step.get("action")) or {}).get("service")
@@ -111,10 +111,16 @@ def get_step_max_attempts(step: Dict[str, Any], default: int = 3) -> int:
     return max(1, value)
 
 
+def comes_from_a_step(value: Any, context: Dict[str, Any]) -> bool:
+    """Whether a param is written with results of earlier steps only, not with what the run itself knows."""
+    names = {path.split(".")[0] for path in template_paths(value)}
+    return bool(names) and all(name in context and name not in _RUN_NAMES for name in names)
+
+
 def missing_result_field(params: Any, context: Dict[str, Any]) -> str:
     """Why a template would give nothing: the step it names ran well but gave back no such field. Else ""."""
     for path in sorted(template_paths(params)):
-        name, *fields = [part for part in path.split(".") if part] or [""]
+        name, *fields = path.split(".")
         result = context.get(name)
         if name in _RUN_NAMES or not isinstance(result, dict):
             continue

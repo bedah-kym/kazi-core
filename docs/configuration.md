@@ -536,8 +536,9 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 | `R2_REGION` | `auto` | Region. |
 | `R2_PUBLIC_BASE_URL` | empty | Public base URL for stored files. |
 
-Without R2, files stay in `Backend/uploads` and Kazi checks the room before it opens one.
-With R2, anyone who has a file's link can open it. See `docs/security.md`, "Uploaded files".
+Without R2, files stay in `Backend/uploads` and Kazi checks the room before it opens a chat file.
+With R2, anyone who has a file's link can open it, except spoken replies: they always stay on the
+server's disk, behind the room check. See `docs/security.md`, "Uploaded files".
 
 ## Workflows & Temporal
 

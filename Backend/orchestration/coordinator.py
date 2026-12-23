@@ -1086,6 +1086,7 @@ class OrchestrationCoordinator:
         claimed_turn: Optional[Any] = None,
         continue_pause: Optional[Callable[..., Awaitable[Any]]] = None,
         sink: Optional[TurnEventSink] = None,
+        spoken: bool = False,
     ) -> OrchestrationResult:
         """Route a chat turn, stream its response, and update room/user task state.
 
@@ -1178,6 +1179,7 @@ class OrchestrationCoordinator:
                 claimed_turn=claimed_turn,
                 continue_pause=continue_pause,
                 sink=sink,
+                spoken=spoken,
             )
         except asyncio.CancelledError:
             # Shutdown cut this turn off. Do not let the stream-end sends
@@ -1241,6 +1243,7 @@ class OrchestrationCoordinator:
         claimed_turn: Optional[Any] = None,
         continue_pause: Optional[Callable[..., Awaitable[Any]]] = None,
         sink: Optional[TurnEventSink] = None,
+        spoken: bool = False,
     ) -> OrchestrationResult:
         if sink is None:
             sink = build_stream_sink(
@@ -3127,7 +3130,10 @@ class OrchestrationCoordinator:
             await emit_progress("planning", "started", "Thinking…")
             await _relay_agent_events(run_agent_loop(
                 user_message=query_text,
-                context=_agent_context({"raw_query": query_text, "user_message": query_text}),
+                context=_agent_context({
+                    "raw_query": query_text, "user_message": query_text,
+                    "voice_note_id": message_id if spoken else None,
+                }),
                 preferences=user_preferences,
                 context_prompt=ctx_prompt,
                 memory_summary=mem_summary,

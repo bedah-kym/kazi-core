@@ -531,6 +531,7 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 | `TTS_MODEL` | provider default | TTS model. |
 | `TTS_VOICE` | provider default | Default voice. |
 | `STT_MODEL` | `gpt-transcribe` | OpenAI model that turns a voice note into text. Uses `OPENAI_API_KEY`. |
+| `VOICE_TO_MODEL` | `True` | A model that can hear (GPT-6.3 Astra) gets the recording of a voice note with its words, up to 5 minutes and 10 MB. `False`: the words only, also in turns that were saved before. Set it before you go back to a version older than this setting. |
 
 ## Object storage (Cloudflare R2 / S3)
 

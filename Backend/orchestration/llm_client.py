@@ -30,6 +30,7 @@ from orchestration.llm_openai import (
     build_responses_request,
     iter_responses_stream,
     parse_responses_body,
+    refuses_input,
     strip_provider_state_blocks,
     text_from_result,
 )
@@ -544,7 +545,7 @@ class LLMClient:
     def _messages_to_plain_text(self, messages: List[Dict[str, Any]]) -> str:
         """Convert structured chat history to a plain transcript for fallback models."""
         lines = []
-        for msg in messages:
+        for msg in strip_provider_state_blocks(messages):
             role = str(msg.get("role", "user")).upper()
             text = self._message_content_to_text(msg.get("content", ""))
             if text:
@@ -859,12 +860,12 @@ class LLMClient:
 
     @classmethod
     def _without_ciphertext(cls, part: Any) -> Any:
-        """A copy without the encrypted thinking a request carries back: its length says nothing about tokens."""
+        """A copy without the encrypted thinking and the sound of a request: their length says nothing about tokens."""
         if isinstance(part, list):
             return [cls._without_ciphertext(item) for item in part]
         if not isinstance(part, dict):
             return part
-        hidden = {"reasoning": "encrypted_content", "thinking": "signature", "redacted_thinking": "data"}
+        hidden = {"reasoning": "encrypted_content", "thinking": "signature", "redacted_thinking": "data", "input_audio": "audio_url"}
         secret = hidden.get(str(part.get("type")))
         return {name: cls._without_ciphertext(value) for name, value in part.items() if name != secret}
 
@@ -902,6 +903,7 @@ class LLMClient:
         max_tokens: int,
         model: Optional[str] = None,
         capture: Optional[Dict[str, Any]] = None,
+        sound: Optional[str] = None,
     ) -> Dict[str, Any]:
         """create_message via OpenAI's native Responses API."""
         if not self.openai_key:
@@ -914,6 +916,7 @@ class LLMClient:
             temperature=temperature,
             max_tokens=max_tokens,
             reasoning_effort=self.openai_reasoning_effort,
+            sound=sound,
         )
         if capture is not None:
             capture["request"] = body
@@ -953,6 +956,7 @@ class LLMClient:
         temperature: float,
         max_tokens: int,
         model: Optional[str] = None,
+        sound: Optional[str] = None,
     ):
         """stream_message via OpenAI's native Responses API."""
         if not self.openai_key:
@@ -965,6 +969,7 @@ class LLMClient:
             temperature=temperature,
             max_tokens=max_tokens,
             reasoning_effort=self.openai_reasoning_effort,
+            sound=sound,
         )
         body["stream"] = True
         client = _get_http_client()
@@ -1507,6 +1512,7 @@ class LLMClient:
         model: Optional[str] = None,
         use_prompt_cache: bool = False,
         provider: Optional[str] = None,
+        sound: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Call the Anthropic Messages API with full tool_use support.
@@ -1518,6 +1524,8 @@ class LLMClient:
             provider: If set ("anthropic" | "deepseek" | "huggingface"), route
                 directly to that provider using `model`; when None, the operator's
                 default provider answers, with the others as fallbacks.
+            sound: The recording of this turn's voice note (chatbot.voice_sound.TurnSound). It is
+                loaded only when the model that is really called can hear it.
             use_prompt_cache: If True, wraps the system prompt with cache_control
                 for Anthropic prompt caching (~90% cost reduction on cached tokens).
 
@@ -1553,6 +1561,7 @@ class LLMClient:
                 max_tokens=max_tokens,
                 user_id=user_id,
                 use_prompt_cache=use_prompt_cache,
+                sound=sound,
             )
 
         # Auto routing: the operator's default provider answers first; the other
@@ -1575,6 +1584,7 @@ class LLMClient:
                     max_tokens=max_tokens,
                     user_id=user_id,
                     use_prompt_cache=use_prompt_cache,
+                    sound=sound,
                 )
             except Exception as exc:
                 last_error = exc
@@ -1603,6 +1613,7 @@ class LLMClient:
         max_tokens: int,
         user_id: Optional[int],
         use_prompt_cache: bool,
+        sound: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """Dispatch one create_message to a named provider."""
         if provider == "anthropic":
@@ -1641,15 +1652,33 @@ class LLMClient:
                 provider="huggingface",
             )
         if provider == "openai":
-            return await self._create_openai_responses(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                model=model,
-            )
+            request = {
+                "messages": messages, "system": system, "tools": tools,
+                "temperature": temperature, "max_tokens": max_tokens, "model": model,
+            }
+            heard = await self._heard_by(model, sound)
+            if heard:
+                try:
+                    return await self._create_openai_responses(**request, sound=heard)
+                except OpenAIAPIError as exc:
+                    self._drop_refused(sound, exc)
+            return await self._create_openai_responses(**request)
         raise Exception(f"Unknown LLM provider: {provider}")
+
+    async def _heard_by(self, model: Optional[str], sound: Optional[Any]) -> Optional[str]:
+        """The recording, when there is one and this OpenAI model can hear it."""
+        if sound is None:
+            return None
+        info = find_model("openai", model or self._model_for("openai", "default"))
+        return await sound.load() if info is not None and info.hears else None
+
+    @staticmethod
+    def _drop_refused(sound: Any, exc: OpenAIAPIError) -> None:
+        """Go on with the words when OpenAI refuses the recording. Any other error stays what it is."""
+        if not refuses_input(exc):
+            raise exc
+        logger.warning("OpenAI refused a request with a recording (%s); asking with the words only", exc.code)
+        sound.drop()
 
     @staticmethod
     def _require_stream_terminal(provider: str, saw_done: bool, finish_reason: Any) -> None:
@@ -1760,6 +1789,7 @@ class LLMClient:
         max_tokens: int,
         model: Optional[str],
         use_prompt_cache: bool,
+        sound: Optional[Any] = None,
     ):
         """Stream one named provider, closing its inner stream when stopped."""
         if provider == "anthropic":
@@ -1780,14 +1810,24 @@ class LLMClient:
         if provider == "openai":
             if not self.openai_key:
                 raise Exception("OpenAI API key is not configured.")
-            async with contextlib.aclosing(self._stream_openai_responses(
-                messages=messages,
-                system=system,
-                tools=tools,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                model=model,
-            )) as events:
+            request = {
+                "messages": messages, "system": system, "tools": tools,
+                "temperature": temperature, "max_tokens": max_tokens, "model": model,
+            }
+            heard = await self._heard_by(model, sound)
+            if heard:
+                passed_on = False
+                try:
+                    async with contextlib.aclosing(self._stream_openai_responses(**request, sound=heard)) as events:
+                        async for event in events:
+                            passed_on = True
+                            yield event
+                    return
+                except OpenAIAPIError as exc:
+                    if passed_on:  # a second try would show the start of the answer twice
+                        raise
+                    self._drop_refused(sound, exc)
+            async with contextlib.aclosing(self._stream_openai_responses(**request)) as events:
                 async for event in events:
                     yield event
             return
@@ -1830,6 +1870,7 @@ class LLMClient:
         model: Optional[str] = None,
         use_prompt_cache: bool = False,
         provider: Optional[str] = None,
+        sound: Optional[Any] = None,
     ):
         """
         Stream from Anthropic Messages API with tool_use support.
@@ -1872,6 +1913,7 @@ class LLMClient:
                     max_tokens=max_tokens,
                     model=self._model_for_provider(candidate, model),
                     use_prompt_cache=use_prompt_cache,
+                    sound=sound,
                 )) as events:
                     async for event in events:
                         if event.get("type") == "message_done":

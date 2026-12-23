@@ -1,0 +1,364 @@
+{
+ "pr": 534,
+ "branch": "feat/voice-to-model",
+ "suites": [
+  "chatbot.test_voice_sound",
+  "orchestration.test_openai_provider",
+  "chatbot.test_voice_note_reply",
+  "chatbot.test_voice_check_first"
+ ],
+ "entries": [
+  {
+   "id": "S01",
+   "since": "r1",
+   "rule": "A model that can hear gets the recording of a voice note with its words.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_a_model_that_hears_gets_the_recording_before_its_words",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "        elif _is_voice_note(block) and sound:\n",
+    "new": "        elif False:\n"
+   }
+  },
+  {
+   "id": "S02",
+   "since": "r1",
+   "rule": "The recording is read only when the model that is really called can hear.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_a_model_that_cannot_hear_gets_the_words_and_no_recording_is_read",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "return await sound.load() if info is not None and info.hears else None",
+    "new": "return await sound.load()"
+   }
+  },
+  {
+   "id": "S03",
+   "since": "r1",
+   "rule": "The operator's own default model is asked whether it can hear, like a chosen one.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_the_operators_own_model_can_hear_too",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "find_model(\"openai\", model or self._model_for(\"openai\", \"default\"))",
+    "new": "find_model(\"openai\", model or \"\")"
+   }
+  },
+  {
+   "id": "S04",
+   "since": "r1",
+   "rule": "No other provider gets the marker, also when it answers for OpenAI.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_no_other_provider_gets_the_marker_or_the_recording",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": " or _is_voice_note(block))]",
+    "new": ")]"
+   }
+  },
+  {
+   "id": "S05",
+   "since": "r1",
+   "rule": "The plain-text path of Hugging Face has no marker either.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_no_other_provider_gets_the_marker_or_the_recording",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "for msg in strip_provider_state_blocks(messages):",
+    "new": "for msg in messages:"
+   }
+  },
+  {
+   "id": "S06",
+   "since": "r1",
+   "rule": "A whole reply is asked for again, with the words only, when OpenAI refuses the recording.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_a_recording_that_openai_refuses_is_left_out_once_and_for_the_turn",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                except OpenAIAPIError as exc:\n                    self._drop_refused(sound, exc)\n",
+    "new": "                except OpenAIAPIError as exc:\n                    raise exc\n"
+   }
+  },
+  {
+   "id": "S07",
+   "since": "r1",
+   "rule": "A refusal by HTTP status counts as one.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_a_recording_that_openai_refuses_is_left_out_once_and_for_the_turn",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "    return exc.status in (400, 413, 415, 422)\n",
+    "new": "    return False\n"
+   }
+  },
+  {
+   "id": "S08",
+   "since": "r1",
+   "rule": "A refusal inside the stream counts as one.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_a_recording_that_openai_refuses_is_left_out_once_and_for_the_turn",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "        return \"invalid\" in exc.code\n",
+    "new": "        return False\n"
+   }
+  },
+  {
+   "id": "S09",
+   "since": "r1",
+   "rule": "After a refusal the rest of the turn goes without the recording.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_a_recording_that_openai_refuses_is_left_out_once_and_for_the_turn",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        sound.drop()\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "S10",
+   "since": "r1",
+   "rule": "A wrong key, a limit, an outage or a timeout is not asked again.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_what_is_wrong_apart_from_the_recording_is_not_asked_twice",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        if not refuses_input(exc):\n            raise exc\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "S11",
+   "since": "r1",
+   "rule": "An answer that has begun is not begun again.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_an_answer_that_has_begun_is_not_begun_again",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    if passed_on:  # a second try would show the start of the answer twice\n                        raise\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "S12",
+   "since": "r1",
+   "rule": "An estimate of the tokens does not count the size of the recording.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_a_reply_without_a_count_is_not_charged_for_the_size_of_the_recording",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": ", \"input_audio\": \"audio_url\"}",
+    "new": "}"
+   }
+  },
+  {
+   "id": "S13",
+   "since": "r1",
+   "rule": "Astra is only used when someone chooses it.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_the_model_that_hears_is_only_picked_by_hand",
+   "mutation": {
+    "file": "orchestration/model_catalog.py",
+    "old": "\"GPT-6.3 Astra\", \"high\", hears=True",
+    "new": "\"GPT-6.3 Astra\", \"fast\", hears=True"
+   }
+  },
+  {
+   "id": "S14",
+   "since": "r1",
+   "rule": "With VOICE_TO_MODEL off no marker is saved.",
+   "test": "chatbot.test_voice_sound.ModelTests.test_only_a_voice_note_gets_a_marker_and_none_does_with_the_switch_off",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "    if not message_id or not settings.VOICE_TO_MODEL:\n",
+    "new": "    if not message_id:\n"
+   }
+  },
+  {
+   "id": "S15",
+   "since": "r1",
+   "rule": "A recording over five minutes goes as words only.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_a_recording_that_is_too_long_too_large_or_not_sound_goes_as_words",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        raise _WordsOnly(\"too long, or without a length\")\n",
+    "new": "        pass\n"
+   }
+  },
+  {
+   "id": "S16",
+   "since": "r1",
+   "rule": "A recording over 10 MB goes as words only.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_a_recording_that_is_too_long_too_large_or_not_sound_goes_as_words",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        raise _WordsOnly(\"too large\")\n",
+    "new": "        pass\n"
+   }
+  },
+  {
+   "id": "S17",
+   "since": "r1",
+   "rule": "The length of a recording that Safari writes in pieces is known.",
+   "test": "chatbot.test_voice_sound.LengthTests.test_the_length_of_what_browsers_record",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "            frames += int.from_bytes(data[at + 4:at + 8], \"big\")\n",
+    "new": "            frames += 0\n"
+   }
+  },
+  {
+   "id": "S18",
+   "since": "r1",
+   "rule": "A file made of tiny parts cannot keep the server busy.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_a_file_made_of_tiny_parts_ends",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        if parts > MAX_PARTS:\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "S19",
+   "since": "r1",
+   "rule": "Only the sender's own recording is sent.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_nobody_gets_a_recording_that_is_not_theirs_to_use",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "is_voice=True, member__User_id=self.user_id, ",
+    "new": "is_voice=True, "
+   }
+  },
+  {
+   "id": "S20",
+   "since": "r1",
+   "rule": "Someone who left the room no longer has their recording sent.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_nobody_gets_a_recording_that_is_not_theirs_to_use",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "pk=self.room_id, participants__User_id=self.user_id, participants__User__is_active=True",
+    "new": "pk=self.room_id"
+   }
+  },
+  {
+   "id": "S21",
+   "since": "r1",
+   "rule": "Neither does someone whose account is closed.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_nobody_gets_a_recording_that_is_not_theirs_to_use",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": ", participants__User__is_active=True",
+    "new": ""
+   }
+  },
+  {
+   "id": "S22",
+   "since": "r1",
+   "rule": "Only a file among this room's voice notes is opened.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_only_a_file_of_this_rooms_notes_is_opened",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "rf\"voice/{room_id}/",
+    "new": "rf\"voice/\\d+/"
+   }
+  },
+  {
+   "id": "S23",
+   "since": "r1",
+   "rule": "A slow storage costs the sound and not the turn.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_a_storage_that_is_slow_or_down_costs_the_sound_and_not_the_turn",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "asyncio.wait_for(self._load(), READ_SECONDS)",
+    "new": "self._load()"
+   }
+  },
+  {
+   "id": "S24",
+   "since": "r1",
+   "rule": "A storage that is down costs the sound and not the turn.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_a_storage_that_is_slow_or_down_costs_the_sound_and_not_the_turn",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "            except Exception as exc:\n",
+    "new": "            except _WordsOnly as exc:\n"
+   }
+  },
+  {
+   "id": "S25",
+   "since": "r1",
+   "rule": "The log names no address.",
+   "test": "chatbot.test_voice_sound.RecordingTests.test_the_reason_in_the_log_names_no_words_and_no_address",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "else type(exc).__name__",
+    "new": "else str(exc)"
+   }
+  },
+  {
+   "id": "S26",
+   "since": "r1",
+   "rule": "The loop keeps a marker for the recording of a voice note.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_the_recording_goes_with_its_words_and_again_after_a_tool",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "spoken(user_message, context.get(\"voice_note_id\"))",
+    "new": "user_message"
+   }
+  },
+  {
+   "id": "S27",
+   "since": "r1",
+   "rule": "The loop hands the recording to every model call of the turn.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_the_recording_goes_with_its_words_and_again_after_a_tool",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "            \"sound\": sound,\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "S28",
+   "since": "r1",
+   "rule": "The runner says that the message was a voice note.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_the_recording_goes_with_its_words_and_again_after_a_tool",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "            spoken=request.is_voice,\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "S29",
+   "since": "r1",
+   "rule": "A turn reads its recording once.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_the_recording_goes_with_its_words_and_again_after_a_tool",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        if not self._read:\n",
+    "new": "        if True:\n"
+   }
+  },
+  {
+   "id": "S30",
+   "since": "r1",
+   "rule": "Words that their sender checked go without the recording.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_a_model_that_cannot_hear_a_typed_message_and_the_switch",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": ", voice_transcript=VOICE_STATUS_MARKER).first()",
+    "new": ").first()"
+   }
+  },
+  {
+   "id": "S31",
+   "since": "r1",
+   "rule": "VOICE_TO_MODEL off also silences a turn that was saved before.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_the_switch_also_silences_a_turn_that_was_saved_before",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "            raise _WordsOnly(\"VOICE_TO_MODEL is off\")\n",
+    "new": "            pass\n"
+   }
+  },
+  {
+   "id": "S32",
+   "since": "r1",
+   "rule": "No saved state, row, log or event holds the recording.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_no_state_row_log_or_event_holds_the_recording",
+   "mutation": {
+    "file": "chatbot/voice_sound.py",
+    "old": "        return self._url\n",
+    "new": "        logger.info(\"%s\", self._url)\n        return self._url\n"
+   }
+  }
+ ]
+}

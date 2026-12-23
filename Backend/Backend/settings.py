@@ -723,6 +723,8 @@ OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
 OPENAI_MODEL = os.environ.get('OPENAI_MODEL', 'gpt-6.1-sol')
 OPENAI_BASE_URL = os.environ.get('OPENAI_BASE_URL', 'https://api.openai.com/v1/responses')
 OPENAI_REASONING_EFFORT = os.environ.get('OPENAI_REASONING_EFFORT', 'low')
+# Models that can hear get the recording of a voice note with its words (#534). Off: the words only.
+VOICE_TO_MODEL = os.environ.get('VOICE_TO_MODEL', 'True').lower() in ('1', 'true', 'yes', 'on')
 LLM_PLANNER_PROVIDER = os.environ.get('LLM_PLANNER_PROVIDER', 'anthropic')
 LLM_EXECUTOR_PROVIDER = os.environ.get('LLM_EXECUTOR_PROVIDER', 'huggingface')
 LLM_PLANNER_MODEL = os.environ.get('LLM_PLANNER_MODEL', '')

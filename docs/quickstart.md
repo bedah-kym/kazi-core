@@ -104,8 +104,35 @@ to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
     start and older rooms could no longer be read. `scripts/demo.sh` does this by
     itself. Docker Desktop on Windows and macOS does not need it.
 
-    If you ran Kazi in this folder before, also take over the files its
-    containers made: `sudo chown -R "$(id -u):$(id -g)" Backend/staticfiles Backend/uploads`.
+    If you ran Kazi in this folder before, also take over the files its containers
+    made there, the generated keys too. This leaves out what the shell sandbox
+    wrote, which must stay the sandbox's own:
+
+    ```bash
+    sudo find . -path './shell_workspaces/*/*' -prune -o -exec chown -h "$(id -u):$(id -g)" {} +
+    ```
+
+    If `SHELL_EXEC_ROOT` names another folder inside this one, write that folder in
+    place of `./shell_workspaces`.
+
+    To run `docker-compose.oci.yml` from the image alone:
+
+    - Replace all four `.:/app` lines with `./Backend/uploads:/app/Backend/uploads`.
+      The web server and the workers must share the uploads, and the uploads must
+      outlive the containers.
+    - Leave `KAZI_RUN_AS` empty (the image's files belong to its own user), and give
+      that user the uploads folder:
+
+        ```bash
+        mkdir -p Backend/uploads
+        docker compose -f docker-compose.oci.yml run --rm --no-deps --user root \
+          --entrypoint chown web -R django:django /app/Backend/uploads
+        ```
+
+    - Set `ENCRYPTION_KEY` and `DJANGO_SECRET_KEY` yourself: the containers no longer
+      share a folder to keep generated keys in. If Kazi ran in this folder before, use
+      the contents of `Backend/.encryption.key` and `.dev_secret_key`. With a new
+      `ENCRYPTION_KEY`, older rooms can no longer be read.
 
 !!! danger "Production: set it yourself"
     In production (`DJANGO_DEBUG=0`) the app starts without `ENCRYPTION_KEY`,

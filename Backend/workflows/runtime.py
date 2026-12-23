@@ -18,6 +18,23 @@ def get_step_id(step: Dict[str, Any], index: int = 0) -> str:
     return str(step.get("id") or step.get("action") or f"step_{index + 1}")
 
 
+def own_step_names(definition: Dict[str, Any]) -> Dict[str, Any]:
+    """Number a step whose name is taken: results are kept by name, so the later one would replace the earlier."""
+    steps = [dict(step) if isinstance(step, dict) else step for step in definition.get("steps") or []]
+    names = [get_step_id(step, index) if isinstance(step, dict) else None for index, step in enumerate(steps)]
+    chosen = {name for step, name in zip(steps, names) if name is not None and step.get("id")}
+    taken, seen = set(names), set()
+    for step, name in zip(steps, names):
+        if name is not None and (name in seen or (name in chosen and not step.get("id"))):
+            number = 2
+            while f"{name}_{number}" in taken:
+                number += 1
+            name = step["id"] = f"{name}_{number}"
+            taken.add(name)
+        seen.add(name)
+    return {**definition, "steps": steps}
+
+
 def step_requires_approval(step: Dict[str, Any]) -> bool:
     action = resolve_action_alias(step.get("action"))
     return bool(step.get("requires_approval")) or is_high_risk_action(action) or requires_confirmation(action)

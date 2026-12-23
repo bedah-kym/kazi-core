@@ -51,15 +51,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   creating a trip no longer renames the active one. Items marked `booked` that Kazi never booked go
   back to `planned`, so run `migrate`. `AMADEUS_*`, `EVENTBRITE_API_KEY` and
   `TRAVEL_ALLOW_FALLBACK` do nothing now (#422).
+- Removed the travel code that no page or tool used: the trip builder, recommendations, the visa
+  and weather helpers, and the trip export (PDF, calendar, JSON), which had no button. The address
+  `/travel/api/events/` is gone too: nothing filled its list. Saved trips and all tables stay (#422).
 - **A workflow made in a chat needs you to still be in that room**, when it starts and when a queued
   one starts later. While Redis is down it does not start (#362).
 - **A workflow step that returns an error now stops the run**, which ends as `failed`
   instead of `completed`. To go on after a failed step, give it `"on_error": "continue"`.
   Runs that already went past such a step finish the way they started. The chat is told
   that the run failed and which steps are done; before, it was told the run had started (#523).
+  A step whose approval was rejected or timed out is not listed as done. In runs started
+  from the chat and in newly made workflows, a step whose name is already taken gets a
+  number (`send_email_2`), so it no longer replaces the result of the first. Saved
+  workflows keep the names they have (#542).
 - **On Linux with Docker, add your user to `.env` before the next start:**
-  `echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env`, and take over the files the containers made:
-  `sudo chown -R "$(id -u):$(id -g)" Backend/staticfiles Backend/uploads`. Kazi now refuses to start when it cannot
+  `echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env`, and take over the files the containers made, the
+  generated keys too, with the command in `docs/quickstart.md` (1b). Kazi now refuses to start when it cannot
   save a key it generated. Before, it went on with a key that was lost at the next start,
   and older rooms could no longer be read. If you set `ENCRYPTION_KEY` and
   `DJANGO_SECRET_KEY` yourself, nothing changes. A damaged key file is no longer replaced

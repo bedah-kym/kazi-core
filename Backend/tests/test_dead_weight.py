@@ -30,6 +30,13 @@ REMOVED_FILES = (
     "Backend/orchestration/tracing.py",
     "Backend/orchestration/views.py",
     "Backend/travel/safety_service.py",
+    "Backend/travel/services.py",
+    "Backend/travel/llm_composer.py",
+    "Backend/travel/recommendation_service.py",
+    "Backend/travel/practical_service.py",
+    "Backend/travel/feedback_service.py",
+    "Backend/travel/passport-index-tidy.csv",
+    "Backend/travel/integration_tests.py",
     "docker-commands.sh",
 )
 

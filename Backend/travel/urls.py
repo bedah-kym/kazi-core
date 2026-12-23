@@ -19,5 +19,4 @@ urlpatterns = [
     path('api/itinerary/', views.itinerary_list_api, name='itinerary_list'),
     path('api/itinerary/<int:itinerary_id>/', views.itinerary_detail, name='itinerary_detail'),
     path('api/itinerary/<int:itinerary_id>/items/', views.itinerary_items, name='itinerary_items'),
-    path('api/events/', views.search_events, name='search_events'),
 ]

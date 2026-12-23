@@ -15,6 +15,7 @@ from django.conf import settings
 
 from orchestration.action_catalog import is_high_risk_action
 from orchestration.action_receipts import requires_confirmation
+from workflows.runtime import own_step_names
 from workflows.temporal_integration import start_workflow_execution
 
 logger = logging.getLogger(__name__)
@@ -142,6 +143,7 @@ async def execute_adhoc_workflow(
     execution if Temporal is unavailable.
     """
     trigger_data = trigger_data or {}
+    definition = own_step_names(definition)
     wait_seconds = min(max(wait_seconds, 1), MAX_WAIT_SECONDS)
     steps = definition.get("steps") or []
     workflow_risk = "high" if _has_high_risk_step(steps) else "low"
@@ -327,6 +329,7 @@ def _already_done(steps: List[Dict[str, Any]], results: Dict[str, Any]) -> str:
     done = [
         name for name in (step.get("id") or step.get("action") for step in steps)
         if isinstance(results.get(name), dict) and not step_failure(results[name])
+        and results[name].get("status") not in ("rejected", "timed_out")  # its approval: the step never ran
     ]
     return f" (Already done, do not repeat: {', '.join(done)})" if done else ""
 

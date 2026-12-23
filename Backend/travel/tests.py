@@ -1,20 +1,12 @@
 """Travel app unit tests"""
-import csv
-import os
-import tempfile
-from datetime import timedelta
-from unittest.mock import AsyncMock, patch
+from datetime import datetime, timedelta
+from decimal import Decimal
 
-from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.test import TestCase
 from django.utils import timezone
 
-from travel.llm_composer import LLMComposer
-from travel.practical_service import VisaService, WeatherService
-from travel.recommendation_service import RecommendationService
-from travel.services import BookingOrchestrator, ExportService, ItineraryBuilder
 from .models import (
     BookingReference,
     Event,
@@ -299,226 +291,49 @@ class TripFeedbackModelTests(TestCase):
         self.assertIn('Review Trip', str(feedback))
 
 
-class LLMComposerTests(TestCase):
-    """Test LLM itinerary composer helpers"""
-
-    def test_minify_results_adds_ids(self):
-        composer = LLMComposer()
-        results = {
-            'buses': [{'company': 'Skyways', 'price_ksh': 1200, 'departure_time': '08:00', 'arrival_time': '12:00'}]
-        }
-        minified = composer._minify_results(results)
-        self.assertIn('id', minified['buses'][0])
-        self.assertIn('id', results['buses'][0])
-        self.assertIn('time', minified['buses'][0])
-
-    def test_rehydrate_items(self):
-        composer = LLMComposer()
-        original = {
-            'hotels': [{'id': 'hotels_0', 'name': 'Hotel A', 'price_ksh': 5000}]
-        }
-        selected = [{'id': 'hotels_0', 'reason': 'Great value', 'type': 'hotel'}]
-        items = composer._rehydrate_items(selected, original)
-        self.assertEqual(len(items), 1)
-        self.assertEqual(items[0]['ai_reasoning'], 'Great value')
-        self.assertEqual(items[0]['_category'], 'hotel')
-
-    def test_compose_itinerary_handles_llm_failure(self):
-        composer = LLMComposer()
-        with patch.object(composer.llm_client, 'generate_text', new=AsyncMock(side_effect=Exception('fail'))):
-            items = async_to_sync(composer.compose_itinerary)(
-                {'origin': 'Nairobi', 'destination': 'Mombasa', 'start_date': '2025-12-25', 'end_date': '2025-12-28'},
-                {'buses': []}
-            )
-        self.assertEqual(items, [])
-
-
-class RecommendationServiceTests(TestCase):
-    """Test recommendation service helpers"""
-
-    def test_summarize_context(self):
-        service = RecommendationService()
-        self.assertEqual(service._summarize_context([]), 'Nothing booked yet.')
-        summary = service._summarize_context([{'title': 'Museum', 'time': 'Morning'}])
-        self.assertIn('Museum', summary)
-
-    def test_llm_suggestions_failure(self):
-        service = RecommendationService()
-        with patch.object(service.llm_client, 'generate_text', new=AsyncMock(side_effect=Exception('fail'))):
-            result = async_to_sync(service._get_llm_suggestions)("prompt")
-        self.assertEqual(result, [])
-
-    def test_verify_activity_rate_limit(self):
-        service = RecommendationService()
-        with patch('orchestration.tool_router.route_intent', new=AsyncMock(return_value={
-            'status': 'success',
-            'data': {'error': 'rate_limit_exceeded'}
-        })):
-            result = async_to_sync(service.verify_activity_online)('Diani', 1)
-        self.assertFalse(result['verified'])
-
-
-class PracticalServiceTests(TestCase):
-    """Test visa and weather helpers"""
-
-    def test_visa_service_from_csv(self):
-        with tempfile.NamedTemporaryFile(mode='w', delete=False, newline='', encoding='utf-8') as handle:
-            writer = csv.DictWriter(handle, fieldnames=['Passport', 'Destination', 'Requirement'])
-            writer.writeheader()
-            writer.writerow({'Passport': 'US', 'Destination': 'KE', 'Requirement': '-1'})
-            writer.writerow({'Passport': 'FR', 'Destination': 'KE', 'Requirement': '0'})
-            writer.writerow({'Passport': 'KE', 'Destination': 'UG', 'Requirement': '90'})
-            writer.writerow({'Passport': 'CA', 'Destination': 'KE', 'Requirement': 'eTA'})
-            temp_path = handle.name
-
-        service = VisaService()
-        service.dataset_path = temp_path
-        self.addCleanup(lambda: os.remove(temp_path))
-
-        self.assertEqual(service.check_requirements('US', 'KE'), 'Visa on Arrival')
-        self.assertEqual(service.check_requirements('FR', 'KE'), 'Visa Required')
-        self.assertEqual(service.check_requirements('KE', 'UG'), 'Visa Free (90 days)')
-        self.assertEqual(service.check_requirements('CA', 'KE'), 'eTA / E-Visa')
-
-    def test_weather_service_success_and_error(self):
-        service = WeatherService()
-        with patch('travel.practical_service.route_intent', new=AsyncMock(return_value={'status': 'success', 'data': {'temp': 25}})):
-            result = async_to_sync(service.get_trip_forecast)('Nairobi')
-        self.assertEqual(result.get('temp'), 25)
-
-        with patch('travel.practical_service.route_intent', new=AsyncMock(return_value={'status': 'error'})):
-            result = async_to_sync(service.get_trip_forecast)('Nairobi')
-        self.assertEqual(result.get('error'), 'Weather unavailable')
-
-
-class ItineraryBuilderTests(TestCase):
-    """Test itinerary builder behavior"""
+class SavedTripTests(TestCase):
+    """#422: a trip made by the removed trip builder is still there, whole, and only for its owner."""
 
     def setUp(self):
-        self.user = User.objects.create_user(username='builder', email='builder@example.com', password='pass123')  # nosec B106 — test fixture — fake credential
-        self.builder = ItineraryBuilder()
+        self.user = User.objects.create_user(username='amina')
+        self.other = User.objects.create_user(username='brian')
+        start = timezone.make_aware(datetime(2026, 12, 27))
+        self.trip = Itinerary.objects.create(
+            user=self.user, title='Coast weekend', start_date=start, end_date=start + timedelta(days=3),
+            metadata={'origin': 'Nairobi', 'destination': 'Mombasa'})
+        self.saved = {'provider': 'Harbour', 'booking_url': 'https://example.com/room',
+                      'ai_selected': True, 'ai_reasoning': 'Near the beach'}
+        item = ItineraryItem.objects.create(
+            itinerary=self.trip, item_type='hotel', title='Harbour House', start_datetime=start, status='booked',
+            description='{"name": "Harbour House"}', price_ksh=Decimal('8500.50'), metadata=self.saved)
+        BookingReference.objects.create(
+            itinerary_item=item, provider='Harbour', provider_booking_id='H1', confirmation_code='CONF1',
+            booking_url='https://example.com/room', status='confirmed')
 
-    def test_create_from_searches_fallback(self):
-        search_results = {
-            'buses': [{'company': 'Skyways', 'price_ksh': 2500, 'departure_time': '08:00', 'arrival_time': '12:00'}],
-            'hotels': [{'name': 'Safari Park', 'price_ksh': 8500}],
-            'flights': [{'airline': 'KQ', 'flight_number': 'KQ101', 'price_ksh': 9500}],
-            'transfers': [{'provider': 'Karibu', 'vehicle_type': 'Sedan', 'price_ksh': 1800}],
-            'events': [{'title': 'Jazz Night', 'price_ksh': 1200}],
-        }
+    def test_the_owner_still_sees_the_whole_trip(self):
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get('/travel/itineraries/'), 'Coast weekend')
+        page = self.client.get(f'/travel/view/{self.trip.pk}/')
+        for text in ('Coast weekend', 'Mombasa', 'Harbour House'):
+            self.assertContains(page, text)
+        [trip] = self.client.get('/travel/api/itinerary/').json()
+        self.assertEqual(trip, self.client.get(f'/travel/api/itinerary/{self.trip.pk}/').json())
+        self.assertEqual(trip['metadata'], {'origin': 'Nairobi', 'destination': 'Mombasa'})
+        self.assertEqual(trip['items'], self.client.get(f'/travel/api/itinerary/{self.trip.pk}/items/').json())
+        [item] = trip['items']
+        self.assertEqual(
+            [item[key] for key in ('title', 'description', 'status', 'price_ksh', 'metadata')],
+            ['Harbour House', '{"name": "Harbour House"}', 'booked', '8500.50', self.saved])
+        booking = ItineraryItem.objects.get(pk=item['id']).booking_reference
+        self.assertEqual((booking.status, booking.confirmation_code), ('confirmed', 'CONF1'))
 
-        with patch('travel.llm_composer.LLMComposer.compose_itinerary', new=AsyncMock(return_value=[])):
-            itinerary = async_to_sync(self.builder.create_from_searches)(
-                self.user.id,
-                'Nairobi to Mombasa',
-                'Nairobi',
-                'Mombasa',
-                '2025-12-25',
-                '2025-12-28',
-                search_results
-            )
+    def test_another_person_sees_none_of_it(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get('/travel/api/itinerary/').json(), [])
+        self.assertNotContains(self.client.get('/travel/itineraries/'), 'Coast weekend')
+        for path in ('view/{}/', 'api/itinerary/{}/', 'api/itinerary/{}/items/'):
+            self.assertEqual(self.client.get('/travel/' + path.format(self.trip.pk)).status_code, 404, path)
 
-        items = list(itinerary.items.all())
-        self.assertEqual(len(items), 5)
-        self.assertTrue(all(item.start_datetime for item in items))
-        self.assertEqual(itinerary.metadata.get('destination'), 'Mombasa')
-
-    def test_create_from_searches_ai_path(self):
-        ai_items = [
-            {'_category': 'hotel', 'name': 'AI Hotel', 'price_ksh': 10000, 'provider': 'ai', 'booking_url': 'http://example.com'}
-        ]
-        with patch('travel.llm_composer.LLMComposer.compose_itinerary', new=AsyncMock(return_value=ai_items)):
-            itinerary = async_to_sync(self.builder.create_from_searches)(
-                self.user.id,
-                'AI Trip',
-                'Nairobi',
-                'Kisumu',
-                '2025-12-25',
-                '2025-12-27',
-                {'buses': [], 'hotels': [], 'flights': [], 'transfers': [], 'events': []}
-            )
-
-        items = list(itinerary.items.all())
-        self.assertEqual(len(items), 1)
-        self.assertTrue(items[0].metadata.get('ai_selected'))
-
-
-class ExportServiceTests(TestCase):
-    """Test export services"""
-
-    def setUp(self):
-        self.user = User.objects.create_user(username='exporter', email='export@example.com', password='pass123')  # nosec B106 — test fixture — fake credential
-        self.itinerary = Itinerary.objects.create(
-            user=self.user,
-            title='Export Trip',
-            region='kenya',
-            start_date=timezone.now(),
-            end_date=timezone.now() + timedelta(days=2)
-        )
-        ItineraryItem.objects.create(
-            itinerary=self.itinerary,
-            item_type='event',
-            title='Expo',
-            start_datetime=timezone.now(),
-            price_ksh=2000,
-            description='Sample event'
-        )
-        self.export_service = ExportService()
-
-    def test_export_json(self):
-        data = async_to_sync(self.export_service.export_json)(self.itinerary.id)
-        self.assertEqual(data['title'], 'Export Trip')
-        self.assertEqual(len(data['items']), 1)
-        self.assertIn('total_cost', data)
-
-    def test_export_ical(self):
-        ical = async_to_sync(self.export_service.export_ical)(self.itinerary.id)
-        self.assertIn('BEGIN:VCALENDAR', ical)
-        self.assertIn('END:VCALENDAR', ical)
-
-
-class BookingOrchestratorTests(TestCase):
-    """Test booking orchestration helpers"""
-
-    def setUp(self):
-        self.user = User.objects.create_user(username='booker2', email='booker2@example.com', password='pass123')  # nosec B106 — test fixture — fake credential
-        self.itinerary = Itinerary.objects.create(
-            user=self.user,
-            title='Booking Trip',
-            region='kenya',
-            start_date=timezone.now(),
-            end_date=timezone.now() + timedelta(days=1)
-        )
-        self.item = ItineraryItem.objects.create(
-            itinerary=self.itinerary,
-            item_type='hotel',
-            title='Hotel',
-            start_datetime=timezone.now(),
-            metadata={'provider': 'booking', 'booking_url': 'http://example.com/room'}
-        )
-        self.orchestrator = BookingOrchestrator()
-
-    def test_a_booking_without_a_link_gets_no_made_up_one(self):
-        self.item.metadata = {}
-        self.item.save()
-        booking = async_to_sync(self.orchestrator.record_booking)(self.item.id, 'CONF123', 'REF456')
-        self.assertEqual(booking.booking_url, '')
-
-    def test_record_booking_and_status(self):
-        booking = async_to_sync(self.orchestrator.record_booking)(self.item.id, 'CONF123', 'REF456')
-        self.assertEqual(booking.status, 'confirmed')
-        self.item.refresh_from_db()
-        self.assertEqual(self.item.status, 'booked')
-
-        status = async_to_sync(self.orchestrator.get_booking_status)(self.item.id)
-        self.assertEqual(status['status'], 'confirmed')
-
-    def test_get_booking_status_not_booked(self):
-        new_item = ItineraryItem.objects.create(
-            itinerary=self.itinerary,
-            item_type='flight',
-            title='Flight',
-            start_datetime=timezone.now()
-        )
-        status = async_to_sync(self.orchestrator.get_booking_status)(new_item.id)
-        self.assertEqual(status['status'], 'not_booked')
+    def test_the_address_of_the_empty_event_list_is_gone(self):
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get('/travel/api/events/').status_code, 404)

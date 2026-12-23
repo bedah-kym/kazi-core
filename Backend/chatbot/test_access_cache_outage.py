@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import threading
 import time
 from unittest.mock import patch
 
@@ -147,25 +148,26 @@ class OpenSocketsDuringAnOutageTests(StreamV2TestCase):
     def test_a_slow_answer_to_the_second_check_holds_up_nobody_else(self):
         from chatbot import access_cache
 
-        real, ticks, during = access_cache.read_active, [], []
+        real, asked, answer, answered = access_cache.read_active, threading.Event(), threading.Event(), []
 
         def slow(user_id):
-            before = len(ticks)
-            time.sleep(1)
-            during.append(len(ticks) - before)
+            asked.set()
+            answered.append(answer.wait(5))  # only the event loop lets it go on
             return real(user_id)
 
         async def scenario():
             team = await sync_to_async(self._team_room)()
             await self._open(v2=True, user=self.user, room=team)
             with patch("chatbot.access_cache.read_active", slow):
-                for _ in range(80):
-                    ticks.append(1)
-                    await asyncio.sleep(0.05)
+                async with asyncio.timeout(20):
+                    while not asked.is_set():
+                        await asyncio.sleep(0.02)
+                    answer.set()
+                    while not answered:
+                        await asyncio.sleep(0.02)
 
         self._run(scenario())
-        self.assertGreater(len(during), 0)
-        self.assertGreater(min(during), 5)
+        self.assertIs(answered[0], True)
 
     def test_the_cache_going_down_between_the_two_checks_also_closes_with_1011(self):
         async def scenario():

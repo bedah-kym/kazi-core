@@ -812,7 +812,9 @@ class ResumeTestCase(StreamV2TestCase):
                         await self._resume(comm, turn_id, 0)
                         return await self._wait_for_close(comm)
 
-                self.assertEqual(self._run(scenario()), 4003)
+                # The regular room check closes 4003 too, at a random moment: here only the resume may.
+                with patch("chatbot.consumers.random.uniform", return_value=3600):
+                    self.assertEqual(self._run(scenario()), 4003)
 
     def test_a_malformed_resume_is_denied_without_a_read(self):
         turn_buffer = self._buffer_module()
@@ -2046,8 +2048,9 @@ class ResumeTestCase(StreamV2TestCase):
                 return super().execute()
 
         with patch.object(turn_buffer.TurnBuffer, "_client", return_value=fake):
-            worker, _lost = self._overflowing_worker(fake)
+            # Before the retries start: a pipeline they already hold would not change.
             fake.pipeline = lambda: MarksFail(fake.store, fake.expires, fake)
+            worker, _lost = self._overflowing_worker(fake)
             fake.down = False
             healthy = str(self.turn.pk)
             sent = [_frame(healthy, 0), _frame(healthy, 1)]

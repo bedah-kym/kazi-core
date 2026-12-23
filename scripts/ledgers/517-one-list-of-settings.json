@@ -149,6 +149,28 @@
         "old": ".removesuffix(\"/responses\")",
         "new": ""
       }
+    },
+    {
+      "id": "L14",
+      "since": "r2",
+      "rule": "A default given by name is compared with the page too.",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_each_variable_has_one_row_with_its_real_default",
+      "mutation": {
+        "file": "orchestration/connector_registry.py",
+        "old": "_env_flag_enabled(\"KAZI_DEMO_MODE\", default=False)",
+        "new": "_env_flag_enabled(\"KAZI_DEMO_MODE\", default=True)"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "The page shows the default as the code writes it, not another word for it.",
+      "test": "tests.test_configuration_page.ConfigurationPageTests.test_each_variable_has_one_row_with_its_real_default",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get('REDIS_CACHE_IGNORE_EXCEPTIONS', '1')",
+        "new": "os.environ.get('REDIS_CACHE_IGNORE_EXCEPTIONS', 'True')"
+      }
     }
   ]
 }

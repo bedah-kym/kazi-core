@@ -216,6 +216,39 @@
         "old": "                    self._record_token_usage(used, user_id)\n",
         "new": ""
       }
+    },
+    {
+      "id": "L20",
+      "since": "r2",
+      "rule": "Encrypted thinking sent back to the provider is not charged as text.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_encrypted_thinking_sent_back_to_the_provider_is_not_charged_as_text",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "[self._without_ciphertext(body.get(part)) for part in asked]",
+        "new": "[body.get(part) for part in asked]"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r2",
+      "rule": "Arguments that arrive as an object reach the tool.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_in_an_unusual_shape_is_still_answered_and_charged",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "            if not isinstance(args, dict):\n                try:",
+        "new": "            if True:\n                try:"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r2",
+      "rule": "Content that arrives as a list becomes the reply's text.",
+      "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_in_an_unusual_shape_is_still_answered_and_charged",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "        if isinstance(text, list):\n            # Some",
+        "new": "        if False:\n            # Some"
+      }
     }
   ]
 }

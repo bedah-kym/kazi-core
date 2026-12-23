@@ -17,7 +17,7 @@ from django.utils.http import http_date
 from django.views.decorators.http import require_safe
 from django.views.static import was_modified_since
 
-from .history import decrypt_stored
+from .history import DECRYPT_FAILED, decrypt_stored
 from .models import Chatroom, Message
 
 ROOM_FOLDERS = {'chat_uploads', 'documents', 'voice', 'voice_notes', 'ai_speech'}
@@ -55,7 +55,10 @@ def _room_of_old_file(name, path):
     near = Message.objects.filter(timestamp__range=(saved - timedelta(minutes=1), saved + OLD_FILE_WINDOW))
     for message in near.order_by('timestamp', 'id').prefetch_related('chatroom_set'):
         for room in message.chatroom_set.all():
-            if name in decrypt_stored(room, message)[0]:
+            stored = decrypt_stored(room, message)
+            if stored == (DECRYPT_FAILED, {}):  # it may be the one that sent this file, so a later one proves nothing
+                return None
+            if name in stored[0]:
                 return room.id
     return None
 
@@ -130,8 +133,9 @@ def open_upload(request, name):
             return HttpResponse(status=416, headers={'Content-Range': f'bytes */{stat.st_size}'})
 
     kind = INLINE_TYPES.get(path.suffix.lower())
+    length = 0 if request.method == 'HEAD' else end - start + 1  # the server would read the whole file to send nothing
     response = StreamingHttpResponse(
-        _read(path, start, end - start + 1), status=status, content_type=kind or 'application/octet-stream',
+        _read(path, start, length), status=status, content_type=kind or 'application/octet-stream',
     )
     response['Content-Length'] = end - start + 1
     response['Accept-Ranges'] = 'bytes'

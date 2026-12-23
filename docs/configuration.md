@@ -27,7 +27,7 @@ they must run as you.
 | `DB_POOL_MAX_SIZE` | unset (no pool) | Postgres only. A whole number caps each process at that many connections in a reused pool (`CONN_MAX_AGE` becomes 0, health checks off, 10 s wait for a free connection). Unset or `0` keeps persistent per-thread connections (600 s). Set it when the server has a small client limit, such as a hosted session pooler. The limit is per process: set it above that process's concurrent requests (web needs the most), and keep the sum across processes under the server's limit. A request that finds the pool full waits, then fails. Any other value refuses to boot. |
 | `REDIS_URL` | `redis://redis:6379/0` | Redis for Channels + cache + Celery. Required in production. |
 | `CHANNEL_LAYER_ENCRYPTION_KEYS` | unset | Encrypts every message on the Redis channel layer. **Required when `DEBUG` is off and the layer is Redis**: the process refuses to boot without it. One or more keys of at least 32 characters, comma-separated; the first encrypts, all decrypt. With `DEBUG` on and no key the layer runs unencrypted and logs a warning. The lite profile's in-memory layer never needs it. See [deploy-safely.md](deploy-safely.md) for generating and rotating keys. |
-| `REDIS_CACHE_IGNORE_EXCEPTIONS` | `True` | Fail-soft on Redis cache read errors (real-time features degrade, HTTP still serves). Room-access checks never use it: while Redis is down they refuse. |
+| `REDIS_CACHE_IGNORE_EXCEPTIONS` | `1` | Fail-soft on Redis cache read errors (real-time features degrade, HTTP still serves). Room-access checks never use it: while Redis is down they refuse. |
 | `CELERY_BROKER_URL` | `REDIS_URL` | Celery broker URL. |
 | `ENCRYPTION_KEY` | — | **Required in production.** Fernet key (URL-safe base64, 32 bytes) for per-room message encryption. In dev it's auto-generated and saved, readable by its owner only, to `Backend/.encryption.key`. A changed/lost key makes existing rooms undecryptable. |
 
@@ -394,7 +394,7 @@ is scheduled.
 | Variable | Default | Purpose |
 |---|---|---|
 | `KAZI_AGENT_NAME` | `Kazi` | The agent's display name. |
-| `KAZI_DEMO_MODE` | unset | Boot with example connectors and no real credentials. See [Demo Mode](demo-mode.md). |
+| `KAZI_DEMO_MODE` | `False` | Boot with example connectors and no real credentials. See [Demo Mode](demo-mode.md). |
 | `ORCHESTRATION_STRICT_STARTUP_CHECKS` | `True` | Fail fast on malformed connector catalog entries at boot rather than warn-and-skip. |
 
 ## Messaging
@@ -407,7 +407,7 @@ is scheduled.
 | `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | empty | Its login, if it needs one. |
 | `EMAIL_USE_TLS` | `1` | STARTTLS. Set `0` for a local relay without it. Any value but `0`, `false`, `no` or `off` keeps it on. |
 | `DEFAULT_FROM_EMAIL` | the login if it is an address, else `kazi@localhost` | The sender people see. |
-| `MAILGUN_API_KEY` / `MAILGUN_DOMAIN` | empty | Sends notification and reminder emails, and Kazi's own `send_email` action. Without them nothing is sent, and Kazi says so. Each person chooses which events email them in Settings. |
+| `MAILGUN_API_KEY` / `MAILGUN_DOMAIN` | empty | Sends notification and reminder emails, and Kazi's own `send_email` action. Without them nothing goes out through Mailgun, and Kazi says so. Reminders use a person's connected Gmail instead when there is one. Each person chooses which events email them in Settings. |
 | `MAILGUN_API_BASE` | `https://api.mailgun.net` | Mailgun's address. Accounts in the EU region need `https://api.eu.mailgun.net`. |
 | `MAILGUN_USE_SANDBOX` | empty (off) | `1` sends through the sandbox pair below instead. |
 | `MAILGUN_API_KEY_SANDBOX` / `MAILGUN_DOMAIN_SANDBOX` | — | The key and domain of a Mailgun sandbox. |
@@ -543,8 +543,9 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 | `R2_REGION` | `auto` | Region. |
 | `R2_PUBLIC_BASE_URL` | empty | Public base URL for stored files. |
 
-Without R2, files stay in `Backend/uploads` and Kazi checks the room before it opens one.
-With R2, anyone who has a file's link can open it. See `docs/security.md`, "Uploaded files".
+Without R2, files stay in `Backend/uploads` and Kazi checks the room before it opens a chat file.
+With R2, anyone who has a file's link can open it, except spoken replies: they always stay on the
+server's disk, behind the room check. See `docs/security.md`, "Uploaded files".
 
 ## Workflows & Temporal
 
@@ -712,7 +713,8 @@ exists, and every rung-4 run writes a receipt.
 
 The scheduler is `django_celery_beat`'s database scheduler, fixed in
 `settings.py`. `python Backend/manage.py sync_beat_schedule` writes the beat
-schedule into the database, so edits made there survive deploys.
+schedule into the database, and `kazi up` runs it at each start. It puts the declared entries back and
+turns the others off, so a change made only in the database does not last: change `CELERY_BEAT_SCHEDULE`.
 
 ## The `kazi` command and repository scripts
 

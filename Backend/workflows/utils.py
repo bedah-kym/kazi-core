@@ -2,7 +2,7 @@
 import ast
 import operator
 import re
-from typing import Any, Dict
+from typing import Any, Dict, Set
 
 _TEMPLATE_RE = re.compile(r"{{\s*([^{}]+?)\s*}}")
 
@@ -61,6 +61,31 @@ def resolve_parameters(params: Any, context: Dict[str, Any]) -> Any:
     if isinstance(params, list):
         return [resolve_parameters(v, context) for v in params]
     return resolve_template(params, context)
+
+
+def template_paths(value: Any) -> Set[str]:
+    """Every ``{{path}}`` written in a value, at any depth, with its parts as ``get_context_value`` reads them."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return {path for item in value for path in template_paths(item)}
+    if not isinstance(value, str):
+        return set()
+    return {".".join(part for part in path.split(".") if part) for path in _TEMPLATE_RE.findall(value)}
+
+
+def names_read_by(step: Dict[str, Any]) -> Set[str]:
+    """The names a step looks up in the run: in its params, its condition and ``depends_on``."""
+    depends_on = step.get("depends_on")
+    names = {depends_on} if isinstance(depends_on, str) else set()
+    if isinstance(depends_on, list):
+        names = {name for name in depends_on if isinstance(name, str)}
+    names = {name.strip() for name in names} | {path.split(".")[0] for path in template_paths(step.get("params"))}
+    try:
+        tree = ast.parse(str(step.get("condition") or "None"), mode="eval")
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return names  # such a condition is never true, so it reads nothing
+    return names | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
 
 
 _ALLOWED_NODES = (

@@ -128,7 +128,10 @@ async def create_workflow_with_triggers(
     cannot be registered leaves the workflow ``failed`` and raises, so a
     workflow never looks ready while its schedule will not fire.
     """
-    definition = own_step_names(definition or {})
+    try:
+        definition = own_step_names(definition or {})
+    except ValueError as exc:
+        raise WorkflowCreationError(str(exc)) from exc
     triggers = _normalize_triggers(definition)
 
     def _create_rows():

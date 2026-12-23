@@ -9,7 +9,7 @@ from django.conf import settings
 from orchestration.action_catalog import build_capabilities_catalog
 
 from .capability_manifest import validate_declared_capabilities
-from .runtime import APPROVAL_TIMEOUT_POLICIES
+from .runtime import APPROVAL_TIMEOUT_POLICIES, own_step_names
 
 
 SYSTEM_CAPABILITIES = build_capabilities_catalog()
@@ -267,6 +267,11 @@ def validate_workflow_definition(workflow_def: Dict) -> Tuple[bool, str]:
     routine = workflow_def.get("routine")
     if routine is not None and not isinstance(routine, dict):
         return False, "routine must be an object"
+
+    try:
+        own_step_names(workflow_def)  # what saving it would refuse is told before the person approves
+    except ValueError as exc:
+        return False, str(exc)
 
     return True, None
 

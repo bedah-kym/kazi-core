@@ -245,13 +245,15 @@ Unified notification system with in-app, email, and WhatsApp channels.
 WebSocket push for real-time delivery.
 
 ### Payments (`payments/`)
-Wallet management, invoices, transaction history. IntaSend integration for
-M-Pesa and card payments.
+Wallet, invoices, transaction history and a double-entry ledger. Off unless
+`PAYMENTS_ENABLED` is set, because the IntaSend link for M-Pesa and cards does
+not work yet (#535). While off, `payments/urls.py` answers 404 for every page but
+the IntaSend callback, and the three payment connectors say they cannot serve, so
+the registry drops their tools.
 
 ### Travel (`travel/`)
-Flight, hotel and transfer search via Amadeus, buses from BuuPass, events from
-Eventbrite.
-Itinerary management and booking.
+Trips the person saved, and the items in them: dates, places, prices and links.
+Kazi does not search for travel or book it.
 
 ### Workflows (`workflows/`)
 Durable multi-step workflow execution via Temporal. A workflow is a versioned

@@ -500,31 +500,6 @@ def _():
     return f"validate_config ok ({conn.name})"
 
 
-@check("connector", "amadeus flight search (sandbox)")
-def _():
-    if not os.environ.get("AMADEUS_API_KEY"):
-        return "SKIP: AMADEUS_API_KEY not set"
-    from orchestration.connectors.travel_flights_connector import TravelFlightsConnector
-    conn = TravelFlightsConnector()
-    ok, msg = conn.validate_config()
-    if not ok:
-        return f"FAIL: {msg}"
-    # Don't actually call the API in this diagnostic
-    return f"validate_config ok ({conn.name})"
-
-
-@check("connector", "eventbrite events search validate_config")
-def _():
-    if not os.environ.get("EVENTBRITE_API_KEY"):
-        return "SKIP: EVENTBRITE_API_KEY not set"
-    from orchestration.connectors.travel_events_connector import TravelEventsConnector
-    conn = TravelEventsConnector()
-    ok, msg = conn.validate_config()
-    if not ok:
-        return f"FAIL: {msg}"
-    return f"validate_config ok ({conn.name})"
-
-
 @check("connector", "gmail send_email validate_config (real OAuth not exercised)")
 def _():
     if not os.environ.get("GMAIL_OAUTH_CLIENT_ID"):

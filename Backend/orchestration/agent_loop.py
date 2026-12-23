@@ -293,7 +293,7 @@ def clear_loop_state(room_id: int, user_id: int) -> None:
 # search backend returns web text, the same untrusted source as web_search.
 _UNTRUSTED_TOOL_NAMES = {
     "run_command", "run_shell", "shell_command",
-    "web_search", "search_info", "delegate_task",
+    "web_search", "search_info", "delegate_task", "view_itinerary",
 }
 _SHELL_TOOL_NAMES = {"run_command", "run_shell", "shell_command"}
 
@@ -1974,7 +1974,7 @@ META_TOOL_DEFINITIONS = [
         "name": "delegate_task",
         "description": (
             "Delegate a sub-task to a focused assistant. Use this for complex requests "
-            "that benefit from breaking into parts (e.g., comparing flights AND hotels "
+            "that benefit from breaking into parts (e.g., checking the weather AND the calendar "
             "separately, then combining results). The sub-assistant has access to the "
             "same tools but focuses on one specific goal."
         ),

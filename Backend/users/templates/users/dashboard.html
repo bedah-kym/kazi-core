@@ -29,12 +29,14 @@
         <span class="dash-tile-desc">Build &amp; monitor workflows</span>
         <span class="dash-tile-arrow">Open <i class="fas fa-arrow-right"></i></span>
     </a>
+    {% if payments_enabled %}
     <a class="dash-tile" href="{% url 'payments:wallet_dashboard' %}">
         <span class="dash-tile-icon"><i class="fas fa-wallet"></i></span>
         <span class="dash-tile-name">Wallet</span>
         <span class="dash-tile-desc">Balance, deposits &amp; invoices</span>
         <span class="dash-tile-arrow">Open <i class="fas fa-arrow-right"></i></span>
     </a>
+    {% endif %}
     <a class="dash-tile" href="{% url 'users:reminders' %}">
         <span class="dash-tile-icon"><i class="fas fa-clock"></i></span>
         <span class="dash-tile-name">Reminders</span>
@@ -88,6 +90,7 @@
         <div class="dash-stat-value" id="statPendingReminders">&mdash;</div>
         <div class="dash-stat-sub"><span id="statUpcomingToday">0</span> due today</div>
     </div>
+    {% if payments_enabled %}
     <div class="dash-stat">
         <div class="dash-stat-top">
             <span class="dash-stat-label">Wallet Balance</span>
@@ -96,6 +99,7 @@
         <div class="dash-stat-value" id="statWalletBalance">&mdash;</div>
         <div class="dash-stat-sub"><a href="{% url 'payments:wallet_dashboard' %}" class="dash-panel-link">View transactions &rarr;</a></div>
     </div>
+    {% endif %}
 </section>
 
 <div class="row g-4">

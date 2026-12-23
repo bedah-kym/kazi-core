@@ -110,34 +110,32 @@ class Scenario1SimpleToolTest(_AgentLoopTestBase):
 
 
 # ---------------------------------------------------------------------------
-#  Scenario 2: Multi-tool chain (search flights → email)
+#  Scenario 2: Multi-tool chain (view trip → email)
 # ---------------------------------------------------------------------------
 
 class Scenario2MultiToolChainTest(_AgentLoopTestBase):
-    """User: "Find cheapest flight to Mombasa and email it" → search → email confirm."""
+    """User: "Email me my Mombasa trip" → view → email confirm."""
 
     @patch("orchestration.agent_loop.save_pending_confirmation", new_callable=AsyncMock)
     @patch("orchestration.agent_loop.get_llm_client")
     @patch("orchestration.agent_loop.execute_tool", new_callable=AsyncMock)
     @patch("orchestration.agent_loop.cache")
-    def test_search_then_email(self, mock_cache, mock_exec, mock_get_llm, mock_save):
+    def test_view_then_email(self, mock_cache, mock_exec, mock_get_llm, mock_save):
         mock_cache.get.return_value = None
         mock_exec.side_effect = [
-            {"status": "success", "results": [{"airline": "KQ", "price": 12500}]},
+            {"status": "success", "itinerary": {"title": "Mombasa", "items": []}},
         ]
         mock_llm = MagicMock()
         mock_llm.create_message = AsyncMock(side_effect=[
             _make_llm_response(
-                [_text_block("Searching for flights..."),
-                 _tool_use_block("t1", "search_flights", {
-                     "origin": "NBO", "destination": "MBA", "departure_date": "2026-03-20"
-                 })],
+                [_text_block("Opening your trip..."),
+                 _tool_use_block("t1", "view_itinerary", {"itinerary_id": "Mombasa"})],
                 stop_reason="tool_use",
             ),
             _make_llm_response(
-                [_text_block("Found KQ at 12,500 KES. Let me email this to you."),
+                [_text_block("Here is the trip. Let me email it to you."),
                  _tool_use_block("t2", "send_email", {
-                     "to": "user@test.com", "subject": "Cheapest Flight", "text": "KQ 12500"
+                     "to": "user@test.com", "subject": "Mombasa trip", "text": "Mombasa"
                  })],
                 stop_reason="tool_use",
             ),
@@ -146,7 +144,7 @@ class Scenario2MultiToolChainTest(_AgentLoopTestBase):
 
         from orchestration.agent_loop import run_agent_loop
         events = run_async(collect_events(run_agent_loop(
-            user_message="Find cheapest flight to Mombasa and email it to me",
+            user_message="Email me my Mombasa trip",
             context={"user_id": 1, "room_id": 1, "username": "test"},
         )))
 

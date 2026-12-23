@@ -648,7 +648,8 @@ Latency is fine; the flow is broken. `[Evidence]`
   controls when T-C2 lands.
 - **F-52 Workflows and Inbox**: tables to cards at compact; commitments view when T-C1 lands.
 - **F-53 Notifications and reminders**: one list pattern; "missed" digest when T-B4 lands.
-- **F-54 Travel**.
+- **F-54 Plans** (was Travel; Bedan, 2026-12-23): the saved list, dated plans and the budget. Ships
+  with the Plans module, see [the road to 1.0](2026-12-roadmap-to-1.0-and-after.md), §3. No mockup yet.
 - **F-55 Payments** *(protected path: plan in `docs/plans/` and human OK first)*: kit
   components only, no behaviour change; fix the Wallet page titled "Dashboard".
 - Acceptance for each: F-01 budgets at zero for that family at all four widths; the family's

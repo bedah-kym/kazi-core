@@ -56,14 +56,14 @@ python Backend/manage.py run_golden_eval --pack shell --limit 3
 Per-scenario lines and a totals summary:
 
 ```
-[PASS] travel_email_results_loop
-[FAIL] hotel_search_loop: executed [] != ['search_hotels']
+[PASS] trip_email_loop
+[FAIL] view_trip_loop: executed [] != ['view_itinerary']
 [PASS] weather_single_loop
 [FAIL] my_new_scenario: no checks
 
 Total: 4 | Passed: 2 | Failed: 2 | Skipped: 0
 Failures:
-- hotel_search_loop: executed [] != ['search_hotels']
+- view_trip_loop: executed [] != ['view_itinerary']
 - my_new_scenario: no checks
 ```
 

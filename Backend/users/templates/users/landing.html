@@ -866,6 +866,7 @@
                     <img src="{% static 'images/doodle-social.png' %}" class="pillar-image" alt="Social">
                 </div>
 
+                {% if payments_enabled %}
                 <!-- Finance -->
                 <div class="pillar-block stagger-item">
                     <div class="pillar-header">
@@ -876,6 +877,7 @@
                         M-Pesa payments.</p>
                     <img src="{% static 'images/doodle-finance.png' %}" class="pillar-image" alt="Finance">
                 </div>
+                {% endif %}
 
                 <!-- Docs/Notion -->
                 <div class="pillar-block stagger-item">

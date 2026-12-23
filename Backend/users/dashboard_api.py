@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
@@ -113,9 +114,10 @@ def dashboard_overview(request):
         ).count(),
     }
 
+    wallet = {"wallet": _wallet_balance(user)} if settings.PAYMENTS_ENABLED else {}
     return Response({
         "stats": stats,
-        "wallet": _wallet_balance(user),
+        **wallet,
         "quota": QuotaService().get_user_quotas(user.id),
         "workflows": _workflow_overview(user),
         "activity": _activity_feed(user),

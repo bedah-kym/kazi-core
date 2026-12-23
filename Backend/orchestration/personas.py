@@ -142,16 +142,21 @@ def _split_scope_by_availability(scope, user_capabilities=None) -> Tuple[List[st
     cannot: their connector is not configured, or the user's capability flag
     turns them off (the same rule the tool list applies).
 
-    Internal and meta tools are not catalog actions and always stay. If the
-    registry cannot be read, nothing is dropped.
+    Internal and meta tools are not catalog actions and always stay. Any other
+    name is a tool Kazi no longer has. If the registry cannot be read, nothing
+    is dropped.
     """
     try:
         from orchestration.action_catalog import iter_action_definitions, resolve_action_alias
+        from orchestration.agent_loop import _META_TOOL_NAMES
         from orchestration.connector_registry import get_available_actions
+        from orchestration.contact_tools import _CONTACT_TOOL_MAP
+        from orchestration.memory_tools import _MEMORY_TOOL_MAP
         from orchestration.tool_schemas import _gate_allows
 
         gates = {item["action"]: item.get("capability_gate") for item in iter_action_definitions()}
         available = set(get_available_actions())
+        internal = {*_META_TOOL_NAMES, *_MEMORY_TOOL_MAP, *_CONTACT_TOOL_MAP, "web_search"}
     except Exception:
         return list(scope), []
     capabilities = user_capabilities or {}
@@ -159,7 +164,7 @@ def _split_scope_by_availability(scope, user_capabilities=None) -> Tuple[List[st
     for name in scope:
         action = resolve_action_alias(str(name))
         if action not in gates:
-            usable.append(name)
+            (usable if action in internal or action in available else missing).append(name)
             continue
         gate = gates[action]
         gate_off = bool(gate) and not _gate_allows(gate, capabilities, user_capabilities is not None)

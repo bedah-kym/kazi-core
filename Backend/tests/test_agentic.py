@@ -157,8 +157,8 @@ class AgentPromptsTests(SimpleTestCase):
 class AgentLoopHelpersTests(SimpleTestCase):
     def test_dedup_key(self):
         from orchestration.agent_loop import _dedup_key
-        k1 = _dedup_key("search_flights", {"origin": "NBO", "destination": "MBA"})
-        k2 = _dedup_key("search_flights", {"destination": "MBA", "origin": "NBO"})
+        k1 = _dedup_key("save_contact", {"origin": "NBO", "destination": "MBA"})
+        k2 = _dedup_key("save_contact", {"destination": "MBA", "origin": "NBO"})
         self.assertEqual(k1, k2)  # sorted keys
 
     def test_extract_text(self):

@@ -171,6 +171,14 @@ CALENDLY_WEBHOOK_SIGNING_KEY = (
     or os.environ.get('Webhook_signing_key')
 )
 
+
+def _payments_enabled():
+    """Wallet, invoices and payment tools. Off until the IntaSend link is redone (#535)."""
+    return os.environ.get('PAYMENTS_ENABLED', '').strip().lower() in ('1', 'true', 'yes')
+
+
+PAYMENTS_ENABLED = _payments_enabled()
+
 # IntaSend webhook secret for signature verification
 INTASEND_WEBHOOK_SECRET = os.environ.get('INTASEND_WEBHOOK_SECRET')
 
@@ -402,9 +410,6 @@ WORKFLOW_APPROVALS_UPDATE_API = os.environ.get('WORKFLOW_APPROVALS_UPDATE_API', 
 
 # Workflow safety limits
 WORKFLOW_WITHDRAW_MAX = Decimal(os.environ.get('WORKFLOW_WITHDRAW_MAX', '10000'))
-
-# Travel connectors: allow mock fallbacks in dev only
-TRAVEL_ALLOW_FALLBACK = os.environ.get('TRAVEL_ALLOW_FALLBACK', str(DEBUG)).lower() in ('1', 'true', 'yes')
 
 # Celery Results — env-overridable so deployments can switch backends
 # (e.g. redis://) without code changes; django-db remains the default.

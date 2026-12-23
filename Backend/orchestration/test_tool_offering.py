@@ -67,7 +67,7 @@ class ConfiguredOnlyTests(SimpleTestCase):
         )
         self.assertIn("send_email", names)
         self.assertIn("get_weather", names)
-        self.assertNotIn("search_flights", names)
+        self.assertNotIn("view_itinerary", names)
         self.assertNotIn("set_reminder", names)
         self.assertNotIn("run_command", names)
 

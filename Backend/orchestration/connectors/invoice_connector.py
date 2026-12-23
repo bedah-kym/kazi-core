@@ -4,6 +4,9 @@ Invoice connector that lets Kazi create an invoice (IntaSend sandbox) and option
 import logging
 import re
 from decimal import Decimal, InvalidOperation
+
+from django.conf import settings
+
 from orchestration.base_connector import BaseConnector
 from orchestration.connectors.gmail_connector import GmailConnector
 from orchestration.connectors.whatsapp_connector import WhatsAppConnector
@@ -12,6 +15,11 @@ logger = logging.getLogger(__name__)
 
 
 class InvoiceConnector(BaseConnector):
+    def validate_config(self):
+        if not settings.PAYMENTS_ENABLED:
+            return False, "Payments are turned off on this install"
+        return super().validate_config()
+
     async def execute(self, parameters: dict, context: dict) -> dict:
         action = parameters.get("action")
         if action != "create_invoice":

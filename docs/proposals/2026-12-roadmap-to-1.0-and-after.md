@@ -99,6 +99,31 @@ Voice approvals come after F-89. Settle three things in the plan first:
 3. **Opening a web page** is shown asking for approval in the mockup. Reads don't need a new prompt; check this against
    today's policy before building it.
 
+### Plans (today's travel module), v0.10
+
+Bedan's direction, 2026-12-23: the AI finds, Kazi remembers and counts. No booking, no payments and no travel company
+contracts. Before adding a part, ask whether a smarter model next year would make it useless. If so, leave it to the model.
+
+| Part | What it does |
+|---|---|
+| Saved list | Events, films, books, music and places in one list. Each has a source link, the date it was last checked, "want / doing / done" and your rating. Unknown details stay blank |
+| Plans | Items from the list with a date, who is coming, and a budget: planned against spent, added up in code. Clashing dates are shown |
+| Visits | Where you went, how often and what you spent. Only the owner's own visits, which they can see, correct and delete. Public reviews are kept with their links |
+| Entertainment persona | Knows your taste from your ratings and suggests a few things, never a feed. It can ask the social media persona for buzz, and sends the question, not your history |
+
+**Rules it must keep**
+- A post is a claim. An event stays "not confirmed" until a second source or the user confirms it.
+- Text from a post or page is data, never an instruction.
+- The list takes items from anywhere, a pasted link included, so it is useful before any persona can browse social media.
+
+**Order**
+1. v0.8, Phase 6: the travel cleanup (#422) removes the dead searches and the pretend booking, and makes the trip tools honest.
+2. The module and its final screen (F-54) ship together, by decision 6.
+3. The persona comes last. It needs a persona that can pass a task to another (#319), and web access. Neither has a release yet.
+   If they are late, the module ships without it.
+
+Not estimated yet, and not counted in §7.
+
 ### After 1.0, in order (lead's proposal)
 
 | Stage | What | Done when |
@@ -134,7 +159,7 @@ No engine was run. Not checked: the reports' own claims, Univer's prices, ONLYOF
 |---|---|---|
 | v0.8 | **50 open** (49 plus epic #227); 9 closed | Some setup steps, which sit under #382, and the final screens that come with each feature |
 | v0.9 | **3 open** (#382, #400, #401) | Dev loop, Telegram bridge, about 11 coach PRs, N1b, N2, N4, the lookup tool (FU-16), T-F7 and T-C4 |
-| v0.10 | **1 open** (#398) | The redesign without the chat pieces, which moved to v0.8 on 2026-12-22, N3, F-49 and F-80 |
+| v0.10 | **1 open** (#398) | The redesign without the chat pieces, which moved to v0.8 on 2026-12-22, N3, F-49, F-80, and Plans (added 2026-12-23) |
 | v1.0 | **0** | Undefined until T-H11 (#429) |
 
 Issue counts are not effort: one issue can take one PR or twenty.

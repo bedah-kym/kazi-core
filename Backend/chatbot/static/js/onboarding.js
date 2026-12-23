@@ -1,7 +1,7 @@
 /**
  * Kazi Onboarding Tour
  * Value-driven, user-centric tour for non-tech users.
- * Expanded with Wallet, Dashboard, Settings, Reminders, and Create Room.
+ * Expanded with Dashboard, Settings, Reminders, and Create Room.
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -50,15 +50,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 popover: {
                     title: 'The Big Picture 📊',
                     description: 'Jump to your Dashboard anytime for a high-level view of your activity and what needs your attention next.',
-                    side: "bottom",
-                    align: 'center'
-                }
-            },
-            {
-                element: 'a[title="Wallet"]',
-                popover: {
-                    title: 'Your Digital Wallet 💳',
-                    description: 'Manage your balance and transactions securely. Quick access to your funds, whenever you need them.',
                     side: "bottom",
                     align: 'center'
                 }

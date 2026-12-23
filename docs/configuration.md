@@ -446,12 +446,10 @@ The server keeps the heartbeat; the page sends nothing.
 | `Webhook_signing_key` | — | Old name of `CALENDLY_WEBHOOK_SIGNING_KEY`, still read. |
 | `GMAIL_OAUTH_CLIENT_ID` / `GMAIL_OAUTH_CLIENT_SECRET` | — | Gmail OAuth. Falls back to `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. |
 | `GMAIL_OAUTH_REDIRECT_URI` | empty | Gmail OAuth redirect. |
+| `PAYMENTS_ENABLED` | off | Wallet, invoices and payment tools, for the whole install. `1`, `true` or `yes` turns them on. **For development only: the IntaSend link does not work yet (#535).** While off, the pages are not found and Kazi has no payment tools; the IntaSend callback stays open, and nothing saved is lost. |
 | `INTASEND_PUBLISHABLE_KEY` / `INTASEND_API_KEY` | — | IntaSend payments. Both are needed. |
 | `INTASEND_IS_TEST` | `True` | Use IntaSend's test mode. **Any value but `True` moves real money.** |
 | `INTASEND_WEBHOOK_SECRET` | — | IntaSend webhook verification. |
-| `AMADEUS_API_KEY` / `AMADEUS_API_SECRET` | — | Flight, hotel and transfer search. Both are needed. |
-| `AMADEUS_HOSTNAME` | `test` | `production` searches live prices. |
-| `EVENTBRITE_API_KEY` | — | Event search. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | `dummy_google_client_id` / `dummy_google_secret` (does not work) | Sign in with Google. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | `dummy_github_client_id` / `dummy_github_secret` (does not work) | Sign in with GitHub. |
 | `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` | `dummy_linkedin_id` / `dummy_linkedin_secret` (does not work) | Sign in with LinkedIn. |
@@ -470,7 +468,7 @@ message.
    `CALENDLY_CLIENT_SECRET`, `TWILIO_ACCOUNT_SID` /
    `TWILIO_AUTH_TOKEN`, `MAILGUN_API_KEY` / `MAILGUN_DOMAIN`,
    `GMAIL_OAUTH_CLIENT_ID` / `GMAIL_OAUTH_CLIENT_SECRET`), a missing library
-   (the IntaSend SDK), and so on. A connector that can only mock a send without
+   (the IntaSend SDK), payments being off (`PAYMENTS_ENABLED`), and so on. A connector that can only mock a send without
    credentials (Mailgun, WhatsApp) is offered only when `KAZI_DEMO_MODE` is set;
    outside demo mode a missing key means the group is not offered. In
    `manage.py shell`: `get_skipped_connectors()` lists what was skipped (with
@@ -483,9 +481,9 @@ message.
    |---|---|---|
    | `allow_email` | Email | on (sensitive) |
    | `allow_whatsapp` | WhatsApp | on (sensitive) |
-   | `allow_payments` | Payments (wallet, invoices, IntaSend) | on (sensitive) |
+   | `allow_payments` | Payments (wallet, invoices, IntaSend), when `PAYMENTS_ENABLED` is on | on (sensitive) |
    | `allow_calendar` | Calendly | on |
-   | `allow_travel` | Travel search & itineraries | on |
+   | `allow_travel` | Trips | on |
    | `allow_web_search` | Search, weather, GIF, currency | on |
    | `allow_reminders` | Reminders & notifications | on |
    | `allow_telegram` | Telegram | on (newly gated) |
@@ -566,7 +564,6 @@ server's disk, behind the room check. See `docs/security.md`, "Uploaded files".
 | `WORKFLOW_APPROVAL_SWEEP_SECONDS` | `300` | Interval for the stuck-approval sweeper beat job. |
 | `WORKFLOW_APPROVAL_SWEEP_BATCH_LIMIT` | `100` | Max approvals the sweeper handles per pass. |
 | `WORKFLOW_APPROVAL_MAX_PENDING_AGE_SECONDS` | `86400` | Age after which a pending approval is dead-lettered. |
-| `TRAVEL_ALLOW_FALLBACK` | `DEBUG` | Allow fallback travel search results. |
 
 ### Skills, routines, grants and health (v0.7)
 

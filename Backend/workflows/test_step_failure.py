@@ -124,6 +124,20 @@ class InlineRunTests(SimpleTestCase):
         self.assertEqual(said["message"], (
             "Failed to create workflow: No route to host (Already done, do not repeat: send)"))
 
+    def test_a_second_step_of_the_same_kind_does_not_hide_that_the_first_is_done(self):
+        step = {"service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}}
+        create = AsyncMock(return_value=(MagicMock(id=7), False))
+        with patch("workflows.activity_executors.execute_workflow_step", AsyncMock(side_effect=[SENT, REFUSED])), \
+                patch.object(workflow_planner, "_create_adhoc_workflow", create):
+            said = async_to_sync(agent_loop._create_workflow_handoff)(
+                {"description": "Send two notes", "steps": [step, step]}, {"user_id": 1, "room_id": 2})
+
+        self.assertEqual(said["message"], (
+            "Failed to create workflow: Step 'get_weather_2' failed: Mailgun is not configured. "
+            "(Already done, do not repeat: get_weather)"))
+        # The saved definition is the one a durable run reads.
+        self.assertEqual([saved.get("id") for saved in create.await_args.args[2]["steps"]], [None, "get_weather_2"])
+
     def test_on_error_continue_goes_on(self):
         said = self._handoff({"send": REFUSED, "after": SENT}, on_error="continue")
         self.assertEqual((self.ran, said["status"]), (["send", "after"], "success"))

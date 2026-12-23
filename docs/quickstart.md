@@ -105,11 +105,17 @@ to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
     itself. Docker Desktop on Windows and macOS does not need it.
 
     If you ran Kazi in this folder before, also take over the files its containers
-    made there, the generated keys too: `sudo chown -R "$(id -u):$(id -g)" .`
+    made there, the generated keys too. This leaves out what the shell sandbox
+    wrote, which must stay the sandbox's own:
 
-    Leave `KAZI_RUN_AS` empty if you removed the `.:/app` line from
-    `docker-compose.oci.yml` to run from the image alone: the image's files belong
-    to its own user.
+    ```bash
+    sudo find . -path './shell_workspaces/*/*' -prune -o -exec chown -h "$(id -u):$(id -g)" {} +
+    ```
+
+    To run `docker-compose.oci.yml` from the image alone, remove all four `.:/app`
+    lines, leave `KAZI_RUN_AS` empty (the image's files belong to its own user), and
+    set `ENCRYPTION_KEY` and `DJANGO_SECRET_KEY` yourself: the containers then share
+    no folder to keep generated keys in.
 
 !!! danger "Production: set it yourself"
     In production (`DJANGO_DEBUG=0`) the app starts without `ENCRYPTION_KEY`,

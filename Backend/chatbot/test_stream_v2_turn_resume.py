@@ -16,8 +16,9 @@ import uuid
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 from channels.layers import get_channel_layer
+from django.contrib.auth import get_user_model
 from django.db.backends.utils import CursorWrapper
 from django.utils import timezone
 
@@ -2008,6 +2009,55 @@ class ResumeTestCase(StreamV2TestCase):
             frames,
         )
 
+    def _overflowing_worker(self, fake):
+        """A worker with room for one pending mark, and two turns that lost a frame while Redis was down."""
+        turn_buffer = self._buffer_module()
+        worker = turn_buffer.TurnBuffer(lite=False, max_broken_turns=1)
+        self.addCleanup(worker.reset)
+        self.addCleanup(setattr, fake, "down", False)
+        fake.down = True
+        lost = [str(uuid.uuid4()) for _ in range(2)]
+        for tid in lost:
+            self.assertFalse(worker.append_sync([_frame(tid, 0)], turn_id=tid, room=self.room))
+        self.assertEqual(len(worker._overflow_marks), 1)
+        return worker, lost
+
+    def test_after_redis_recovers_every_mark_is_written_and_the_retries_end(self):
+        turn_buffer = self._buffer_module()
+        fake = _RecoveringRedis()
+        with patch.object(turn_buffer.TurnBuffer, "_client", return_value=fake):
+            worker, lost = self._overflowing_worker(fake)
+            retries = worker._retry_thread
+            fake.down = False
+            for tid in lost:
+                self.assertTrue(fake.wait_for_mark(worker._key(tid), timeout=5))
+            retries.join(timeout=5)
+            self.assertFalse(retries.is_alive())
+        self.assertEqual((dict(worker._pending_marks), dict(worker._overflow_marks)), ({}, {}))
+
+    def test_a_turn_that_lost_nothing_replays_while_other_marks_wait(self):
+        turn_buffer = self._buffer_module()
+        fake = _RecoveringRedis()
+
+        class MarksFail(_RecoveringPipeline):
+            def execute(self):
+                if self.ops and self.ops[0][0] == "delete":
+                    raise RuntimeError("mark write down")
+                return super().execute()
+
+        with patch.object(turn_buffer.TurnBuffer, "_client", return_value=fake):
+            worker, _lost = self._overflowing_worker(fake)
+            fake.pipeline = lambda: MarksFail(fake.store, fake.expires, fake)
+            fake.down = False
+            healthy = str(self.turn.pk)
+            sent = [_frame(healthy, 0), _frame(healthy, 1)]
+            self.assertTrue(worker.append_sync(sent, turn_id=healthy, room=self.room))
+            other = turn_buffer.TurnBuffer(lite=False)
+            self.addCleanup(other.reset)
+            replay = async_to_sync(other.read)(healthy, 0, room=self.room)
+            self.assertEqual(len(worker._overflow_marks), 1)
+        self.assertEqual(replay, sent[1:])
+
     def test_broken_set_is_bounded_and_pruned_turn_is_not_replayed(self):
         turn_buffer = self._buffer_module()
         bound = turn_buffer.MAX_BROKEN_TURNS
@@ -2681,6 +2731,84 @@ class ResumeTestCase(StreamV2TestCase):
                 ]
                 self.assertEqual(len(resyncs), 1, frames)
                 self.assertEqual(resyncs[0]["active_part"], expected)
+
+    def test_a_stalled_older_update_never_brings_back_an_ended_part(self):
+        """#462: the write for part.started times out, and lands after part.ended was handled."""
+        from orchestration import turn_buffer
+
+        class StalledRedis(_FakeRedis):
+            def __init__(self):
+                super().__init__()
+                self.stalled = threading.Event()
+                self.go = threading.Event()
+
+            def setex(self, key, ttl, value):
+                if '"p0"' in value:
+                    self.stalled.set()
+                    self.go.wait(10)
+                super().setex(key, ttl, value)
+
+        for name, later, expected in (
+            ("ended", [("part.ended", {"part_id": "p0"})], None),
+            ("next part", [
+                ("part.ended", {"part_id": "p0"}), ("part.started", {"part_id": "p1", "channel": "answer"}),
+            ], {"part_id": "p1", "channel": "answer"}),
+        ):
+            with self.subTest(case=name):
+                fake = StalledRedis()
+                self.addCleanup(fake.go.set)
+                user = get_user_model().objects.create_user(username=f"stalled-{len(later)}")
+                turn = self._create_turn("running", user=user, stream_seq=9)
+                tid = str(turn.pk)
+                first_done = threading.Event()
+                real_update = turn_buffer.TurnBuffer._update_active_part
+
+                def update(buffer, turn_id, frames, fake=fake, first_done=first_done, real_update=real_update):
+                    real_update(buffer, turn_id, frames)
+                    if any(frame.get("part_id") == "p0" and frame["type"] == "part.started" for frame in frames):
+                        first_done.set()
+
+                async def scenario(fake=fake, tid=tid, turn=turn, later=later, first_done=first_done, update=update):
+                    with patch.object(
+                        turn_buffer.TurnBuffer, "_client", return_value=fake,
+                    ), patch.object(turn_buffer.TurnBuffer, "_update_active_part", update), patch.object(
+                        turn_buffer, "BUFFER_APPEND_TIMEOUT_SECONDS", 2.0,  # a busy computer starts threads late
+                    ):
+                        buffer = turn_buffer.TurnBuffer(lite=False)
+                        self.addCleanup(buffer.reset)
+                        await buffer.append(
+                            [_frame(tid, 0, "part.started", part_id="p0", channel="answer")],
+                            turn_id=tid, room=self.room,
+                        )
+                        self.assertTrue(fake.stalled.is_set())
+                        for seq, (frame_type, fields) in enumerate(later, 1):
+                            await buffer.append(
+                                [_frame(tid, seq, frame_type, **fields)], turn_id=tid, room=self.room,
+                            )
+                        fake.go.set()
+                        self.assertTrue(await asyncio.to_thread(first_done.wait, 5))
+                        frames = await self._resume_on_new_socket(turn, last_seq=8, buffer=buffer)
+                        return frames, buffer
+
+                frames, buffer = self._run(scenario())
+                [resync] = [frame for frame in frames if frame.get("type") == "turn.resync"]
+                self.assertEqual(resync["active_part"], expected)
+                self.assertEqual(buffer._active_waiting, {})
+
+    def test_a_write_that_is_killed_does_not_hold_back_later_updates(self):
+        from orchestration import turn_buffer
+
+        class Killed(BaseException):
+            pass
+
+        fake = _FakeRedis()
+        buffer = turn_buffer.TurnBuffer(lite=False)
+        started = [_frame("t1", 0, "part.started", part_id="p0", channel="answer")]
+        with patch.object(turn_buffer.TurnBuffer, "_client", return_value=fake):
+            with patch.object(fake, "setex", side_effect=Killed), self.assertRaises(Killed):
+                buffer._update_active_part("t1", started)
+            buffer._update_active_part("t1", started)
+            self.assertEqual(buffer.read_active_part("t1"), {"part_id": "p0", "channel": "answer"})
 
     def test_a_tail_replay_makes_no_active_part_read(self):
         turn = self._create_turn("running", stream_seq=1)

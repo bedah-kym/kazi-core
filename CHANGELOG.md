@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed code that did nothing or made things up: a made-up Booking.com partner id, a fixed list of WhatsApp templates, travel safety rules based on words in a place's name, a reminder email that was never sent, and four unused modules. `orchestration.mcp_router` is gone, as announced for 0.6; import `orchestration.tool_router` (#419, #421).
 - After a booking, the itinerary shows a link that works instead of a bare `https://amadeus.com` (#421).
 - A reply without a token count is charged an estimate against the hourly limit, whichever provider sent it. Before, only streamed replies from DeepSeek and other OpenAI-compatible providers were (#402, #516).
+- After a slow moment in Redis, a browser that reconnects is no longer told that a finished part of a reply is still open (#462). The "Stopped" notice comes at once when the reply finished as the stop landed (#483).
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
 - Cancel on a voice note no longer sends it, and a note goes to the room it was started in, which the recording bar names when you are in another one (#496, #495). If that room has no connection, the note is kept and Stop tries again.

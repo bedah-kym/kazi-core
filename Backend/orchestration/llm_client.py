@@ -1797,7 +1797,7 @@ class LLMClient:
         Yields event dicts:
             {"type": "text", "text": "..."}
             {"type": "tool_use_start", "id": "...", "name": "..."}
-            {"type": "tool_use_input", "partial_json": "..."}
+            {"type": "tool_use_input", "id": "...", "partial_json": "..."}
             {"type": "tool_use_end", "id": "...", "name": "...", "input": {...}}
             {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}}
         """
@@ -1867,7 +1867,7 @@ class LLMClient:
         Stream from the Anthropic Messages API, yielding event dicts:
             {"type": "text", "text": "..."}
             {"type": "tool_use_start", "id": "...", "name": "..."}
-            {"type": "tool_use_input", "partial_json": "..."}
+            {"type": "tool_use_input", "id": "...", "partial_json": "..."}
             {"type": "tool_use_end", "id": "...", "name": "...", "input": {...}}
             {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}}
         Raises on any transport/API error — fallback policy lives in stream_message.

@@ -511,7 +511,7 @@ async def iter_responses_stream(
             name = item.get("name") or ""
             yield {"type": "tool_use_start", "id": call_id, "name": name}
             for partial in inputs.get(index) or []:
-                yield {"type": "tool_use_input", "partial_json": partial}
+                yield {"type": "tool_use_input", "id": call_id, "partial_json": partial}
             yield {
                 "type": "tool_use_end",
                 "id": call_id,

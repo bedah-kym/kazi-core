@@ -853,6 +853,19 @@ class TypedFrameTests(StreamV2TestCase):
         for member in (self.other_member, self.member):
             self.room.participants.add(member)
         self.member.save()  # Postgres stores a changed row behind the others
+        # Without an order the database may pick any; have it pick the one that is not by id.
+        other_way, back = {
+            "sqlite": (["PRAGMA reverse_unordered_selects = ON"], ["PRAGMA reverse_unordered_selects = OFF"]),
+            "postgresql": (["SET enable_indexscan = off", "SET enable_indexonlyscan = off"],
+                           ["RESET enable_indexscan", "RESET enable_indexonlyscan"]),
+        }[connection.vendor]
+
+        def tell(statements):
+            with connection.cursor() as cursor:
+                for statement in statements:
+                    cursor.execute(statement)
+        self.addCleanup(tell, back)
+        tell(other_way)
 
         seen = []
         with patch("chatbot.stream_v2_testkit._is_presence", side_effect=lambda frame: seen.append(frame) or _is_presence(frame)):

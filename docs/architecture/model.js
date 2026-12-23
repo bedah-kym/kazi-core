@@ -92,7 +92,7 @@ window.KAZI_ARCH = {
         {"id": "asgi", "x": 225, "y": 400, "kind": "module", "label": "ASGI router", "sub": "asgi.py",
          "role": "ProtocolTypeRouter sends websocket scopes through AllowedHostsOriginValidator and AuthMiddlewareStack (session cookie to scope['user']) to URLRouter.",
          "refs": [{"file": "Backend/Backend/asgi.py", "symbol": "AllowedHostsOriginValidator"}, {"file": "Backend/chatbot/routing.py", "symbol": "ChatConsumer"}, {"file": "Backend/chatbot/uploads.py", "symbol": "open_upload"}],
-         "facts": ["Origin must match ALLOWED_HOSTS or the handshake is rejected", "Without cloud storage, GET /uploads/... goes to chatbot/uploads.py, which opens a file only for people in its room", "The lifespan handler closes shared LLM HTTP clients (uvicorn only)"]},
+         "facts": ["Origin must match ALLOWED_HOSTS or the handshake is rejected", "Without cloud storage, GET /uploads/... goes to chatbot/uploads.py, which opens a chat file only for people in its room", "The lifespan handler closes shared LLM HTTP clients (uvicorn only)"]},
         {"id": "consumer", "x": 400, "y": 390, "kind": "module", "label": "ChatConsumer", "sub": "consumers.py",
          "role": "One instance per socket. Transport only for new_message: checks that the sender and room match the socket, calls chatbot.inbound.submit_user_message with via='web', and turns the result into the same frames as before.",
          "refs": [{"file": "Backend/chatbot/consumers.py", "symbol": "new_message"}, {"file": "Backend/chatbot/consumers.py", "symbol": "check_rate_limit"}, {"file": "Backend/chatbot/consumers.py", "symbol": "_presence_tick"}, {"file": "Backend/chatbot/consumers.py", "symbol": "membership_revoked"}],

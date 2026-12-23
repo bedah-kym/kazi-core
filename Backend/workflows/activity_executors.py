@@ -70,8 +70,9 @@ def _has_prior_results(context: Dict[str, Any], allowed_steps: Optional[list] = 
     return False
 
 
-def _needs_option_context(params: Dict[str, Any]) -> bool:
-    for key, value in (params or {}).items():
+def _needs_option_context(params: Any) -> bool:
+    """Whether a step names an option by a number written in it. An id taken from an earlier result is none."""
+    for key, value in (params if isinstance(params, dict) else {}).items():
         if key in _OPTION_PARAM_HINTS or key.endswith("_id"):
             if isinstance(value, int):
                 return True
@@ -308,7 +309,7 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
                 "error": f"I need results from {joined} before I can continue.",
             }
 
-    if _needs_option_context(params) and not _has_prior_results(context, allowed_steps=depends_on or None):
+    if _needs_option_context(step.get("params")) and not _has_prior_results(context, allowed_steps=depends_on or None):
         return {
             "status": "error",
             "error": (

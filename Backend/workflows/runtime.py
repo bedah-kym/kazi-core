@@ -24,6 +24,8 @@ def get_step_id(step: Dict[str, Any], index: int = 0) -> str:
 def _readable_step(step: Dict[str, Any], name: str) -> Dict[str, Any]:
     """The step as the run and its approval read it: details under ``params``, and the service of its action."""
     step = dict(step)
+    if step.get("id"):
+        step["id"] = str(step["id"])  # results are looked up by text: {{1.title}}
     params, parameters = step.get("params"), step.pop("parameters", None)
     if params and parameters and params != parameters:
         raise ValueError(f"Step '{name}' has both 'params' and 'parameters'. Put all its details in 'params'.")
@@ -43,8 +45,8 @@ def _refuse_results_that_come_later(steps: List[Any]) -> None:
         for wanted in sorted(names_read_by(steps[index]) - _RUN_NAMES):
             if places.get(wanted, -1) >= index:
                 raise ValueError(
-                    f"Step '{name}' uses the result of '{wanted}', which has not run by then. Give the step "
-                    "it needs its own 'id', put that step first, and use that id."
+                    f"Step '{name}' uses the result of '{wanted}', which has not run by then. "
+                    f"Put the step it needs before '{name}', and give each step an 'id' of its own."
                 )
 
 

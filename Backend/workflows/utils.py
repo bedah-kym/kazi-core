@@ -82,7 +82,7 @@ def names_read_by(step: Dict[str, Any]) -> Set[str]:
     names = {name.strip() for name in names} | _template_roots(step.get("params"))
     try:
         tree = ast.parse(str(step.get("condition") or "None"), mode="eval")
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return names  # such a condition is never true, so it reads nothing
     return names | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
 

@@ -1,0 +1,212 @@
+{
+ "pr": 553,
+ "branch": "fix/551-handoff-step-details",
+ "suites": [
+  "workflows.test_handoff_step_details",
+  "workflows.test_creation",
+  "workflows.test_step_failure",
+  "orchestration.test_unified_orchestration",
+  "workflows.tests",
+  "workflows.test_promotion"
+ ],
+ "entries": [
+  {
+   "id": "H01",
+   "since": "r1",
+   "rule": "A run started now from the chat uses the details the model wrote under 'parameters'.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_run_started_now_uses_details_written_as_parameters",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "step[\"params\"] = params or parameters",
+    "new": "step[\"params\"] = params or {}"
+   }
+  },
+  {
+   "id": "H02",
+   "since": "r1",
+   "rule": "A scheduled workflow made in the chat runs with the details the model wrote under 'parameters'.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_scheduled_run_uses_details_written_as_parameters",
+   "mutation": {
+    "file": "workflows/creation.py",
+    "old": "own_step_names(definition or {})",
+    "new": "definition or {}"
+   }
+  },
+  {
+   "id": "H03",
+   "since": "r1",
+   "rule": "The approval of such a step shows the details that then run.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_an_approval_shows_the_details_that_then_run",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "step[\"params\"] = params or parameters",
+    "new": "step[\"params\"] = params or {}"
+   }
+  },
+  {
+   "id": "H04",
+   "since": "r1",
+   "rule": "A step without a service is saved with the service of its action.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_without_a_service_gets_the_one_of_its_action",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "if service and not step.get(\"service\"):",
+    "new": "if False:"
+   }
+  },
+  {
+   "id": "H05",
+   "since": "r1",
+   "rule": "A service that does not fit the action is refused, not corrected.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_service_that_does_not_fit_the_action_is_still_refused",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "if service and not step.get(\"service\"):",
+    "new": "if service:"
+   }
+  },
+  {
+   "id": "H06",
+   "since": "r1",
+   "rule": "A step with two different sets of details is refused with the reason.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_details_written_twice_are_not_half_dropped",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "if params and parameters and params != parameters:",
+    "new": "if False:"
+   }
+  },
+  {
+   "id": "H07",
+   "since": "r1",
+   "rule": "Details that are not an object are refused with the reason.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_details_that_are_not_an_object_are_not_dropped",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "if not isinstance(step[\"params\"], dict):",
+    "new": "if False:"
+   }
+  },
+  {
+   "id": "H08",
+   "since": "r1",
+   "rule": "A step whose params use the result of a later step is refused.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_a_step_cannot_use_a_result_that_comes_later",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": " | _template_roots(step.get(\"params\"))",
+    "new": ""
+   }
+  },
+  {
+   "id": "H09",
+   "since": "r1",
+   "rule": "A step that depends on a later step by one name is refused.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_a_step_cannot_use_a_result_that_comes_later",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "names = {depends_on} if isinstance(depends_on, str) else set()",
+    "new": "names = set()"
+   }
+  },
+  {
+   "id": "H10",
+   "since": "r1",
+   "rule": "A step that depends on a list with a later step is refused.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_a_step_cannot_use_a_result_that_comes_later",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "names = {name for name in depends_on if isinstance(name, str)}",
+    "new": "names = set()"
+   }
+  },
+  {
+   "id": "H11",
+   "since": "r1",
+   "rule": "A step whose condition uses the result of a later step is refused.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_a_step_cannot_use_a_result_that_comes_later",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "return names | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}",
+    "new": "return names"
+   }
+  },
+  {
+   "id": "H12",
+   "since": "r1",
+   "rule": "A step that uses its own result is refused.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_a_step_cannot_use_its_own_result",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "if places.get(wanted, -1) >= index:",
+    "new": "if places.get(wanted, -1) > index:"
+   }
+  },
+  {
+   "id": "H13",
+   "since": "r1",
+   "rule": "What the run itself knows, such as the trigger, is not taken for a later step.",
+   "test": "workflows.test_handoff_step_details.RefusedHandoffTests.test_a_result_that_comes_earlier_and_what_the_run_knows_are_accepted",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "sorted(names_read_by(steps[index]) - _RUN_NAMES)",
+    "new": "sorted(names_read_by(steps[index]))"
+   }
+  },
+  {
+   "id": "H14",
+   "since": "r1",
+   "rule": "A step can use the id that an earlier step gives back.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_uses_the_id_that_an_earlier_step_gives_back",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "_needs_option_context(step.get(\"params\")) and",
+    "new": "_needs_option_context(params) and"
+   }
+  },
+  {
+   "id": "H15",
+   "since": "r1",
+   "rule": "An option number without a list to pick from is still refused.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_an_option_number_without_a_list_is_still_refused",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "if _needs_option_context(step.get(\"params\")) and",
+    "new": "if False and"
+   }
+  },
+  {
+   "id": "H16",
+   "since": "r1",
+   "rule": "A step whose name is a number is told as done, so it is not repeated.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_with_a_number_for_a_name_is_told_as_done",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "step[\"id\"] = str(step[\"id\"])",
+    "new": "step[\"id\"] = step[\"id\"]"
+   }
+  },
+  {
+   "id": "H17",
+   "since": "r1",
+   "rule": "A draft that would lose a detail is refused before the person approves it.",
+   "test": "workflows.test_handoff_step_details.BuilderTests.test_a_draft_that_would_lose_a_detail_is_refused_before_the_person_approves",
+   "mutation": {
+    "file": "workflows/capabilities.py",
+    "old": "        own_step_names(workflow_def)  #",
+    "new": "        pass  #"
+   }
+  },
+  {
+   "id": "H18",
+   "since": "r1",
+   "rule": "The tool tells the model the key that the run reads.",
+   "test": "workflows.test_handoff_step_details.ToolTextTests.test_the_model_is_told_the_key_that_the_run_reads",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "and 'params' (an object with",
+    "new": "and 'parameters' (an object with"
+   }
+  }
+ ]
+}

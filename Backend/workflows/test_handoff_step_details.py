@@ -6,7 +6,7 @@ import asyncio
 import json
 from datetime import datetime
 from datetime import timezone as dt_timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
@@ -16,13 +16,15 @@ from django.utils import timezone
 
 from chatbot.models import Chatroom, Member
 from orchestration.agent_loop import META_TOOL_DEFINITIONS, _create_workflow_handoff
-from travel.models import Itinerary
+from travel.models import Itinerary, ItineraryItem
 from workflows import temporal_integration as ti
-from workflows.models import UserWorkflow, WorkflowExecution
+from workflows import workflow_agent
+from workflows.models import UserWorkflow, WorkflowDraft, WorkflowExecution
 
 TRIP = {"title": "Mombasa Weekend", "start_date": "2026-12-27", "end_date": "2026-12-29"}
 NOTE = {"to": "example@example.com", "subject": "Weekly report", "text": "The report is ready."}
 WEATHER = {"action": "get_weather", "params": {"city": "Nairobi"}}
+RUN_KNOWS = ("trigger", "workflow", "user_id", "room_id", "execution_id", "preferences")
 DAILY = {"trigger_type": "schedule", "schedule": "0 9 * * *", "timezone": "Africa/Nairobi"}
 
 
@@ -110,6 +112,37 @@ class StepDetailsTests(HandoffCase):
         self.assertEqual(said["status"], "success", said)
         self.assertEqual(self._saved_steps(), [{"service": "travel", "action": "create_itinerary", "params": TRIP}])
 
+    def _trip_and_its_beach_day(self, name):
+        """A step that saves a trip, and one that adds to that trip by the id it gives back."""
+        return (
+            {"id": name, "action": "create_itinerary", "params": TRIP},
+            {"action": "add_to_itinerary", "params": {
+                "itinerary_id": "{{%s.itinerary_id}}" % name, "item_type": "activity", "title": "Beach",
+                "start_datetime": "2026-12-28"}},
+        )
+
+    def test_a_step_uses_the_id_that_an_earlier_step_gives_back(self):
+        for name in ("trip", 1):
+            with self.subTest(name=name):
+                said = self._handoff(*self._trip_and_its_beach_day(name))
+                self.assertEqual(said["status"], "success", said)
+                self.assertEqual(
+                    ItineraryItem.objects.latest("id").itinerary_id, Itinerary.objects.latest("id").id)
+
+    def test_a_scheduled_step_uses_the_id_that_an_earlier_step_gives_back(self):
+        self._handoff(*self._trip_and_its_beach_day("trip"), **DAILY)
+        self._run_saved()
+        self.assertEqual(ItineraryItem.objects.get().itinerary_id, Itinerary.objects.get().id)
+
+    def test_a_step_with_a_number_for_a_name_is_told_as_done(self):
+        said = self._handoff(
+            {"id": 1, "action": "create_itinerary", "params": TRIP}, {"id": 2, "action": "create_itinerary"})
+        self.assertIn("title is needed. Nothing was saved. (Already done, do not repeat: 1)", said["message"])
+
+    def test_an_option_number_without_a_list_is_still_refused(self):
+        said = self._handoff({"action": "view_itinerary", "params": {"itinerary_id": "2"}})
+        self.assertIn("I need a recent list of options", said["message"])
+
     def test_a_service_that_does_not_fit_the_action_is_still_refused(self):
         said = self._handoff({"service": "itinerary", "action": "create_itinerary", "params": TRIP})
 
@@ -165,11 +198,32 @@ class RefusedHandoffTests(HandoffCase):
         said = self._handoff(
             WEATHER,
             {**WEATHER, "id": "next", "depends_on": ["get_weather"],
-             "params": {"city": "{{get_weather.city}} {{trigger.city}}"}, "condition": "get_weather.status == 'success'"},
-            {**WEATHER, "id": "trigger"},
+             "params": {"city": "{{get_weather.city}} " + " ".join("{{%s.city}}" % name for name in RUN_KNOWS)},
+             "condition": "get_weather.status == 'success'"},
+            *({**WEATHER, "id": name} for name in RUN_KNOWS),
             **DAILY)
 
         self.assertEqual(said["status"], "success", said)
+
+
+class BuilderTests(HandoffCase):
+    def test_a_draft_that_would_lose_a_detail_is_refused_before_the_person_approves(self):
+        definition = {
+            "workflow_name": "Weather", "workflow_description": "Two cities", "triggers": [],
+            "steps": [
+                {"id": "first", "service": "weather", "action": "get_weather", "params": {"city": "{{last.city}}"}},
+                {"id": "last", "service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}},
+            ],
+        }
+        llm = MagicMock(extract_json=json.loads, generate_text=AsyncMock(return_value=json.dumps(
+            {"assistant_message": "Here it is.", "workflow_definition": definition})))
+        with patch.object(workflow_agent, "get_llm_client", return_value=llm):
+            said = async_to_sync(workflow_agent.handle_workflow_message)(self.user.id, self.room.id, "two cities")
+
+        self.assertEqual(said, (
+            "Here it is.\n\nValidation issue: Step 'first' uses the result of 'last', which has not run by then. "
+            "Put the step it needs before 'first', and give each step an 'id' of its own."))
+        self.assertFalse(WorkflowDraft.objects.exists())
 
 
 class ToolTextTests(SimpleTestCase):

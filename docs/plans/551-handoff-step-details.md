@@ -1,5 +1,5 @@
 # Plan: #551 a workflow started from the chat keeps the details of its steps
-Status: approved in principle by Bedan on 2026-12-23 ("yes, go ahead with #551"); the protected patch waits for "Apply"
+Status: approved in principle by Bedan on 2026-12-23 ("yes, go ahead with #551"); the protected patch was applied after "Apply"
 
 ## Goal
 A step the model writes in `handoff_to_workflow` runs, and is approved, with the details the model wrote.
@@ -7,9 +7,11 @@ A step the model writes in `handoff_to_workflow` runs, and is approved, with the
 ## Non-goals
 - Workflows already saved without readable details are not changed (definitions are never edited in place).
 - A wrong service is still refused, not corrected.
+- The workflow builder keeps its stricter rules: it still asks for `params` and a service.
 
 ## Touches
-- Paths: `Backend/workflows/runtime.py`, `utils.py`, `creation.py`, `test_handoff_step_details.py`
+- Paths: `Backend/workflows/runtime.py`, `utils.py`, `creation.py`, `capabilities.py`,
+  `activity_executors.py`, `test_handoff_step_details.py`
 - Protected paths? yes: `Backend/orchestration/agent_loop.py`, the description of the tool's `steps` field only
 - Contracts, migrations, approvals, payments, secrets? No format changes. Approvals show details that were missing.
 

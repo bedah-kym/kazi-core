@@ -12,7 +12,8 @@
   "tests.test_voice_service",
   "orchestration.test_travel_search_errors",
   "orchestration.test_workflow_room_check",
-  "orchestration.test_unified_orchestration"
+  "orchestration.test_unified_orchestration",
+  "chatbot.test_voice_note_reply"
  ],
  "entries": [
   {
@@ -530,6 +531,193 @@
     "file": "workflows/tasks.py",
     "old": "                if unknown:",
     "new": "                if False:"
+   }
+  },
+  {
+   "id": "L48",
+   "since": "r4",
+   "rule": "A voice note recorded in the chat is written down once and answered.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_voice_note_is_written_down_once_and_answered",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            listen(current_chat.id, member_user, message.id, safe_name, file_bytes)",
+    "new": "            pass"
+   }
+  },
+  {
+   "id": "L49",
+   "since": "r4",
+   "rule": "A spoken yes approves no action; a typed one does.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_spoken_yes_approves_nothing_and_a_typed_one_still_does",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "filter(pk=message_id, is_voice=False)\n                .values_list(\"timestamp\", flat=True)\n                .first()\n            )\n            if sent_at is None:\n                return False\n            record = (",
+    "new": "filter(pk=message_id)\n                .values_list(\"timestamp\", flat=True)\n                .first()\n            )\n            if sent_at is None:\n                return False\n            record = ("
+   }
+  },
+  {
+   "id": "L50",
+   "since": "r4",
+   "rule": "A spoken autopilot arms nothing.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_spoken_autopilot_arms_nothing",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "filter(pk=message_id, is_voice=False)\n                .values_list(\"timestamp\", flat=True)\n                .first()\n            )\n            if sent_at is None:\n                return False\n            record = (",
+    "new": "filter(pk=message_id)\n                .values_list(\"timestamp\", flat=True)\n                .first()\n            )\n            if sent_at is None:\n                return False\n            record = ("
+   }
+  },
+  {
+   "id": "L51",
+   "since": "r4",
+   "rule": "A spoken continue does not spend more budget.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_spoken_continue_does_not_spend_more_budget",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "filter(pk=message_id, is_voice=False)\n                .values_list(\"timestamp\", flat=True)\n                .first()\n            )\n            if sent_at is None:\n                return False\n            skew = ",
+    "new": "filter(pk=message_id)\n                .values_list(\"timestamp\", flat=True)\n                .first()\n            )\n            if sent_at is None:\n                return False\n            skew = "
+   }
+  },
+  {
+   "id": "L52",
+   "since": "r4",
+   "rule": "A spoken yes is told why it approved nothing.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_spoken_yes_approves_nothing_and_a_typed_one_still_does",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "        spoken_consent = bool(\n            not continues_paused\n",
+    "new": "        spoken_consent = bool(\n            False\n"
+   }
+  },
+  {
+   "id": "L53",
+   "since": "r4",
+   "rule": "A spoken host approval opens nothing.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_spoken_host_approval_opens_nothing",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "if verb == \"allow\" and await _is_voice_note(message_id):",
+    "new": "if False:"
+   }
+  },
+  {
+   "id": "L54",
+   "since": "r4",
+   "rule": "A note that could not be written down is told in the chat.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_note_that_cannot_be_written_down_says_so_and_runs_nothing",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "        persist_turn_notice(room, problem)",
+    "new": "        pass"
+   }
+  },
+  {
+   "id": "L55",
+   "since": "r4",
+   "rule": "The note itself shows that it was not written down.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_people_talking_to_each_other_get_no_notice_from_kazi",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if not written_down:",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "L56",
+   "since": "r4",
+   "rule": "People talking to each other get no notice from Kazi.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_people_talking_to_each_other_get_no_notice_from_kazi",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if is_kazi_chat(members):",
+    "new": "    if True:"
+   }
+  },
+  {
+   "id": "L57",
+   "since": "r4",
+   "rule": "Text that was saved stays when the answer cannot start.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_text_that_was_saved_stays_when_the_answer_cannot_start",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if not written_down:",
+    "new": "    if True:"
+   }
+  },
+  {
+   "id": "L58",
+   "since": "r4",
+   "rule": "A person removed while Kazi listens gets no answer.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_person_removed_while_kazi_listens_gets_no_answer",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if not any(m.User_id == user.id and m.User.is_active for m in members):",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "L59",
+   "since": "r4",
+   "rule": "A muted person cannot send a voice note.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_muted_person_cannot_send_one",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            if await sync_to_async(_user_is_muted)(member_user, room_id):",
+    "new": "            if False:"
+   }
+  },
+  {
+   "id": "L60",
+   "since": "r4",
+   "rule": "In a room with more people, \"Kazi, ...\" calls Kazi.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_in_a_room_with_more_people_kazi_answers_only_when_called",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    return _CALLED.sub(\"@kazi \", text).strip()",
+    "new": "    return text"
+   }
+  },
+  {
+   "id": "L61",
+   "since": "r4",
+   "rule": "The Swahili word \"kazi\" at the start does not call Kazi.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_in_a_room_with_more_people_kazi_answers_only_when_called",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "kazi(?=[,:;.!?])",
+    "new": "kazi\\b"
+   }
+  },
+  {
+   "id": "L62",
+   "since": "r4",
+   "rule": "A note longer than a typed message keeps its text and is not answered.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_a_note_longer_than_a_typed_message_keeps_its_text_and_is_not_answered",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "            if len(text) <= MAX_CHARS:",
+    "new": "            if True:"
+   }
+  },
+  {
+   "id": "L63",
+   "since": "r4",
+   "rule": "An iPhone recording is sent under its real type.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_an_iphone_recording_is_named_for_what_it_is",
+   "mutation": {
+    "file": "chatbot/voice_notes.py",
+    "old": "    if audio[4:8] == b\"ftyp\":",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "L64",
+   "since": "r4",
+   "rule": "A restart waits for a note Kazi is listening to, and a cut one is told.",
+   "test": "chatbot.test_voice_note_reply.VoiceNoteReplyTests.test_the_socket_is_free_and_a_restart_waits_while_kazi_listens",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "        task = asyncio.create_task(coro)\n        self._tasks.add(task)\n",
+    "new": "        task = asyncio.create_task(coro)\n"
    }
   }
  ]

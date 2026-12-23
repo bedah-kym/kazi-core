@@ -241,6 +241,46 @@ def process_pending_batches():
     return {"queued": count, "skipped": skipped}
 
 
+def speech_to_text(openai, audio, **options) -> str:
+    # The setting names the chat endpoint; without this the client would read it as its base address.
+    base_url = settings.OPENAI_BASE_URL.rstrip("/").removesuffix("/responses")
+    client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'), base_url=base_url, **options)
+    return client.audio.transcriptions.create(
+        model=os.environ.get("STT_MODEL", "gpt-transcribe") or "gpt-transcribe",
+        file=audio
+    ).text
+
+
+def announce_transcript(room_id, message_id, text) -> None:
+    from channels.layers import get_channel_layer
+    from asgiref.sync import async_to_sync
+
+    async_to_sync(get_channel_layer().group_send)(
+        f"chat_{room_id}",
+        {
+            "type": "voice_transcription_ready",
+            "message_id": message_id,
+            "transcript": text
+        }
+    )
+
+
+def keep_transcript(room, message, text) -> None:
+    """Save the text, encrypted, as the note's content and show it in the room."""
+    encrypted = encrypt_for_room(room, {
+        "content": text,
+        "timestamp": str(message.timestamp),
+        "voice": True,
+    })
+    if encrypted is None:
+        raise RuntimeError("voice transcription could not be encrypted")
+
+    message.content = json.dumps(encrypted)
+    message.voice_transcript = VOICE_STATUS_MARKER
+    message.save(update_fields=["content", "voice_transcript"])
+    announce_transcript(room.id, message.id, text)
+
+
 @shared_task(bind=True, max_retries=3, ignore_result=True)
 def transcribe_voice_note(self, message_id):
     """Turn a user's voice note into text with OpenAI."""
@@ -263,43 +303,11 @@ def transcribe_voice_note(self, message_id):
         openai = _get_openai_module()
         if not openai:
             return "OpenAI not installed"
-        # The setting names the chat endpoint; without this the client would read it as its base address.
-        base_url = settings.OPENAI_BASE_URL.rstrip("/").removesuffix("/responses")
-        client = openai.OpenAI(api_key=os.environ.get('OPENAI_API_KEY'), base_url=base_url)
 
         with open(file_path, "rb") as audio_file:
-            transcript = client.audio.transcriptions.create(
-                model=os.environ.get("STT_MODEL", "gpt-transcribe") or "gpt-transcribe",
-                file=audio_file
-            )
-
-        encrypted = encrypt_for_room(room, {
-            "content": transcript.text,
-            "timestamp": str(message.timestamp),
-            "voice": True,
-        })
-        if encrypted is None:
-            raise RuntimeError("voice transcription could not be encrypted")
-
-        message.content = json.dumps(encrypted)
-        message.voice_transcript = VOICE_STATUS_MARKER
-        message.save(update_fields=["content", "voice_transcript"])
-
-        # Notify room via WebSocket
-        from channels.layers import get_channel_layer
-        from asgiref.sync import async_to_sync
-        channel_layer = get_channel_layer()
-        if room:
-            async_to_sync(channel_layer.group_send)(
-                f"chat_{room.id}",
-                {
-                    "type": "voice_transcription_ready",
-                    "message_id": message.id,
-                    "transcript": transcript.text
-                }
-            )
-
-        return transcript.text
+            text = speech_to_text(openai, audio_file)
+        keep_transcript(room, message, text)
+        return text
     except Exception as e:
         logger.error(f"Transcription error: {e}")
         if (

@@ -1620,6 +1620,12 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 }, code="rate_limited")
                 return
 
+            from .inbound import _user_is_muted
+
+            if await sync_to_async(_user_is_muted)(member_user, room_id):
+                await self._send_inbound_refusal("muted")
+                return
+
             file_data = data.get('file_data', '')
             file_name = data.get('file_name', '')
 
@@ -1717,6 +1723,10 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             message_json['is_voice'] = True
 
             await self._echo_new_message(message, message_json)
+
+            from .voice_notes import listen
+
+            listen(current_chat.id, member_user, message.id, safe_name, file_bytes)
 
             # Notify offline room participants
             try:

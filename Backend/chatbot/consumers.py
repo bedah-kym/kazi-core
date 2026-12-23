@@ -19,7 +19,7 @@ from base64 import b64encode, b64decode
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidKey
 from users.encryption import TokenEncryption
-from users.socket_login import LoginBoundSocket, really_cancelled
+from users.socket_login import CHECK_FAILED, LoginBoundSocket, really_cancelled
 import logging
 import asyncio
 from .models import Message, Member, Chatroom, RoomReadState
@@ -206,6 +206,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.aes_gcm = None
+        self._access_unknown = False
         # turn.resume state: the room row read at connect (no key read at
         # resume), the turns this socket already replayed, and their times.
         self._room_row = None
@@ -491,13 +492,21 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             await self._join_v2_group()
 
     async def _membership_allows(self, room_id=None, user_id=None) -> bool:
-        """Whether this socket's user still belongs to the room; an error denies."""
+        """Whether this socket's user still belongs to the room; an error denies.
+
+        ``_access_unknown`` says the cache was down, so the socket closes with a
+        code the client may retry instead of "you were removed".
+        """
+        self._access_unknown = False
         if room_id is None:
             room_id = getattr(
                 self, "_canonical_room_id", getattr(self, "room_name", None),
             )
         user_id = self.scope["user"].id if user_id is None else user_id
-        from orchestration.security_policy import user_has_room_access
+        from orchestration.security_policy import (
+            room_access_is_unknown,
+            user_has_room_access,
+        )
 
         try:
             allowed = bool(await user_has_room_access(user_id, room_id))
@@ -509,26 +518,24 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             )
             return False
         if not allowed:
+            self._access_unknown = room_access_is_unknown()
             return False
         return await self._user_is_active(user_id)
 
     async def _user_is_active(self, user_id) -> bool:
         """The cached active flag, backed by one query on a cold cache."""
         from chatbot.access_cache import (
+            CACHE_ERRORS,
             read_active,
             remember_active_if_absent,
             remember_inactive,
         )
 
-        try:
+        def _check():
             cached = read_active(user_id)
             if cached is not None:
                 return cached
-
-            def _check():
-                return User.objects.filter(id=user_id, is_active=True).exists()
-
-            active = await sync_to_async(_check)()
+            active = User.objects.filter(id=user_id, is_active=True).exists()
             if active:
                 remember_active_if_absent(user_id)
                 # A marker stored since the DB read wins (a racing deactivation
@@ -539,8 +546,15 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             else:
                 remember_inactive(user_id)
             return bool(active)
+
+        try:
+            return await sync_to_async(_check)()
         except asyncio.CancelledError:
             raise
+        except CACHE_ERRORS as exc:
+            logger.warning("User active check stopped: the cache is down (%s)", type(exc).__name__)
+            self._access_unknown = True
+            return False
         except Exception:
             logger.warning("User active check failed; closing the socket", exc_info=True)
             return False
@@ -563,18 +577,24 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         await self._leave_room_groups()
 
     async def _close_removed(self, *, from_beat: bool = False) -> None:
-        """Leave both room groups and close 4003; the beat task stops itself."""
+        """Leave both room groups and close; the beat task stops itself.
+
+        4003 is final for the client. A check the cache could not answer closes
+        with 1011 instead: the client reconnects and the handshake decides.
+        """
+        code = CHECK_FAILED if self._access_unknown else 4003
         if getattr(self, "_membership_closed", False) or self._login_over:
             return
         self._membership_closed = True
         if not from_beat:
             await self._stop_presence()
         await self._leave_room_groups()
-        await self.close(code=4003)
+        await self.close(code=code)
 
     async def membership_revoked(self, event):
         """A named removal closes only those users' sockets in this room."""
         if self.scope["user"].id in (event.get("user_ids") or []):
+            self._access_unknown = False
             await self._close_removed()
 
     async def membership_recheck(self, event):

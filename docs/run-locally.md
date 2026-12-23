@@ -71,6 +71,7 @@ If you want the manual path:
 
 ```bash
 cp .env.example .env
+echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env   # Linux only: run the containers as you
 docker compose up --build -d db redis web celery_worker celery_beat
 docker compose exec web python Backend/manage.py migrate
 docker compose exec web python Backend/manage.py createsuperuser

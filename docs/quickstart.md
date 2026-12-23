@@ -92,21 +92,20 @@ This key encrypts every room's message key in the database. In development it's
 handled for you: the first time the app boots it generates a key and persists it
 to `Backend/.encryption.key` (git-ignored), so it stays stable across restarts.
 
-!!! danger "On Linux: set it now, before the first start"
-    The containers run as their own user, which may not write into your folder.
-    The key then cannot be saved: each start makes a new one, and rooms from
-    before can no longer be read. Give both keys a value and open the two folders
-    the web server writes to:
+!!! danger "On Linux: one more line, before the first start"
+    The containers write into your folder (this key, the static files, uploads),
+    so they must run as you:
 
     ```bash
-    sed -i "s|^ENCRYPTION_KEY=$|ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" .env
-    sed -i "s|^DJANGO_SECRET_KEY=$|DJANGO_SECRET_KEY=$(openssl rand -hex 32)|" .env
-    mkdir -p Backend/staticfiles Backend/uploads
-    chmod a+rwx Backend/staticfiles Backend/uploads
+    echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env
     ```
 
-    `scripts/demo.sh` does not need this. Docker Desktop on Windows and macOS does
-    not either.
+    Without it Kazi refuses to start, because the key would be lost at the next
+    start and older rooms could no longer be read. `scripts/demo.sh` does this by
+    itself. Docker Desktop on Windows and macOS does not need it.
+
+    If you ran Kazi in this folder before, also take over the files its
+    containers made: `sudo chown -R "$(id -u):$(id -g)" Backend/staticfiles Backend/uploads`.
 
 !!! danger "Production: set it yourself"
     In production (`DJANGO_DEBUG=0`) the app starts without `ENCRYPTION_KEY`,
@@ -142,6 +141,7 @@ Kazi bot user, and collects static files — no manual `migrate` step.
 | `celery_worker` | Background tasks | Notifications, deferred-run watchdog. |
 | `celery_beat` | Scheduler | Watchdog ticks, retries. |
 | `temporal_worker` | Durable workflows | Restarts again and again until a Temporal server runs. Harmless; see [Temporal](#optional-temporal-for-durable-workflows). |
+| `voice` | Speaks Kazi's replies | Only when you turn it on; see [Voice](#optional-kazis-voice). |
 
 ### Confirm it's up
 
@@ -220,7 +220,7 @@ these to prove the loop works end-to-end:
 | `ERROR: Couldn't find env file .env` | You skipped step 1. | `cp .env.example .env`, then `docker compose up -d` again. |
 | Kazi answers that the server has no API key, or that the model provider failed | No LLM key set, or an invalid key. | Add a key to `.env`, then `docker compose restart web celery_worker`. |
 | Room won't load; browser console shows a `403` on `/ws/chat/...` | `ENCRYPTION_KEY` (or `Backend/.encryption.key`) changed/lost after rooms were created. | Restore the original key, or wipe the DB volume (`docker compose down -v`) and start over. |
-| On Linux, `web` stops with `Permission denied: '/app/Backend/staticfiles'` | The container runs as its own user, which may not write into your folder. | Follow the Linux box in [step 1b](#1b-leave-encryption_key-blank-for-dev), then `docker compose up -d` again. |
+| On Linux, the containers stop with `Kazi cannot save its generated DJANGO_SECRET_KEY`, `Kazi cannot read or save its encryption key` or `Permission denied: '/app/Backend/staticfiles'` | They run as their own user, which may not write into your folder. | Add the `KAZI_RUN_AS` line from [step 1b](#1b-leave-encryption_key-blank-for-dev), then `docker compose up -d` again. |
 | `web` container exits immediately | Postgres/Redis health check still failing. | Wait ~30s and retry; check `docker compose logs db`. |
 | `set: Illegal option -` in container logs | Scripts have `CRLF` line endings. | Re-clone (`.gitattributes` fixes this on checkout). |
 | "Kazi user not found" warning in logs | You created a user *before* the web container finished seeding. | Run `docker compose exec web python Backend/manage.py seed_kazi`. |
@@ -274,6 +274,49 @@ celery -A Backend beat -l info --scheduler django_celery_beat.schedulers:Databas
 
 > The Docker path is recommended for first-time setup — it sidesteps the
 > Postgres/Redis/credentials plumbing.
+
+---
+
+## Optional: Kazi's voice
+
+OpenAI removes its speech models on 6 January 2027. Kazi can speak with
+[Kokoro](https://github.com/remsky/Kokoro-FastAPI) instead: free, no key, and the
+text stays on your machine. If Kazi runs from `docker-compose.yml`, add this to `.env`:
+
+```bash
+COMPOSE_PROFILES=voice
+TTS_PROVIDER=openai_compatible
+TTS_URL=http://voice:8880/v1/audio/speech
+TTS_MODEL=kokoro
+TTS_VOICE=af_heart
+```
+
+Run `docker compose up -d`, then turn on spoken replies in Settings.
+
+- **Size:** the first start downloads 1.5 GB and needs 5 GB of disk; the service uses
+  about 1.3 GB of memory.
+- **Speed:** without a graphics card it is slow. On 2 cores, a 10-second reply took 19
+  seconds to make and a 3-minute one almost 4 minutes. The text always comes first. Other
+  background work, such as reminders, waits meanwhile unless `CELERY_CONCURRENCY` is 2 or
+  more; each reply being spoken holds one. A voice note you ask for in the chat must be
+  ready within 30 seconds, which is about 15 seconds of speech on 2 cores.
+- **Languages:** English, Spanish, French, Hindi, Italian, Japanese, Portuguese and
+  Mandarin, but not Swahili. The
+  [voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) has the
+  other names for `TTS_VOICE`.
+- **Turn it off:** remove the five lines, then run `docker compose --profile voice rm -sf voice`
+  and `docker compose up -d`.
+
+**Any other install** (without Docker, or `docker-compose.oci.yml`) has no `voice` service.
+Without Docker for Kazi itself, start only the voice in a container:
+
+```bash
+docker run -d --name kazi-voice --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
+```
+
+Then leave out `COMPOSE_PROFILES`, set `TTS_URL=http://localhost:8880/v1/audio/speech` and
+restart Kazi. With `docker-compose.oci.yml`, point `TTS_URL` at a voice server its containers
+can reach.
 
 ---
 

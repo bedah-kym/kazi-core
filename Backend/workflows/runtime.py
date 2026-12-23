@@ -55,6 +55,15 @@ def get_step_max_attempts(step: Dict[str, Any], default: int = 3) -> int:
     return max(1, value)
 
 
+def step_failure(result: Any) -> str:
+    """The error a step returned, or "" when it did not fail. Receipts use the same rule."""
+    if not isinstance(result, dict):
+        return ""
+    if result.get("status") in ("error", "failed") or result.get("error"):
+        return str(result.get("error") or result.get("message") or "The step returned an error.")
+    return ""
+
+
 def is_step_safe_to_replay(step: Dict[str, Any]) -> bool:
     # Honor explicit step-level overrides — both True AND False. The previous
     # `if bool(step.get("safe_to_replay")): return True` only honored True,

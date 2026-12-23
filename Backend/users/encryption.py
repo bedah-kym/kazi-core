@@ -9,6 +9,7 @@ import os
 import logging
 from pathlib import Path
 from django.conf import settings
+from Backend.dev_keys import load_or_create
 from cryptography.fernet import Fernet
 import base64
 
@@ -84,29 +85,30 @@ class TokenEncryption:
     def _load_or_create_dev_key(cls, key_file=None):
         if key_file is None:
             key_file = Path(settings.BASE_DIR) / '.encryption.key'
-        try:
-            key = key_file.read_text().strip()
-        except OSError:
-            key = ''
-        if key:
-            try:
-                return cls._validate_key(key)
-            except EncryptionKeyError:
-                logger.warning("Stored encryption key at %s is invalid; regenerating.", key_file)
-        key = Fernet.generate_key()
-        try:
-            key_file.write_text(key.decode('utf-8'))
+
+        def make():
             logger.warning(
-                "Generated and persisted a new encryption key to %s. "
+                "Saving a new encryption key to %s. "
                 "Keep this file; losing it makes existing rooms undecryptable.",
                 key_file,
             )
+            return Fernet.generate_key().decode('utf-8')
+
+        try:
+            return cls._validate_key(load_or_create(key_file, make))
+        except EncryptionKeyError as e:
+            raise EncryptionKeyError(
+                f"The key in {key_file} is damaged. Put the original back, or existing rooms cannot be read. "
+                "To start without them, delete the file."
+            ) from e
         except OSError as e:
-            logger.warning(
-                "Could not persist encryption key to %s (%s); using an in-memory key.",
-                key_file, e,
-            )
-        return key
+            # A key that lives in this process only makes every room unreadable after a restart.
+            raise EncryptionKeyError(
+                f"Kazi cannot read or save its encryption key at {key_file} ({e.strerror or e}). "
+                "On Linux with Docker, put your user in .env: "
+                'echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env '
+                "Or set ENCRYPTION_KEY in .env yourself."
+            ) from e
 
     @classmethod
     def get_cipher(cls):

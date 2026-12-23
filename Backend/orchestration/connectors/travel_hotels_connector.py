@@ -3,7 +3,7 @@ Travel Hotels Connector
 Searches for hotels using Amadeus Hotel Offers API
 """
 import logging
-from typing import Dict, List
+from typing import Dict, List, Optional
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from orchestration.connectors.base_travel_connector import BaseTravelConnector
@@ -76,6 +76,7 @@ class TravelHotelsConnector(BaseTravelConnector):
                 }
 
         results = await self._search_amadeus_hotels(city_code, check_in, check_out, guests, rooms)
+        failed = results is None
 
         if budget_ksh and results:
             results = [r for r in results if r['price_ksh'] <= float(budget_ksh)]
@@ -86,8 +87,8 @@ class TravelHotelsConnector(BaseTravelConnector):
             else:
                 return {
                     'results': [],
-                    'metadata': {
-                        'error': 'No hotel offers returned from Amadeus.'
+                    'metadata': {'error': 'The hotel search at Amadeus failed.', 'provider_failed': True} if failed else {
+                        'notice': 'No hotel offers returned from Amadeus.'
                     }
                 }
 
@@ -104,10 +105,11 @@ class TravelHotelsConnector(BaseTravelConnector):
             }
         }
 
-    async def _search_amadeus_hotels(self, city_code: str, check_in: str, check_out: str, guests: int, rooms: int) -> List[Dict]:
+    async def _search_amadeus_hotels(self, city_code: str, check_in: str, check_out: str, guests: int, rooms: int) -> Optional[List[Dict]]:
+        """The offers, or None when the search itself failed."""
         client = get_amadeus_client()
         if client is None:
-            return []
+            return None
 
         def _call_api():
             return client.shopping.hotel_offers_search.get(
@@ -125,14 +127,14 @@ class TravelHotelsConnector(BaseTravelConnector):
             error_str = str(e).lower()
             if "429" in str(e) or "rate" in error_str or "quota" in error_str:
                 logger.warning(f"Amadeus rate limit encountered: {e}")
-                return []
+                return None
             logger.error(f"Amadeus hotel search error: {e}")
-            return []
+            return None
 
         # Validate response is a list
         if not isinstance(data, list):
             logger.warning(f"Unexpected Amadeus response format: {type(data)}")
-            return []
+            return None
 
         return self._parse_amadeus_hotels(data)
 

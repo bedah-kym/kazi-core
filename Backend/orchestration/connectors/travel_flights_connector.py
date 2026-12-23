@@ -135,6 +135,7 @@ class TravelFlightsConnector(BaseTravelConnector):
                     'results': [],
                     'metadata': {
                         'error': api_error,
+                        'provider_failed': True,
                         'provider': self.PROVIDER_NAME
                     }
                 }
@@ -146,7 +147,7 @@ class TravelFlightsConnector(BaseTravelConnector):
                 return {
                     'results': [],
                     'metadata': {
-                        'error': 'No flight offers returned from Amadeus.'
+                        'notice': 'No flight offers returned from Amadeus.'
                     }
                 }
 

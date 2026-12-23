@@ -135,6 +135,22 @@ class BaseTravelConnector(BaseConnector):
             if result.get('results'):
                 await self._cache_result(query_hash, parameters, result)
 
+            # A search that could not run is an error; one that found nothing says so in 'notice'.
+            metadata = result.get('metadata') or {}
+            error = metadata.get('error')
+            if error and not result.get('results'):
+                return {
+                    'status': 'error',
+                    'count': 0,
+                    'results': [],
+                    'cached': False,
+                    'message': str(error)[:300],
+                    'metadata': metadata,
+                    # Three failures in a row pause every travel action for everyone. A missing key
+                    # or a past date is Kazi's own refusal, so it must not count as one.
+                    'harness_refusal': not metadata.get('provider_failed')
+                }
+
             return {
                 'status': 'success',
                 'count': len(result.get('results', [])),

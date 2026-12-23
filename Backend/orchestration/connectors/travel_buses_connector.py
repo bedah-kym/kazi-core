@@ -3,7 +3,7 @@ Travel Buses Connector
 Searches for bus tickets using Buupass website scraper
 """
 import logging
-from typing import Dict, List
+from typing import Dict, List, Optional
 from django.conf import settings
 from orchestration.connectors.base_travel_connector import BaseTravelConnector
 
@@ -45,7 +45,9 @@ class TravelBusesConnector(BaseTravelConnector):
                     return {
                         'results': [],
                         'metadata': {
-                            'error': 'No bus results returned from Buupass.'
+                            'error': 'Failed to fetch from Buupass.', 'provider_failed': True
+                        } if results is None else {
+                            'notice': 'No bus results returned from Buupass.'
                         }
                     }
 
@@ -77,15 +79,15 @@ class TravelBusesConnector(BaseTravelConnector):
             return {
                 'results': [],
                 'metadata': {
-                    'error': 'Failed to fetch from Buupass.'
+                    'error': 'Failed to fetch from Buupass.', 'provider_failed': True
                 }
             }
 
-    async def _scrape_buupass(self, origin: str, destination: str, travel_date: str, passengers: int) -> List[Dict]:
+    async def _scrape_buupass(self, origin: str, destination: str, travel_date: str, passengers: int) -> Optional[List[Dict]]:
         """Return Buupass bus offers with prices in KES; passengers is unused.
 
-        Non-200 responses and request or page parsing errors return an empty
-        list; individual card errors skip that card. Dependency import errors
+        Non-200 responses and request or page parsing errors return None;
+        individual card errors skip that card. Dependency import errors
         propagate to the caller.
         """
         import aiohttp
@@ -119,7 +121,7 @@ class TravelBusesConnector(BaseTravelConnector):
                 async with session.get(search_url, headers=headers, timeout=aiohttp.ClientTimeout(total=15)) as response:
                     if response.status != 200:
                         logger.warning(f"Buupass returned status {response.status}")
-                        return []
+                        return None
                     html_content = await response.text()
 
             soup = BeautifulSoup(html_content, 'lxml')
@@ -164,7 +166,7 @@ class TravelBusesConnector(BaseTravelConnector):
             return results
         except Exception as e:
             logger.error(f"Scraper error: {str(e)}")
-            return []
+            return None
 
     def _extract_text(self, element, selector: str) -> str:
         try:

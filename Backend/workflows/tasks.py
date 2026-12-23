@@ -1,4 +1,4 @@
-from typing import Dict
+from typing import Dict, Tuple
 from celery import shared_task
 from django.conf import settings
 from django.db import models
@@ -9,6 +9,8 @@ from django.core.cache import cache
 from asgiref.sync import async_to_sync
 import logging
 import os
+
+from orchestration.security_policy import room_access_is_unknown, user_has_room_access
 
 from .models import DeferredWorkflowExecution, WorkflowApprovalRecord, WorkflowExecution
 from .runtime import build_failure_summary
@@ -56,6 +58,11 @@ def _should_guard_temporal(exc: Exception) -> bool:
             'grpc',
         )
     )
+
+
+async def _room_access(user_id: int, room_id: int) -> Tuple[bool, bool]:
+    """(allowed, unknown): unknown means the cache was down, not that the person left."""
+    return await user_has_room_access(user_id, room_id), room_access_is_unknown()
 
 
 @shared_task(ignore_result=True)
@@ -121,6 +128,17 @@ def replay_deferred_workflows(limit: int = None) -> Dict[str, int]:
                 run_id = cache.get(f"workflow_deferred_run:{deferred_id}")
             except Exception:
                 run_id = None
+            # The person may have left the room while the workflow waited.
+            if deferred.room_id:
+                allowed, unknown = async_to_sync(_room_access)(deferred.user_id, deferred.room_id)
+                if unknown:  # Not the workflow's fault: it waits without losing an attempt.
+                    deferred.status = 'queued'
+                    deferred.next_attempt_at = now + timedelta(seconds=BASE_BACKOFF_SECONDS)
+                    deferred.save(update_fields=['status', 'next_attempt_at', 'updated_at'])
+                    skipped += 1
+                    break
+                if not allowed:
+                    raise RuntimeError("You are no longer in the room this workflow was started from.")
             execution = async_to_sync(start_workflow_execution)(
                 workflow_obj,
                 deferred.trigger_data or {},

@@ -36,7 +36,11 @@ services:
   web:
     build: .
     image: kazi-web:latest
+    # On Linux the containers write into this folder, so they must run as its owner:
+    # KAZI_RUN_AS=<uid>:<gid> in .env. Empty keeps the image's own user.
+    user: ${KAZI_RUN_AS:-}
     command: sh -c "gunicorn Backend.asgi:application -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --workers 4"
+    networks: [ default, voice ]
     volumes:
       - .:/app
     ports:
@@ -61,7 +65,9 @@ services:
 
   celery_worker:
     image: kazi-web:latest
+    user: ${KAZI_RUN_AS:-}
     command: sh -c "python /app/wait_for_db.py && sh /app/scripts/railway/celery_worker.sh"
+    networks: [ default, voice ]
     volumes:
       - .:/app
     env_file:
@@ -79,6 +85,7 @@ services:
 
   celery_beat:
     image: kazi-web:latest
+    user: ${KAZI_RUN_AS:-}
     command: sh -c "python /app/wait_for_db.py && celery -A Backend beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler"
     volumes:
       - .:/app
@@ -97,7 +104,9 @@ services:
 
   temporal_worker:
     image: kazi-web:latest
+    user: ${KAZI_RUN_AS:-}
     command: sh -c "python /app/wait_for_db.py && python /app/Backend/manage.py start_temporal_worker"
+    networks: [ default, voice ]
     volumes:
       - .:/app
     env_file:
@@ -113,6 +122,19 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+
+  # Optional: Kazi's voice on this machine (Kokoro, Apache 2.0). COMPOSE_PROFILES=voice in .env
+  # starts it. It gets no settings or keys. Its own network has no way to the internet, Redis
+  # or the database; only the services that speak join it.
+  voice:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
+    profiles: [ "voice" ]
+    networks: [ voice ]
+    restart: unless-stopped
+
+networks:
+  voice:
+    internal: true
 
 volumes:
   postgres_data:

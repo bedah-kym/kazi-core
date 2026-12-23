@@ -50,6 +50,7 @@ from .runtime import (
     get_step_max_attempts,
     get_step_timeout_seconds,
     get_timeout_policy,
+    step_failure,
     step_requires_approval,
 )
 from .utils import compact_context, resolve_parameters, safe_eval_condition
@@ -725,6 +726,7 @@ class DynamicUserWorkflow:
                     )
 
                 on_error = str(step.get("on_error") or "stop").lower()
+                result = None
 
                 try:
                     await self._update_state(
@@ -750,6 +752,10 @@ class DynamicUserWorkflow:
                         if receipt_id not in receipt_ids:
                             receipt_ids.append(receipt_id)
                     self._state["receipt_ids"] = receipt_ids
+                    failure = step_failure(result)
+                    # patched(): a run that already went past such a step must replay the way it ran.
+                    if failure and workflow.patched("returned-error-stops-run"):
+                        raise ApplicationError(failure, non_retryable=True)
                     self._state["last_completed_step"] = step_id
                     await self._update_state(
                         execution_id,
@@ -762,7 +768,8 @@ class DynamicUserWorkflow:
                         result_summary=build_result_summary(compact_context(context)),
                     )
                 except Exception as exc:
-                    context[step_id] = {"status": "error", "error": str(exc)}
+                    if not step_failure(result):
+                        context[step_id] = {"status": "error", "error": str(exc)}
                     suggestions = build_suggestions_for_step(step, "failed")
                     if suggestions:
                         await workflow.execute_activity(

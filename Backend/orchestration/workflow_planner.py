@@ -243,12 +243,16 @@ async def execute_adhoc_workflow(
 
     if completed and completed.status in ("failed", "cancelled"):
         return _enrich({
-            "status": completed.status,
+            "status": "error",
             "mode": "temporal",
             "workflow": workflow_obj,
             "execution": completed,
             "result": completed.result or {},
             "error": completed.error_message,
+            "message": (
+                f"The workflow {completed.status}: {completed.error_message or 'no reason was recorded'}"
+                f"{_already_done(steps, completed.result or {})}"
+            ),
         })
 
     if completed and completed.status == "waiting":
@@ -316,8 +320,20 @@ async def _wait_for_execution(execution_id: int, wait_seconds: int):
     return await sync_to_async(_fetch)()
 
 
+def _already_done(steps: List[Dict[str, Any]], results: Dict[str, Any]) -> str:
+    """What a stopped run did finish, so the model does not send it a second time."""
+    from workflows.runtime import step_failure
+
+    done = [
+        name for name in (step.get("id") or step.get("action") for step in steps)
+        if isinstance(results.get(name), dict) and not step_failure(results[name])
+    ]
+    return f" (Already done, do not repeat: {', '.join(done)})" if done else ""
+
+
 async def _run_inline(definition: Dict[str, Any], user_id: int, trigger_data: Dict[str, Any]) -> Dict[str, Any]:
     from workflows.activity_executors import execute_workflow_step
+    from workflows.runtime import step_failure
     from workflows.utils import safe_eval_condition, compact_context
 
     context: Dict[str, Any] = {
@@ -335,12 +351,17 @@ async def _run_inline(definition: Dict[str, Any], user_id: int, trigger_data: Di
         step_id = step.get("id") or step.get("action") or f"step_{len(context)}"
         on_error = str(step.get("on_error") or "stop").lower()
         try:
-            result = await execute_workflow_step(step, context)
-            context[step_id] = result
+            context[step_id] = await execute_workflow_step(step, context)
         except Exception as exc:
             context[step_id] = {"status": "error", "error": str(exc)}
             if on_error == "continue":
                 continue
+            done = _already_done(definition["steps"], context)
+            if done:
+                raise RuntimeError(f"{exc}{done}") from exc
             raise
+        failure = step_failure(context[step_id])
+        if failure and on_error != "continue":
+            raise RuntimeError(f"Step '{step_id}' failed: {failure}{_already_done(definition['steps'], context)}")
 
     return compact_context(context)

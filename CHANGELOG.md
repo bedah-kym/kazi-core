@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a booking, the itinerary shows a link that works instead of a bare `https://amadeus.com` (#421).
 - A reply without a token count is charged an estimate against the hourly limit, whichever provider sent it. Before, only streamed replies from DeepSeek and other OpenAI-compatible providers were (#402, #516).
 - After a slow moment in Redis, a browser that reconnects is no longer told that a finished part of a reply is still open (#462). The "Stopped" notice comes at once when the reply finished as the stop landed (#483).
-- Voice notes are transcribed with `gpt-transcribe`, because OpenAI removes `whisper-1` on 26 February 2027; `STT_MODEL` changes it. Spoken replies now follow the `TTS_*` settings. **OpenAI also removes its speech models on 6 January 2027: to keep spoken replies, use another service: set `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`** (#519).
+- Voice notes are transcribed with `gpt-transcribe`, because OpenAI removes `whisper-1` on 26 February 2027; `STT_MODEL` changes it. Spoken replies now follow the `TTS_*` settings. **OpenAI also removes its speech models on 6 January 2027: to keep spoken replies, turn on the voice service below, or use another one with `TTS_PROVIDER=openai_compatible`, `TTS_URL` and `TTS_MODEL`** (#519).
 - `TTS_PROVIDER`, `TTS_URL`, `TTS_MODEL` and `TTS_VOICE` work from the environment, as the docs said. Until now only the key was read, so a self-hosted voice server could not be used. `docs/configuration.md` lists every variable the code reads, and a test keeps it that way. `MANAGER_LLM_ENABLED` did nothing and is gone (#424).
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - With a provider that sends tool calls without ids, the second action you approved in a turn never ran. Now every call has its own id (#520).
@@ -29,6 +29,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Without Mailgun keys, sending an email fails and says why, instead of reporting success; so does an email Mailgun refuses. Demo mode still simulates (#364).
 - Inviting someone works without a mail server: the invite is kept and you get a link to copy. **Set `EMAIL_HOST` to have invites emailed**; a mail server on `localhost` is no longer assumed. An expired invite no longer uses up one of the three places (#381).
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.
+
+### Changed — read this before you update
+
+- **To keep spoken replies after 6 January 2027**, when OpenAI removes its speech models, turn on
+  the new voice service: Kokoro, free and on your own machine. With `docker-compose.yml`, copy the
+  five lines under "Kazi's voice" from `.env.example` to your `.env` without the `#`, then run
+  `docker compose up -d`. The quick start has the way for other installs. The service runs on a
+  network of its own, without internet, the database or Redis (#519).
+- **A travel search that could not run is now an error**, for example without an Amadeus key, so a
+  workflow stops there instead of going on without results. A search that finds nothing is still a
+  success; its reason moved from `metadata.error` to `metadata.notice` (#531).
+- **A workflow made in a chat needs you to still be in that room**, when it starts and when a queued
+  one starts later. While Redis is down it does not start (#362).
+- **A workflow step that returns an error now stops the run**, which ends as `failed`
+  instead of `completed`. To go on after a failed step, give it `"on_error": "continue"`.
+  Runs that already went past such a step finish the way they started. The chat is told
+  that the run failed and which steps are done; before, it was told the run had started (#523).
+- **On Linux with Docker, add your user to `.env` before the next start:**
+  `echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env`, and take over the files the containers made:
+  `sudo chown -R "$(id -u):$(id -g)" Backend/staticfiles Backend/uploads`. Kazi now refuses to start when it cannot
+  save a key it generated. Before, it went on with a key that was lost at the next start,
+  and older rooms could no longer be read. If you set `ENCRYPTION_KEY` and
+  `DJANGO_SECRET_KEY` yourself, nothing changes. A damaged key file is no longer replaced
+  by a new key: put the original back, or delete the file (#528).
+- While Redis is down, tools in a room are refused, and open chats close and
+  reconnect by themselves. Someone removed from a room during an outage loses access within
+  a minute after it, not five (#362).
 
 ### Fixed — a failed workflow run ends in Temporal
 

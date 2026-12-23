@@ -3,9 +3,25 @@
 A deactivation signal writes 0; a beat that skips the signal (a queryset
 ``.update()``) reads the stale 1 until this TTL expires, then queries the DB.
 """
-from django.core.cache import cache
+from django.core.cache import caches
+from redis.exceptions import RedisError
 
-USER_ACTIVE_TTL_SECONDS = 300
+
+class _AccessCache:
+    """The ``access`` cache, which raises when Redis is down, unlike the default one.
+
+    An access check must be able to tell "no answer stored" from "no answer
+    possible" (#362). Settings that replace CACHES without it get the default.
+    """
+
+    def __getattr__(self, name):
+        return getattr(caches["access" if "access" in caches.settings else "default"], name)
+
+
+cache = _AccessCache()
+CACHE_ERRORS = (RedisError, OSError)
+
+USER_ACTIVE_TTL_SECONDS = 60
 
 
 def active_key(user_id) -> str:

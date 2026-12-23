@@ -62,8 +62,8 @@ class TravelEventsConnector(BaseTravelConnector):
             return {
                 'results': [],
                 'metadata': {
-                    'error': api_error or 'No events returned from Eventbrite.'
-                }
+                    'error': api_error, 'provider_failed': bool(os.getenv('EVENTBRITE_API_KEY'))
+                } if api_error else {'notice': 'No events returned from Eventbrite.'}
             }
 
         return {
@@ -128,13 +128,18 @@ class TravelEventsConnector(BaseTravelConnector):
                         logger.warning(msg)
                         return [], msg
                     data = await response.json()
+        except ImportError as e:
+            msg = f"Eventbrite API error: {e}"
+            logger.error(msg)
+            return [], msg
         except Exception as e:
             error_str = str(e).lower()
             if "429" in str(e) or "rate" in error_str:
                 msg = "Eventbrite rate limit encountered"
                 logger.warning(msg)
                 return [], msg
-            msg = f"Eventbrite API error: {str(e)}"
+            # Its text can hold the request address, and the key is part of that.
+            msg = f"Eventbrite API error: {type(e).__name__}"
             logger.error(msg)
             return [], msg
 

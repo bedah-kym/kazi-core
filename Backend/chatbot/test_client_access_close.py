@@ -73,15 +73,18 @@ if (mode === 'line') {
     const { handleClose } = require(file);
     const container = Object.assign(element(), { id: `messages-room-${room}` });
     const socket = { close() { out.closed += 1; } };
-    out.final = [1, 2].map(() => handleClose(Number(code), { socket, container, document }));
+    out.final = code.split(',').map((one) => handleClose(Number(one), { socket, container, document }));
     out.lines = container.childNodes.map((line) => ({
         text: line.textContent + line.childNodes.map((n) => (typeof n === 'string' ? n : n.textContent)).join(''),
         links: line.childNodes.filter((n) => n.href).map((n) => [n.textContent, n.href]),
     }));
 } else {
-    const timers = [], polls = [];
+    const timers = [], polls = [], clicks = [];
+    const button = () => Object.assign(element(), { addEventListener: (name, fn) => name === 'click' && clicks.push(fn) });
+    document.getElementById = button;
     let last;
     class WebSocket { constructor() { out.sockets += 1; last = this; } }
+    WebSocket.OPEN = 1;
     const window = { location: { protocol: 'https:', host: 'kazi.test' } };
     vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
         window, document, WebSocket, clearTimeout() {}, setTimeout: (fn) => timers.push(fn), setInterval: (fn) => polls.push(fn),
@@ -90,6 +93,11 @@ if (mode === 'line') {
     out.fetches = 0;
     last.onclose({ code: Number(code) });
     timers.concat(polls).forEach((fn) => fn());
+    const background = out.fetches;
+    clicks.forEach((fn) => fn());
+    window.notificationCenter.markAllRead();
+    out.clicked = out.fetches - background;
+    out.fetches = background;
 }
 console.log(JSON.stringify(out));
 """
@@ -104,7 +112,7 @@ class SignedOutClientTests(SimpleTestCase):
         return json.loads(proc.stdout)
 
     def test_4001_stops_the_chat_and_says_so_once_with_a_link_back_to_the_room(self):
-        page = self._page("line", 4001, ACCESS_CLOSE)
+        page = self._page("line", "4001,4001", ACCESS_CLOSE)
         self.assertEqual((page["final"], page["closed"]), ([True, True], 2))
         room = reverse("chatbot:bot-home", args=[5])
         self.assertEqual(page["lines"], [
@@ -129,8 +137,17 @@ class SignedOutClientTests(SimpleTestCase):
             [{"text": "You no longer have access to this room.", "links": []}],
         )
 
+    def test_signing_out_later_replaces_the_line_about_access(self):
+        self.assertEqual([line["text"] for line in self._page("line", "4003,4001,4001", ACCESS_CLOSE)["lines"]], [
+            "You are signed out. Sign in to keep chatting.",
+        ])
+
+    def test_a_signed_out_bell_does_nothing_for_whoever_signed_in_next(self):
+        self.assertEqual(self._page("bell", 4001, NOTIFICATIONS)["clicked"], 0)
+        self.assertEqual(self._page("bell", 1011, NOTIFICATIONS)["clicked"], 2)  # the list, and "mark all read"
+
     def test_a_check_that_failed_keeps_the_chat_reconnecting(self):
-        page = self._page("line", 1011, ACCESS_CLOSE)
+        page = self._page("line", "1011,1011", ACCESS_CLOSE)
         self.assertEqual((page["final"], page["closed"], page["lines"]), ([False, False], 0, []))
 
     def test_the_bell_stops_on_4001_and_reconnects_on_anything_else(self):

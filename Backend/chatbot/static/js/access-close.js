@@ -7,9 +7,9 @@
     const SIGNED_OUT_CODE = 4001;
 
     function handleClose(code, options) {
-        if (code === SIGNED_OUT_CODE) return endSocket(options, writeSignedOut);
+        if (code === SIGNED_OUT_CODE) return endSocket(options, code, writeSignedOut);
         if (code !== CLOSE_CODE) return false;
-        return endSocket(options, (line) => { line.textContent = MESSAGE; });
+        return endSocket(options, code, (line) => { line.textContent = MESSAGE; });
     }
 
     // The link opens the room itself: the server asks for a sign-in first, unless
@@ -22,7 +22,7 @@
         line.append('You are signed out. ', link, ' to keep chatting.');
     }
 
-    function endSocket(options, write) {
+    function endSocket(options, code, write) {
         const opts = options || {};
         if (opts.socket && typeof opts.socket.close === 'function') {
             try {
@@ -38,12 +38,15 @@
             const existing = typeof opts.container.querySelector === 'function'
                 ? opts.container.querySelector('[data-access-lost="1"]')
                 : null;
-            if (!existing && typeof opts.container.appendChild === 'function') {
-                const line = doc.createElement('div');
+            // Said once per reason: a later one replaces the line.
+            if (!(existing && existing.closeCode === code) && typeof opts.container.appendChild === 'function') {
+                const line = existing || doc.createElement('div');
+                line.closeCode = code;
                 line.className = 'message system-message';
                 line.setAttribute('data-access-lost', '1');
+                line.textContent = '';
                 write(line, doc, room);
-                opts.container.appendChild(line);
+                if (!existing) opts.container.appendChild(line);
                 // Someone reading further up is left where they are.
                 if (global.chatScroll && global.chatScroll.isFollowing()) line.scrollIntoView({ block: 'end' });
             }

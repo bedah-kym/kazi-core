@@ -63,6 +63,8 @@ async def login_is_live(scope) -> bool:
 
     A scope with no session was not opened by a login, so there is none to end.
     Channels' AuthMiddleware refuses such a scope, so no real socket has one.
+    The cache is asked in a thread: a stalled Redis must not hold up every socket
+    on this event loop, nor the timeout that ends this check.
     """
     if "session" not in scope:
         return True
@@ -70,12 +72,12 @@ async def login_is_live(scope) -> bool:
     if not session_key:
         return False
     key = _cache_key(session_key)
-    cached = _read(key)
+    cached = await asyncio.to_thread(_read, key)
     if cached is not None:
         return cached == "live"
     store = import_module(settings.SESSION_ENGINE).SessionStore(session_key)
     user = await get_user({"session": store})
-    return user.is_authenticated and _remember_live(key)
+    return user.is_authenticated and await asyncio.to_thread(_remember_live, key)
 
 
 def really_cancelled(exc) -> bool:

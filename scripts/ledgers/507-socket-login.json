@@ -50,7 +50,7 @@
       "test": "chatbot.test_socket_login.SocketLoginTests.test_an_expired_login_closes_its_sockets",
       "mutation": {
         "file": "users/socket_login.py",
-        "old": "    return user.is_authenticated and _remember_live(key)",
+        "old": "    return user.is_authenticated and await asyncio.to_thread(_remember_live, key)",
         "new": "    return _remember_live(key)"
       }
     },
@@ -61,7 +61,7 @@
       "test": "chatbot.test_socket_login.SocketLoginTests.test_a_changed_password_closes_the_sockets",
       "mutation": {
         "file": "users/socket_login.py",
-        "old": "    return user.is_authenticated and _remember_live(key)",
+        "old": "    return user.is_authenticated and await asyncio.to_thread(_remember_live, key)",
         "new": "    return _remember_live(key)"
       }
     },
@@ -72,7 +72,7 @@
       "test": "chatbot.test_socket_login.SocketLoginTests.test_an_account_switched_off_closes_the_sockets",
       "mutation": {
         "file": "users/socket_login.py",
-        "old": "    return user.is_authenticated and _remember_live(key)",
+        "old": "    return user.is_authenticated and await asyncio.to_thread(_remember_live, key)",
         "new": "    return _remember_live(key)"
       }
     },
@@ -292,7 +292,7 @@
       "test": "chatbot.test_client_access_close.SignedOutClientTests.test_4001_stops_the_chat_and_says_so_once_with_a_link_back_to_the_room",
       "mutation": {
         "file": "chatbot/static/js/access-close.js",
-        "old": "        if (code === SIGNED_OUT_CODE) return endSocket(options, writeSignedOut);\n",
+        "old": "        if (code === SIGNED_OUT_CODE) return endSocket(options, code, writeSignedOut);\n",
         "new": ""
       }
     },
@@ -514,6 +514,50 @@
         "file": "users/templates/users/trial_applications_admin.html",
         "old": "    <script src=\"{% static 'js/activity.js' %}\"></script>\n",
         "new": ""
+      }
+    },
+    {
+      "id": "L47",
+      "since": "r2",
+      "rule": "A stalled cache read holds up neither the other sockets nor the check's timeout.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_check_that_hangs_closes_1011",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "await asyncio.to_thread(_read, key)",
+        "new": "_read(key)"
+      }
+    },
+    {
+      "id": "L48",
+      "since": "r2",
+      "rule": "A stalled cache write holds up neither the other sockets nor the check's timeout.",
+      "test": "chatbot.test_socket_login.SocketLoginTests.test_a_check_that_hangs_closes_1011",
+      "mutation": {
+        "file": "users/socket_login.py",
+        "old": "await asyncio.to_thread(_remember_live, key)",
+        "new": "_remember_live(key)"
+      }
+    },
+    {
+      "id": "L49",
+      "since": "r2",
+      "rule": "Signing out replaces an earlier line about lost access.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_signing_out_later_replaces_the_line_about_access",
+      "mutation": {
+        "file": "chatbot/static/js/access-close.js",
+        "old": "!(existing && existing.closeCode === code)",
+        "new": "!existing"
+      }
+    },
+    {
+      "id": "L50",
+      "since": "r2",
+      "rule": "A signed-out bell marks nothing read for the account that signed in next.",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_a_signed_out_bell_does_nothing_for_whoever_signed_in_next",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "    const markAllRead = () => {\n        if (loginOver) return;\n",
+        "new": "    const markAllRead = () => {\n"
       }
     }
   ]

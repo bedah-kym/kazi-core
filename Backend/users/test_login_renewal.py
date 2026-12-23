@@ -122,7 +122,7 @@ class LoginRenewalTests(TestCase):
 
     def test_the_cookie_does_not_end_before_the_login(self):
         """The server's hour is renewed, not the cookie, so the cookie may carry no age of its own."""
-        response = Client().post(reverse("users:login"), {"username": "busy", "password": "pw"})  # nosec B105
+        response = Client().post(reverse("users:login"), {"username": "busy", "password": "pw"})  # nosec B105 - fake test credential
         cookie = response.cookies[settings.SESSION_COOKIE_NAME]
         self.assertEqual((cookie["max-age"], cookie["expires"]), ("", ""))
 

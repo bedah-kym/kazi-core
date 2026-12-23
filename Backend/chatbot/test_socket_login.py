@@ -80,12 +80,16 @@ class SocketLoginTests(StreamV2TestCase):
             await asyncio.sleep(0.02)
         return None
 
-    async def _texts(self, comm):
-        await asyncio.sleep(0.3)
-        texts = []
-        while not comm.output_queue.empty():
-            texts.append((await comm.receive_output(timeout=1)).get("text") or "")
-        return texts
+    async def _hears(self, comm, words, *, timeout):
+        """Whether a frame with ``words`` arrives within ``timeout``."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while loop.time() < deadline:
+            while not comm.output_queue.empty():
+                if words in ((await comm.receive_output(timeout=1)).get("text") or ""):
+                    return True
+            await asyncio.sleep(0.02)
+        return False
 
     def _expire(self, client):
         Session.objects.filter(session_key=self._key(client)).update(expire_date=timezone.now() - timedelta(seconds=1))
@@ -188,12 +192,11 @@ class SocketLoginTests(StreamV2TestCase):
             client = await sync_to_async(self._sign_in)()
             comm = await self._open(client, path)
             await get_channel_layer().group_send(group, event)
-            before = await self._texts(comm)
+            before = await self._hears(comm, "after-logout", timeout=5)
             await sync_to_async(self._sign_out)(client)
             code = await self._close_code(comm)
             await get_channel_layer().group_send(group, event)
-            after = await self._texts(comm)
-            return [any("after-logout" in text for text in texts) for texts in (before, after)], code
+            return [before, await self._hears(comm, "after-logout", timeout=0.5)], code
 
         for name, path in self._paths().items():
             with self.subTest(name):
@@ -287,23 +290,26 @@ class SocketLoginTests(StreamV2TestCase):
         self.assertEqual(self._run(scenario()), 4001)
 
     def test_a_check_that_hangs_closes_1011(self):
-        release = threading.Event()
-        self.addCleanup(release.set)
+        async def scenario(target):
+            release = threading.Event()
 
-        def stall(store):
-            release.wait(20)
-            return {}
+            def stall(*args):
+                release.wait(8)
+                return {}
 
-        async def scenario():
             client = await sync_to_async(self._sign_in)()
             comm = await self._open(client, "/ws/notifications/")
-            with patch.object(SessionStore, "load", stall):
-                code = await self._close_code(comm)
-                release.set()
-            return code
+            with patch(target, stall):
+                try:
+                    return await self._close_code(comm)
+                finally:
+                    release.set()
 
-        with short_cache(), patch("users.socket_login.CHECK_TIMEOUT_SECONDS", 0.3):
-            self.assertEqual(self._run(scenario()), 1011)
+        # The session's row, and both calls to the cache.
+        load = "django.contrib.sessions.backends.db.SessionStore.load"
+        for target in (load, "users.socket_login._read", "users.socket_login._remember_live"):
+            with self.subTest(target), short_cache(), patch("users.socket_login.CHECK_TIMEOUT_SECONDS", 0.3):
+                self.assertEqual(self._run(scenario(target)), 1011)
 
     def test_without_a_cache_the_database_decides(self):
         for error in (ConnectionError("redis down"), None):
@@ -366,13 +372,13 @@ class SocketLoginTests(StreamV2TestCase):
             comm = await self._open(client, path, subprotocols=["other", "kazi.v2", "kazi.v1"])
             first = await comm.receive_output(timeout=1)
             await comm.send_json_to(command)
-            return comm.chosen, first["type"], first.get("code"), await self._texts(comm)
+            return comm.chosen, first["type"], first.get("code"), await self._hears(comm, "", timeout=0.5)
 
         messages = Message.objects.count()
         for name, path in self._paths().items():
             with self.subTest(name):
                 self.assertEqual(
-                    self._run(scenario(path, commands[name])), ("kazi.v2", "websocket.close", 4001, []),
+                    self._run(scenario(path, commands[name])), ("kazi.v2", "websocket.close", 4001, False),
                 )
         self.assertEqual(Message.objects.count(), messages)
 

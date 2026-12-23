@@ -31,8 +31,8 @@ unresolvable lookup denies access rather than allowing it.
 
 ### Logins and open connections
 A login ends an hour after the last thing the person did (a page opened, a click,
-a key or a scroll, reported at most every five minutes), and at once when they
-sign out. Polling and open connections do not keep it alive. Its chat and
+a key or a scroll), and at once when they sign out. A browser reports activity at
+most every five minutes, so the hour can be up to five minutes shorter. Polling and open connections do not keep it alive. Its chat and
 notification connections close with it. There is no maximum age: a login in
 constant use never expires by itself. Django's own admin pages do not report
 activity.

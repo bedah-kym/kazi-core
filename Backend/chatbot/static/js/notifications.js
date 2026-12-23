@@ -28,6 +28,9 @@
     let notifSocket = null;
     let reconnectTimer = null;
     let usePolling = false;
+    // The login this page was opened with is over. The cookie may already belong to
+    // another account, so the bell does nothing more until the page is reloaded.
+    let loginOver = false;
     let unreadNotifCount = 0;
 
     // ------------------------------------------------------------------ //
@@ -180,7 +183,7 @@
     };
 
     const loadNotificationList = () => {
-        if (!notificationList) return;
+        if (!notificationList || loginOver) return;
         fetch('/notifications/api/?per_page=20', { credentials: 'same-origin' })
             .then((res) => (res.ok ? res.json() : null))
             .then((data) => {
@@ -263,6 +266,7 @@
                 notifSocket = null;
                 // 4001: signed out. Neither a new socket nor polling can work until the next sign-in.
                 usePolling = event.code !== 4001;
+                loginOver = !usePolling;
                 if (!usePolling) return;
                 reconnectTimer = setTimeout(connectNotifSocket, 5000);
             };
@@ -280,6 +284,7 @@
     // ------------------------------------------------------------------ //
 
     const markNotificationRead = (id) => {
+        if (loginOver) return;
         if (notifSocket && notifSocket.readyState === WebSocket.OPEN) {
             notifSocket.send(JSON.stringify({ action: 'mark_read', id }));
         } else {
@@ -293,6 +298,7 @@
     };
 
     const markAllRead = () => {
+        if (loginOver) return;
         if (notifSocket && notifSocket.readyState === WebSocket.OPEN) {
             notifSocket.send(JSON.stringify({ action: 'mark_all_read' }));
         } else {
@@ -315,6 +321,7 @@
     };
 
     const dismissNotification = (id) => {
+        if (loginOver) return;
         if (notifSocket && notifSocket.readyState === WebSocket.OPEN) {
             notifSocket.send(JSON.stringify({ action: 'dismiss', id }));
         } else {

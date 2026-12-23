@@ -77,7 +77,7 @@
                     <a href="{% url 'chatbot:bot-home' n.related_room_id %}" class="app-meta" style="text-decoration: none; font-weight: 500;">
                         <i class="fas fa-arrow-up-right-from-square me-1"></i>Open chat
                     </a>
-                    {% elif n.related_invoice %}
+                    {% elif n.related_invoice and payments_enabled %}
                     <a href="{% url 'payments:invoice_detail' n.related_invoice.reference_id %}" class="app-meta" style="text-decoration: none; font-weight: 500;">
                         <i class="fas fa-arrow-up-right-from-square me-1"></i>View invoice
                     </a>

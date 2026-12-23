@@ -174,7 +174,7 @@ class MyConnector(BaseConnector):
 A governed shell (sandboxed `run_command` + persistent workspace) · durable
 workflows · a 3-tier memory · skills · append-only receipts · a unified
 notification pipeline · connectors for weather, currency, web search, Gmail,
-WhatsApp, Telegram, payments (double-entry ledger + invoices), Calendly, travel,
+WhatsApp, Telegram, payments (double-entry ledger + invoices; off until its IntaSend link works), Calendly, travel,
 reminders, contacts, and notes.
 
 ## Docs

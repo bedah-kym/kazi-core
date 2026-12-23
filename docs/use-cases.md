@@ -30,6 +30,9 @@ Uses: durable checkpoints, the operator API, and notifications.
 
 ## 4. Payments for a Kenyan SME
 
+*Not usable yet: payments are off by default until the IntaSend link is redone
+(#535).*
+
 M-Pesa and card payments through IntaSend, a double-entry ledger that does real
 debits and credits, and recurring invoices with dispute tracking. The books
 stay honest because the ledger is, too.

@@ -2,6 +2,7 @@
 Celery tasks for payment processing
 """
 from celery import shared_task
+from django.conf import settings
 from django.utils import timezone
 from datetime import timedelta
 import logging
@@ -15,6 +16,9 @@ def reconcile_ledger():
     Nightly reconciliation job
     Runs at 2:00 AM daily via Celery Beat
     """
+    if not settings.PAYMENTS_ENABLED:
+        return
+
     from .services import LedgerService
 
     logger.info("Starting nightly reconciliation")
@@ -32,6 +36,9 @@ def process_recurring_invoices():
     """
     Process recurring invoices daily
     """
+    if not settings.PAYMENTS_ENABLED:
+        return
+
     from .models import PaymentRequest
     from .services import InvoiceService
 

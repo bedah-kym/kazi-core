@@ -437,6 +437,7 @@ class WebhookInvoiceRoutingTests(TransactionTestCase):
         self.assertEqual(self.invoice.status, 'EXPIRED')
 
 
+@override_settings(PAYMENTS_ENABLED=True)
 class DepositInitiationTests(TransactionTestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(

@@ -112,9 +112,11 @@ class KaziAssistant {
     setupQuickPrompts() {
         if (document.querySelector('.kazi-quick-prompts')) return;
 
+        const paymentsOn = !!document.querySelector('script[data-payments="on"]');
         const ACTIONS = [
             {
                 id: 'invoice',
+                payments: true,
                 label: 'Send Invoice',
                 icon: 'fas fa-file-invoice-dollar',
                 fields: [
@@ -126,6 +128,7 @@ class KaziAssistant {
             },
             {
                 id: 'balance',
+                payments: true,
                 label: 'Balance & Txns',
                 icon: 'fas fa-wallet',
                 fields: [],
@@ -155,6 +158,7 @@ class KaziAssistant {
             },
             {
                 id: 'withdraw_check',
+                payments: true,
                 label: 'Safe Withdraw Check',
                 icon: 'fas fa-shield-alt',
                 fields: [
@@ -195,7 +199,7 @@ class KaziAssistant {
         }
 
         const listEl = promptsContainer.querySelector('.quick-prompts-list');
-        ACTIONS.forEach(action => {
+        ACTIONS.filter(action => paymentsOn || !action.payments).forEach(action => {
             const btn = document.createElement('button');
             btn.className = 'quick-prompt-btn';
             btn.dataset.actionId = action.id;

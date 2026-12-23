@@ -3,6 +3,9 @@ Read-Only Payment Connector for AI (Kazi)
 Strict permissions: Can only READ payment data, cannot initiate transactions
 """
 import logging
+
+from django.conf import settings
+
 from orchestration.base_connector import BaseConnector
 
 logger = logging.getLogger(__name__)
@@ -12,6 +15,11 @@ class ReadOnlyPaymentConnector(BaseConnector):
     """
     AI-safe payment connector with read-only permissions
     """
+
+    def validate_config(self):
+        if not settings.PAYMENTS_ENABLED:
+            return False, "Payments are turned off on this install"
+        return super().validate_config()
 
     async def execute(self, parameters: dict, context: dict) -> dict:
         """

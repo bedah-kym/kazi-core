@@ -446,6 +446,7 @@ The server keeps the heartbeat; the page sends nothing.
 | `Webhook_signing_key` | — | Old name of `CALENDLY_WEBHOOK_SIGNING_KEY`, still read. |
 | `GMAIL_OAUTH_CLIENT_ID` / `GMAIL_OAUTH_CLIENT_SECRET` | — | Gmail OAuth. Falls back to `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. |
 | `GMAIL_OAUTH_REDIRECT_URI` | empty | Gmail OAuth redirect. |
+| `PAYMENTS_ENABLED` | off | Wallet, invoices and payment tools, for the whole install. `1`, `true` or `yes` turns them on. **For development only: the IntaSend link does not work yet (#535).** While off, the pages are not found and Kazi has no payment tools; the IntaSend callback stays open, and nothing saved is lost. |
 | `INTASEND_PUBLISHABLE_KEY` / `INTASEND_API_KEY` | — | IntaSend payments. Both are needed. |
 | `INTASEND_IS_TEST` | `True` | Use IntaSend's test mode. **Any value but `True` moves real money.** |
 | `INTASEND_WEBHOOK_SECRET` | — | IntaSend webhook verification. |
@@ -467,7 +468,7 @@ message.
    `CALENDLY_CLIENT_SECRET`, `TWILIO_ACCOUNT_SID` /
    `TWILIO_AUTH_TOKEN`, `MAILGUN_API_KEY` / `MAILGUN_DOMAIN`,
    `GMAIL_OAUTH_CLIENT_ID` / `GMAIL_OAUTH_CLIENT_SECRET`), a missing library
-   (the IntaSend SDK), and so on. A connector that can only mock a send without
+   (the IntaSend SDK), payments being off (`PAYMENTS_ENABLED`), and so on. A connector that can only mock a send without
    credentials (Mailgun, WhatsApp) is offered only when `KAZI_DEMO_MODE` is set;
    outside demo mode a missing key means the group is not offered. In
    `manage.py shell`: `get_skipped_connectors()` lists what was skipped (with
@@ -480,7 +481,7 @@ message.
    |---|---|---|
    | `allow_email` | Email | on (sensitive) |
    | `allow_whatsapp` | WhatsApp | on (sensitive) |
-   | `allow_payments` | Payments (wallet, invoices, IntaSend) | on (sensitive) |
+   | `allow_payments` | Payments (wallet, invoices, IntaSend), when `PAYMENTS_ENABLED` is on | on (sensitive) |
    | `allow_calendar` | Calendly | on |
    | `allow_travel` | Trips | on |
    | `allow_web_search` | Search, weather, GIF, currency | on |

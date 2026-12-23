@@ -171,6 +171,14 @@ CALENDLY_WEBHOOK_SIGNING_KEY = (
     or os.environ.get('Webhook_signing_key')
 )
 
+
+def _payments_enabled():
+    """Wallet, invoices and payment tools. Off until the IntaSend link is redone (#535)."""
+    return os.environ.get('PAYMENTS_ENABLED', '').strip().lower() in ('1', 'true', 'yes')
+
+
+PAYMENTS_ENABLED = _payments_enabled()
+
 # IntaSend webhook secret for signature verification
 INTASEND_WEBHOOK_SECRET = os.environ.get('INTASEND_WEBHOOK_SECRET')
 

@@ -1683,7 +1683,7 @@ def _build_nudge_message(user, room: Chatroom, signals: Optional[Dict[str, Any]]
 
     if not has_workflow:
         return "Want me to set up a simple workflow for you? I can draft one based on what you're working on.", "no_workflow"
-    if not has_invoice:
+    if settings.PAYMENTS_ENABLED and not has_invoice:
         return "Need to get paid faster? I can create a quick invoice link you can share.", "no_invoice"
     if not has_reminder:
         return "Want me to set a reminder so nothing slips through the cracks?", "no_reminder"

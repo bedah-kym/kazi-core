@@ -262,8 +262,8 @@
                             <li><hr class="dropdown-divider"></li>
                             <li><a class="dropdown-item" href="{% url 'users:dashboard' %}">
                                     {% include "brand/icon.html" with name="house" only %}Dashboard</a></li>
-                            <li><a class="dropdown-item" href="{% url 'payments:wallet_dashboard' %}">
-                                    {% include "brand/icon.html" with name="wallet" only %}Wallet</a></li>
+                            {% if payments_enabled %}<li><a class="dropdown-item" href="{% url 'payments:wallet_dashboard' %}">
+                                    {% include "brand/icon.html" with name="wallet" only %}Wallet</a></li>{% endif %}
                             <li><a class="dropdown-item" href="/workflows/">
                                     {% include "brand/icon.html" with name="workflow" only %}Automations</a></li>
                             <li><a class="dropdown-item" href="{% url 'users:settings' %}">
@@ -807,7 +807,7 @@
     <script src="{% static 'js/main.js'%}"></script>
     <script src="{% static 'js/notifications.js'%}"></script>
     <script src="{% static 'js/message-actions.js'%}"></script>
-    <script src="{% static 'js/ai-assistant.js' %}"></script>
+    <script src="{% static 'js/ai-assistant.js' %}"{% if payments_enabled %} data-payments="on"{% endif %}></script>
     <script src="{% static 'js/calendar.js' %}"></script>
     <script src="{% static 'js/search.js'%}"></script>
     <script src="{% static 'js/context-panel.js' %}"></script>

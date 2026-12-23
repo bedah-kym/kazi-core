@@ -1353,7 +1353,7 @@ function renderVoiceBubble(container, data) {
             barGap: 3,
             barRadius: 2,
             barMinHeight: 3,
-            normalize: true,
+            barHeight: 1.5, // as in the recorder; stretched to fit, silence would look loud
             height: 28,
             url: /^(\/|https?:)/.test(audioUrl) ? audioUrl : `/uploads/${audioUrl}`, // short ones are on Kazi's own disk
         });

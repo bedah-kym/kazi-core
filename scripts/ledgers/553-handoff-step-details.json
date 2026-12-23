@@ -306,6 +306,17 @@
     "old": "    if isinstance(written, dict):",
     "new": "    if written:"
    }
+  },
+  {
+   "id": "H28",
+   "since": "r1",
+   "rule": "A step that needs no details may say so with an empty object, under either name.",
+   "test": "workflows.test_handoff_step_details.StepDetailsTests.test_a_step_that_needs_no_details_may_say_so_under_either_name",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "    if parameters is None:",
+    "new": "    if False:"
+   }
   }
  ]
 }

@@ -27,10 +27,12 @@ def _readable_step(step: Dict[str, Any], name: str) -> Dict[str, Any]:
     if step.get("id") is not None:
         step["id"] = str(step["id"])  # results are looked up by text: {{1.title}}
     params, parameters = step.get("params"), step.pop("parameters", None)
+    if parameters is None:
+        parameters = params
     if params and parameters and params != parameters:
         raise ValueError(f"Step '{name}' has both 'params' and 'parameters'. Put all its details in 'params'.")
     if params is not None or parameters is not None:
-        step["params"] = params or parameters or params
+        step["params"] = params or parameters
         if not isinstance(step["params"], dict):
             raise ValueError(f"The 'params' of step '{name}' must be an object.")
     service = (get_action_definition(step.get("action")) or {}).get("service")

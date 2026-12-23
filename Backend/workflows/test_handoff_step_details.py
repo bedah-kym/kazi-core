@@ -116,6 +116,15 @@ class StepDetailsTests(HandoffCase):
         self.assertEqual(said["status"], "success", said)
         self.assertEqual(self._saved_steps(), [{"service": "travel", "action": "create_itinerary", "params": TRIP}])
 
+    def test_a_step_that_needs_no_details_may_say_so_under_either_name(self):
+        for key in ("params", "parameters"):
+            with self.subTest(key=key):
+                said = self._handoff({"action": "view_itinerary", key: {}}, **DAILY)
+                self.assertEqual(said["status"], "success", said)
+                self.assertEqual(
+                    UserWorkflow.objects.latest("id").definition["steps"],
+                    [{"service": "travel", "action": "view_itinerary", "params": {}}])
+
     def _trip_and_its_beach_day(self, name):
         """A step that saves a trip, and one that adds to that trip by the id it gives back."""
         return (

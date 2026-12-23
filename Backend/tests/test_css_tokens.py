@@ -22,7 +22,8 @@ OLD_BLUE_NAMES = re.compile(
 REQUIRED_PAGES = {
     "Backend/chatbot/templates/chatbot/chatbase.html",
     "Backend/users/templates/users/base_app.html",
-    "Backend/users/templates/users/onboarding.html",
+    "Backend/users/templates/users/base_page.html",
+    "Backend/users/templates/users/login.html",
     "Backend/users/templates/users/trial_applications_admin.html",
 }
 # Same value in both themes. Any other token needs a dark value of its own.
@@ -192,7 +193,7 @@ def _stylesheet_templates() -> list[Path]:
 
 
 def _page_needs_tokens(text: str) -> bool:
-    if "<head" not in text.lower() or "{% extends" in text:
+    if not re.search(r"<head[\s>]", text, re.I) or "{% extends" in text:
         return False
     if _template_loads_our_stylesheet(text):
         return True
@@ -270,6 +271,7 @@ class CssThemeColourTests(SimpleTestCase):
         outlined, faint = set(), []
         for path in _first_party(".css"):
             for prelude, body in _rule_blocks(_source(path)):
+                prelude = re.sub(r":has\([^)]*\)", "", prelude)  # what an element holds is not what it is
                 selectors = [" ".join(part.split()) for part in re.split(r",(?![^(]*\))", prelude)]
                 borders = re.findall(r"border(?:-color)?:\s*([^;]+);", body)
                 for selector in selectors:
@@ -278,8 +280,10 @@ class CssThemeColourTests(SimpleTestCase):
                     outlined.add(selector)
                     if not re.search(r"var\(--line-strong\)|^(?:0|none|0 !important)$", borders[-1]):
                         faint.append(f"{path.name}: {selector}: {borders[-1]}")
-        self.assertLessEqual({".form-control", ".form-check-input", ".form-input", ".comment-input", ".contact-search",
-                              ".linked-room-select", ".run-payload textarea"}, outlined)
+        self.assertLessEqual({".form-control", ".form-select", ".input-group-text", ".form-check-input", ".form-input", ".comment-input",
+                              ".contact-search", ".linked-room-select", ".run-payload textarea", ".page .field input", ".page .field select",
+                              ':where(.app-main) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], '
+                              '[type="hidden"]), select, textarea)'}, outlined)
         self.assertEqual(faint, [])
 
     def test_the_browser_draws_its_own_controls_in_the_theme(self):
@@ -309,8 +313,8 @@ class CssThemeColourTests(SimpleTestCase):
 
     def test_these_stylesheets_take_every_colour_from_the_tokens(self):
         """The rest join as they are rebuilt. Only white on a filled colour and the black veil over a photo stay raw."""
-        names = ["ai-assistant", "bootstrap-theme", "message-actions", *sorted(path.stem for path in CSS_DIR.glob("page-*.css"))]
-        self.assertGreaterEqual(len(names), 9)
+        names = ["ai-assistant", "bootstrap-theme", "message-actions", *sorted(path.stem for path in CSS_DIR.glob("page*.css"))]
+        self.assertGreaterEqual(len(names), 10)
         raw = {}
         for name in names:
             found = re.findall(r"#[0-9a-fA-F]{3,8}\b|(?:rgb|hsl)a?\(\s*[\d.][^)]*\)|(?<=[\s:])(?:white|black)(?=[;\s])", _source(CSS_DIR / f"{name}.css"))
@@ -448,8 +452,17 @@ class CssTokenGuardTests(SimpleTestCase):
     def test_the_theme_script_runs_before_any_stylesheet_and_owns_the_theme(self):
         # Found from the files, so a standalone page that needs the theme is not missed.
         needs = re.compile(r"""js/(?:main|search|app-shell)\.js|id=["']darkModeToggle["']""")
-        pages = [path for path in TEMPLATES if needs.search(_source(path))]
+        needing = {path for path in TEMPLATES if needs.search(_source(path))}
+        # A part that needs the theme makes every page that includes it need the theme.
+        parts = {path for path in needing if not re.search(r"<head[\s>]", _source(path))}
+        for part in parts:
+            users = {path for path in TEMPLATES if f'include "{_template_name(part)}"' in _source(path)}
+            self.assertTrue(users, f"{_rel(part)} is on no page")
+            needing |= users
+        pages = sorted(needing - parts)
         self.assertGreaterEqual({_rel(path) for path in pages}, {
+            "Backend/users/templates/users/base_page.html",
+            "Backend/users/templates/users/login.html",
             "Backend/chatbot/templates/chatbot/chatbase.html",
             "Backend/users/templates/users/base_app.html",
             "Backend/users/templates/users/trial_applications_admin.html",

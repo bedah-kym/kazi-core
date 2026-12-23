@@ -113,12 +113,13 @@ async function main() {
                 assertTheme(await look(page), 'dark');
             });
         }
-        // Every field, the browser's own controls and its top bar follow too. An app page's fields have the surface
-        // colour itself: a field the browser colours on its own is dark too, so "dark enough" would prove nothing.
-        for (const [pageName, path] of [['settings', '/accounts/settings/'], ['plan a trip', '/travel/plan/'], pages[1]]) {
+        // Every field, the browser's own controls and its top bar follow too. A page's fields have our own
+        // colour exactly: a field the browser colours on its own is dark too, so "dark enough" would prove nothing.
+        for (const [pageName, path, ours] of [['settings', '/accounts/settings/', '--surface'], ['plan a trip', '/travel/plan/', '--surface'],
+            ['sign in', '/accounts/login/', '--raised'], ['chat export', `/chatbot/rooms/${seed.ai_room}/export/?range=custom`, '--raised'], pages[1]]) {
             for (const theme of ['dark', 'light']) {
-                await check(`theme, ${pageName}: fields, native controls and the browser bar are ${theme}`, path, { system: theme }, async (page) => {
-                    const seen = await page.evaluate(() => {
+                await check(`theme, ${pageName}: fields, native controls and the browser bar are ${theme}`, path, { system: theme, signedOut: pageName === 'sign in' }, async (page) => {
+                    const seen = await page.evaluate((token) => {
                         const root = document.documentElement;
                         const fields = [...document.querySelectorAll('input, select, textarea')].filter((el) => el.offsetParent
                             && !['checkbox', 'radio', 'range', 'file', 'hidden'].includes(el.type));
@@ -130,24 +131,60 @@ async function main() {
                             return [255, 255, 255];
                         };
                         const probe = document.body.appendChild(document.createElement('i'));
-                        probe.style.background = 'var(--surface)';
+                        probe.style.background = `var(${token})`;
                         const ours = paint(probe);
                         probe.remove();
                         return { ours, scheme: getComputedStyle(root).colorScheme, bootstrap: root.getAttribute('data-bs-theme'),
                             bar: document.querySelector('meta[name="theme-color"]').content,
                             surface: getComputedStyle(root).getPropertyValue('--surface').trim(),
                             fields: fields.map((el) => [el.name || el.id, paint(el)]) };
-                    });
+                    }, ours);
                     assert.deepStrictEqual([seen.scheme, seen.bootstrap, seen.bar], [theme, theme, seen.surface]);
                     assert.ok(seen.fields.length, 'no field to look at');
                     for (const [name, rgb] of seen.fields) {
-                        if (pageName !== 'chat') assert.deepStrictEqual(rgb, seen.ours, `the field ${name} is not the surface colour`);
+                        if (ours) assert.deepStrictEqual(rgb, seen.ours, `the field ${name} is not our field colour`);
                         const ok = theme === 'dark' ? rgb.every((c) => c < DARK_MAX) : rgb.every((c) => c > LIGHT_MIN);
                         assert.ok(ok, `the field ${name} is rgb(${rgb.join(', ')}) on a ${theme} page`);
                     }
                 });
             }
         }
+        await check('theme, chat export: a long chat name stays inside a phone screen', `/chatbot/rooms/${seed.ai_room}/export/`, { system: 'dark' }, async (page) => {
+            await page.setViewportSize({ width: 320, height: 640 });
+            const [content, screen] = await page.evaluate(() => {
+                document.querySelector('.lead strong').textContent = 'a'.repeat(150);
+                return [document.documentElement.scrollWidth, document.documentElement.clientWidth];
+            });
+            assert.ok(content <= screen, `the page is ${content} wide on a ${screen} screen`);
+        });
+        await check('theme, setup: a phone still reads out every step', '/accounts/login/', { system: 'dark', signedOut: true }, async (page) => {
+            await page.setViewportSize({ width: 320, height: 640 });
+            const names = await page.evaluate(() => {
+                const steps = document.createElement('ol');
+                steps.className = 'steps';
+                steps.innerHTML = '<li class="is-done"><span class="step-name">One</span></li><li class="is-now"><span class="step-name">Two</span></li>';
+                document.querySelector('main').append(steps);
+                return [...steps.querySelectorAll('.step-name')].map((el) => [getComputedStyle(el).display !== 'none', el.offsetWidth > 1]);
+            });
+            assert.deepStrictEqual(names, [[true, false], [true, true]]);
+        });
+        await check('theme, sign in: the browser bar is right when the stylesheet is slow', '/accounts/login/', { system: 'dark', signedOut: true }, async (page) => {
+            await page.route(/\/css\/tokens[^/]*\.css/, async (route) => {
+                await new Promise((done) => { setTimeout(done, 500); });
+                await route.continue();
+            });
+            await page.reload({ waitUntil: 'load' });
+            assert.strictEqual(...await page.evaluate(() => [document.querySelector('meta[name="theme-color"]').content,
+                getComputedStyle(document.documentElement).getPropertyValue('--surface').trim()]));
+        });
+        await check('theme, sign in: the button works before anyone signs in', '/accounts/login/', { system: 'light', signedOut: true }, async (page) => {
+            await page.click('#darkModeToggle');
+            assertTheme(await look(page), 'dark');
+            await page.reload({ waitUntil: 'load' });
+            const seen = await look(page);
+            assertTheme(seen, 'dark');
+            assert.strictEqual(seen.saved, 'dark');
+        });
         await check('theme, chat: the quick settings buttons change and save the theme', pages[1][1], { system: 'light' }, async (page) => {
             await page.addStyleTag({ content: '* { transition: none !important; }' });
             for (const theme of ['dark', 'light']) {

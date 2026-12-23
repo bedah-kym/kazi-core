@@ -25,8 +25,8 @@ from notifications.tasks import deliver_notification_email
 from orchestration.connectors.mailgun_connector import MailgunConnector
 from orchestration.tool_executor import execute_tool
 from users.models import Workspace
-from workflows.health import send_workflow_health_digest
-from workflows.models import UserWorkflow
+from workflows.health import pause_workflow_after_spike, send_workflow_health_digest
+from workflows.models import UserWorkflow, WorkflowExecution
 from workflows.temporal_integration import notify_workflow_event
 
 KEYS = {"MAILGUN_API_KEY": "fake-key", "MAILGUN_DOMAIN": "mg.example.com"}
@@ -94,19 +94,27 @@ class NotificationEmailTests(TestCase):
         def workflow_waits():
             async_to_sync(notify_workflow_event)(self.user.id, "workflow.approval", "Approval required", private)
 
+        routine = UserWorkflow.objects.create(user=self.user, name="Backup", status="active", definition={})
+        WorkflowExecution.objects.create(
+            workflow=routine, temporal_workflow_id="run-1", status="failed", failure_summary=private, started_at=timezone.now(),
+        )
+
         cases = {
-            "message.mention": lambda: async_to_sync(_handle_admin_escalation)(
+            "message.mention": (lambda: async_to_sync(_handle_admin_escalation)(
                 room, room.id, f"@admin {private}", self.user, None,
-            ),
-            "system.warning": lambda: _finalize_failed_delivery(reminder, 1, "in_app"),
-            "workflow.approval": workflow_waits,
+            ), "Open Kazi to read the message."),
+            "system.warning": (lambda: _finalize_failed_delivery(reminder, 1, "in_app"),
+                               "Open Kazi to see which reminder it was."),
+            "workflow.approval": (workflow_waits, "Open Kazi to see the details."),
+            "workflow.health": (lambda: pause_workflow_after_spike(routine, {"failed": 3}),
+                                "Open Kazi to see which runs failed."),
         }
-        for event, happen in cases.items():
+        for event, (happen, emailed) in cases.items():
             with self.subTest(event):
                 with self._emails() as emails:
                     happen()
                 self.assertEqual([email.event for email in emails], [event])
-                self.assertTrue(emails[0].body.startswith("Open Kazi to "), emails[0].body)
+                self.assertEqual(emails[0].body, emailed)
                 self.assertIn(private, Notification.objects.get(event_type=event).body)
 
     def test_the_weekly_routine_digest_stays_in_the_app(self):

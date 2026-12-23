@@ -318,6 +318,39 @@
         "old": "{uuid.uuid4()}{os.path.splitext(file_name)[1]}",
         "new": "{uploaded_file.name}"
       }
+    },
+    {
+      "id": "L29",
+      "since": "r2",
+      "rule": "An older file stays closed when an earlier message cannot be read.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_an_older_file_stays_closed_when_an_earlier_message_cannot_be_read",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "            if stored == (DECRYPT_FAILED, {}):",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "L30",
+      "since": "r2",
+      "rule": "Typing the error text does not close anybody's file.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_nobody_can_close_an_older_file_by_typing_the_error_text",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "            if stored == (DECRYPT_FAILED, {}):",
+        "new": "            if stored[0] == DECRYPT_FAILED:"
+      }
+    },
+    {
+      "id": "L31",
+      "since": "r2",
+      "rule": "A HEAD request does not read the file.",
+      "test": "chatbot.test_uploads.OpenUploadTests.test_a_question_about_a_file_does_not_read_it",
+      "mutation": {
+        "file": "chatbot/uploads.py",
+        "old": "    length = 0 if request.method == 'HEAD' else end - start + 1",
+        "new": "    length = end - start + 1"
+      }
     }
   ]
 }

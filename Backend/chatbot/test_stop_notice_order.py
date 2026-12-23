@@ -23,6 +23,8 @@ from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 import chatbot.turn_runner as runner_mod
+from chatbot.history import decrypt_stored
+from chatbot.kazi_messages import ORIGIN_TURN, persist_kazi_message
 from chatbot.models import Message
 from chatbot.stream_v2_testkit import (
     TERMINAL_TYPES,
@@ -636,6 +638,7 @@ class StopNoticeOrderTests(StreamV2TestCase):
         """#483: the turn ends ``completed`` on another worker, so there is no mark and no wake."""
         turn = self._create_turn("running")
         ref = turns_mod._ref(turn)
+        before = self.room.chats.count()
         polls = []
         real_check = runner_mod._stop_turn_done
 
@@ -646,20 +649,26 @@ class StopNoticeOrderTests(StreamV2TestCase):
         async def scenario():
             self.runner.defer_stop_notice(self.room.pk, STOP_NOTICE, str(turn.pk))
             self.assertTrue(await self._wait_for(lambda: len(polls) > 1))
-            self.assertEqual(await sync_to_async(self._notice_texts)(), [])
-            await sync_to_async(finish)()
+            committing = await sync_to_async(turns_mod.advance)(ref, "committing")
+            seen = len(polls)
+            self.assertTrue(await self._wait_for(lambda: len(polls) > seen + 1))
+            self.assertEqual(await sync_to_async(self._notice_texts)(), [], "the notice came before the reply was saved")
+            await sync_to_async(finish)(committing)
             self.assertTrue(await self._wait_for(self._notice_texts, timeout=3), "the notice still waits after the reply")
             await self.runner.drain(timeout=15)
 
-        def finish():
-            committing = turns_mod.advance(ref, "committing")
+        def finish(committing):
+            persist_kazi_message(
+                self.room, content="the whole reply", origin=ORIGIN_TURN, turn=turn.pk, by=self.user.id, broadcast=False,
+            )
             self.assertTrue(turns_mod.finalize_turn(committing.id, committing.version, reply_saved=True))
 
         with patch.object(runner_mod, "_stop_turn_done", new=counted), patch.object(
             runner_mod, "STOP_NOTICE_WAIT_SECONDS", 30,
         ):
             self._run(scenario())
-        self.assertEqual(self._notice_texts(), [STOP_NOTICE])
+        saved = [decrypt_stored(self.room, message)[0] for message in self.room.chats.order_by("timestamp", "id")]
+        self.assertEqual(saved[before:], ["the whole reply", STOP_NOTICE])
 
     def test_a_cancelled_row_alone_does_not_release_the_notice(self):
         """The row says ``cancelled`` before the cut reply is saved; the mark comes after it."""

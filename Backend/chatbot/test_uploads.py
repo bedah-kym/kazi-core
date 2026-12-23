@@ -13,14 +13,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from chatbot.consumers import ChatConsumer
+from chatbot.history import DECRYPT_FAILED
 from chatbot.kazi_messages import encrypt_for_room
 from chatbot.models import Chatroom, DocumentUpload, Member, Message
 from chatbot.tasks import _get_room_cipher
+from chatbot.uploads import open_upload
 from workflows.models import Persona
 
 BODY = b"0123456789"
@@ -144,6 +146,23 @@ class OpenUploadTests(TestCase):
         self._say(self.room, self.ann, url, when=saved + timedelta(seconds=20))
         self.assertEqual((self._status(url), self._status(url, self.eve)), (200, 404))
 
+    def test_an_older_file_stays_closed_when_an_earlier_message_cannot_be_read(self):
+        """The unreadable one may be the one that sent the file, so a later one proves nothing."""
+        url = self._keep("documents/abc123.pdf")
+        sent = self._say(self.room, self.ann, url)
+        readable = sent.content
+        Message.objects.filter(pk=sent.pk).update(content=json.dumps({"data": "AAAA", "nonce": "AAAA"}))
+        self._say(self.eves_room, self.eve, url)
+        self.assertEqual((self._status(url), self._status(url, self.eve)), (404, 404))
+        Message.objects.filter(pk=sent.pk).update(content=readable)
+        self.assertEqual((self._status(url), self._status(url, self.eve)), (200, 404))
+
+    def test_nobody_can_close_an_older_file_by_typing_the_error_text(self):
+        url = self._keep("documents/abc123.pdf")
+        self._say(self.eves_room, self.eve, DECRYPT_FAILED)
+        self._say(self.room, self.ann, url)
+        self.assertEqual((self._status(url), self._status(url, self.eve)), (200, 404))
+
     def test_an_older_voice_note_belongs_to_its_message(self):
         url = self._keep("voice/abc123.webm")
         note = self._say(self.room, self.ann, "[Voice Message]")
@@ -189,6 +208,19 @@ class OpenUploadTests(TestCase):
         self.client.force_login(self.ann)
         url = self._keep(f"documents/{self.room.id}/a.txt")
         self.assertEqual((self.client.head(url)["Content-Length"], self.client.post(url).status_code), ("10", 405))
+
+    def test_a_question_about_a_file_does_not_read_it(self):
+        name = f"documents/{self.room.id}/a.txt"
+        self._keep(name)
+        # Asked of the view itself: the test client drops a HEAD body, the real server reads it all first.
+        request = RequestFactory().head(f"/uploads/{name}")
+        request.user = self.ann
+        response = open_upload(request, name)
+
+        async def sent():
+            return b"".join([part async for part in response])
+
+        self.assertEqual((response.status_code, response["Content-Length"], async_to_sync(sent)()), (200, "10", b""))
 
     def test_a_file_longer_than_one_read_arrives_whole(self):
         body = os.urandom(600_001)

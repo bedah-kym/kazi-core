@@ -339,6 +339,50 @@
         "old": "return copied ? Promise.resolve() : Promise.reject(new Error('copy refused'));",
         "new": "return Promise.resolve();"
       }
+    },
+    {
+      "id": "L31",
+      "since": "r2",
+      "rule": "The errors of a paused routine stay in the app; the email only says to open Kazi.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_text_a_person_wrote_stays_in_the_app",
+      "mutation": {
+        "file": "workflows/health.py",
+        "old": "        email_body=\"Open Kazi to see which runs failed.\",\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "L32",
+      "since": "r2",
+      "rule": "The email holds the plain sentence and nothing after it.",
+      "test": "notifications.test_email_delivery.NotificationEmailTests.test_text_a_person_wrote_stays_in_the_app",
+      "mutation": {
+        "file": "chatbot/inbound.py",
+        "old": "email_body=\"Open Kazi to read the message.\",",
+        "new": "email_body=\"Open Kazi to read the message. \" + message_content[:500],"
+      }
+    },
+    {
+      "id": "L33",
+      "since": "r2",
+      "rule": "The number of invites left is right after an invite that was not emailed.",
+      "test": "users.test_invites.SettingsPageScriptTests.test_a_kept_invite_counts_down_and_the_last_one_closes_the_form",
+      "mutation": {
+        "file": "chatbot/static/js/page-settings.js",
+        "old": "data.remaining + ' of 3 invites remaining'",
+        "new": "'3 of 3 invites remaining'"
+      }
+    },
+    {
+      "id": "L34",
+      "since": "r2",
+      "rule": "The last invite closes the form.",
+      "test": "users.test_invites.SettingsPageScriptTests.test_a_kept_invite_counts_down_and_the_last_one_closes_the_form",
+      "mutation": {
+        "file": "chatbot/static/js/page-settings.js",
+        "old": "sendBtn.disabled = data.ok && data.remaining === 0;",
+        "new": "sendBtn.disabled = false;"
+      }
     }
   ]
 }

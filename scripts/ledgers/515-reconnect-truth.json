@@ -107,6 +107,17 @@
         "old": "                if self._active_waiting.get(turn_id) is waiting:\n",
         "new": "                if False:\n"
       }
+    },
+    {
+      "id": "L10",
+      "since": "r2",
+      "rule": "The notice of a stop that came too late is saved after the whole reply, never while the reply is still being saved.",
+      "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_reply_that_finishes_as_the_stop_lands_releases_the_notice",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "Turn.objects.filter(pk=turn_id, state=\"completed\").exists()",
+        "new": "Turn.objects.filter(pk=turn_id, state__in=(\"committing\", \"completed\")).exists()"
+      }
     }
   ]
 }

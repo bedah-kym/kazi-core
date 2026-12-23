@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Files, pictures and voice notes sent in a chat open on installs without cloud storage; with debug off they gave 404. Only people in the room can open them, and an uploaded page or SVG is a download (#489).
 - Scripts, styles and fonts are sent compressed and kept by the browser until they change, on every install; before, only with R2. `collectstatic` takes about 10 seconds longer. Run it after each update, as before (#432).
+- Run `migrate` after this update: five apps had model changes without a migration. They rename 12 indexes, add one on action receipts and change no data. A test now fails when a model changes without its migration (#380).
+  - **Docker Compose:** run `docker compose run --rm web true` before `docker compose up -d`. Every container migrates at start, and two at once can fail on a rename.
+  - **If you ran `makemigrations` yourself** for notifications, travel, users, workflows or orchestration: delete the files it made, then run `migrate <app> --fake` for each of those apps where you had applied them.
 - Today's chat page speaks stream v2 through `turn-store.js` and `turn-view.js` (narration apart, tool timeline, approval pauses, stop/partial marks and resume) and scrolls `#chat-rooms-container` to the newest message (#459).
 - A stop's notice is saved after the reply it cut, live and after a reload; it waits at most 4 seconds for that reply (#468).
 - Cancel on a voice note no longer sends it, and a note goes to the room it was started in, which the recording bar names when you are in another one (#496, #495). If that room has no connection, the note is kept and Stop tries again.

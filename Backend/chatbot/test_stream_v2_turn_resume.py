@@ -812,7 +812,9 @@ class ResumeTestCase(StreamV2TestCase):
                         await self._resume(comm, turn_id, 0)
                         return await self._wait_for_close(comm)
 
-                self.assertEqual(self._run(scenario()), 4003)
+                # The regular room check closes 4003 too, at a random moment: here only the resume may.
+                with patch("chatbot.consumers.random.uniform", return_value=3600):
+                    self.assertEqual(self._run(scenario()), 4003)
 
     def test_a_malformed_resume_is_denied_without_a_read(self):
         turn_buffer = self._buffer_module()

@@ -394,7 +394,7 @@
                         {% include "brand/icon.html" with name="send" only %}
                     </button>
                 </div>
-                {% if voice_goes_to_openai %}<p id="recording-goes-to" class="recording-goes-to">Voice notes go to OpenAI to be written down.</p>{% endif %}
+                {% if voice_goes_to_openai %}<p id="recording-goes-to" class="recording-goes-to">Voice notes go to OpenAI to be written down.{% if voice_goes_to_model %} If this chat uses a model that can hear, the recording goes there to be answered too.{% endif %}</p>{% endif %}
                 <p class="recording-keys" aria-hidden="true"><kbd>Enter</kbd> send <kbd>Esc</kbd> cancel</p>
                 <span id="recording-announce" class="visually-hidden" role="status"></span>
             </div>

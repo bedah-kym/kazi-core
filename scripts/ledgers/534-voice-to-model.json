@@ -352,6 +352,17 @@
   {
    "id": "S32",
    "since": "r1",
+   "rule": "The page says that a model that can hear gets the recording, whatever the model is when it is opened.",
+   "test": "chatbot.test_voice_sound.TurnTests.test_the_page_says_that_a_model_can_get_the_recording_whatever_the_model_is_now",
+   "mutation": {
+    "file": "chatbot/views.py",
+    "old": "\"voice_goes_to_model\": settings.VOICE_TO_MODEL,",
+    "new": "\"voice_goes_to_model\": False,"
+   }
+  },
+  {
+   "id": "S33",
+   "since": "r1",
    "rule": "No saved state, row, log or event holds the recording.",
    "test": "chatbot.test_voice_sound.TurnTests.test_no_state_row_log_or_event_holds_the_recording",
    "mutation": {

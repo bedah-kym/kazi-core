@@ -23,11 +23,16 @@ None. No new action, no risk level or approval rule changes.
    in a missing service from the action catalog. The run, its approval and its grants all read that saved step.
 2. It refuses what would lose a detail: both keys with different content, details that are not an object, and a
    step that uses the result of itself or of a later step.
-3. The tool's text names `params`, says to leave the service out, and says how a step uses an earlier result.
+3. While it runs, a step that uses a field an earlier step did not give back stops and names the real fields (found
+   in the live check: an empty trip id picked the newest trip). A step that failed, was skipped or was never approved
+   still reads as empty, because the workflow was told to go on without it.
+4. The workflow builder applies the same rules before it asks for approval.
+5. The tool's text names `params`, says to leave the service out, and says how a step uses an earlier result.
 
 ## Verification (executable)
 - `python Backend/manage.py test workflows.test_handoff_step_details`, shown failing without the change
-- Failure paths covered: both keys, text instead of an object, a later result, a wrong service
+- Failure paths covered: both keys, text instead of an object, a later result, a wrong service, a field
+  nobody gave back, an approval that timed out
 - Live: the request from the issue, with a real model, in the full app
 - Injection corpus cases added: none, no new input reaches the model
 

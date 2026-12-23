@@ -14,6 +14,7 @@ from celery.schedules import ParseException, crontab
 from django.db import transaction
 
 from .models import UserWorkflow, WorkflowTrigger
+from .runtime import own_step_names
 from .temporal_integration import create_schedule_for_trigger, delete_trigger_schedule
 
 logger = logging.getLogger(__name__)
@@ -127,7 +128,7 @@ async def create_workflow_with_triggers(
     cannot be registered leaves the workflow ``failed`` and raises, so a
     workflow never looks ready while its schedule will not fire.
     """
-    definition = definition or {}
+    definition = own_step_names(definition or {})
     triggers = _normalize_triggers(definition)
 
     def _create_rows():

@@ -68,6 +68,11 @@ class TemporalRunTests(SimpleTestCase):
         self.assertEqual(last["result"]["send"], REFUSED)
         self.assertEqual(last["receipt_ids"], [31, 32])
 
+    def test_the_receipt_of_a_failed_step_is_on_the_page_before_the_next_step_ends(self):
+        self._run({"send": REFUSED, "after": SENT}, on_error="continue")
+        went_on = next(record for record in self.records if record.get("failure_summary"))
+        self.assertEqual((went_on["status"], went_on.get("receipt_ids")), ("running", [31]))
+
     def test_a_run_that_already_went_past_the_error_replays_as_it_ran(self):
         """Temporal compares a replay with the recorded history; another path breaks the run."""
         self.assertIsNone(self._run({"send": REFUSED, "after": SENT}, patched=False))
@@ -119,6 +124,20 @@ class InlineRunTests(SimpleTestCase):
         self.assertEqual(said["message"], (
             "Failed to create workflow: No route to host (Already done, do not repeat: send)"))
 
+    def test_a_second_step_of_the_same_kind_does_not_hide_that_the_first_is_done(self):
+        step = {"service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}}
+        create = AsyncMock(return_value=(MagicMock(id=7), False))
+        with patch("workflows.activity_executors.execute_workflow_step", AsyncMock(side_effect=[SENT, REFUSED])), \
+                patch.object(workflow_planner, "_create_adhoc_workflow", create):
+            said = async_to_sync(agent_loop._create_workflow_handoff)(
+                {"description": "Send two notes", "steps": [step, step]}, {"user_id": 1, "room_id": 2})
+
+        self.assertEqual(said["message"], (
+            "Failed to create workflow: Step 'get_weather_2' failed: Mailgun is not configured. "
+            "(Already done, do not repeat: get_weather)"))
+        # The saved definition is the one a durable run reads.
+        self.assertEqual([saved.get("id") for saved in create.await_args.args[2]["steps"]], [None, "get_weather_2"])
+
     def test_on_error_continue_goes_on(self):
         said = self._handoff({"send": REFUSED, "after": SENT}, on_error="continue")
         self.assertEqual((self.ran, said["status"]), (["send", "after"], "success"))
@@ -139,3 +158,42 @@ class FailedRunIsToldTests(SimpleTestCase):
             "status": "error",
             "message": "The workflow failed: Mailgun is not configured. (Already done, do not repeat: send)",
         })
+
+    def _told_after_the_approval(self, answer):
+        """The real run up to the approval of the second step, then what the chat model is told about it."""
+        run, records = ti.DynamicUserWorkflow(), []
+        steps = _steps()
+        steps[1]["requires_approval"] = True
+
+        async def execute_activity(activity, args=None, **_options):
+            if activity is ti.update_execution_record:
+                records.append(args)
+            return dict(SENT) if activity is ti.run_step_activity else None
+
+        async def wait_condition(_condition, timeout=None):
+            if answer is None:
+                raise asyncio.TimeoutError
+            run._approval_response = answer
+
+        with patch.object(ti.workflow, "execute_activity", execute_activity), \
+                patch.object(ti.workflow, "wait_condition", wait_condition), \
+                patch.object(ti.workflow, "patched", return_value=True), \
+                patch.object(ti.workflow, "now", return_value=datetime(2026, 1, 5, tzinfo=timezone.utc)):
+            asyncio.run(run.run(1, {"workflow_name": "Weekly note", "steps": steps}, {}, "manual", 9, 3))
+        ended = MagicMock(id=5, status=records[-1][1], result=records[-1][2], error_message=records[-1][3])
+        self.assertIn("after", ended.result)
+        with patch.object(workflow_planner, "_create_adhoc_workflow", AsyncMock(return_value=(MagicMock(id=7), False))), \
+                patch.object(workflow_planner, "start_workflow_execution", AsyncMock(return_value=ended)), \
+                patch.object(workflow_planner, "_wait_for_execution", AsyncMock(return_value=ended)):
+            return async_to_sync(agent_loop._create_workflow_handoff)(
+                {"description": "Send the note", "steps": _steps()}, {"user_id": 1, "room_id": 2})["message"]
+
+    def test_a_step_whose_approval_was_rejected_is_not_told_as_done(self):
+        self.assertEqual(
+            self._told_after_the_approval({"decision": "rejected"}),
+            "The workflow cancelled: Approval rejected for after (Already done, do not repeat: send)")
+
+    def test_a_step_whose_approval_timed_out_is_not_told_as_done(self):
+        self.assertEqual(
+            self._told_after_the_approval(None),
+            "The workflow cancelled: Approval timed out (Already done, do not repeat: send)")

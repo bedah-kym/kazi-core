@@ -59,9 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `completed`. To go on after a failed step, give it `"on_error": "continue"`.
   Runs that already went past such a step finish the way they started. The chat is told
   that the run failed and which steps are done; before, it was told the run had started (#523).
+  A step whose approval was rejected or timed out is not listed as done. In runs started
+  from the chat and in newly made workflows, a step whose name is already taken gets a
+  number (`send_email_2`), so it no longer replaces the result of the first. Saved
+  workflows keep the names they have (#542).
 - **On Linux with Docker, add your user to `.env` before the next start:**
-  `echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env`, and take over the files the containers made:
-  `sudo chown -R "$(id -u):$(id -g)" Backend/staticfiles Backend/uploads`. Kazi now refuses to start when it cannot
+  `echo "KAZI_RUN_AS=$(id -u):$(id -g)" >> .env`, and take over the files the containers made, the
+  generated keys too, with the command in `docs/quickstart.md` (1b). Kazi now refuses to start when it cannot
   save a key it generated. Before, it went on with a key that was lost at the next start,
   and older rooms could no longer be read. If you set `ENCRYPTION_KEY` and
   `DJANGO_SECRET_KEY` yourself, nothing changes. A damaged key file is no longer replaced

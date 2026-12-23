@@ -784,6 +784,7 @@ class DynamicUserWorkflow:
                             "running",
                             current_step=step_id,
                             attempts=attempts,
+                            receipt_ids=list(self._state.get("receipt_ids") or []),
                             failure_summary=summary,
                             recovery_suggestion=recovery,
                         )

@@ -75,6 +75,9 @@ Jenkinsfile
 .env
 .env.*
 !.env.example
+.dev_secret_key
+Backend/.encryption.key
+shell_workspaces/
 
 # Local launcher runtime (state, lock, token, logs)
 .kazi/

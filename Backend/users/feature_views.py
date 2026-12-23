@@ -8,6 +8,7 @@ from datetime import timedelta
 from users.decorators import workspace_required
 from users.models import PlatformInvite
 from users.forms import UserForm, UserProfileForm
+from users.invites import invite_link
 from chatbot.models import Reminder
 
 
@@ -121,8 +122,10 @@ def settings(request):
         invites_remaining = 0
         if can_send_invites:
             sent_invites = PlatformInvite.objects.filter(invited_by=request.user).order_by('-sent_at')
-            used_count = sent_invites.filter(status__in=['sent', 'activated']).count()
+            used_count = sent_invites.holding_a_place().count()
             invites_remaining = max(0, 3 - used_count)
+            for invite in sent_invites:
+                invite.link = invite_link(request, invite) if invite.status == 'sent' and not invite.is_expired else ''
 
         # Build normalized notify_matrix for template
         from orchestration.user_preferences import _DEFAULT_NOTIFY_MATRIX, _NOTIFY_CHANNELS
@@ -145,6 +148,13 @@ def settings(request):
             'message.mention': 'Mentioned in Chat',
             'system.info': 'System Info',
             'system.warning': 'System Warning',
+            'workflow.approval': 'Workflow Needs Approval',
+            'workflow.failed': 'Workflow Failed',
+            'workflow.deferred': 'Workflow Deferred',
+            'workflow.routine_checkin': 'Routine Check-in',
+            'workflow.routine_paused': 'Routine Paused',
+            'workflow.health': 'Workflow Health',
+            'initiative.digest': 'Initiative Digest',
         }
 
         return {

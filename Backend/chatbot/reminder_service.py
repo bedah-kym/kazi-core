@@ -553,25 +553,3 @@ class ReminderService:
         except Exception as e:
             logger.error(f"Reminder Parse Error: {e}")
             return {"error": "Failed to schedule reminder."}
-
-    @staticmethod
-    def send_via_email(reminder):
-        """Send reminder via Mailgun"""
-        # Using official SDK logic conceptually or requests if SDK wrapper not ready yet.
-        # Ideally import mailgun
-
-        try:
-            logger.info(f"Sending email reminder {reminder.id} to {reminder.user.email}")
-            # Mock implementation connecting to configured Mailgun
-            # ...
-            # status = success
-            reminder.sent_at = timezone.now()
-            reminder.status = 'sent'
-            reminder.save()
-            return True
-        except Exception as e:
-            logger.error(f"Email send failed: {e}")
-            reminder.status = 'failed'
-            reminder.error_log = str(e)
-            reminder.save()
-            return False

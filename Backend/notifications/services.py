@@ -19,37 +19,16 @@ from typing import Any, Dict, Optional
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.db import transaction
 from django.utils import timezone
 
 from chatbot import presence
 from chatbot.transcript import BOT_USERNAME
+from orchestration.user_preferences import _DEFAULT_NOTIFY_MATRIX as DEFAULT_NOTIFY_MATRIX
 
 from .models import Notification
 
 logger = logging.getLogger(__name__)
-
-# ------------------------------------------------------------------ #
-#  Default preference matrix (used when user has no overrides)       #
-# ------------------------------------------------------------------ #
-
-DEFAULT_NOTIFY_MATRIX: Dict[str, Dict[str, bool]] = {
-    "payment.deposit": {"in_app": True, "email": True, "whatsapp": False},
-    "payment.withdrawal": {"in_app": True, "email": True, "whatsapp": False},
-    "payment.invoice": {"in_app": True, "email": True, "whatsapp": False},
-    "payment.error": {"in_app": True, "email": True, "whatsapp": True},
-    "reminder.due": {"in_app": True, "email": True, "whatsapp": False},
-    "message.unread": {"in_app": True, "email": False, "whatsapp": False},
-    "message.mention": {"in_app": True, "email": True, "whatsapp": False},
-    "system.info": {"in_app": True, "email": False, "whatsapp": False},
-    "system.warning": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.approval": {"in_app": True, "email": True, "whatsapp": True},
-    "workflow.failed": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.deferred": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.routine_checkin": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.routine_paused": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.health": {"in_app": True, "email": True, "whatsapp": False},
-    "initiative.digest": {"in_app": True, "email": False, "whatsapp": False},
-}
 
 
 class NotificationService:
@@ -74,6 +53,7 @@ class NotificationService:
         related_message=None,
         metadata: Optional[Dict[str, Any]] = None,
         channels: Optional[Dict[str, bool]] = None,
+        email_body: Optional[str] = None,
     ) -> Optional[Notification]:
         """
         Central entry point.  All code paths call this instead of creating
@@ -87,6 +67,9 @@ class NotificationService:
         ``channels`` overrides the per-event matrix for this dispatch only
         (e.g. reminder delivery manages its own external channels and
         dispatches the notification in-app only).
+
+        ``email_body`` replaces *body* in the email. Pass it whenever *body* holds
+        text a person wrote: that text stays in the app.
         """
         prefs = NotificationService._get_channel_prefs(user, event_type)
         if channels is not None:
@@ -117,13 +100,12 @@ class NotificationService:
             try:
                 from notifications.tasks import deliver_notification_email
 
-                deliver_notification_email.delay(
-                    notification.id if notification else None,
-                    user.id,
-                    event_type,
-                    title,
-                    body,
+                args = (
+                    notification.id if notification else None, user.id, event_type, title,
+                    body if email_body is None else email_body,
                 )
+                # After the commit: a change that rolls back sends no email about itself.
+                transaction.on_commit(lambda: deliver_notification_email.delay(*args), robust=True)
             except Exception as exc:
                 logger.warning("Failed to queue notification email: %s", exc)
 

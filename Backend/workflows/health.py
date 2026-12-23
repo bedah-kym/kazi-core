@@ -131,11 +131,11 @@ def _failing_summaries(workflow: UserWorkflow, limit: int = 3) -> List[str]:
     return summaries
 
 
-def _notify_health(user, event_type: str, title: str, body: str) -> None:
+def _notify_health(user, event_type: str, title: str, body: str, channels=None) -> None:
     try:
         from notifications.services import NotificationService
 
-        NotificationService.notify(user=user, event_type=event_type, title=title, body=body)
+        NotificationService.notify(user=user, event_type=event_type, title=title, body=body, channels=channels)
     except Exception as exc:
         logger.warning("Workflow health notification failed: %s", exc)
 
@@ -274,6 +274,7 @@ def send_workflow_health_digest() -> Dict[str, int]:
             "workflow.health",
             "Weekly routine health",
             "\n".join(digest["lines"]),
+            channels={"email": False, "whatsapp": False},
         )
         sent += 1
     return {"sent": sent}

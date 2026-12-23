@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `turn.resync` now names the open part, `resume_limited` names the refused turn, provider error logs never include a response body, and the stop notice reflects live replies.
 - Open chat and notification connections end with the login that opened them, and the chat says so once (#365).
 - A login lasts an hour from the last thing you did instead of an hour from signing in (#365).
+- Notification emails are really sent on installs with Mailgun keys; a bug had stopped every one. Six workflow events can now be turned off in Settings. Text people write (an @admin message, a reminder, a workflow's approval text) stays in the app: the email says to open Kazi (#363).
+- Without Mailgun keys, sending an email fails and says why, instead of reporting success; so does an email Mailgun refuses. Demo mode still simulates (#364).
+- Inviting someone works without a mail server: the invite is kept and you get a link to copy. **Set `EMAIL_HOST` to have invites emailed**; a mail server on `localhost` is no longer assumed. An expired invite no longer uses up one of the three places (#381).
 - All CSS custom properties now live in `chatbot/static/css/tokens.css`, linked first on every app page; the duplicate neutral and legacy blue token sets are gone.
 
 ### Changed — a new chat screen

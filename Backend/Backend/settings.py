@@ -673,6 +673,14 @@ MODERATION_FLAG_THRESHOLD = 3
 HF_API_TOKEN = os.environ.get('HF_API_TOKEN', '')
 HF_MONTHLY_LIMIT = 10000  # e.g., 10,000 tokens per month
 
+# Email for invites. No EMAIL_HOST means no mail server: the app then shows a link to copy.
+from Backend.mail_options import mail_options
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+EMAIL_PORT, EMAIL_USE_TLS, EMAIL_USE_SSL, DEFAULT_FROM_EMAIL = mail_options(os.environ)
+EMAIL_TIMEOUT = 10
+
 # External API Keys for Connectors
 OPENWEATHER_API_KEY = os.environ.get('OPENWEATHER_API_KEY', '')
 GIPHY_API_KEY = os.environ.get('GIPHY_API_KEY', '')

@@ -386,7 +386,7 @@ is scheduled.
 | `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` | empty | Its login, if it needs one. |
 | `EMAIL_USE_TLS` | `1` | STARTTLS. Set `0` for a local relay without it. Any value but `0`, `false`, `no` or `off` keeps it on. |
 | `DEFAULT_FROM_EMAIL` | the login if it is an address, else `kazi@localhost` | The sender people see. |
-| `MAILGUN_API_KEY` / `MAILGUN_DOMAIN` | empty | Sends notification and reminder emails, and Kazi's own `send_email` action. Without them nothing is sent, and Kazi says so. Each person chooses which events email them in Settings. |
+| `MAILGUN_API_KEY` / `MAILGUN_DOMAIN` | empty | Sends notification and reminder emails, and Kazi's own `send_email` action. Without them nothing goes out through Mailgun, and Kazi says so. Reminders use a person's connected Gmail instead when there is one. Each person chooses which events email them in Settings. |
 
 ## Presence
 

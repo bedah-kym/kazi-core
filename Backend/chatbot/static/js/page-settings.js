@@ -96,6 +96,7 @@
                         emailInput.value = '';
                         if (data.link) {
                             showInviteLink(alertDiv, email, data);
+                            document.getElementById('invitesLeft').textContent = data.remaining + ' of 3 invites remaining';
                         } else {
                             alertDiv.textContent = 'Invite sent to ' + email + '! ' + data.remaining + ' remaining.';
                             setTimeout(function () { window.location.reload(); }, 1500);
@@ -104,7 +105,7 @@
                         alertDiv.classList.add('alert-danger');
                         alertDiv.textContent = data.error;
                     }
-                    sendBtn.disabled = false;
+                    sendBtn.disabled = data.ok && data.remaining === 0;
                 })
                 .catch(function () {
                     alertDiv.classList.remove('d-none', 'alert-success');

@@ -352,7 +352,9 @@
                 if (!payload || asked !== countsAsked) return; // a newer question may be about another room
                 const unread = parseCount(payload.unread_rooms);
                 const reminders = parseCount(payload.pending_reminders);
-                const unreadNotifications = parseCount(payload.unread_notifications);
+                // The open socket has already said how many alerts there are, and is never behind.
+                const live = notifSocket && notifSocket.readyState === WebSocket.OPEN;
+                const unreadNotifications = live ? unreadNotifCount : parseCount(payload.unread_notifications);
 
                 if (!silent && (
                     unread > lastUnread ||
@@ -372,6 +374,7 @@
     };
 
     const sendRead = (roomId) => {
+        if (loginOver) return Promise.resolve();
         const csrfToken = getCsrfToken();
         return fetch(`/chatbot/api/rooms/${roomId}/read/`, {
             method: 'POST',
@@ -382,7 +385,7 @@
 
     // Called for the room on screen.
     const markRoomRead = (roomId) => {
-        if (!roomId || loginOver) return;
+        if (!roomId) return;
         const now = Date.now();
         if (lastMarkedRoom && lastMarkedRoom !== roomId) {
             // What came in while the last room was open was seen there: read first, then count.

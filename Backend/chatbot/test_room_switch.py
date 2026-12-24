@@ -35,7 +35,7 @@ class El {
     removeAttribute(k) { delete this.attrs[k]; }
     querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
     querySelectorAll() { return []; }
-    replaceChildren() {} focus() {} appendChild(el) { return el; } scrollIntoView() {}
+    replaceChildren() {} remove() { this.gone = true; } focus() {} appendChild(el) { return el; } scrollIntoView() {}
 }
 const document = new El('document');
 const byId = {}, lists = {};
@@ -49,7 +49,7 @@ Object.assign(document, {
 });
 const asked = [], timers = [], onWindow = new El(), log = { alerts: [], opened: [], closed: 0, pushed: [], reloads: 0 };
 const sandbox = {
-    document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: { OPEN: 1 },
+    document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: class { static OPEN = 1; constructor() { sandbox.socket = this; } },
     FormData: class { constructor() { this.sent = []; } append(name, value) { this.sent.push([name, value]); } }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout: (id) => { if (id) timers[id - 1] = () => {}; }, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
     localStorage: { getItem: () => null, setItem() {} }, history: { pushState: (state, title, url) => { log.pushed.push(url); sandbox.location.pathname = url; } },
     location: { host: 'test', protocol: 'http:', pathname: '', reload: () => { log.reloads += 1; } }, NodeFilter: {},
@@ -153,6 +153,12 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [["901", "Room 901", export[0]], ["2", "Room 2", export[1]], ["2", "901", "2"],
                                 [reverse("chatbot:bot-home", args=[2])], 0])
 
+    def test_back_closes_a_dialog_so_it_cannot_act_on_the_next_room(self):
+        seen = self._run("""await page.go('2'); page.lists['.modal.show'] = [new page.El()]; const form = page.run("document.querySelector('.kazi-action-modal')");
+            const upload = page.run('messageActions.uploadModal').classList; upload.add('show');
+            await page.back('901'); return [page.run('currentRoomId'), page.log.closed, form.gone, upload.contains('show')];""", boot=["new MessageActions"])
+        self.assertEqual(seen, ["901", 1, True, False])
+
     def test_back_to_a_room_that_is_not_in_the_list_loads_its_page(self):
         seen = self._run("""page.run(`const find = document.querySelector; document.querySelector = (s) => (s.startsWith('#room-li-77 ') ? null : find(s));`);
             await page.go('2'); await page.back('77'); return [page.run('currentRoomId'), page.log.reloads];""")
@@ -168,7 +174,7 @@ class RoomSwitchTests(TestCase):
             const reply = new page.El(); reply.querySelector = () => bubble;
             page.run('window').state = { turns: { t1: { ended: true, final_text: 'Done.', terminal: { type: 'turn.completed', final_message_id: 91 } } } };
             page.run('window').reply = reply;
-            page.run(`activeRooms['901'] = { turnView: { update() {}, getTurnElement: () => reply }, turnSession: { feed() {}, getState: () => state } };`);
+            page.run(`activeRooms['901'] = { id: '901', turnView: { update() {}, getTurnElement: () => reply }, turnSession: { feed() {}, getState: () => state } };`);
             await page.go('2'); page.run("handleV2Frame({ v: 2, type: 'turn.completed', turn_id: 't1' }, '901')"); await page.go('901');
             const [, menuId] = html.match(/data-menu-id="([^"]*)"/), [, messageId, roomId] = html.match(/message-actions-btn"[^>]*data-message-id="([^"]*)" data-room-id="([^"]*)"/);
             const menu = new page.El(), button = new page.El(); Object.assign(button.dataset, { messageId, roomId });
@@ -201,6 +207,13 @@ class RoomSwitchTests(TestCase):
         seen = self._bell("""await page.go('2'); await page.answer('rooms/901/read', {}); await counts(2, 3); const at = [bell(), sounds()];
             page.run('notificationCenter.refresh()'); await counts(2, 4); return [...at, bell(), sounds()];""")
         self.assertEqual(seen, [3, 0, 4, 1])
+
+    def test_a_count_does_not_overwrite_an_alert_that_came_in_meanwhile(self):
+        seen = self._bell("""const alerts = () => Number(page.id('unreadNotificationsBadge').textContent), hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) });
+            page.run('socket').readyState = 1; hears({ type: 'init', unread_count: 3 });
+            await page.go('2'); await page.answer('rooms/901/read', {}); hears({ type: 'notification', id: 1, title: 'New' });
+            await counts(2, 1); return [bell(), alerts(), Number(page.id('notificationTotalBadge').textContent)];""")
+        self.assertEqual(seen, [1, 4, 5])
 
     def test_the_picker_asks_for_and_shows_each_rooms_own_model(self):
         seen = self._models("""await page.answer('rooms/901/model', says('openai/one'));

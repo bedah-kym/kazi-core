@@ -150,7 +150,7 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_and_forward_show_the_room_in_the_address",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "    if (name) switchRoom(event, roomId, name.textContent, true);\n    else window.location.reload();",
+        "old": "    closeDialogs();\n    switchRoom(event, roomId, name.textContent, true);",
         "new": "    if (event.state && event.state.roomId) window.location.reload();"
       }
     },
@@ -172,8 +172,8 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_to_a_room_that_is_not_in_the_list_loads_its_page",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "    else window.location.reload();\n",
-        "new": ""
+        "old": "    if (!name) return window.location.reload();",
+        "new": "    if (!name) return;"
       }
     },
     {
@@ -227,7 +227,7 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_menu_of_a_reply_that_ended_in_a_hidden_room_opens_there",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "bubble, messageId, content, true, Boolean(isFailed), roomId,",
+        "old": "bubble, messageId, content, true, Boolean(isFailed), room.id,",
         "new": "bubble, messageId, content, true, Boolean(isFailed), window.currentRoomId,"
       }
     },
@@ -238,8 +238,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_asked_for_while_connecting_are_asked_for_once_it_is_open",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        room.olderWanted = true; // send would throw; onopen asks\n        return;",
-        "new": "        room.olderWanted = true; // send would throw; onopen asks"
+        "old": "        room.olderWanted = !isChatFollowing(); // send would throw; onopen asks\n        return;",
+        "new": "        room.olderWanted = !isChatFollowing(); // send would throw; onopen asks"
       }
     },
     {
@@ -251,6 +251,50 @@
         "file": "chatbot/static/js/main.js",
         "old": "        if (olderWanted && roomId === window.currentRoomId) loadOlderMessages(roomId);\n",
         "new": ""
+      }
+    },
+    {
+      "id": "B20",
+      "since": "r4",
+      "rule": "Older messages asked for while connecting are not asked for again at every later connection (#406).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_asked_for_while_connecting_are_asked_for_once_it_is_open",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        roomRecord.olderWanted = false;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B21",
+      "since": "r4",
+      "rule": "A count of unread rooms does not overwrite an alert that came in meanwhile (#494).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_count_does_not_overwrite_an_alert_that_came_in_meanwhile",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "live ? unreadNotifCount : parseCount(",
+        "new": "parseCount("
+      }
+    },
+    {
+      "id": "B22",
+      "since": "r4",
+      "rule": "After a sign-out the bell marks no room read (#494).",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_a_signed_out_bell_does_nothing_for_whoever_signed_in_next",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "        if (loginOver) return Promise.resolve();\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B23",
+      "since": "r4",
+      "rule": "Back closes an open dialog, so it cannot act on the room that comes up (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_closes_a_dialog_so_it_cannot_act_on_the_next_room",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    closeDialogs();\n    switchRoom(",
+        "new": "    switchRoom("
       }
     }
   ]

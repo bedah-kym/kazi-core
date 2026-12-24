@@ -1295,6 +1295,7 @@ function runFollowCases() {
         p.socket.readyState = 1;
         p.socket.onopen();
         const asked = p.socket.sent.slice(before);
+        p.socket.onclose({ code: 1006 });
         p.socket.onopen();
         return { waiting: waiting, asked: asked, later: p.socket.sent.length - before - asked.length };
     });

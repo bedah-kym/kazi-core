@@ -129,6 +129,19 @@ check('back: Back and Forward show the room in the address', async (browser) => 
         await onScreen(page, room);
         assert.deepStrictEqual([...await shown(), await name()], [...Array(4).fill(String(room)), called]);
     }
+    // A dialog would act on the room Back brings up.
+    const dialogs = () => page.evaluate(() => document.querySelectorAll('.modal.show, .upload-modal.show, .kazi-action-modal, .modal-backdrop').length);
+    for (const show of [() => bootstrap.Modal.getOrCreateInstance(document.getElementById('inviteUserModal')).show(),
+        () => window.messageActions.openUploadModal(), () => window.kaziAssistant.openActionForm({ label: 'Sample' }, document.body)]) {
+        await go(page, TEAM);
+        await page.evaluate(show);
+        await page.waitForTimeout(500); // the dialog has slid in
+        assert.ok(await dialogs() > 0);
+        await page.goBack();
+        await onScreen(page, AI);
+        await page.waitForFunction(() => !document.querySelector('.modal.show, .upload-modal.show, .kazi-action-modal, .modal-backdrop'), null, { timeout: 5000 });
+        assert.strictEqual(await page.evaluate(() => window.currentRoomId), String(AI));
+    }
 });
 
 check('bell: a room you open leaves the count, and one you were reading does not come back', async (browser) => {

@@ -629,7 +629,7 @@ function handleV2SavedMessage(data, roomId, wasNear) {
             room.turnView.update();
         }
         addMessageActionsToTurn(
-            roomId, turnId, message.id, message.content,
+            room, turnId, message.id, message.content,
             message.status === 'failed' || message.error === true,
         );
         if (wasNear) scrollChatToBottom(roomId);
@@ -640,8 +640,7 @@ function handleV2SavedMessage(data, roomId, wasNear) {
     if (wasNear) scrollChatToBottom(roomId);
 }
 
-function addMessageActionsToTurn(roomId, turnId, messageId, content, isFailed) {
-    const room = activeRooms[roomId];
+function addMessageActionsToTurn(room, turnId, messageId, content, isFailed) {
     if (!room || !room.turnView || !window.messageActions ||
         typeof window.messageActions.addDropdownToMessage !== 'function' ||
         messageId === null || messageId === undefined) {
@@ -651,7 +650,7 @@ function addMessageActionsToTurn(roomId, turnId, messageId, content, isFailed) {
     const bubble = live ? live.querySelector('.kazi-message') : null;
     if (!bubble || bubble.querySelector('.message-actions-dropdown')) return;
     window.messageActions.addDropdownToMessage(
-        bubble, messageId, content, true, Boolean(isFailed), roomId,
+        bubble, messageId, content, true, Boolean(isFailed), room.id,
     );
 }
 
@@ -730,7 +729,7 @@ function handleV2Frame(data, roomId) {
                 turn.terminal.final_message_id !== undefined &&
                 typeof turn.final_text === 'string') {
                 addMessageActionsToTurn(
-                    roomId, turnId, turn.terminal.final_message_id,
+                    room, turnId, turn.terminal.final_message_id,
                     turn.final_text, turn.terminal.type === 'turn.failed',
                 );
             }
@@ -768,6 +767,7 @@ function connectToChat(roomId) {
         return result;
     };
     const roomRecord = {
+        id: roomId,
         socket: socket,
         initialized: false,
         awaitingReconnect: false,
@@ -935,13 +935,21 @@ function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     initRoom(roomId);
 }
 
+// Every dialog acts on the room on screen, so none may stay open while Back changes it.
+function closeDialogs() {
+    document.querySelectorAll('.modal.show').forEach((el) => bootstrap.Modal.getInstance(el)?.hide());
+    document.querySelector('.kazi-action-modal')?.remove();
+    window.messageActions?.closeUploadModal();
+}
+
 // Back and Forward show the room in the address
 window.addEventListener('popstate', function (event) {
     const [, roomId] = window.location.pathname.match(/^\/chatbot\/home\/(\d+)\/$/) || [];
     if (!roomId || roomId === window.currentRoomId) return;
     const name = document.querySelector(`#room-li-${roomId} .room-name`);
-    if (name) switchRoom(event, roomId, name.textContent, true);
-    else window.location.reload();
+    if (!name) return window.location.reload();
+    closeDialogs();
+    switchRoom(event, roomId, name.textContent, true);
 });
 
 // Hamburger menu toggle
@@ -1444,11 +1452,11 @@ function loadOlderMessages(roomId) {
     const room = activeRooms[roomId];
     if (!room || !room.hasMore || room.isLoadingHistory) return;
     if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return;
-    if (isChatFollowing()) return;
     if (room.socket.readyState !== WebSocket.OPEN) {
-        room.olderWanted = true; // send would throw; onopen asks
+        room.olderWanted = !isChatFollowing(); // send would throw; onopen asks
         return;
     }
+    if (isChatFollowing()) return;
 
     room.isLoadingHistory = true;
 

@@ -886,7 +886,7 @@ function connectToChat(roomId) {
 /**
  * Switch Room Function (SPA Style + Concurrency)
  */
-function switchRoom(event, roomId, roomDisplayName) {
+function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     event.preventDefault();
     console.log(`🔄 Switching to room ${roomId} (${roomDisplayName})`);
 
@@ -918,9 +918,8 @@ function switchRoom(event, roomId, roomDisplayName) {
         if (known) updateHeaderPresence(window.otherUser, known.status, known.lastSeen);
     }
 
-    // 2. Update URL (without reload)
-    const newUrl = `/chatbot/home/${roomId}/`;
-    window.history.pushState({ path: newUrl, roomId: roomId }, '', newUrl);
+    // 2. Update URL (without reload). After Back or Forward it already names this room.
+    if (!fromHistory) window.history.pushState(null, '', `/chatbot/home/${roomId}/`);
 
     // 3. Multi-Room Switch
     window.currentRoomId = roomId;
@@ -931,11 +930,13 @@ function switchRoom(event, roomId, roomDisplayName) {
     initRoom(roomId);
 }
 
-// Handle Browser Back Button
+// Back and Forward show the room in the address
 window.addEventListener('popstate', function (event) {
-    if (event.state && event.state.roomId) {
-        location.reload();
-    }
+    const [, roomId] = window.location.pathname.match(/^\/chatbot\/home\/(\d+)\/$/) || [];
+    if (!roomId || roomId === window.currentRoomId) return;
+    const name = document.querySelector(`#room-li-${roomId} .room-name`);
+    if (name) switchRoom(event, roomId, name.textContent, true);
+    else window.location.reload();
 });
 
 // Hamburger menu toggle

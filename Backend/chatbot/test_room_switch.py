@@ -47,7 +47,7 @@ Object.assign(document, {
     createElement: () => new El(), createTextNode: () => new El(),
     createTreeWalker: () => ({ nextNode: () => null }),
 });
-const asked = [], timers = [], log = { alerts: [], opened: [], closed: 0 };
+const asked = [], timers = [], onWindow = new El(), log = { alerts: [], opened: [], closed: 0, pushed: [], reloads: 0 };
 const sandbox = {
     document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: { OPEN: 1 },
     FormData: class { constructor() { this.sent = []; } append(name, value) { this.sent.push([name, value]); } }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
@@ -55,7 +55,7 @@ const sandbox = {
     CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
     bootstrap: { Modal: class { show() {} static getInstance() { return { hide() { log.closed += 1; } }; } } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
     fetch: (url, options) => new Promise((resolve, reject) => asked.push({ url, method: (options && options.method) || 'GET', body: options && options.body, resolve, reject })),
-    addEventListener() {}, ReconnectingWebSocket: class { constructor() { this.readyState = 1; } send() {} },
+    addEventListener: (type, fn) => onWindow.addEventListener(type, fn), ReconnectingWebSocket: class { constructor() { this.readyState = 1; } send() {} },
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
@@ -80,6 +80,8 @@ const page = {
         run(`switchRoom({ preventDefault() {} }, '${id}', 'Room ${id}')`);
         await settle();
     },
+    // The browser's Back or Forward: the address changes first, then the page is told.
+    back: async (id, state = null) => { sandbox.location.pathname = `/chatbot/home/${id}/`; onWindow.dispatchEvent({ type: 'popstate', state }); await settle(); },
     model: () => labels[0].textContent,
     pick: (id) => { const option = new El(); option.setAttribute('data-model', id); menus[0].dispatchEvent({ type: 'click', target: { closest: () => option } }); },
     meeting: () => page.id('profileScheduleBtn').style.display !== 'none',
@@ -137,6 +139,27 @@ class RoomSwitchTests(TestCase):
         self.assertIn(f'id="exportChatLink" href="{export}"', self.html)
         href = self._run("await page.go('2'); return page.id('exportChatLink').getAttribute('href');")
         self.assertEqual(href, reverse("chatbot:export-chat", args=[2]))
+
+    def test_back_and_forward_show_the_room_in_the_address(self):
+        seen = self._run("""const said = [];
+            page.run('document').addEventListener('kazi:room-changed', () => said.push(page.run('currentRoomId')));
+            page.run("document.querySelector('#room-li-901 .room-name').textContent = 'Room 901'");
+            const at = () => [page.run('currentRoomId'), page.run("document.querySelector('.chat-header h6').textContent"), page.id('exportChatLink').getAttribute('href')];
+            await page.go('2'); await page.back('901'); const back = at();
+            page.run("document.querySelector('#room-li-2 .room-name').textContent = 'Room 2'"); await page.back('2');
+            return [back, at(), said, page.log.pushed, page.log.reloads];""")
+        export = [reverse("chatbot:export-chat", args=[room]) for room in (FIRST, 2)]
+        self.assertEqual(seen, [["901", "Room 901", export[0]], ["2", "Room 2", export[1]], ["2", "901", "2"],
+                                [reverse("chatbot:bot-home", args=[2])], 0])
+
+    def test_back_to_a_room_that_is_not_in_the_list_loads_its_page(self):
+        seen = self._run("""page.run(`const find = document.querySelector; document.querySelector = (s) => (s.startsWith('#room-li-77 ') ? null : find(s));`);
+            await page.go('2'); await page.back('77'); return [page.run('currentRoomId'), page.log.reloads];""")
+        self.assertEqual(seen, ["2", 1])
+
+    def test_a_jump_inside_the_page_does_not_reload_or_switch(self):
+        seen = self._run("""await page.go('2'); await page.back('2', { roomId: '2' }); return [page.run('currentRoomId'), page.log.pushed.length, page.log.reloads];""")
+        self.assertEqual(seen, ["2", 1, 0])
 
     def test_the_picker_asks_for_and_shows_each_rooms_own_model(self):
         seen = self._models("""await page.answer('rooms/901/model', says('openai/one'));

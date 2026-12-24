@@ -113,6 +113,24 @@ check('export: the link exports the room on screen', async (browser) => {
     }
 });
 
+check('back: Back and Forward show the room in the address', async (browser) => {
+    const page = await open(browser, AI);
+    const shown = () => page.evaluate(() => [location.pathname.match(/home\/(\d+)/)[1], window.currentRoomId,
+        [...document.querySelectorAll('.room-view')].filter((el) => el.style.display !== 'none').map((el) => el.id.replace('room-container-', '')).join(),
+        document.getElementById('exportChatLink').getAttribute('href').match(/rooms\/(\d+)/)[1]]);
+    const name = () => page.evaluate(() => document.querySelector('.chat-header h6').textContent.trim());
+    const first = await name();
+    await go(page, TEAM);
+    const second = await name();
+    await go(page, DIRECT);
+    for (const [step, room, called] of [['goBack', TEAM, second], ['goBack', AI, first], ['goForward', TEAM, second]]) {
+        await page[step]();
+        await page.waitForFunction((id) => window.currentRoomId === String(id), room, { timeout: 5000 });
+        await onScreen(page, room);
+        assert.deepStrictEqual([...await shown(), await name()], [...Array(4).fill(String(room)), called]);
+    }
+});
+
 check('model: the picker shows and saves the model of the room on screen', async (browser) => {
     const page = await open(browser, AI);
     await labelIs(page, 'Model One');

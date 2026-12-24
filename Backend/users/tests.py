@@ -11,9 +11,23 @@ from django.utils import timezone
 from chatbot.models import Chatroom, Member, Message, Reminder
 from orchestration.user_preferences import enforce_agent_caps
 
-from .models import Wallet, Workspace
+from .models import CalendlyProfile, Wallet, Workspace
 
 User = get_user_model()
+
+
+class CalendlyCardTests(TestCase):
+    def test_the_card_says_where_to_connect_and_has_no_button_that_does_nothing(self):
+        user = User.objects.create_user(username="calendly-card", email="calendly-card@example.com")
+        Workspace.objects.create(user=user, onboarding_completed=True)
+        self.client.force_login(user)
+        for connected, says in ((False, "Connect it in your chats"), (True, "Disconnect it in your chats")):
+            with self.subTest(connected=connected):
+                CalendlyProfile.objects.update_or_create(user=user, defaults={"is_connected": connected})
+                page = self.client.get(reverse("users:settings")).content.decode()
+                card = page[page.index("Client meeting scheduling"):page.index('id="workspace"')].split('id="invites"')[0]
+                self.assertIn(says, card)
+                self.assertNotIn("<button", card)
 
 
 class AgentCapsSwitchRemovedTests(TestCase):

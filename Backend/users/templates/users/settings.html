@@ -523,9 +523,7 @@
                             <span class="integration-status status-disconnected">Disconnected</span>
                             {% endif %}
                         </div>
-                        <button class="app-btn app-btn-outline app-btn-sm w-100 mt-2">
-                            <i class="fas fa-gear me-2"></i>Configure
-                        </button>
+                        <p class="text-muted small mb-0">{% if calendly_connected %}Disconnect{% else %}Connect{% endif %} it in your chats: choose the calendar button under the list of chats.</p>
                     </div>
                 </div>
             </div>

@@ -203,7 +203,7 @@ for (const width of [320, 390, 1280]) {
 
 check('notice, 320px: a long name in it stays inside the notice', async (browser) => {
     const page = await open(browser, AI, { width: 320, height: 700 });
-    await feedTurn(page, [{ type: 'notice', text: `Approved \`${'packages-'.repeat(8)}mirror.example.com\` for this room's sandboxed shell.` }]);
+    await feedTurn(page, [{ type: 'notice', text: `Approved \`${'registry'.repeat(6)}.mirror.example.com\` for this room's sandboxed shell.` }]);
     assert.deepStrictEqual(await cutOff(page, '.turn-notices'), WHOLE);
 });
 

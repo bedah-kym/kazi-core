@@ -131,6 +131,28 @@ check('back: Back and Forward show the room in the address', async (browser) => 
     }
 });
 
+check('bell: a room you open leaves the count, and one you were reading does not come back', async (browser) => {
+    const page = await open(browser, AI);
+    const unread = new Set([TEAM, DIRECT].map(String));
+    await page.route(/\/api\/rooms\/\d+\/read\/$/, async (route) => {
+        await new Promise((resolve) => { setTimeout(resolve, 200); }); // slower than the count: the order must not rest on luck
+        unread.delete(route.request().url().match(/rooms\/(\d+)/)[1]);
+        await route.fulfill({ json: { status: 'ok' } });
+    });
+    await page.route(/\/notifications\/api\/counts\//, (route) => {
+        const here = new URL(route.request().url()).searchParams.get('exclude_room_id');
+        return route.fulfill({ json: { unread_rooms: [...unread].filter((id) => id !== here).length, pending_reminders: 0, unread_notifications: 0 } });
+    });
+    const says = (count) => page.waitForFunction((want) => document.getElementById('unreadRoomsBadge').textContent === String(want), count, { timeout: 5000 });
+    await page.evaluate(() => window.notificationCenter.refresh());
+    await says(2);
+    await go(page, TEAM);
+    await says(1);
+    unread.add(String(TEAM)); // someone writes while you read
+    await go(page, DIRECT);
+    await says(0);
+});
+
 check('model: the picker shows and saves the model of the room on screen', async (browser) => {
     const page = await open(browser, AI);
     await labelIs(page, 'Model One');

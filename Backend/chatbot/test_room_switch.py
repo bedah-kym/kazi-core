@@ -50,8 +50,9 @@ Object.assign(document, {
 const asked = [], timers = [], onWindow = new El(), log = { alerts: [], opened: [], closed: 0, pushed: [], reloads: 0 };
 const sandbox = {
     document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: { OPEN: 1 },
-    FormData: class { constructor() { this.sent = []; } append(name, value) { this.sent.push([name, value]); } }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
-    localStorage: { getItem: () => null, setItem() {} }, history: { pushState() {} }, location: { host: 'test', protocol: 'http:' }, NodeFilter: {},
+    FormData: class { constructor() { this.sent = []; } append(name, value) { this.sent.push([name, value]); } }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout: (id) => { if (id) timers[id - 1] = () => {}; }, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
+    localStorage: { getItem: () => null, setItem() {} }, history: { pushState: (state, title, url) => { log.pushed.push(url); sandbox.location.pathname = url; } },
+    location: { host: 'test', protocol: 'http:', pathname: '', reload: () => { log.reloads += 1; } }, NodeFilter: {},
     CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
     bootstrap: { Modal: class { show() {} static getInstance() { return { hide() { log.closed += 1; } }; } } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
     fetch: (url, options) => new Promise((resolve, reject) => asked.push({ url, method: (options && options.method) || 'GET', body: options && options.body, resolve, reject })),
@@ -119,13 +120,13 @@ class RoomSwitchTests(TestCase):
         self.client.force_login(user)
         self.html = self.client.get(reverse("chatbot:bot-home", args=[self.room.id])).content.decode()
 
-    def _run(self, scenario, boot=(), peer=""):
+    def _run(self, scenario, boot=(), peer="", extra=()):
         """Opens the page in room FIRST, runs the DOMContentLoaded handlers named in `boot`, then the scenario."""
         scripts = re.findall(r"<script\b[^>]*>(.*?)</script\b[^>]*>", self.html, re.I | re.S)
         inline = [s for s in scripts if "handleInviteUser" in s or "model-selector-menu" in s]
         self.assertEqual(len(inline), 2)
         first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
-        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js", "voice-check.js")]
+        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js", "voice-check.js", *extra)]
         payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot)}
         proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
@@ -160,6 +161,30 @@ class RoomSwitchTests(TestCase):
     def test_a_jump_inside_the_page_does_not_reload_or_switch(self):
         seen = self._run("""await page.go('2'); await page.back('2', { roomId: '2' }); return [page.run('currentRoomId'), page.log.pushed.length, page.log.reloads];""")
         self.assertEqual(seen, ["2", 1, 0])
+
+    def _bell(self, steps):
+        """The bell while rooms change. `counts(room, n)` answers the question that leaves out `room`; `open()` lists what waits for an answer."""
+        return self._run("""const bell = () => Number(page.id('unreadRoomsBadge').textContent), sounds = () => page.run('sounds');
+            const counts = (room, unread) => page.answer(`exclude_room_id=${room}`, { unread_rooms: unread, pending_reminders: 0, unread_notifications: 0 });
+            const open = () => page.asked.filter((r) => !r.done && /\\/read\\/|counts/.test(r.url)).map((r) => `${r.method} ${r.url}`);
+            page.run("window.sounds = 0; window.AudioContext = class { constructor() { sounds += 1; } }; initRoom = activateRoomUI; activateRoomUI('901');");
+            await counts(901, 2); page.run('sounds = 0'); %s""" % steps, extra=["notifications.js"])
+
+    def test_the_bell_counts_again_after_a_switch_once_the_room_left_is_read(self):
+        seen = self._bell("""const at = [bell()]; await page.go('2'); at.push(open()); await page.answer('rooms/901/read', {});
+            at.push(open()); await counts(2, 1); at.push(bell()); return at;""")
+        read, counts = reverse("chatbot:mark-room-read", args=[FIRST]), reverse("notifications:notification-counts")
+        self.assertEqual(seen, [2, [f"POST {read}"], [f"GET {counts}?exclude_room_id=2"], 1])
+
+    def test_a_late_count_for_the_last_room_is_not_shown(self):
+        seen = self._bell("""await page.go('2'); await page.answer('rooms/901/read', {}); await page.go('3'); await page.answer('rooms/2/read', {});
+            await counts(3, 0); await counts(2, 5); return bell();""")
+        self.assertEqual(seen, 0)
+
+    def test_the_bell_is_silent_when_a_switch_finds_something_new(self):
+        seen = self._bell("""await page.go('2'); await page.answer('rooms/901/read', {}); await counts(2, 3); const at = [bell(), sounds()];
+            page.run('notificationCenter.refresh()'); await counts(2, 4); return [...at, bell(), sounds()];""")
+        self.assertEqual(seen, [3, 0, 4, 1])
 
     def test_the_picker_asks_for_and_shows_each_rooms_own_model(self):
         seen = self._models("""await page.answer('rooms/901/model', says('openai/one'));

@@ -25,6 +25,7 @@
     let lastMarkedRoom = null;
     let lastMarkedAt = 0;
     let markTimer = null;
+    let countsAsked = 0;
     let notifSocket = null;
     let reconnectTimer = null;
     let usePolling = false;
@@ -338,23 +339,26 @@
     //  Legacy polling (fallback when WebSocket is down)                   //
     // ------------------------------------------------------------------ //
 
-    const fetchCounts = () => {
+    const fetchCounts = ({ silent = false } = {}) => {
+        if (loginOver) return;
+        countsAsked += 1;
+        const asked = countsAsked;
         const currentRoom = window.currentRoomId || '';
         fetch(`/notifications/api/counts/?exclude_room_id=${currentRoom}`, {
             credentials: 'same-origin',
         })
             .then((res) => (res.ok ? res.json() : null))
             .then((payload) => {
-                if (!payload) return;
+                if (!payload || asked !== countsAsked) return; // a newer question may be about another room
                 const unread = parseCount(payload.unread_rooms);
                 const reminders = parseCount(payload.pending_reminders);
                 const unreadNotifications = parseCount(payload.unread_notifications);
 
-                if (
+                if (!silent && (
                     unread > lastUnread ||
                     reminders > lastReminders ||
                     unreadNotifications > lastUnreadNotifications
-                ) {
+                )) {
                     playSound();
                 }
 
@@ -367,9 +371,23 @@
             .catch(() => {});
     };
 
+    const sendRead = (roomId) => {
+        const csrfToken = getCsrfToken();
+        return fetch(`/chatbot/api/rooms/${roomId}/read/`, {
+            method: 'POST',
+            headers: csrfToken ? { 'X-CSRFToken': csrfToken } : {},
+            credentials: 'same-origin',
+        }).catch(() => {});
+    };
+
+    // Called for the room on screen.
     const markRoomRead = (roomId) => {
-        if (!roomId) return;
+        if (!roomId || loginOver) return;
         const now = Date.now();
+        if (lastMarkedRoom && lastMarkedRoom !== roomId) {
+            // What came in while the last room was open was seen there: read first, then count.
+            sendRead(lastMarkedRoom).then(() => fetchCounts({ silent: true }));
+        }
         if (lastMarkedRoom === roomId && now - lastMarkedAt < 15000) {
             return;
         }
@@ -377,14 +395,7 @@
         lastMarkedAt = now;
 
         if (markTimer) clearTimeout(markTimer);
-        markTimer = setTimeout(() => {
-            const csrfToken = getCsrfToken();
-            fetch(`/chatbot/api/rooms/${roomId}/read/`, {
-                method: 'POST',
-                headers: csrfToken ? { 'X-CSRFToken': csrfToken } : {},
-                credentials: 'same-origin',
-            }).catch(() => {});
-        }, 400);
+        markTimer = setTimeout(() => sendRead(roomId), 400);
     };
 
     // ------------------------------------------------------------------ //

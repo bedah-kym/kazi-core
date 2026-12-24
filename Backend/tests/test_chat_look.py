@@ -87,6 +87,11 @@ class ChatLookTests(SimpleTestCase):
         colours = re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*;)|rgba?\([^)]*\)|hsla?\([^)]*\)", _source(CHAT_CSS))
         self.assertEqual(sorted(set(colours)), ["#fff", "rgba(255, 255, 255, 0.14)"])
 
+    def test_a_long_word_cannot_make_the_approval_box_wider_than_the_screen(self):
+        # Measured in a real browser by the "approval" checks in e2e/harness/look.js.
+        rules = dict(_rules(_rule_blocks(_source(CHAT_CSS))))
+        self.assertIn("overflow-wrap: anywhere;", rules["#chatApp .turn-approval-card"])
+
     def test_chat_sheet_only_reaches_the_chat_page(self):
         selectors = [
             part.strip() for prelude, _body in _rules(_rule_blocks(_source(CHAT_CSS)))

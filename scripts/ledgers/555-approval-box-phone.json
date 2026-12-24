@@ -14,8 +14,8 @@
       "test": "tests.test_chat_look.ChatLookTests.test_a_long_word_cannot_make_the_approval_box_wider_than_the_screen",
       "mutation": {
         "file": "chatbot/static/css/chat.css",
-        "old": "    overflow-wrap: anywhere; /* Bootstrap's .card says break-word: the box then grows as wide as its longest word */\n",
-        "new": ""
+        "old": "#chatApp .turn-approval-card > *,\n#chatApp .turn-approval-card > * > * {\n    min-width: 0;",
+        "new": "#chatApp .turn-approval-card > *,\n#chatApp .turn-approval-card > * > * {\n    min-width: auto;"
       }
     }
   ]

@@ -1488,7 +1488,12 @@
     background: var(--raised);
     color: var(--ink);
     font-size: var(--text-control);
-    overflow-wrap: anywhere; /* Bootstrap's .card says break-word: the box then grows as wide as its longest word */
+}
+
+/* A long word in a value may not make its row wider than the box. */
+#chatApp .turn-approval-card > *,
+#chatApp .turn-approval-card > * > * {
+    min-width: 0;
 }
 
 #chatApp .turn-approval-card::before {

@@ -10,12 +10,23 @@
     {
       "id": "A01",
       "since": "r1",
-      "rule": "A long word cannot make the approval box wider than the screen.",
+      "rule": "A long value cannot make the approval box's rows wider than the box.",
       "test": "tests.test_chat_look.ChatLookTests.test_a_long_word_cannot_make_the_approval_box_wider_than_the_screen",
       "mutation": {
         "file": "chatbot/static/css/chat.css",
         "old": "#chatApp .turn-approval-card > *,\n#chatApp .turn-approval-card > * > * {\n    min-width: 0;",
-        "new": "#chatApp .turn-approval-card > *,\n#chatApp .turn-approval-card > * > * {\n    min-width: auto;"
+        "new": "#chatApp .turn-approval-card > * > * {\n    min-width: 0;"
+      }
+    },
+    {
+      "id": "A02",
+      "since": "r1",
+      "rule": "A long word in the list of calls cannot run out of the approval box.",
+      "test": "tests.test_chat_look.ChatLookTests.test_a_long_word_cannot_make_the_approval_box_wider_than_the_screen",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "#chatApp .turn-approval-card > *,\n#chatApp .turn-approval-card > * > * {\n    min-width: 0;",
+        "new": "#chatApp .turn-approval-card > * {\n    min-width: 0;"
       }
     }
   ]

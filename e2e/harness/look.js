@@ -146,6 +146,55 @@ check('live reply: dots until the first word, then code with colours and a Copy 
     assert.strictEqual(await copied(page, '.turn-item .copy-btn'), 'def add(a, b):\n    return a + b');
 });
 
+const LINK = `https://example.com/invoices/${'2026-11-statement-'.repeat(6)}final.pdf`;
+const EMAIL = { to: 'accounts.payable.november@a-long-company-name.example.com', subject: 'Invoice for November', text: `Hello,\n\nthe invoice is here: ${LINK}\n\nThank you` };
+const COMMAND = { command: `cp /srv/${'quarterly_reports_'.repeat(6)}2026.csv /tmp/`, options: ['--keep', LINK] };
+const details = (input) => Object.entries(input).map(([key, value]) => (typeof value === 'string'
+    ? `\`${key}\` (text) \u2014 ${value.length} characters, 1 line:\n\`\`\`text\n${value}\n\`\`\``
+    : `\`${key}\` (JSON) \u2014 9 characters, 1 line:\n\`\`\`text\n${JSON.stringify(value, null, 2)}\n\`\`\``)).join('\n\n');
+// The words come from build_confirmation_prompt(_many) in agent_prompts.py.
+const APPROVALS = [
+    [`I'd like to \`send email\` with the following details:\n${details(EMAIL)}\n\nShould I go ahead? (yes / no)`,
+        [['send_email', EMAIL]], [`Send an email to ${EMAIL.to}`]],
+    [`I'd like to run **2 actions** together, in this order:\n\n### 1. \`send email\`\n\n${details(EMAIL)}\n\n### 2. \`run command\`\n\n${details(COMMAND)}\n\nShould I go ahead with all of them? (yes / no)`,
+        [['send_email', EMAIL], ['run_command', COMMAND]], null],
+];
+for (const width of [320, 390, 1280]) {
+    check(`approval, ${width}px: all of what you approve is inside the box`, async (browser) => {
+        for (const [prompt, calls, effects] of APPROVALS) {
+            const page = await open(browser, AI, { width, height: 844 });
+            await page.evaluate(([text, asked, does]) => [
+                { type: 'turn.started', seq: 0, request_message_id: 1, model: 'm', user: 'demo', persona: null },
+                {
+                    type: 'approval.requested', seq: 1, approval_id: 'a1b2c3d4', owner: 'demo', prompt_text: text, effects: does, tier: 'bounded', expires_at: null,
+                    calls: asked.map(([name, input], i) => ({ call_id: `c${i}`, name, input, effects: null })),
+                },
+                { type: 'turn.paused', seq: 2, pause_kind: 'approval', expires_at: null, approval_id: 'a1b2c3d4' },
+            ].forEach((f) => handleV2Frame({ v: 2, turn_id: 'look-approval', ...f }, window.currentRoomId)), [prompt, calls, effects]);
+            const seen = await page.evaluate(() => {
+                const card = document.querySelector('.turn-approval-card');
+                const box = card.getBoundingClientRect();
+                const words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+                const lines = [];
+                while (words.nextNode()) {
+                    const range = document.createRange();
+                    range.selectNodeContents(words.currentNode);
+                    lines.push(...[...range.getClientRects()].filter((r) => r.width > 0));
+                }
+                return {
+                    values: card.querySelectorAll('pre').length,
+                    calls: card.querySelectorAll('.turn-approval-call').length,
+                    boxOnScreen: box.left >= 0 && box.right <= innerWidth,
+                    cutLines: lines.filter((r) => r.left < box.left || r.right > box.right).length,
+                    sideways: [card, ...card.querySelectorAll('*')].filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map((el) => el.className || el.tagName),
+                };
+            });
+            const values = calls.reduce((sum, [, input]) => sum + Object.keys(input).length, 0);
+            assert.deepStrictEqual(seen, { values, calls: calls.length, boxOnScreen: true, cutLines: 0, sideways: [] });
+        }
+    });
+}
+
 const KINDS = [
     'Text with `code`.\n\n```bash\nkazi export --month 2026-11 --out a-rather-long-file-name-for-a-phone.csv\n```',
     '```output\nwrote 1592 rows\n```\n\n```diff\n- a\n+ b\n```',

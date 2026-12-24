@@ -629,7 +629,7 @@ function handleV2SavedMessage(data, roomId, wasNear) {
             room.turnView.update();
         }
         addMessageActionsToTurn(
-            room, turnId, message.id, message.content,
+            roomId, turnId, message.id, message.content,
             message.status === 'failed' || message.error === true,
         );
         if (wasNear) scrollChatToBottom(roomId);
@@ -640,7 +640,8 @@ function handleV2SavedMessage(data, roomId, wasNear) {
     if (wasNear) scrollChatToBottom(roomId);
 }
 
-function addMessageActionsToTurn(room, turnId, messageId, content, isFailed) {
+function addMessageActionsToTurn(roomId, turnId, messageId, content, isFailed) {
+    const room = activeRooms[roomId];
     if (!room || !room.turnView || !window.messageActions ||
         typeof window.messageActions.addDropdownToMessage !== 'function' ||
         messageId === null || messageId === undefined) {
@@ -650,7 +651,7 @@ function addMessageActionsToTurn(room, turnId, messageId, content, isFailed) {
     const bubble = live ? live.querySelector('.kazi-message') : null;
     if (!bubble || bubble.querySelector('.message-actions-dropdown')) return;
     window.messageActions.addDropdownToMessage(
-        bubble, messageId, content, true, Boolean(isFailed),
+        bubble, messageId, content, true, Boolean(isFailed), roomId,
     );
 }
 
@@ -729,7 +730,7 @@ function handleV2Frame(data, roomId) {
                 turn.terminal.final_message_id !== undefined &&
                 typeof turn.final_text === 'string') {
                 addMessageActionsToTurn(
-                    room, turnId, turn.terminal.final_message_id,
+                    roomId, turnId, turn.terminal.final_message_id,
                     turn.final_text, turn.terminal.type === 'turn.failed',
                 );
             }
@@ -1281,7 +1282,8 @@ function createMessage(data, roomId, prepend = false) {
                     data.id,     // message ID
                     data.content, // message content
                     true,        // isAIMessage
-                    isFailed     // isFailed
+                    isFailed,    // isFailed
+                    targetRoomId
                 );
             }, 50);
         }

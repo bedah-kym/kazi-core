@@ -32,8 +32,7 @@ class MessageActions {
             const btn = e.target.closest('.message-actions-btn');
             if (btn) {
                 e.stopPropagation();
-                const messageId = btn.dataset.messageId;
-                this.toggleDropdown(messageId);
+                this.toggleDropdown(btn);
                 return;
             }
 
@@ -66,11 +65,10 @@ class MessageActions {
     /**
      * Add dropdown to AI message
      */
-    addDropdownToMessage(messageElement, messageId, messageContent, isAIMessage, isFailed) {
+    addDropdownToMessage(messageElement, messageId, messageContent, isAIMessage, isFailed, roomId) {
         if (!isAIMessage) return; // Only add to AI messages
 
-        const roomId = window.currentRoomId || 'room';
-        const menuId = `${roomId}-${messageId}`;
+        const menuId = `${roomId}-${messageId}`; // the message's room, which may not be the one on screen
 
         // Ensure parent has position relative for proper dropdown positioning
         messageElement.style.position = 'relative';
@@ -122,9 +120,8 @@ class MessageActions {
     }
 
 
-    toggleDropdown(messageId) {
-        const roomId = window.currentRoomId || 'room';
-        const menu = document.querySelector(`.message-actions-menu[data-menu-id="${roomId}-${messageId}"]`);
+    toggleDropdown(btn) {
+        const menu = document.querySelector(`.message-actions-menu[data-menu-id="${btn.dataset.roomId}-${btn.dataset.messageId}"]`);
         if (!menu) return;
 
         if (this.activeDropdown && this.activeDropdown !== menu) {

@@ -162,6 +162,22 @@ class RoomSwitchTests(TestCase):
         seen = self._run("""await page.go('2'); await page.back('2', { roomId: '2' }); return [page.run('currentRoomId'), page.log.pushed.length, page.log.reloads];""")
         self.assertEqual(seen, ["2", 1, 0])
 
+    def test_the_menu_of_a_reply_that_ended_in_a_hidden_room_opens_there(self):
+        # The page's parts are drawn as text here, so the button and the menu are read back from it.
+        seen = self._run("""const bubble = new page.El(); let html = ''; bubble.querySelector = () => null; bubble.appendChild = (el) => { html = el.innerHTML; };
+            const reply = new page.El(); reply.querySelector = () => bubble;
+            page.run('window').state = { turns: { t1: { ended: true, final_text: 'Done.', terminal: { type: 'turn.completed', final_message_id: 91 } } } };
+            page.run('window').reply = reply;
+            page.run(`activeRooms['901'] = { turnView: { update() {}, getTurnElement: () => reply }, turnSession: { feed() {}, getState: () => state } };`);
+            await page.go('2'); page.run("handleV2Frame({ v: 2, type: 'turn.completed', turn_id: 't1' }, '901')"); await page.go('901');
+            const [, menuId] = html.match(/data-menu-id="([^"]*)"/), [, messageId, roomId] = html.match(/message-actions-btn"[^>]*data-message-id="([^"]*)" data-room-id="([^"]*)"/);
+            const menu = new page.El(), button = new page.El(); Object.assign(button.dataset, { messageId, roomId });
+            button.closest = (s) => (s === '.message-actions-btn' ? button : null);
+            page.run('document').querySelector = (s) => (s === `.message-actions-menu[data-menu-id="${menuId}"]` ? menu : null);
+            page.run('document').dispatchEvent({ type: 'click', target: button, stopPropagation() {} });
+            return [roomId, menuId, menu.classList.contains('show')];""", boot=["new MessageActions"])
+        self.assertEqual(seen, ["901", "901-91", True])
+
     def _bell(self, steps):
         """The bell while rooms change. `counts(room, n)` answers the question that leaves out `room`; `open()` lists what waits for an answer."""
         return self._run("""const bell = () => Number(page.id('unreadRoomsBadge').textContent), sounds = () => page.run('sounds');

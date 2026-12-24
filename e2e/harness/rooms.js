@@ -153,6 +153,24 @@ check('bell: a room you open leaves the count, and one you were reading does not
     await says(0);
 });
 
+check('menu: a reply that ended in a hidden room has a menu that opens', async (browser) => {
+    const page = await open(browser, AI);
+    await go(page, TEAM);
+    await page.evaluate((id) => {
+        [{ type: 'turn.started', request_message_id: 1, model: 'm', user: 'demo', persona: null }, { type: 'part.started', part_id: 'p0', channel: 'answer' },
+            { type: 'text.delta', part_id: 'p0', text: 'Done.' }, { type: 'turn.completed', final_message_id: 990002, final_text: 'Done.' }]
+            .forEach((frame, seq) => handleV2Frame({ v: 2, turn_id: 'hidden-turn', seq, ...frame }, id));
+        createMessage({ id: 990003, member: 'kazi', content: 'Saved', timestamp: new Date().toISOString() }, id);
+    }, String(AI));
+    await page.waitForTimeout(100); // createMessage adds its menu a moment later
+    await go(page, AI);
+    for (const id of [990002, 990003]) {
+        await page.click(`.message-actions-btn[data-message-id="${id}"]`);
+        await page.waitForSelector(`.message-actions-menu.show [data-action="pin"][data-message-id="${id}"]`, { state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+    }
+});
+
 check('model: the picker shows and saves the model of the room on screen', async (browser) => {
     const page = await open(browser, AI);
     await labelIs(page, 'Model One');

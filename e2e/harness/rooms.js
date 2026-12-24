@@ -171,6 +171,24 @@ check('menu: a reply that ended in a hidden room has a menu that opens', async (
     }
 });
 
+check('history: older messages asked for while the connection is away come once it is back', async (browser) => {
+    const page = await open(browser, DIRECT);
+    const errors = [];
+    const asked = [];
+    page.on('pageerror', (err) => errors.push(String(err)));
+    page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => { if (/before_id/.test(payload)) asked.push(JSON.parse(payload).before_id); }));
+    await page.hover('#chat-rooms-container');
+    await page.mouse.wheel(0, -200);
+    await page.waitForFunction(() => !window.chatScroll.isFollowing(), null, { timeout: 5000 });
+    const oldest = await page.evaluate((id) => activeRooms[id].oldestMsgId, DIRECT);
+    await page.evaluate((id) => activeRooms[id].socket.refresh(), DIRECT);
+    await page.waitForFunction((id) => activeRooms[id].socket.readyState !== 1, DIRECT, { timeout: 5000 });
+    await page.evaluate((id) => { setTimeout(() => loadOlderMessages(String(id))); }, DIRECT); // on its own, as the page calls it
+    await page.waitForFunction(([id, last]) => [...document.querySelectorAll(`#messages-room-${id} li[id^="message-"]`)]
+        .some((el) => Number(el.id.slice(8)) < last), [DIRECT, oldest], { timeout: 10000 });
+    assert.deepStrictEqual([errors, asked], [[], [oldest]]);
+});
+
 check('model: the picker shows and saves the model of the room on screen', async (browser) => {
     const page = await open(browser, AI);
     await labelIs(page, 'Model One');

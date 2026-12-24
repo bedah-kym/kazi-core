@@ -780,6 +780,7 @@ function connectToChat(roomId) {
         turnView: null,
         turnSession: null,
         reloadingTurns: {},
+        olderWanted: false,
     };
     activeRooms[roomId] = roomRecord;
     if (window.KaziTurns && window.KaziTurnView) {
@@ -809,6 +810,9 @@ function connectToChat(roomId) {
         } else {
             roomRecord.awaitingReconnect = true;
         }
+        const olderWanted = roomRecord.olderWanted;
+        roomRecord.olderWanted = false;
+        if (olderWanted && roomId === window.currentRoomId) loadOlderMessages(roomId);
     };
 
     socket.onclose = function (e) {
@@ -1441,6 +1445,10 @@ function loadOlderMessages(roomId) {
     if (!room || !room.hasMore || room.isLoadingHistory) return;
     if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return;
     if (isChatFollowing()) return;
+    if (room.socket.readyState !== WebSocket.OPEN) {
+        room.olderWanted = true; // send would throw; onopen asks
+        return;
+    }
 
     room.isLoadingHistory = true;
 

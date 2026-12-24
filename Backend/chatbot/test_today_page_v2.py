@@ -1282,6 +1282,23 @@ function runFollowCases() {
         };
     }
 
+    out.olderWhileConnecting = ['1', '2'].map(function (shown) {
+        const p = openRoom();
+        p.socket.onopen();
+        p.run("activeRooms['1'].messagesLoaded = true; activeRooms['1'].oldestMsgId = 900;");
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        const before = p.socket.sent.length;
+        p.socket.readyState = 0;
+        p.run("loadOlderMessages('1'); loadOlderMessages('1')");
+        const waiting = p.socket.sent.length - before;
+        p.run("window.currentRoomId = '" + shown + "'");
+        p.socket.readyState = 1;
+        p.socket.onopen();
+        const asked = p.socket.sent.slice(before);
+        p.socket.onopen();
+        return { waiting: waiting, asked: asked, later: p.socket.sent.length - before - asked.length };
+    });
+
     {
         const p = openRoom();
         p.run("activeRooms['1'].messagesLoaded = true; activeRooms['1'].oldestMsgId = 900;");
@@ -2384,6 +2401,13 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["allowedSent"], 1)
         self.assertTrue(result["allowedLoading"])
         self.assertTrue(result["fetchBeforeId"])
+
+    def test_older_messages_asked_for_while_connecting_are_asked_for_once_it_is_open(self):
+        on_screen, hidden = self._follow()["olderWhileConnecting"]
+        self.assertEqual(on_screen, {
+            "waiting": 0, "asked": [{"command": "fetch_messages", "chatid": "1", "before_id": 900}], "later": 0,
+        })
+        self.assertEqual(hidden, {"waiting": 0, "asked": [], "later": 0})
 
     def test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning(self):
         result = self._follow()

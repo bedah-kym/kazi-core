@@ -344,8 +344,13 @@
 
 @media (max-width: 860px) {
     .detail-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
+}
+
+.panel-body p,
+.failure-box {
+    overflow-wrap: anywhere;
 }
 
 .panel-body {

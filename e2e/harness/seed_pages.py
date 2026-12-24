@@ -69,13 +69,15 @@ flows = [
 for hour, state in enumerate(("active", "paused", "unavailable")):
     WorkflowTrigger.objects.create(workflow=flows[0], trigger_type="schedule", event=state, schedule_cron=f"0 {hour} * * *", schedule_status=state,
                                    schedule_last_error="No scheduler" if state == "unavailable" else None)
+LONG = f"https://example.com/{'a-very-long-address-' * 8}end"  # one word, wider than a phone
 runs = {}
 for status, _ in WorkflowExecution.STATUS_CHOICES:
     failed = status == "failed"
     runs[status] = WorkflowExecution.objects.create(
         workflow=flows[0], temporal_workflow_id=f"sample-{status}", status=status, current_step="draft",
-        waiting_on="approval" if status == "waiting" else None, result={"draft": {"status": "success"}},
-        error_message="The mail server said no." if failed else None, failure_summary="Step draft failed" if failed else None,
+        waiting_on="approval" if status == "waiting" else None, result={"draft": {"status": "success", "link": LONG}},
+        result_summary=f"Sent {LONG}" if status == "cancelled" else None,
+        error_message="The mail server said no." if failed else None, failure_summary=f"Step draft failed at {LONG}" if failed else None,
         recovery_suggestion="Reconnect Gmail, then run it again." if failed else None)
 
 APPROVAL = {"step_id": "draft", "service": "email", "action": "send_email", "approval_message": "Send the follow-up to Amina?",

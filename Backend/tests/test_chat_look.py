@@ -87,11 +87,12 @@ class ChatLookTests(SimpleTestCase):
         colours = re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*;)|rgba?\([^)]*\)|hsla?\([^)]*\)", _source(CHAT_CSS))
         self.assertEqual(sorted(set(colours)), ["#fff", "rgba(255, 255, 255, 0.14)"])
 
-    def test_a_long_word_cannot_make_the_approval_box_wider_than_the_screen(self):
-        # Measured in a real browser by the "approval" checks in e2e/harness/look.js.
-        sheet = {part.strip(): body.strip() for prelude, body in _rules(_rule_blocks(_source(CHAT_CSS)))
+    def test_a_long_word_cannot_make_a_notice_or_the_approval_box_too_wide(self):
+        # Measured in a real browser by "approval" and "notice" in e2e/harness/look.js.
+        # Only rules outside @media count: it must hold at every width.
+        sheet = {part.strip(): body.strip() for prelude, body in _rule_blocks(_source(CHAT_CSS))
                  for part in prelude.split(",")}
-        for rows in ("#chatApp .turn-approval-card > *", "#chatApp .turn-approval-card > * > *"):
+        for rows in ("#chatApp .turn-notices > *", "#chatApp .turn-approval-card > *", "#chatApp .turn-approval-card > * > *"):
             with self.subTest(rows=rows):
                 self.assertEqual(sheet.get(rows), "min-width: 0;")
 

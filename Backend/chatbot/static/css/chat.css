@@ -1490,7 +1490,8 @@
     font-size: var(--text-control);
 }
 
-/* A long word may not make a row wider than the box: the values, and the lines in the list of calls. */
+/* A long word may not make a row wider than its box: a notice, a value to approve, a line in the list of calls. */
+#chatApp .turn-notices > *,
 #chatApp .turn-approval-card > *,
 #chatApp .turn-approval-card > * > * {
     min-width: 0;

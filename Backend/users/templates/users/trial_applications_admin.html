@@ -47,6 +47,7 @@
             border-radius: var(--radius);
             padding: 1.25rem;
             margin-bottom: 0.75rem;
+            overflow-wrap: anywhere;
             transition: border-color 0.2s;
         }
         .app-card:hover {
@@ -195,7 +196,7 @@
         <div class="app-card">
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
                 <div>
-                    <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                         <h5 class="mb-0">{{ app.name }}</h5>
                         <span class="badge-status badge-{{ app.status }}">{{ app.status }}</span>
                     </div>
@@ -271,7 +272,7 @@
         <div class="app-card">
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
                 <div>
-                    <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                         <h6 class="mb-0">{{ inv.email }}</h6>
                         <span class="badge-status badge-{{ inv.status }}">{{ inv.status }}</span>
                     </div>

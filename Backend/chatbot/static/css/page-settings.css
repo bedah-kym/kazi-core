@@ -112,10 +112,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 0.5rem;
     margin-bottom: 1rem;
+    overflow-wrap: anywhere;
 }
 
 .integration-icon {
+    flex-shrink: 0;
     width: 3rem;
     height: 3rem;
     display: flex;
@@ -241,6 +244,20 @@
 
     .settings-sidebar .nav {
         flex-wrap: nowrap;
+    }
+}
+
+@media (max-width: 400px) {
+    .settings-section {
+        padding: 1.25rem;
+    }
+
+    .integration-card {
+        padding: 1rem;
+    }
+
+    .integration-header {
+        flex-wrap: wrap;
     }
 }
 

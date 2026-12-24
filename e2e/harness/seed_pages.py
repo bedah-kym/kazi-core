@@ -119,13 +119,14 @@ invoices = {
     status: PaymentRequest.objects.create(issuer=demo, amount=Decimal("2500.00"), description="Design work", status=status, expires_at=now + timedelta(days=7))
     for status, _ in PaymentRequest.STATUS_CHOICES
 }
+FIRM = "acompanywithalongname.example.com"
 for kind in ("whatsapp", "gmail"):
-    UserIntegration.objects.create(user=demo, integration_type=kind, is_connected=True, connected_at=now, metadata={"gmail_address": "example@example.com"})
+    UserIntegration.objects.create(user=demo, integration_type=kind, is_connected=True, connected_at=now, metadata={"gmail_address": f"accounts@{FIRM}"})
 
 for status, _ in TrialApplication.STATUS_CHOICES:
-    TrialApplication.objects.create(name=f"Sample {status}", email=f"{status}@example.com", company="Sample Ltd", status=status)
+    TrialApplication.objects.create(name=f"Sample {status}", email=f"{status}@{FIRM}", company="Sample Ltd", status=status)
 for status, _ in TrialInvite.STATUS_CHOICES:
-    TrialInvite.objects.create(email=f"{status}@example.com", status=status, sent_by=demo, sent_at=now)
+    TrialInvite.objects.create(email=f"{status}@{FIRM}", status=status, sent_by=demo, sent_at=now)
 for status, _ in PlatformInvite.STATUS_CHOICES:
     PlatformInvite.objects.create(invited_by=demo, email=f"{status}@example.com", status=status, invite_depth=1, expires_at=now + timedelta(days=7))
 

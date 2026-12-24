@@ -19,7 +19,7 @@
 <section class="app-card">
     <form method="post" enctype="multipart/form-data">
         {% csrf_token %}
-        <div style="display: grid; gap: 12px;">
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;">
             <label>
                 <span class="cell-label">Name</span>
                 <input class="app-input" type="text" name="name" value="{{ persona.name }}" required maxlength="100">
@@ -46,7 +46,7 @@
             </label>
             <label>
                 <span class="cell-label">Avatar (upload; falls back to initials)</span>
-                <input class="app-input" type="file" name="avatar" accept="image/*">
+                <input class="app-input" type="file" name="avatar" accept="image/*" style="max-width: 100%;">
             </label>
             <div>
                 <span class="cell-label">Assigned skills (active skills load into this persona's context)</span>

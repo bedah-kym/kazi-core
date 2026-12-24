@@ -28,3 +28,25 @@ class PageWidthTests(SimpleTestCase):
         for text in (".panel-body p", ".failure-box"):
             with self.subTest(text):
                 self.assertIn("overflow-wrap: anywhere", rules.get(text, ()))
+
+    def test_an_automation_is_never_wider_than_the_page(self):
+        self.assertIn("grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr))", _sheet("page-workflows.css")[".wf-grid"])
+
+    def test_an_automations_buttons_go_to_a_second_line(self):
+        self.assertIn("flex-wrap: wrap", _sheet("page-workflows.css")[".wf-actions"])
+
+    def test_a_connected_platform_puts_its_state_under_its_name_on_a_small_phone(self):
+        self.assertIn("flex-wrap: wrap", _sheet("page-settings.css", "max-width: 400px").get(".integration-header", ()))
+
+    def test_a_connected_address_wraps_at_every_width(self):
+        self.assertIn("overflow-wrap: anywhere", _sheet("page-settings.css")[".integration-header"])
+
+    def test_the_persona_form_is_as_wide_as_the_page(self):
+        form = _source(BACKEND / "users" / "templates" / "users" / "persona_edit.html")
+        self.assertIn('style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;"', form)
+        self.assertRegex(form, r'<input [^>]*type="file"[^>]*style="max-width: 100%;"')
+
+    def test_a_long_address_wraps_among_the_trial_applications(self):
+        page = _source(BACKEND / "users" / "templates" / "users" / "trial_applications_admin.html")
+        self.assertRegex(page, r"\.app-card \{[^}]*overflow-wrap: anywhere;")
+        self.assertEqual(page.count('<div class="d-flex flex-wrap align-items-center gap-2 mb-1">'), 2)

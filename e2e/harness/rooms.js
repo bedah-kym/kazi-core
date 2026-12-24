@@ -130,17 +130,27 @@ check('back: Back and Forward show the room in the address', async (browser) => 
         assert.deepStrictEqual([...await shown(), await name()], [...Array(4).fill(String(room)), called]);
     }
     // A dialog would act on the room Back brings up.
-    const dialogs = () => page.evaluate(() => document.querySelectorAll('.modal.show, .upload-modal.show, .kazi-action-modal, .modal-backdrop').length);
-    for (const show of [() => bootstrap.Modal.getOrCreateInstance(document.getElementById('inviteUserModal')).show(),
-        () => window.messageActions.openUploadModal(), () => window.kaziAssistant.openActionForm({ label: 'Sample' }, document.body)]) {
-        await go(page, TEAM);
-        await page.evaluate(show);
-        await page.waitForTimeout(500); // the dialog has slid in
-        assert.ok(await dialogs() > 0);
-        await page.goBack();
-        await onScreen(page, AI);
-        await page.waitForFunction(() => !document.querySelector('.modal.show, .upload-modal.show, .kazi-action-modal, .modal-backdrop'), null, { timeout: 5000 });
-        assert.strictEqual(await page.evaluate(() => window.currentRoomId), String(AI));
+    // `over` is set once the dialog can no longer open by itself: the invite was hidden, the upload window's wait has ended.
+    const dialogs = {
+        invite: `document.getElementById('inviteUserModal').addEventListener('hidden.bs.modal', () => { window.over = true; }, { once: true });
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('inviteUserModal')).show();`,
+        upload: 'window.messageActions.openUploadModal().then(() => { window.over = true; });',
+        form: "window.kaziAssistant.openActionForm({ label: 'Sample' }, document.body); window.over = true;",
+    };
+    const shows = '.modal.show, .upload-modal.show, .kazi-action-modal';
+    for (const dialog of Object.values(dialogs)) {
+        for (const slidIn of [true, false]) {
+            await go(page, TEAM);
+            await page.evaluate(`window.over = false; ${dialog} ${slidIn ? '' : 'history.back();'} 0`);
+            if (slidIn) {
+                await page.waitForFunction((s) => document.querySelector(s)
+                    && document.querySelector(s).getAnimations({ subtree: true }).every((a) => a.playState === 'finished'), shows, { timeout: 5000 });
+                await page.goBack();
+            }
+            await page.waitForFunction((id) => window.currentRoomId === String(id), AI, { timeout: 5000 });
+            await onScreen(page, AI);
+            await page.waitForFunction((s) => window.over && !document.querySelector(`${s}, .modal-backdrop`), shows, { timeout: 5000 });
+        }
     }
 });
 
@@ -175,7 +185,7 @@ check('menu: a reply that ended in a hidden room has a menu that opens', async (
             .forEach((frame, seq) => handleV2Frame({ v: 2, turn_id: 'hidden-turn', seq, ...frame }, id));
         createMessage({ id: 990003, member: 'kazi', content: 'Saved', timestamp: new Date().toISOString() }, id);
     }, String(AI));
-    await page.waitForTimeout(100); // createMessage adds its menu a moment later
+    await page.waitForSelector('.message-actions-btn[data-message-id="990003"]', { state: 'attached', timeout: 5000 }); // added a moment later
     await go(page, AI);
     for (const id of [990002, 990003]) {
         await page.click(`.message-actions-btn[data-message-id="${id}"]`);

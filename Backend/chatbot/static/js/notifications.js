@@ -26,6 +26,7 @@
     let lastMarkedAt = 0;
     let markTimer = null;
     let countsAsked = 0;
+    let alertsHeard = 0;
     let notifSocket = null;
     let reconnectTimer = null;
     let usePolling = false;
@@ -59,6 +60,7 @@
     };
 
     const updateUnifiedBadge = (count) => {
+        alertsHeard += 1;
         unreadNotifCount = count;
         lastUnreadNotifications = count;
         if (unreadNotificationsBadge) unreadNotificationsBadge.textContent = count;
@@ -343,6 +345,7 @@
         if (loginOver) return;
         countsAsked += 1;
         const asked = countsAsked;
+        const heard = alertsHeard;
         const currentRoom = window.currentRoomId || '';
         fetch(`/notifications/api/counts/?exclude_room_id=${currentRoom}`, {
             credentials: 'same-origin',
@@ -352,9 +355,8 @@
                 if (!payload || asked !== countsAsked) return; // a newer question may be about another room
                 const unread = parseCount(payload.unread_rooms);
                 const reminders = parseCount(payload.pending_reminders);
-                // The open socket has already said how many alerts there are, and is never behind.
-                const live = notifSocket && notifSocket.readyState === WebSocket.OPEN;
-                const unreadNotifications = live ? unreadNotifCount : parseCount(payload.unread_notifications);
+                // An alert that came in after the question is not in the answer.
+                const unreadNotifications = heard === alertsHeard ? parseCount(payload.unread_notifications) : unreadNotifCount;
 
                 if (!silent && (
                     unread > lastUnread ||

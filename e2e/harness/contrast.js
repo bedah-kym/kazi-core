@@ -196,7 +196,8 @@ async function look(context, base, target, theme, shots, opened) {
             }
             if (state || WIDE_AT_SMALLEST.includes(target.name)) continue;
             await page.setViewportSize(SMALLEST);
-            await page.waitForTimeout(150);
+            await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'
+                || a.effect.getComputedTiming().endTime === Infinity), null, { timeout: 5000 });
             (await page.evaluate(tooWide)).forEach((item) => found.push({ ...item, at: `${target.name} ${theme} smallest phone` }));
             if (shots) await page.screenshot({ path: path.join(shots, `${target.name}-${theme}-smallest.png`), fullPage: !/chat$/.test(target.name) });
         }

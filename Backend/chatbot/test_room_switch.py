@@ -159,6 +159,18 @@ class RoomSwitchTests(TestCase):
             await page.back('901'); return [page.run('currentRoomId'), page.log.closed, form.gone, upload.contains('show')];""", boot=["new MessageActions"])
         self.assertEqual(seen, ["901", 1, True, False])
 
+    def test_back_closes_a_dialog_that_is_still_sliding_in(self):
+        seen = self._run("""const invite = new page.El(), doc = page.run('document'), says = (type) => doc.dispatchEvent({ type: `${type}.bs.modal`, target: invite }), closed = [];
+            await page.go('2'); says('show'); await page.back('901'); closed.push(page.log.closed); says('shown'); closed.push(page.log.closed);
+            says('show'); says('shown'); closed.push(page.log.closed); return closed;""")
+        self.assertEqual(seen, [0, 1, 1])  # not before it is in, then once; opened again, it stays
+
+    def test_an_upload_window_still_waiting_does_not_open_after_back(self):
+        seen = self._run("""const shown = () => page.run('messageActions.uploadModal').classList.contains('show'), ask = () => page.run('messageActions.openUploadModal()');
+            await page.go('2'); ask(); await page.back('901'); await page.back('2'); await page.answer('rooms/2/documents/quota', {}, 500); const late = shown();
+            ask(); await page.answer('rooms/2/documents/quota', {}, 500); return [late, shown()];""", boot=["new MessageActions"])
+        self.assertEqual(seen, [False, True])
+
     def test_back_to_a_room_that_is_not_in_the_list_loads_its_page(self):
         seen = self._run("""page.run(`const find = document.querySelector; document.querySelector = (s) => (s.startsWith('#room-li-77 ') ? null : find(s));`);
             await page.go('2'); await page.back('77'); return [page.run('currentRoomId'), page.log.reloads];""")
@@ -214,6 +226,12 @@ class RoomSwitchTests(TestCase):
             await page.go('2'); await page.answer('rooms/901/read', {}); hears({ type: 'notification', id: 1, title: 'New' });
             await counts(2, 1); return [bell(), alerts(), Number(page.id('notificationTotalBadge').textContent)];""")
         self.assertEqual(seen, [1, 4, 5])
+
+    def test_a_count_shows_alerts_that_were_read_in_another_tab(self):
+        seen = self._bell("""page.run('socket').readyState = 1; page.run('socket').onmessage({ data: JSON.stringify({ type: 'init', unread_count: 3 }) });
+            const at = [Number(page.id('unreadNotificationsBadge').textContent)]; await page.go('2'); await page.answer('rooms/901/read', {});
+            await counts(2, 1); return [...at, Number(page.id('unreadNotificationsBadge').textContent), Number(page.id('notificationTotalBadge').textContent)];""")
+        self.assertEqual(seen, [3, 0, 1])
 
     def test_the_picker_asks_for_and_shows_each_rooms_own_model(self):
         seen = self._models("""await page.answer('rooms/901/model', says('openai/one'));

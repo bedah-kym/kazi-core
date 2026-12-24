@@ -329,7 +329,10 @@ class MessageActions {
      */
     async openUploadModal() {
         this.closeDropdown();
+        const opening = {};
+        this.uploadOpening = opening;
         await this.fetchQuota();
+        if (this.uploadOpening !== opening) return; // closed while waiting, perhaps in another room
         this.uploadModal.classList.add('show');
     }
 
@@ -337,6 +340,7 @@ class MessageActions {
      * Close upload modal
      */
     closeUploadModal() {
+        this.uploadOpening = null;
         this.uploadModal.classList.remove('show');
         document.getElementById('uploadPreview').style.display = 'none';
         document.getElementById('fileUploadInput').value = '';

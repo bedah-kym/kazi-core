@@ -271,8 +271,8 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_count_does_not_overwrite_an_alert_that_came_in_meanwhile",
       "mutation": {
         "file": "chatbot/static/js/notifications.js",
-        "old": "live ? unreadNotifCount : parseCount(",
-        "new": "parseCount("
+        "old": "heard === alertsHeard ? parseCount(payload.unread_notifications) : unreadNotifCount;",
+        "new": "parseCount(payload.unread_notifications);"
       }
     },
     {
@@ -295,6 +295,61 @@
         "file": "chatbot/static/js/main.js",
         "old": "    closeDialogs();\n    switchRoom(",
         "new": "    switchRoom("
+      }
+    },
+    {
+      "id": "B24",
+      "since": "r5",
+      "rule": "After a reconnection older messages go on from where they were (#406).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_go_on_from_where_they_were_after_a_reconnection",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (place) Object.assign(room, place);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B25",
+      "since": "r5",
+      "rule": "Messages missed in a long break are still reached by scrolling up (#406).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_fill_what_a_long_break_left_out",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "room.oldestMsgId < data.oldest_id &&\n        document.getElementById(`message-${data.oldest_id}`)",
+        "new": "room.oldestMsgId < data.oldest_id"
+      }
+    },
+    {
+      "id": "B26",
+      "since": "r5",
+      "rule": "Back closes a dialog that is still sliding in (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_closes_a_dialog_that_is_still_sliding_in",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    dialogsOpening.forEach((wanted, el) => dialogsOpening.set(el, false));\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B27",
+      "since": "r5",
+      "rule": "An upload window that was still waiting does not open after Back (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_upload_window_still_waiting_does_not_open_after_back",
+      "mutation": {
+        "file": "chatbot/static/js/message-actions.js",
+        "old": "        this.uploadOpening = null;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B28",
+      "since": "r5",
+      "rule": "A count shows alerts that were read in another tab (#494).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_count_shows_alerts_that_were_read_in_another_tab",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "heard === alertsHeard ? parseCount(payload.unread_notifications) : unreadNotifCount;",
+        "new": "unreadNotifCount;"
       }
     }
   ]

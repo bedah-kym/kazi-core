@@ -494,6 +494,12 @@ function handleMessagesFrame(data, roomId, wasNear) {
         }
         return;
     }
+    // The newest page again, after a reconnection. When it reaches a message already here, nothing is
+    // missing in between, and older messages go on from where they were.
+    const place = request && request.kind === 'latest' && room.messagesLoaded &&
+        room.oldestMsgId && room.oldestMsgId < data.oldest_id &&
+        document.getElementById(`message-${data.oldest_id}`)
+        ? { oldestMsgId: room.oldestMsgId, hasMore: room.hasMore } : null;
     const messagesList = document.getElementById(`messages-room-${roomId}`);
     const scroller = getChatScrollContainer();
     const prevScrollHeight = restore ? restore.prevScrollHeight
@@ -563,6 +569,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
     if (room) {
         room.hasMore = data.has_more !== false;
         if (data.oldest_id) room.oldestMsgId = data.oldest_id;
+        if (place) Object.assign(room, place);
         if (!request || request.kind === 'older') {
             room.isLoadingHistory = false;
             room.scrollRestoreData = null;
@@ -935,8 +942,17 @@ function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     initRoom(roomId);
 }
 
+// Bootstrap cannot hide a dialog that is still sliding in, so one that Back no longer wants is hidden once it is in.
+const dialogsOpening = new Map(); // dialog -> still wanted
+document.addEventListener('show.bs.modal', (event) => dialogsOpening.set(event.target, true));
+document.addEventListener('shown.bs.modal', (event) => {
+    if (dialogsOpening.get(event.target) === false) bootstrap.Modal.getInstance(event.target)?.hide();
+    dialogsOpening.delete(event.target);
+});
+
 // Every dialog acts on the room on screen, so none may stay open while Back changes it.
 function closeDialogs() {
+    dialogsOpening.forEach((wanted, el) => dialogsOpening.set(el, false));
     document.querySelectorAll('.modal.show').forEach((el) => bootstrap.Modal.getInstance(el)?.hide());
     document.querySelector('.kazi-action-modal')?.remove();
     window.messageActions?.closeUploadModal();

@@ -1491,7 +1491,8 @@
 }
 
 /* A long word in a value may not make its row wider than the box. */
-#chatApp .turn-approval-card > * {
+#chatApp .turn-approval-card > *,
+#chatApp .turn-approval-card > * > * {
     min-width: 0;
 }
 

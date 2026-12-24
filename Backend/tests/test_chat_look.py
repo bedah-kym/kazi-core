@@ -89,8 +89,9 @@ class ChatLookTests(SimpleTestCase):
 
     def test_a_long_word_cannot_make_the_approval_box_wider_than_the_screen(self):
         # Measured in a real browser by the "approval" checks in e2e/harness/look.js.
-        rules = dict(_rules(_rule_blocks(_source(CHAT_CSS))))
-        self.assertEqual(rules.get("#chatApp .turn-approval-card > *", "").strip(), "min-width: 0;")
+        rows = [body for prelude, body in _rules(_rule_blocks(_source(CHAT_CSS)))
+                if "#chatApp .turn-approval-card > *" in [part.strip() for part in prelude.split(",")]]
+        self.assertEqual([body.strip() for body in rows], ["min-width: 0;"])
 
     def test_chat_sheet_only_reaches_the_chat_page(self):
         selectors = [

@@ -113,6 +113,105 @@ check('export: the link exports the room on screen', async (browser) => {
     }
 });
 
+check('back: Back and Forward show the room in the address', async (browser) => {
+    const page = await open(browser, AI);
+    const shown = () => page.evaluate(() => [location.pathname.match(/home\/(\d+)/)[1], window.currentRoomId,
+        [...document.querySelectorAll('.room-view')].filter((el) => el.style.display !== 'none').map((el) => el.id.replace('room-container-', '')).join(),
+        document.getElementById('exportChatLink').getAttribute('href').match(/rooms\/(\d+)/)[1]]);
+    const name = () => page.evaluate(() => document.querySelector('.chat-header h6').textContent.trim());
+    const first = await name();
+    await go(page, TEAM);
+    const second = await name();
+    await go(page, DIRECT);
+    for (const [step, room, called] of [['goBack', TEAM, second], ['goBack', AI, first], ['goForward', TEAM, second]]) {
+        await page[step]();
+        await page.waitForFunction((id) => window.currentRoomId === String(id), room, { timeout: 5000 });
+        await onScreen(page, room);
+        assert.deepStrictEqual([...await shown(), await name()], [...Array(4).fill(String(room)), called]);
+    }
+    // A dialog would act on the room Back brings up.
+    // `over` is set once the dialog can no longer open by itself: the invite was hidden, the upload window's wait has ended.
+    const dialogs = {
+        invite: `document.getElementById('inviteUserModal').addEventListener('hidden.bs.modal', () => { window.over = true; }, { once: true });
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('inviteUserModal')).show();`,
+        upload: 'window.messageActions.openUploadModal().then(() => { window.over = true; });',
+        form: "window.kaziAssistant.openActionForm({ label: 'Sample' }, document.body); window.over = true;",
+    };
+    const shows = '.modal.show, .upload-modal.show, .kazi-action-modal';
+    for (const dialog of Object.values(dialogs)) {
+        for (const slidIn of [true, false]) {
+            await go(page, TEAM);
+            await page.evaluate(`window.over = false; ${dialog} ${slidIn ? '' : 'history.back();'} 0`);
+            if (slidIn) {
+                await page.waitForFunction((s) => document.querySelector(s)
+                    && document.querySelector(s).getAnimations({ subtree: true }).every((a) => a.playState === 'finished'), shows, { timeout: 5000 });
+                await page.goBack();
+            }
+            await page.waitForFunction((id) => window.currentRoomId === String(id), AI, { timeout: 5000 });
+            await onScreen(page, AI);
+            await page.waitForFunction((s) => window.over && !document.querySelector(`${s}, .modal-backdrop`), shows, { timeout: 5000 });
+        }
+    }
+});
+
+check('bell: a room you open leaves the count, and one you were reading does not come back', async (browser) => {
+    const page = await open(browser, AI);
+    const unread = new Set([TEAM, DIRECT].map(String));
+    await page.route(/\/api\/rooms\/\d+\/read\/$/, async (route) => {
+        await new Promise((resolve) => { setTimeout(resolve, 200); }); // slower than the count: the order must not rest on luck
+        unread.delete(route.request().url().match(/rooms\/(\d+)/)[1]);
+        await route.fulfill({ json: { status: 'ok' } });
+    });
+    await page.route(/\/notifications\/api\/counts\//, (route) => {
+        const here = new URL(route.request().url()).searchParams.get('exclude_room_id');
+        return route.fulfill({ json: { unread_rooms: [...unread].filter((id) => id !== here).length, pending_reminders: 0, unread_notifications: 0 } });
+    });
+    const says = (count) => page.waitForFunction((want) => document.getElementById('unreadRoomsBadge').textContent === String(want), count, { timeout: 5000 });
+    await page.evaluate(() => window.notificationCenter.refresh());
+    await says(2);
+    await go(page, TEAM);
+    await says(1);
+    unread.add(String(TEAM)); // someone writes while you read
+    await go(page, DIRECT);
+    await says(0);
+});
+
+check('menu: a reply that ended in a hidden room has a menu that opens', async (browser) => {
+    const page = await open(browser, AI);
+    await go(page, TEAM);
+    await page.evaluate((id) => {
+        [{ type: 'turn.started', request_message_id: 1, model: 'm', user: 'demo', persona: null }, { type: 'part.started', part_id: 'p0', channel: 'answer' },
+            { type: 'text.delta', part_id: 'p0', text: 'Done.' }, { type: 'turn.completed', final_message_id: 990002, final_text: 'Done.' }]
+            .forEach((frame, seq) => handleV2Frame({ v: 2, turn_id: 'hidden-turn', seq, ...frame }, id));
+        createMessage({ id: 990003, member: 'kazi', content: 'Saved', timestamp: new Date().toISOString() }, id);
+    }, String(AI));
+    await page.waitForSelector('.message-actions-btn[data-message-id="990003"]', { state: 'attached', timeout: 5000 }); // added a moment later
+    await go(page, AI);
+    for (const id of [990002, 990003]) {
+        await page.click(`.message-actions-btn[data-message-id="${id}"]`);
+        await page.waitForSelector(`.message-actions-menu.show [data-action="pin"][data-message-id="${id}"]`, { state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+    }
+});
+
+check('history: older messages asked for while the connection is away come once it is back', async (browser) => {
+    const page = await open(browser, DIRECT);
+    const errors = [];
+    const asked = [];
+    page.on('pageerror', (err) => errors.push(String(err)));
+    page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => { if (/before_id/.test(payload)) asked.push(JSON.parse(payload).before_id); }));
+    await page.hover('#chat-rooms-container');
+    await page.mouse.wheel(0, -200);
+    await page.waitForFunction(() => !window.chatScroll.isFollowing(), null, { timeout: 5000 });
+    const oldest = await page.evaluate((id) => activeRooms[id].oldestMsgId, DIRECT);
+    await page.evaluate((id) => activeRooms[id].socket.refresh(), DIRECT);
+    await page.waitForFunction((id) => activeRooms[id].socket.readyState !== 1, DIRECT, { timeout: 5000 });
+    await page.evaluate((id) => { setTimeout(() => loadOlderMessages(String(id))); }, DIRECT); // on its own, as the page calls it
+    await page.waitForFunction(([id, last]) => [...document.querySelectorAll(`#messages-room-${id} li[id^="message-"]`)]
+        .some((el) => Number(el.id.slice(8)) < last), [DIRECT, oldest], { timeout: 10000 });
+    assert.deepStrictEqual([errors, asked], [[], [oldest]]);
+});
+
 check('model: the picker shows and saves the model of the room on screen', async (browser) => {
     const page = await open(browser, AI);
     await labelIs(page, 'Model One');

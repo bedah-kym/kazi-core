@@ -1,0 +1,356 @@
+{
+  "pr": 555,
+  "branch": "fix/552-approval-box-phone",
+  "suites": [
+    "tests.test_chat_look",
+    "tests.test_css_tokens",
+    "chatbot.test_today_page_v2",
+    "tests.test_page_widths",
+    "users.tests",
+    "chatbot.test_room_switch",
+    "chatbot.test_client_access_close"
+  ],
+  "entries": [
+    {
+      "id": "A01",
+      "since": "r1",
+      "rule": "A long value cannot make the approval box's rows wider than the box.",
+      "test": "tests.test_chat_look.ChatLookTests.test_a_long_word_cannot_make_a_notice_or_the_approval_box_too_wide",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "#chatApp .turn-approval-card > *,\n#chatApp .turn-approval-card > * > * {\n    min-width: 0;",
+        "new": "#chatApp .turn-approval-card > * > * {\n    min-width: 0;"
+      }
+    },
+    {
+      "id": "A02",
+      "since": "r1",
+      "rule": "A long word in the list of calls cannot run out of the approval box.",
+      "test": "tests.test_chat_look.ChatLookTests.test_a_long_word_cannot_make_a_notice_or_the_approval_box_too_wide",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "#chatApp .turn-approval-card > *,\n#chatApp .turn-approval-card > * > * {\n    min-width: 0;",
+        "new": "#chatApp .turn-approval-card > * {\n    min-width: 0;"
+      }
+    },
+    {
+      "id": "A03",
+      "since": "r2",
+      "rule": "A long word cannot make one of Kazi's notices wider than its place in the chat.",
+      "test": "tests.test_chat_look.ChatLookTests.test_a_long_word_cannot_make_a_notice_or_the_approval_box_too_wide",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "#chatApp .turn-notices > *,\n#chatApp .turn-approval-card > *,",
+        "new": "#chatApp .turn-approval-card > *,"
+      }
+    },
+    {
+      "id": "B01",
+      "since": "r3",
+      "rule": "A long result cannot make a workflow run's page wider than the phone (#556).",
+      "test": "tests.test_page_widths.PageWidthTests.test_a_long_result_cannot_widen_a_run",
+      "mutation": {
+        "file": "chatbot/static/css/page-workflows.css",
+        "old": "    .detail-grid {\n        grid-template-columns: minmax(0, 1fr);",
+        "new": "    .detail-grid {\n        grid-template-columns: 1fr;"
+      }
+    },
+    {
+      "id": "B02",
+      "since": "r3",
+      "rule": "A long word in a run's summary or failure wraps (#556).",
+      "test": "tests.test_page_widths.PageWidthTests.test_a_long_word_wraps_in_a_runs_summary_and_failure",
+      "mutation": {
+        "file": "chatbot/static/css/page-workflows.css",
+        "old": ".panel-body p,\n.failure-box {\n    overflow-wrap: anywhere;",
+        "new": ".panel-body p,\n.failure-box {\n    overflow-wrap: normal;"
+      }
+    },
+    {
+      "id": "B03",
+      "since": "r3",
+      "rule": "An automation's card fits a 320 px phone (#506).",
+      "test": "tests.test_page_widths.PageWidthTests.test_an_automation_is_never_wider_than_the_page",
+      "mutation": {
+        "file": "chatbot/static/css/page-workflows.css",
+        "old": "minmax(min(320px, 100%), 1fr)",
+        "new": "minmax(320px, 1fr)"
+      }
+    },
+    {
+      "id": "B04",
+      "since": "r3",
+      "rule": "An automation's buttons go to a second line when they do not fit (#506).",
+      "test": "tests.test_page_widths.PageWidthTests.test_an_automations_buttons_go_to_a_second_line",
+      "mutation": {
+        "file": "chatbot/static/css/page-workflows.css",
+        "old": ".wf-actions {\n    display: flex;\n    flex-wrap: wrap;",
+        "new": ".wf-actions {\n    display: flex;"
+      }
+    },
+    {
+      "id": "B05",
+      "since": "r3",
+      "rule": "A connected platform's row in Settings fits a 320 px phone (#506).",
+      "test": "tests.test_page_widths.PageWidthTests.test_a_connected_platform_puts_its_state_under_its_name_on_a_small_phone",
+      "mutation": {
+        "file": "chatbot/static/css/page-settings.css",
+        "old": "    .integration-header {\n        flex-wrap: wrap;",
+        "new": "    .integration-header {\n        flex-wrap: nowrap;"
+      }
+    },
+    {
+      "id": "B06",
+      "since": "r3",
+      "rule": "A long connected address in Settings wraps at every width (#506).",
+      "test": "tests.test_page_widths.PageWidthTests.test_a_connected_address_wraps_at_every_width",
+      "mutation": {
+        "file": "chatbot/static/css/page-settings.css",
+        "old": "    margin-bottom: 1rem;\n    overflow-wrap: anywhere;",
+        "new": "    margin-bottom: 1rem;"
+      }
+    },
+    {
+      "id": "B07",
+      "since": "r3",
+      "rule": "The persona form fits a 320 px phone (#506).",
+      "test": "tests.test_page_widths.PageWidthTests.test_the_persona_form_is_as_wide_as_the_page",
+      "mutation": {
+        "file": "users/templates/users/persona_edit.html",
+        "old": "display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;",
+        "new": "display: grid; gap: 12px;"
+      }
+    },
+    {
+      "id": "B08",
+      "since": "r3",
+      "rule": "A long address among the trial applications wraps (#506).",
+      "test": "tests.test_page_widths.PageWidthTests.test_a_long_address_wraps_among_the_trial_applications",
+      "mutation": {
+        "file": "users/templates/users/trial_applications_admin.html",
+        "old": "            overflow-wrap: anywhere;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B09",
+      "since": "r3",
+      "rule": "The Calendly card in Settings says where to connect or disconnect, and has no button that does nothing (#503).",
+      "test": "users.tests.CalendlyCardTests.test_the_card_says_where_to_connect_and_has_no_button_that_does_nothing",
+      "mutation": {
+        "file": "users/templates/users/settings.html",
+        "old": "{% if calendly_connected %}Disconnect{% else %}Connect{% endif %} it in your chats",
+        "new": "<button>Configure</button> it in your chats"
+      }
+    },
+    {
+      "id": "B10",
+      "since": "r3",
+      "rule": "Back and Forward show the room in the address (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_and_forward_show_the_room_in_the_address",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    closeDialogs();\n    switchRoom(event, roomId, name.textContent, true);",
+        "new": "    if (event.state && event.state.roomId) window.location.reload();"
+      }
+    },
+    {
+      "id": "B11",
+      "since": "r3",
+      "rule": "Back and Forward add no new step to the browser's history (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_and_forward_show_the_room_in_the_address",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (!fromHistory) window.history.pushState(",
+        "new": "    window.history.pushState("
+      }
+    },
+    {
+      "id": "B12",
+      "since": "r3",
+      "rule": "Back to a room that is not in the list loads its page (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_to_a_room_that_is_not_in_the_list_loads_its_page",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (!name) return window.location.reload();",
+        "new": "    if (!name) return;"
+      }
+    },
+    {
+      "id": "B13",
+      "since": "r3",
+      "rule": "After a room switch the bell counts again, without the room on screen (#494).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_bell_counts_again_after_a_switch_once_the_room_left_is_read",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "sendRead(lastMarkedRoom).then(() => fetchCounts({ silent: true }));",
+        "new": "sendRead(lastMarkedRoom);"
+      }
+    },
+    {
+      "id": "B14",
+      "since": "r3",
+      "rule": "The room you leave is marked read before the bell counts (#494).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_bell_counts_again_after_a_switch_once_the_room_left_is_read",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "sendRead(lastMarkedRoom).then(() => fetchCounts({ silent: true }));",
+        "new": "sendRead(lastMarkedRoom); fetchCounts({ silent: true });"
+      }
+    },
+    {
+      "id": "B15",
+      "since": "r3",
+      "rule": "A late count about an earlier room is not shown (#494).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_count_for_the_last_room_is_not_shown",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "if (!payload || asked !== countsAsked) return;",
+        "new": "if (!payload) return;"
+      }
+    },
+    {
+      "id": "B16",
+      "since": "r3",
+      "rule": "Switching rooms never makes the bell ring (#494).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_bell_is_silent_when_a_switch_finds_something_new",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "if (!silent && (",
+        "new": "if (("
+      }
+    },
+    {
+      "id": "B17",
+      "since": "r3",
+      "rule": "The menu of a reply that ended in a hidden room opens in that room (#472).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_menu_of_a_reply_that_ended_in_a_hidden_room_opens_there",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "bubble, messageId, content, true, Boolean(isFailed), room.id,",
+        "new": "bubble, messageId, content, true, Boolean(isFailed), window.currentRoomId,"
+      }
+    },
+    {
+      "id": "B18",
+      "since": "r3",
+      "rule": "Older messages are never asked for on a connection that is not open (#406).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_asked_for_while_connecting_are_asked_for_once_it_is_open",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        room.olderWanted = !isChatFollowing(); // send would throw; onopen asks\n        return;",
+        "new": "        room.olderWanted = !isChatFollowing(); // send would throw; onopen asks"
+      }
+    },
+    {
+      "id": "B19",
+      "since": "r3",
+      "rule": "Older messages asked for while connecting are asked for once, when it opens, for the room on screen (#406).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_asked_for_while_connecting_are_asked_for_once_it_is_open",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (olderWanted && roomId === window.currentRoomId) loadOlderMessages(roomId);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B20",
+      "since": "r4",
+      "rule": "Older messages asked for while connecting are not asked for again at every later connection (#406).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_asked_for_while_connecting_are_asked_for_once_it_is_open",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        roomRecord.olderWanted = false;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B21",
+      "since": "r4",
+      "rule": "A count of unread rooms does not overwrite an alert that came in meanwhile (#494).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_count_does_not_overwrite_an_alert_that_came_in_meanwhile",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "heard === alertsHeard ? parseCount(payload.unread_notifications) : unreadNotifCount;",
+        "new": "parseCount(payload.unread_notifications);"
+      }
+    },
+    {
+      "id": "B22",
+      "since": "r4",
+      "rule": "After a sign-out the bell marks no room read (#494).",
+      "test": "chatbot.test_client_access_close.SignedOutClientTests.test_a_signed_out_bell_does_nothing_for_whoever_signed_in_next",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "        if (loginOver) return Promise.resolve();\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B23",
+      "since": "r4",
+      "rule": "Back closes an open dialog, so it cannot act on the room that comes up (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_closes_a_dialog_so_it_cannot_act_on_the_next_room",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    closeDialogs();\n    switchRoom(",
+        "new": "    switchRoom("
+      }
+    },
+    {
+      "id": "B24",
+      "since": "r5",
+      "rule": "After a reconnection older messages go on from where they were (#406).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_go_on_from_where_they_were_after_a_reconnection",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (place) Object.assign(room, place);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B25",
+      "since": "r5",
+      "rule": "Messages missed in a long break are still reached by scrolling up (#406).",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_older_messages_fill_what_a_long_break_left_out",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "room.oldestMsgId < data.oldest_id &&\n        document.getElementById(`message-${data.oldest_id}`)",
+        "new": "room.oldestMsgId < data.oldest_id"
+      }
+    },
+    {
+      "id": "B26",
+      "since": "r5",
+      "rule": "Back closes a dialog that is still sliding in (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_closes_a_dialog_that_is_still_sliding_in",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    dialogsOpening.forEach((wanted, el) => dialogsOpening.set(el, false));\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B27",
+      "since": "r5",
+      "rule": "An upload window that was still waiting does not open after Back (#493).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_upload_window_still_waiting_does_not_open_after_back",
+      "mutation": {
+        "file": "chatbot/static/js/message-actions.js",
+        "old": "        this.uploadOpening = null;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "B28",
+      "since": "r5",
+      "rule": "A count shows alerts that were read in another tab (#494).",
+      "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_count_shows_alerts_that_were_read_in_another_tab",
+      "mutation": {
+        "file": "chatbot/static/js/notifications.js",
+        "old": "heard === alertsHeard ? parseCount(payload.unread_notifications) : unreadNotifCount;",
+        "new": "unreadNotifCount;"
+      }
+    }
+  ]
+}

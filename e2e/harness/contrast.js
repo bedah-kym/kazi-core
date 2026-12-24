@@ -1,7 +1,7 @@
 'use strict';
 // Can a person read it? Opens the pages seed_pages.py lists, in both themes, on a laptop and a phone size, first as
 // they load and then with dialogs, menus and closed details shown. Fails on faint text, a faint placeholder, a
-// light box on a dark page, or a page that scrolls sideways. Not seen: text over a photo, hover colours, and what only a live answer draws.
+// light box on a dark page, or a page that scrolls sideways, also on the smallest phone. Not seen: text over a photo, hover colours, and what only a live answer draws.
 // Run through run.sh, which seeds the pages first. For one page and its picture:
 //   HARNESS_STEPS=contrast HARNESS_ONLY=wallet,settings HARNESS_SHOTS=1 bash e2e/harness/run.sh
 const fs = require('fs');
@@ -10,6 +10,8 @@ const path = require('path');
 const { launchBrowser } = require('./browser');
 
 const SIZES = { laptop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
+const SMALLEST = { width: 320, height: 640 };
+const WIDE_AT_SMALLEST = ['wallet']; // its chart, #506: the page is on a protected path
 const STILL = '*, *::before, *::after { transition: none !important; animation: none !important; }';
 // Shows what a click would show: dialogs, menus, panels, badges, the steps of a form.
 const HIDDEN = ['.modal', '.dropdown-menu', '.upload-modal', '.wizard-step', '#chatApp .search-panel', '#searchNavigation',
@@ -192,6 +194,12 @@ async function look(context, base, target, theme, shots, opened) {
                 const file = `${target.name}-${theme}-${size}${state.replace(' ', '-')}.png`;
                 if (shots) await page.screenshot({ path: path.join(shots, file), fullPage: Boolean(state) || !/chat$/.test(target.name) });
             }
+            if (state || WIDE_AT_SMALLEST.includes(target.name)) continue;
+            await page.setViewportSize(SMALLEST);
+            await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'
+                || a.effect.getComputedTiming().endTime === Infinity), null, { timeout: 5000 });
+            (await page.evaluate(tooWide)).forEach((item) => found.push({ ...item, at: `${target.name} ${theme} smallest phone` }));
+            if (shots) await page.screenshot({ path: path.join(shots, `${target.name}-${theme}-smallest.png`), fullPage: !/chat$/.test(target.name) });
         }
         return found;
     } finally {

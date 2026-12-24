@@ -1282,6 +1282,46 @@ function runFollowCases() {
         };
     }
 
+    out.olderWhileConnecting = ['1', '2'].map(function (shown) {
+        const p = openRoom();
+        p.socket.onopen();
+        p.run("activeRooms['1'].messagesLoaded = true; activeRooms['1'].oldestMsgId = 900;");
+        dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+        const before = p.socket.sent.length;
+        p.socket.readyState = 0;
+        p.run("loadOlderMessages('1'); loadOlderMessages('1')");
+        const waiting = p.socket.sent.length - before;
+        p.run("window.currentRoomId = '" + shown + "'");
+        p.socket.readyState = 1;
+        p.socket.onopen();
+        const asked = p.socket.sent.slice(before);
+        p.socket.onclose({ code: 1006 });
+        p.socket.onopen();
+        return { waiting: waiting, asked: asked, later: p.socket.sent.length - before - asked.length };
+    });
+
+    // Two pages are on screen when the connection drops; `newest` is the oldest message of the page it comes back with.
+    out.olderAfterReconnect = [1100, 1300].map(function (newest) {
+        const p = openRoom();
+        const page = function (id) {
+            p.emit({ v: 2, type: 'messages', messages: [{
+                id: id, member: 'bob', content: 'message ' + id, turn_id: null,
+                timestamp: '2026-12-20T10:00:00Z', parent_id: null }],
+                has_more: true, oldest_id: id });
+        };
+        const older = function () {
+            dispatchFake(p.scroller, 'wheel', { deltaY: -120, target: p.scroller });
+            p.run("loadOlderMessages('1')");
+        };
+        const before = p.socket.sent.length;
+        p.socket.onopen(); page(1100); older(); page(1000);
+        p.socket.onclose({ code: 1006 });
+        p.socket.readyState = 0; older(); p.socket.readyState = 1;
+        p.socket.onopen(); p.emit({ v: 2, type: 'session.ready' });
+        page(900); page(newest); older();
+        return p.socket.sent.slice(before).map(function (sent) { return sent.before_id || 'newest'; });
+    });
+
     {
         const p = openRoom();
         p.run("activeRooms['1'].messagesLoaded = true; activeRooms['1'].oldestMsgId = 900;");
@@ -2384,6 +2424,21 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["allowedSent"], 1)
         self.assertTrue(result["allowedLoading"])
         self.assertTrue(result["fetchBeforeId"])
+
+    def test_older_messages_asked_for_while_connecting_are_asked_for_once_it_is_open(self):
+        on_screen, hidden = self._follow()["olderWhileConnecting"]
+        self.assertEqual(on_screen, {
+            "waiting": 0, "asked": [{"command": "fetch_messages", "chatid": "1", "before_id": 900}], "later": 0,
+        })
+        self.assertEqual(hidden, {"waiting": 0, "asked": [], "later": 0})
+
+    def test_older_messages_go_on_from_where_they_were_after_a_reconnection(self):
+        nothing_missed, _ = self._follow()["olderAfterReconnect"]
+        self.assertEqual(nothing_missed, ["newest", 1100, 1000, "newest", 900])
+
+    def test_older_messages_fill_what_a_long_break_left_out(self):
+        _, missed = self._follow()["olderAfterReconnect"]
+        self.assertEqual(missed, ["newest", 1100, 1000, "newest", 1300])
 
     def test_stale_older_history_snapshot_is_not_applied_after_leaving_and_returning(self):
         result = self._follow()

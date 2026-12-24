@@ -97,6 +97,11 @@ if (mode === 'line') {
     clicks.forEach((fn) => fn());
     window.notificationCenter.markAllRead();
     out.clicked = out.fetches - background;
+    const before = timers.length;
+    ['1', '2'].forEach((id) => window.notificationCenter.markRoomRead(id));
+    window.notificationCenter.refresh();
+    timers.slice(before).forEach((fn) => fn());
+    out.rooms = out.fetches - background - out.clicked;
     out.fetches = background;
 }
 console.log(JSON.stringify(out));
@@ -145,6 +150,9 @@ class SignedOutClientTests(SimpleTestCase):
     def test_a_signed_out_bell_does_nothing_for_whoever_signed_in_next(self):
         self.assertEqual(self._page("bell", 4001, NOTIFICATIONS)["clicked"], 0)
         self.assertEqual(self._page("bell", 1011, NOTIFICATIONS)["clicked"], 2)  # the list, and "mark all read"
+        self.assertEqual(self._page("bell", 4001, NOTIFICATIONS)["rooms"], 0)
+        # Room 1 is left for room 2, both timers run by hand, and the counts are asked for.
+        self.assertEqual(self._page("bell", 1011, NOTIFICATIONS)["rooms"], 4)
 
     def test_a_check_that_failed_keeps_the_chat_reconnecting(self):
         page = self._page("line", "1011,1011", ACCESS_CLOSE)

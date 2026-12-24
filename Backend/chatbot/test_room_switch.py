@@ -35,7 +35,7 @@ class El {
     removeAttribute(k) { delete this.attrs[k]; }
     querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
     querySelectorAll() { return []; }
-    replaceChildren() {} focus() {} appendChild(el) { return el; } scrollIntoView() {}
+    replaceChildren() {} remove() { this.gone = true; } focus() {} appendChild(el) { return el; } scrollIntoView() {}
 }
 const document = new El('document');
 const byId = {}, lists = {};
@@ -47,15 +47,16 @@ Object.assign(document, {
     createElement: () => new El(), createTextNode: () => new El(),
     createTreeWalker: () => ({ nextNode: () => null }),
 });
-const asked = [], timers = [], log = { alerts: [], opened: [], closed: 0 };
+const asked = [], timers = [], onWindow = new El(), log = { alerts: [], opened: [], closed: 0, pushed: [], reloads: 0 };
 const sandbox = {
-    document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: { OPEN: 1 },
-    FormData: class { constructor() { this.sent = []; } append(name, value) { this.sent.push([name, value]); } }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
-    localStorage: { getItem: () => null, setItem() {} }, history: { pushState() {} }, location: { host: 'test', protocol: 'http:' }, NodeFilter: {},
+    document, console: { log() {}, warn() {}, error() {} }, alert: (m) => log.alerts.push(m), WebSocket: class { static OPEN = 1; constructor() { sandbox.socket = this; } },
+    FormData: class { constructor() { this.sent = []; } append(name, value) { this.sent.push([name, value]); } }, AbortController, setTimeout: (fn) => timers.push(fn), encodeURIComponent, clearTimeout: (id) => { if (id) timers[id - 1] = () => {}; }, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {},
+    localStorage: { getItem: () => null, setItem() {} }, history: { pushState: (state, title, url) => { log.pushed.push(url); sandbox.location.pathname = url; } },
+    location: { host: 'test', protocol: 'http:', pathname: '', reload: () => { log.reloads += 1; } }, NodeFilter: {},
     CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
     bootstrap: { Modal: class { show() {} static getInstance() { return { hide() { log.closed += 1; } }; } } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
     fetch: (url, options) => new Promise((resolve, reject) => asked.push({ url, method: (options && options.method) || 'GET', body: options && options.body, resolve, reject })),
-    addEventListener() {}, ReconnectingWebSocket: class { constructor() { this.readyState = 1; } send() {} },
+    addEventListener: (type, fn) => onWindow.addEventListener(type, fn), ReconnectingWebSocket: class { constructor() { this.readyState = 1; } send() {} },
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
@@ -80,6 +81,8 @@ const page = {
         run(`switchRoom({ preventDefault() {} }, '${id}', 'Room ${id}')`);
         await settle();
     },
+    // The browser's Back or Forward: the address changes first, then the page is told.
+    back: async (id, state = null) => { sandbox.location.pathname = `/chatbot/home/${id}/`; onWindow.dispatchEvent({ type: 'popstate', state }); await settle(); },
     model: () => labels[0].textContent,
     pick: (id) => { const option = new El(); option.setAttribute('data-model', id); menus[0].dispatchEvent({ type: 'click', target: { closest: () => option } }); },
     meeting: () => page.id('profileScheduleBtn').style.display !== 'none',
@@ -117,13 +120,13 @@ class RoomSwitchTests(TestCase):
         self.client.force_login(user)
         self.html = self.client.get(reverse("chatbot:bot-home", args=[self.room.id])).content.decode()
 
-    def _run(self, scenario, boot=(), peer=""):
+    def _run(self, scenario, boot=(), peer="", extra=()):
         """Opens the page in room FIRST, runs the DOMContentLoaded handlers named in `boot`, then the scenario."""
         scripts = re.findall(r"<script\b[^>]*>(.*?)</script\b[^>]*>", self.html, re.I | re.S)
         inline = [s for s in scripts if "handleInviteUser" in s or "model-selector-menu" in s]
         self.assertEqual(len(inline), 2)
         first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
-        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js", "voice-check.js")]
+        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js", "voice-check.js", *extra)]
         payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot)}
         proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
@@ -137,6 +140,98 @@ class RoomSwitchTests(TestCase):
         self.assertIn(f'id="exportChatLink" href="{export}"', self.html)
         href = self._run("await page.go('2'); return page.id('exportChatLink').getAttribute('href');")
         self.assertEqual(href, reverse("chatbot:export-chat", args=[2]))
+
+    def test_back_and_forward_show_the_room_in_the_address(self):
+        seen = self._run("""const said = [];
+            page.run('document').addEventListener('kazi:room-changed', () => said.push(page.run('currentRoomId')));
+            page.run("document.querySelector('#room-li-901 .room-name').textContent = 'Room 901'");
+            const at = () => [page.run('currentRoomId'), page.run("document.querySelector('.chat-header h6').textContent"), page.id('exportChatLink').getAttribute('href')];
+            await page.go('2'); await page.back('901'); const back = at();
+            page.run("document.querySelector('#room-li-2 .room-name').textContent = 'Room 2'"); await page.back('2');
+            return [back, at(), said, page.log.pushed, page.log.reloads];""")
+        export = [reverse("chatbot:export-chat", args=[room]) for room in (FIRST, 2)]
+        self.assertEqual(seen, [["901", "Room 901", export[0]], ["2", "Room 2", export[1]], ["2", "901", "2"],
+                                [reverse("chatbot:bot-home", args=[2])], 0])
+
+    def test_back_closes_a_dialog_so_it_cannot_act_on_the_next_room(self):
+        seen = self._run("""await page.go('2'); page.lists['.modal.show'] = [new page.El()]; const form = page.run("document.querySelector('.kazi-action-modal')");
+            const upload = page.run('messageActions.uploadModal').classList; upload.add('show');
+            await page.back('901'); return [page.run('currentRoomId'), page.log.closed, form.gone, upload.contains('show')];""", boot=["new MessageActions"])
+        self.assertEqual(seen, ["901", 1, True, False])
+
+    def test_back_closes_a_dialog_that_is_still_sliding_in(self):
+        seen = self._run("""const invite = new page.El(), doc = page.run('document'), says = (type) => doc.dispatchEvent({ type: `${type}.bs.modal`, target: invite }), closed = [];
+            await page.go('2'); says('show'); await page.back('901'); closed.push(page.log.closed); says('shown'); closed.push(page.log.closed);
+            says('show'); says('shown'); closed.push(page.log.closed); return closed;""")
+        self.assertEqual(seen, [0, 1, 1])  # not before it is in, then once; opened again, it stays
+
+    def test_an_upload_window_still_waiting_does_not_open_after_back(self):
+        seen = self._run("""const shown = () => page.run('messageActions.uploadModal').classList.contains('show'), ask = () => page.run('messageActions.openUploadModal()');
+            await page.go('2'); ask(); await page.back('901'); await page.back('2'); await page.answer('rooms/2/documents/quota', {}, 500); const late = shown();
+            ask(); await page.answer('rooms/2/documents/quota', {}, 500); return [late, shown()];""", boot=["new MessageActions"])
+        self.assertEqual(seen, [False, True])
+
+    def test_back_to_a_room_that_is_not_in_the_list_loads_its_page(self):
+        seen = self._run("""page.run(`const find = document.querySelector; document.querySelector = (s) => (s.startsWith('#room-li-77 ') ? null : find(s));`);
+            await page.go('2'); await page.back('77'); return [page.run('currentRoomId'), page.log.reloads];""")
+        self.assertEqual(seen, ["2", 1])
+
+    def test_a_jump_inside_the_page_does_not_reload_or_switch(self):
+        seen = self._run("""await page.go('2'); await page.back('2', { roomId: '2' }); return [page.run('currentRoomId'), page.log.pushed.length, page.log.reloads];""")
+        self.assertEqual(seen, ["2", 1, 0])
+
+    def test_the_menu_of_a_reply_that_ended_in_a_hidden_room_opens_there(self):
+        # The page's parts are drawn as text here, so the button and the menu are read back from it.
+        seen = self._run("""const bubble = new page.El(); let html = ''; bubble.querySelector = () => null; bubble.appendChild = (el) => { html = el.innerHTML; };
+            const reply = new page.El(); reply.querySelector = () => bubble;
+            page.run('window').state = { turns: { t1: { ended: true, final_text: 'Done.', terminal: { type: 'turn.completed', final_message_id: 91 } } } };
+            page.run('window').reply = reply;
+            page.run(`activeRooms['901'] = { id: '901', turnView: { update() {}, getTurnElement: () => reply }, turnSession: { feed() {}, getState: () => state } };`);
+            await page.go('2'); page.run("handleV2Frame({ v: 2, type: 'turn.completed', turn_id: 't1' }, '901')"); await page.go('901');
+            const [, menuId] = html.match(/data-menu-id="([^"]*)"/), [, messageId, roomId] = html.match(/message-actions-btn"[^>]*data-message-id="([^"]*)" data-room-id="([^"]*)"/);
+            const menu = new page.El(), button = new page.El(); Object.assign(button.dataset, { messageId, roomId });
+            button.closest = (s) => (s === '.message-actions-btn' ? button : null);
+            page.run('document').querySelector = (s) => (s === `.message-actions-menu[data-menu-id="${menuId}"]` ? menu : null);
+            page.run('document').dispatchEvent({ type: 'click', target: button, stopPropagation() {} });
+            return [roomId, menuId, menu.classList.contains('show')];""", boot=["new MessageActions"])
+        self.assertEqual(seen, ["901", "901-91", True])
+
+    def _bell(self, steps):
+        """The bell while rooms change. `counts(room, n)` answers the question that leaves out `room`; `open()` lists what waits for an answer."""
+        return self._run("""const bell = () => Number(page.id('unreadRoomsBadge').textContent), sounds = () => page.run('sounds');
+            const counts = (room, unread) => page.answer(`exclude_room_id=${room}`, { unread_rooms: unread, pending_reminders: 0, unread_notifications: 0 });
+            const open = () => page.asked.filter((r) => !r.done && /\\/read\\/|counts/.test(r.url)).map((r) => `${r.method} ${r.url}`);
+            page.run("window.sounds = 0; window.AudioContext = class { constructor() { sounds += 1; } }; initRoom = activateRoomUI; activateRoomUI('901');");
+            await counts(901, 2); page.run('sounds = 0'); %s""" % steps, extra=["notifications.js"])
+
+    def test_the_bell_counts_again_after_a_switch_once_the_room_left_is_read(self):
+        seen = self._bell("""const at = [bell()]; await page.go('2'); at.push(open()); await page.answer('rooms/901/read', {});
+            at.push(open()); await counts(2, 1); at.push(bell()); return at;""")
+        read, counts = reverse("chatbot:mark-room-read", args=[FIRST]), reverse("notifications:notification-counts")
+        self.assertEqual(seen, [2, [f"POST {read}"], [f"GET {counts}?exclude_room_id=2"], 1])
+
+    def test_a_late_count_for_the_last_room_is_not_shown(self):
+        seen = self._bell("""await page.go('2'); await page.answer('rooms/901/read', {}); await page.go('3'); await page.answer('rooms/2/read', {});
+            await counts(3, 0); await counts(2, 5); return bell();""")
+        self.assertEqual(seen, 0)
+
+    def test_the_bell_is_silent_when_a_switch_finds_something_new(self):
+        seen = self._bell("""await page.go('2'); await page.answer('rooms/901/read', {}); await counts(2, 3); const at = [bell(), sounds()];
+            page.run('notificationCenter.refresh()'); await counts(2, 4); return [...at, bell(), sounds()];""")
+        self.assertEqual(seen, [3, 0, 4, 1])
+
+    def test_a_count_does_not_overwrite_an_alert_that_came_in_meanwhile(self):
+        seen = self._bell("""const alerts = () => Number(page.id('unreadNotificationsBadge').textContent), hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) });
+            page.run('socket').readyState = 1; hears({ type: 'init', unread_count: 3 });
+            await page.go('2'); await page.answer('rooms/901/read', {}); hears({ type: 'notification', id: 1, title: 'New' });
+            await counts(2, 1); return [bell(), alerts(), Number(page.id('notificationTotalBadge').textContent)];""")
+        self.assertEqual(seen, [1, 4, 5])
+
+    def test_a_count_shows_alerts_that_were_read_in_another_tab(self):
+        seen = self._bell("""page.run('socket').readyState = 1; page.run('socket').onmessage({ data: JSON.stringify({ type: 'init', unread_count: 3 }) });
+            const at = [Number(page.id('unreadNotificationsBadge').textContent)]; await page.go('2'); await page.answer('rooms/901/read', {});
+            await counts(2, 1); return [...at, Number(page.id('unreadNotificationsBadge').textContent), Number(page.id('notificationTotalBadge').textContent)];""")
+        self.assertEqual(seen, [3, 0, 1])
 
     def test_the_picker_asks_for_and_shows_each_rooms_own_model(self):
         seen = self._models("""await page.answer('rooms/901/model', says('openai/one'));

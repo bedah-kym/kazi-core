@@ -69,13 +69,15 @@ flows = [
 for hour, state in enumerate(("active", "paused", "unavailable")):
     WorkflowTrigger.objects.create(workflow=flows[0], trigger_type="schedule", event=state, schedule_cron=f"0 {hour} * * *", schedule_status=state,
                                    schedule_last_error="No scheduler" if state == "unavailable" else None)
+LONG = f"https://example.com/{'a-very-long-address-' * 8}end"  # one word, wider than a phone
 runs = {}
 for status, _ in WorkflowExecution.STATUS_CHOICES:
     failed = status == "failed"
     runs[status] = WorkflowExecution.objects.create(
         workflow=flows[0], temporal_workflow_id=f"sample-{status}", status=status, current_step="draft",
-        waiting_on="approval" if status == "waiting" else None, result={"draft": {"status": "success"}},
-        error_message="The mail server said no." if failed else None, failure_summary="Step draft failed" if failed else None,
+        waiting_on="approval" if status == "waiting" else None, result={"draft": {"status": "success", "link": LONG}},
+        result_summary=f"Sent {LONG}" if status == "cancelled" else None,
+        error_message="The mail server said no." if failed else None, failure_summary=f"Step draft failed at {LONG}" if failed else None,
         recovery_suggestion="Reconnect Gmail, then run it again." if failed else None)
 
 APPROVAL = {"step_id": "draft", "service": "email", "action": "send_email", "approval_message": "Send the follow-up to Amina?",
@@ -117,13 +119,14 @@ invoices = {
     status: PaymentRequest.objects.create(issuer=demo, amount=Decimal("2500.00"), description="Design work", status=status, expires_at=now + timedelta(days=7))
     for status, _ in PaymentRequest.STATUS_CHOICES
 }
+FIRM = "acompanywithalongname.example.com"
 for kind in ("whatsapp", "gmail"):
-    UserIntegration.objects.create(user=demo, integration_type=kind, is_connected=True, connected_at=now, metadata={"gmail_address": "example@example.com"})
+    UserIntegration.objects.create(user=demo, integration_type=kind, is_connected=True, connected_at=now, metadata={"gmail_address": f"accounts@{FIRM}"})
 
 for status, _ in TrialApplication.STATUS_CHOICES:
-    TrialApplication.objects.create(name=f"Sample {status}", email=f"{status}@example.com", company="Sample Ltd", status=status)
+    TrialApplication.objects.create(name=f"Sample {status}", email=f"{status}@{FIRM}", company="Sample Ltd", status=status)
 for status, _ in TrialInvite.STATUS_CHOICES:
-    TrialInvite.objects.create(email=f"{status}@example.com", status=status, sent_by=demo, sent_at=now)
+    TrialInvite.objects.create(email=f"{status}@{FIRM}", status=status, sent_by=demo, sent_at=now)
 for status, _ in PlatformInvite.STATUS_CHOICES:
     PlatformInvite.objects.create(invited_by=demo, email=f"{status}@example.com", status=status, invite_depth=1, expires_at=now + timedelta(days=7))
 

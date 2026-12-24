@@ -494,6 +494,12 @@ function handleMessagesFrame(data, roomId, wasNear) {
         }
         return;
     }
+    // The newest page again, after a reconnection. When it reaches a message already here, nothing is
+    // missing in between, and older messages go on from where they were.
+    const place = request && request.kind === 'latest' && room.messagesLoaded &&
+        room.oldestMsgId && room.oldestMsgId < data.oldest_id &&
+        document.getElementById(`message-${data.oldest_id}`)
+        ? { oldestMsgId: room.oldestMsgId, hasMore: room.hasMore } : null;
     const messagesList = document.getElementById(`messages-room-${roomId}`);
     const scroller = getChatScrollContainer();
     const prevScrollHeight = restore ? restore.prevScrollHeight
@@ -563,6 +569,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
     if (room) {
         room.hasMore = data.has_more !== false;
         if (data.oldest_id) room.oldestMsgId = data.oldest_id;
+        if (place) Object.assign(room, place);
         if (!request || request.kind === 'older') {
             room.isLoadingHistory = false;
             room.scrollRestoreData = null;
@@ -650,7 +657,7 @@ function addMessageActionsToTurn(room, turnId, messageId, content, isFailed) {
     const bubble = live ? live.querySelector('.kazi-message') : null;
     if (!bubble || bubble.querySelector('.message-actions-dropdown')) return;
     window.messageActions.addDropdownToMessage(
-        bubble, messageId, content, true, Boolean(isFailed),
+        bubble, messageId, content, true, Boolean(isFailed), room.id,
     );
 }
 
@@ -767,6 +774,7 @@ function connectToChat(roomId) {
         return result;
     };
     const roomRecord = {
+        id: roomId,
         socket: socket,
         initialized: false,
         awaitingReconnect: false,
@@ -779,6 +787,7 @@ function connectToChat(roomId) {
         turnView: null,
         turnSession: null,
         reloadingTurns: {},
+        olderWanted: false,
     };
     activeRooms[roomId] = roomRecord;
     if (window.KaziTurns && window.KaziTurnView) {
@@ -808,6 +817,9 @@ function connectToChat(roomId) {
         } else {
             roomRecord.awaitingReconnect = true;
         }
+        const olderWanted = roomRecord.olderWanted;
+        roomRecord.olderWanted = false;
+        if (olderWanted && roomId === window.currentRoomId) loadOlderMessages(roomId);
     };
 
     socket.onclose = function (e) {
@@ -886,7 +898,7 @@ function connectToChat(roomId) {
 /**
  * Switch Room Function (SPA Style + Concurrency)
  */
-function switchRoom(event, roomId, roomDisplayName) {
+function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     event.preventDefault();
     console.log(`🔄 Switching to room ${roomId} (${roomDisplayName})`);
 
@@ -918,9 +930,8 @@ function switchRoom(event, roomId, roomDisplayName) {
         if (known) updateHeaderPresence(window.otherUser, known.status, known.lastSeen);
     }
 
-    // 2. Update URL (without reload)
-    const newUrl = `/chatbot/home/${roomId}/`;
-    window.history.pushState({ path: newUrl, roomId: roomId }, '', newUrl);
+    // 2. Update URL (without reload). After Back or Forward it already names this room.
+    if (!fromHistory) window.history.pushState(null, '', `/chatbot/home/${roomId}/`);
 
     // 3. Multi-Room Switch
     window.currentRoomId = roomId;
@@ -931,11 +942,30 @@ function switchRoom(event, roomId, roomDisplayName) {
     initRoom(roomId);
 }
 
-// Handle Browser Back Button
+// Bootstrap cannot hide a dialog that is still sliding in, so one that Back no longer wants is hidden once it is in.
+const dialogsOpening = new Map(); // dialog -> still wanted
+document.addEventListener('show.bs.modal', (event) => dialogsOpening.set(event.target, true));
+document.addEventListener('shown.bs.modal', (event) => {
+    if (dialogsOpening.get(event.target) === false) bootstrap.Modal.getInstance(event.target)?.hide();
+    dialogsOpening.delete(event.target);
+});
+
+// Every dialog acts on the room on screen, so none may stay open while Back changes it.
+function closeDialogs() {
+    dialogsOpening.forEach((wanted, el) => dialogsOpening.set(el, false));
+    document.querySelectorAll('.modal.show').forEach((el) => bootstrap.Modal.getInstance(el)?.hide());
+    document.querySelector('.kazi-action-modal')?.remove();
+    window.messageActions?.closeUploadModal();
+}
+
+// Back and Forward show the room in the address
 window.addEventListener('popstate', function (event) {
-    if (event.state && event.state.roomId) {
-        location.reload();
-    }
+    const [, roomId] = window.location.pathname.match(/^\/chatbot\/home\/(\d+)\/$/) || [];
+    if (!roomId || roomId === window.currentRoomId) return;
+    const name = document.querySelector(`#room-li-${roomId} .room-name`);
+    if (!name) return window.location.reload();
+    closeDialogs();
+    switchRoom(event, roomId, name.textContent, true);
 });
 
 // Hamburger menu toggle
@@ -1280,7 +1310,8 @@ function createMessage(data, roomId, prepend = false) {
                     data.id,     // message ID
                     data.content, // message content
                     true,        // isAIMessage
-                    isFailed     // isFailed
+                    isFailed,    // isFailed
+                    targetRoomId
                 );
             }, 50);
         }
@@ -1437,6 +1468,10 @@ function loadOlderMessages(roomId) {
     const room = activeRooms[roomId];
     if (!room || !room.hasMore || room.isLoadingHistory) return;
     if (!room.messagesLoaded || room.oldestMsgId === null || room.oldestMsgId === undefined) return;
+    if (room.socket.readyState !== WebSocket.OPEN) {
+        room.olderWanted = !isChatFollowing(); // send would throw; onopen asks
+        return;
+    }
     if (isChatFollowing()) return;
 
     room.isLoadingHistory = true;

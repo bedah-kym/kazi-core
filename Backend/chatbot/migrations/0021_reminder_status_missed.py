@@ -15,4 +15,9 @@ class Migration(migrations.Migration):
             name='status',
             field=models.CharField(choices=[('pending', 'Pending'), ('sent', 'Sent'), ('failed', 'Failed'), ('cancelled', 'Cancelled'), ('missed', 'Missed')], default='pending', max_length=20),
         ),
+        migrations.AddField(
+            model_name='reminder',
+            name='missed_reported_at',
+            field=models.DateTimeField(blank=True, null=True),
+        ),
     ]

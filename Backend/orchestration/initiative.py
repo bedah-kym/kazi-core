@@ -162,24 +162,60 @@ def collect_anomalies(watches: Optional[List[Dict[str, Any]]] = None) -> List[Di
     return [watch for watch in source if is_anomaly(watch)]
 
 
-def missed_reminders(user_id: Optional[int], limit: int = 5) -> List[Dict[str, Any]]:
-    """Missed reminders waiting for an explicit user request to re-arm."""
+def _reminder_due_display(reminder) -> str:
+    """Format a due time in the reminder's own timezone, with a UTC fallback."""
+    from zoneinfo import ZoneInfo
+    from django.utils import timezone
+
+    scheduled = reminder.scheduled_time
+    if timezone.is_naive(scheduled):
+        scheduled = timezone.make_aware(scheduled)
+    tz_name = reminder.timezone or "UTC"
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz_name = "UTC"
+        tz = ZoneInfo("UTC")
+    local = timezone.localtime(scheduled, tz)
+    return f"{local.strftime('%b %d, %Y %H:%M')} ({tz_name})"
+
+
+def _unreported_missed_queryset(user_id: Optional[int]):
     if not user_id:
-        return []
+        return None
     from chatbot.models import Reminder
 
-    rows = Reminder.objects.filter(
+    return Reminder.objects.filter(
         user_id=user_id,
         status="missed",
-    ).order_by("scheduled_time")[:limit]
+        missed_reported_at__isnull=True,
+    )
+
+
+def missed_reminders(user_id: Optional[int], limit: int = 5) -> List[Dict[str, Any]]:
+    """Unreported missed reminders, newest first, waiting for the user to re-arm."""
+    queryset = _unreported_missed_queryset(user_id)
+    if queryset is None:
+        return []
+    rows = queryset.order_by("-scheduled_time", "-id")[:limit]
     return [
         {
             "id": reminder.id,
             "content": reminder.content,
             "scheduled_time": reminder.scheduled_time.isoformat(),
+            "scheduled_time_display": _reminder_due_display(reminder),
+            "timezone": reminder.timezone,
         }
         for reminder in rows
     ]
+
+
+def missed_reminders_more(user_id: Optional[int], shown: int = 5) -> int:
+    """How many unreported misses did not fit in this digest."""
+    queryset = _unreported_missed_queryset(user_id)
+    if queryset is None:
+        return 0
+    return max(0, queryset.count() - shown)
 
 
 def build_digest(user_id: Optional[int]) -> Dict[str, Any]:
@@ -190,6 +226,7 @@ def build_digest(user_id: Optional[int]) -> Dict[str, Any]:
     quiet = [watch for watch in watches if id(watch) not in anomaly_ids]
     proposals = open_proposals(user_id)
     missed = missed_reminders(user_id)
+    missed_more = missed_reminders_more(user_id, len(missed)) if missed else 0
     lines: List[str] = []
     if anomalies:
         lines.append("Anomalies:")
@@ -206,8 +243,11 @@ def build_digest(user_id: Optional[int]) -> Dict[str, Any]:
         for reminder in missed:
             lines.append(
                 f"- {_sanitize(reminder['content'])} "
-                f"(was due {reminder['scheduled_time']})"
+                f"(was due {reminder['scheduled_time_display']})"
             )
+        if missed_more:
+            noun = "reminder" if missed_more == 1 else "reminders"
+            lines.append(f"- and {missed_more} more missed {noun}")
     from orchestration.approval_telemetry import approval_digest_lines
 
     approval_lines = approval_digest_lines(user_id)
@@ -221,6 +261,7 @@ def build_digest(user_id: Optional[int]) -> Dict[str, Any]:
         "anomalies": anomalies,
         "proposals": proposals,
         "missed_reminders": missed,
+        "missed_reminders_more": missed_more,
         "empty": not message,
     }
 
@@ -232,19 +273,29 @@ def send_digest_for_user(user_id: Optional[int]) -> bool:
     if digest["empty"]:
         return False
     from django.contrib.auth import get_user_model
+    from django.utils import timezone
     from notifications.services import NotificationService
 
     user = get_user_model().objects.filter(id=user_id).first()
     if not user:
         return False
-    NotificationService.notify(
+    reported_ids = [item["id"] for item in digest.get("missed_reminders", [])]
+    notification = NotificationService.notify(
         user=user,
         event_type="initiative.digest",
         title="Daily digest",
         body=digest["message"],
         channels={"in_app": True, "email": False, "whatsapp": False},
     )
-    return True
+    if notification is not None and reported_ids:
+        from chatbot.models import Reminder
+
+        Reminder.objects.filter(
+            pk__in=reported_ids,
+            status="missed",
+            missed_reported_at__isnull=True,
+        ).update(missed_reported_at=timezone.now())
+    return notification is not None
 
 
 def send_digests() -> Dict[str, Any]:

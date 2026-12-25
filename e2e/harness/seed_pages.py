@@ -50,7 +50,7 @@ SEVERITIES = ["info", "success", "warning", "error"]
 for i, (event, _) in enumerate(Notification.EVENT_TYPES):
     Notification.objects.create(user=demo, event_type=event, severity=SEVERITIES[i % 4], title=f"Sample {event}", body="A short line of text.")
 
-for priority, status in (("low", "pending"), ("medium", "pending"), ("high", "pending"), ("low", "sent"), ("medium", "failed"), ("high", "cancelled")):
+for priority, status in (("low", "pending"), ("medium", "pending"), ("high", "pending"), ("low", "sent"), ("medium", "failed"), ("high", "cancelled"), ("medium", "missed")):
     Reminder.objects.create(user=demo, content=f"Call Amina ({priority}, {status})", scheduled_time=now + timedelta(hours=3),
                             priority=priority, status=status, via_whatsapp=True)
 

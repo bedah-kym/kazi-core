@@ -433,7 +433,7 @@ The server keeps the heartbeat; the page sends nothing.
 | `MODERATION_ENABLED` | auto (on if `HF_API_TOKEN` is set) | Content moderation toggle. Needs Redis; the lite profile refuses an explicit `1` and ignores the `HF_API_TOKEN` default. |
 | `MODERATION_FLUSH_SECONDS` | `600` | Moderation batch flush interval. |
 | `WORKFLOW_REPLAY_SCHEDULE_SECONDS` | `300` | Replay-safety watchdog interval. |
-| `REMINDER_MISSED_WINDOW_HOURS` | `4` | A pending reminder more than this many hours past its scheduled time is marked `missed` by the delivery task or reminder sweep instead of sent late. Missed reminders appear in the daily digest and need an explicit new reminder request to re-arm. |
+| `REMINDER_MISSED_WINDOW_HOURS` | `4` | A pending reminder more than this many hours past its scheduled time is marked `missed` by the delivery task or reminder sweep instead of sent late. Only finite values above zero are accepted; `0`, a negative number, `nan`, `inf` or a non-number fall back to the default `4` with a warning in the log. A missed reminder appears once in the daily digest (newest first, up to five, with a count of any others; the due time is shown in the reminder's own `timezone`), shows on the Reminders page, and needs an explicit new reminder request to re-arm. |
 
 `REMINDER_SWEEP_SECONDS` is in the [lite profile](#lite-profile-chat-only-no-redis-or-celery) table, where it matters most.
 

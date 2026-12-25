@@ -202,6 +202,7 @@ class Reminder(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     sent_at = models.DateTimeField(null=True, blank=True)
+    missed_reported_at = models.DateTimeField(null=True, blank=True)
     error_log = models.TextField(blank=True)
 
     class Meta:

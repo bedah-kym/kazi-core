@@ -67,3 +67,8 @@
     background: var(--danger-soft);
     color: var(--danger-text);
 }
+
+.reminder-missed {
+    background: var(--fill-2);
+    color: var(--ink);
+}

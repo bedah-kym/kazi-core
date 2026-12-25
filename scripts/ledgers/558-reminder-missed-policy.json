@@ -4,7 +4,8 @@
   "suites": [
     "chatbot.test_reminder_missed_policy",
     "orchestration.test_reminder_delivery_policy",
-    "orchestration.test_initiative"
+    "orchestration.test_initiative",
+    "tests.test_process_weight"
   ],
   "entries": [
     {
@@ -36,8 +37,8 @@
       "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_invalid_missed_window_values_fall_back_to_default_with_warning",
       "mutation": {
         "file": "chatbot/tasks.py",
-        "old": "    if hours is None or not math.isfinite(hours) or hours <= 0:\n",
-        "new": "    if False:\n"
+        "old": "        hours is None or not math.isfinite(hours)\n        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n",
+        "new": "        False\n"
       }
     },
     {
@@ -47,8 +48,8 @@
       "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_non_finite_window_does_not_block_stale_or_due_reminders",
       "mutation": {
         "file": "chatbot/tasks.py",
-        "old": "    if hours is None or not math.isfinite(hours) or hours <= 0:\n",
-        "new": "    if hours is None or hours <= 0:\n"
+        "old": "        hours is None or not math.isfinite(hours)\n        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n",
+        "new": "        hours is None\n        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n"
       }
     },
     {
@@ -214,6 +215,61 @@
         "file": "orchestration/initiative.py",
         "old": "    return f\"{local.strftime('%b %d, %Y %H:%M')} ({tz_name})\"\n",
         "new": "    return reminder.scheduled_time.isoformat()\n"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r3",
+      "rule": "A window longer than a year falls back to four hours.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_window_accepts_a_year_and_no_more",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n",
+        "new": "        or hours <= 0\n"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r3",
+      "rule": "An oversized window does not stop stale reminders being marked missed or due reminders being delivered.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_oversized_window_does_not_block_stale_or_due_reminders",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n",
+        "new": "        or hours <= 0\n"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r3",
+      "rule": "An empty or non-numeric window setting falls back to four hours and never stops startup.",
+      "test": "tests.test_process_weight.LiteProfileTests.test_a_bad_missed_window_does_not_stop_startup",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "REMINDER_MISSED_WINDOW_HOURS = os.environ.get('REMINDER_MISSED_WINDOW_HOURS', '4')\n",
+        "new": "REMINDER_MISSED_WINDOW_HOURS = float(os.environ.get('REMINDER_MISSED_WINDOW_HOURS', '4'))\n"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r3",
+      "rule": "A reminder moved to a later time before the claim is rescheduled, not delivered, and its claim is released.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_reschedules_a_row_moved_before_the_claim",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if fresh_scheduled > now:\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r3",
+      "rule": "A reminder that passes the cutoff before the claim is marked missed, not delivered, and its claim is released.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_marks_missed_when_the_cutoff_passes_before_the_claim",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if _is_reminder_stale(fresh_scheduled, now):\n",
+        "new": "    if False:\n"
       }
     }
   ]

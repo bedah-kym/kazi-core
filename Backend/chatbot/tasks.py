@@ -452,6 +452,8 @@ def cleanup_old_moderation_batches():
 
 
 DEFAULT_REMINDER_MISSED_WINDOW_HOURS = 4.0
+# A reminder is set at most a year ahead. Far larger windows overflow the date arithmetic.
+MAX_REMINDER_MISSED_WINDOW_HOURS = 365 * 24.0
 
 
 def _reminder_missed_window() -> timedelta:
@@ -464,7 +466,10 @@ def _reminder_missed_window() -> timedelta:
         hours = float(raw)
     except (TypeError, ValueError):
         hours = None
-    if hours is None or not math.isfinite(hours) or hours <= 0:
+    if (
+        hours is None or not math.isfinite(hours)
+        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS
+    ):
         logger.warning(
             "Invalid REMINDER_MISSED_WINDOW_HOURS=%r; using default %s hours",
             raw,

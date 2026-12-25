@@ -29,8 +29,9 @@ email, WhatsApp, Telegram, or in-app notification).
 
 ## Approach
 Max 10 lines:
-1. Add `REMINDER_MISSED_WINDOW_HOURS` (default 4, env-configurable). Only finite
-   values above zero are accepted; invalid values fall back to 4 with a logged warning.
+1. Add `REMINDER_MISSED_WINDOW_HOURS` (default 4, env-configurable). A number above
+   zero and up to 8760 (one year) is accepted; anything else falls back to 4 with a
+   logged warning and never stops startup.
 2. Add `missed` to `Reminder.STATUS_CHOICES`, plus nullable `missed_reported_at`,
    in migration `0021`.
 3. `_is_reminder_stale` uses a strict `<` against `now - window`, so a reminder

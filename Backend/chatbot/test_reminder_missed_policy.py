@@ -118,6 +118,29 @@ class MissedReminderPolicyTests(TransactionTestCase):
         self.assertEqual(stale.status, "missed")
         self.assertEqual(fresh.status, "sent")
 
+    def test_window_accepts_a_year_and_no_more(self):
+        with override_settings(REMINDER_MISSED_WINDOW_HOURS="8760"):
+            self.assertEqual(chatbot_tasks._reminder_missed_window(), timedelta(days=365))
+        for value in ("8761", "99999999", "1e300"):
+            with self.subTest(value=value), override_settings(REMINDER_MISSED_WINDOW_HOURS=value):
+                with self.assertLogs("chatbot.tasks", level="WARNING"):
+                    self.assertEqual(chatbot_tasks._reminder_missed_window(), timedelta(hours=4))
+
+    @override_settings(IN_PROCESS_SCHEDULER=True, REMINDER_MISSED_WINDOW_HOURS="99999999")
+    def test_oversized_window_does_not_block_stale_or_due_reminders(self):
+        stale = self._reminder("Old commitment", timedelta(hours=5))
+        due = self._reminder("Due now", timedelta(hours=1))
+
+        with self.assertLogs("chatbot.tasks", level="WARNING"), \
+             patch("notifications.services.NotificationService.notify"):
+            result = chatbot_tasks.check_due_reminders.run()
+
+        stale.refresh_from_db()
+        due.refresh_from_db()
+        self.assertEqual(result, {"processed": 1, "missed": 1})
+        self.assertEqual(stale.status, "missed")
+        self.assertEqual(due.status, "sent")
+
     @override_settings(REMINDER_MISSED_WINDOW_HOURS=4)
     def test_exact_window_boundary_is_eligible_and_microsecond_later_is_missed(self):
         fixed_now = datetime(2026, 12, 25, 12, 0, 0, tzinfo=dt_timezone.utc)
@@ -212,6 +235,55 @@ class MissedReminderPolicyTests(TransactionTestCase):
         self.assertEqual(reminder.status, "missed")
         self.assertIsNone(reminder.sent_at)
         self.assertIsNone(cache.get(claim_key))
+
+    def test_send_reminder_reschedules_a_row_moved_before_the_claim(self):
+        reminder = self._reminder("Moved meanwhile", timedelta(hours=1))
+        future = timezone.now() + timedelta(hours=3)
+        original_claim = chatbot_tasks._claim_reminder_delivery
+
+        def move_then_claim(reminder_id):
+            Reminder.objects.filter(pk=reminder_id).update(scheduled_time=future)
+            return original_claim(reminder_id)
+
+        with patch.object(
+            chatbot_tasks, "_claim_reminder_delivery", side_effect=move_then_claim
+        ), patch.object(
+            chatbot_tasks, "schedule_reminder_delivery"
+        ) as schedule, patch.object(
+            chatbot_tasks, "_deliver_reminder", return_value=(True, "chat")
+        ) as deliver:
+            result = chatbot_tasks.send_reminder.run(reminder.id)
+
+        self.assertEqual(result, {"status": "rescheduled", "run_at": future.isoformat()})
+        deliver.assert_not_called()
+        schedule.assert_called_once_with(reminder.id, future)
+        reminder.refresh_from_db()
+        self.assertEqual(reminder.status, "pending")
+        self.assertIsNone(cache.get(f"reminder_claim:{reminder.id}"))
+
+    @override_settings(REMINDER_MISSED_WINDOW_HOURS=4)
+    def test_send_reminder_marks_missed_when_the_cutoff_passes_before_the_claim(self):
+        reminder = self._reminder("Nearly late", timedelta(hours=3))
+        clock = {"now": timezone.now()}
+        original_claim = chatbot_tasks._claim_reminder_delivery
+
+        def wait_then_claim(reminder_id):
+            clock["now"] += timedelta(hours=2)
+            return original_claim(reminder_id)
+
+        with patch("chatbot.tasks.timezone.now", side_effect=lambda: clock["now"]), patch.object(
+            chatbot_tasks, "_claim_reminder_delivery", side_effect=wait_then_claim
+        ), patch.object(
+            chatbot_tasks, "_deliver_reminder", return_value=(True, "chat")
+        ) as deliver:
+            result = chatbot_tasks.send_reminder.run(reminder.id)
+
+        self.assertEqual(result, {"status": "missed"})
+        deliver.assert_not_called()
+        reminder.refresh_from_db()
+        self.assertEqual(reminder.status, "missed")
+        self.assertIsNone(reminder.sent_at)
+        self.assertIsNone(cache.get(f"reminder_claim:{reminder.id}"))
 
     @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
     def test_urgent_retry_crossing_cutoff_ends_failed_not_missed(self):

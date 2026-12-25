@@ -524,6 +524,10 @@ MODERATION_FLUSH_SECONDS = int(os.environ.get('MODERATION_FLUSH_SECONDS', 600))
 REMINDER_SWEEP_SECONDS = int(os.environ.get(
     'REMINDER_SWEEP_SECONDS', '30' if KAZI_LITE_PROFILE else '3600',
 ))
+# A pending reminder later than this window is marked missed instead of sent late.
+REMINDER_MISSED_WINDOW_HOURS = float(os.environ.get(
+    'REMINDER_MISSED_WINDOW_HOURS', '4',
+))
 WORKFLOW_REPLAY_SCHEDULE_SECONDS = int(os.environ.get('WORKFLOW_REPLAY_SCHEDULE_SECONDS', 300))
 WORKFLOW_APPROVAL_SWEEP_SECONDS = int(os.environ.get('WORKFLOW_APPROVAL_SWEEP_SECONDS', 300))
 # One clock for every agent pause (approval, budget, quota). A paused Turn and

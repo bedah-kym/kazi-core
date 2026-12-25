@@ -450,13 +450,53 @@ def cleanup_old_moderation_batches():
     return {"deleted": deleted[0]}
 
 
+DEFAULT_REMINDER_MISSED_WINDOW_HOURS = 4.0
+
+
+def _reminder_missed_window() -> timedelta:
+    try:
+        hours = float(getattr(
+            settings,
+            'REMINDER_MISSED_WINDOW_HOURS',
+            DEFAULT_REMINDER_MISSED_WINDOW_HOURS,
+        ))
+    except (TypeError, ValueError):
+        hours = DEFAULT_REMINDER_MISSED_WINDOW_HOURS
+    return timedelta(hours=max(hours, 0.0))
+
+
+def _is_reminder_stale(scheduled_time, now=None) -> bool:
+    if timezone.is_naive(scheduled_time):
+        scheduled_time = timezone.make_aware(scheduled_time)
+    if now is None:
+        now = timezone.now()
+    return scheduled_time <= now - _reminder_missed_window()
+
+
+def _mark_reminder_missed(reminder_id: int, claim_held: bool = False) -> bool:
+    """Move a stale pending reminder to missed under the delivery claim."""
+    if not claim_held and not _claim_reminder_delivery(reminder_id):
+        return False
+    try:
+        return bool(
+            Reminder.objects.filter(
+                pk=reminder_id,
+                status='pending',
+            ).update(status='missed')
+        )
+    finally:
+        _release_reminder_claim(reminder_id)
+
+
 @shared_task(ignore_result=True)
 def check_due_reminders():
     """Dispatch pending reminders scheduled at or before the current time.
 
-    Return a dict whose ``processed`` count includes dispatches that did not
-    raise, not confirmed deliveries. Individual dispatch errors are skipped;
-    database query errors propagate.
+    Pending reminders older than ``REMINDER_MISSED_WINDOW_HOURS`` become
+    ``missed`` without delivery. Return a dict whose ``processed`` count
+    includes dispatches that did not raise, not confirmed deliveries;
+    ``missed`` counts rows moved to missed by this sweep. Individual errors
+    are skipped; database query errors propagate.
     """
     now = timezone.now()
     due_reminders = Reminder.objects.filter(
@@ -465,14 +505,19 @@ def check_due_reminders():
     ).select_related('user')
 
     count = 0
+    missed_count = 0
     for reminder in due_reminders:
         try:
+            if _is_reminder_stale(reminder.scheduled_time, now):
+                if _mark_reminder_missed(reminder.id):
+                    missed_count += 1
+                continue
             _dispatch_due_reminder(reminder.id)
             count += 1
         except Exception as e:
             logger.error(f"Error queueing reminder {reminder.id}: {e}")
 
-    return {"processed": count}
+    return {"processed": count, "missed": missed_count}
 
 
 def _dispatch_due_reminder(reminder_id: int):
@@ -882,6 +927,13 @@ def send_reminder(self, reminder_id: int):
         # updated time, so any future time reschedules.
         schedule_reminder_delivery(reminder_id, scheduled_time)
         return {"status": "rescheduled", "run_at": scheduled_time.isoformat()}
+
+    if _is_reminder_stale(scheduled_time, now):
+        if not _mark_reminder_missed(
+            reminder_id, claim_held=self.request.retries > 0
+        ):
+            return {"status": "skipped", "reason": "delivery_in_progress"}
+        return {"status": "missed"}
 
     if self.request.retries == 0 and not _claim_reminder_delivery(reminder_id):
         return {"status": "skipped", "reason": "delivery_in_progress"}

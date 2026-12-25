@@ -162,13 +162,34 @@ def collect_anomalies(watches: Optional[List[Dict[str, Any]]] = None) -> List[Di
     return [watch for watch in source if is_anomaly(watch)]
 
 
+def missed_reminders(user_id: Optional[int], limit: int = 5) -> List[Dict[str, Any]]:
+    """Missed reminders waiting for an explicit user request to re-arm."""
+    if not user_id:
+        return []
+    from chatbot.models import Reminder
+
+    rows = Reminder.objects.filter(
+        user_id=user_id,
+        status="missed",
+    ).order_by("scheduled_time")[:limit]
+    return [
+        {
+            "id": reminder.id,
+            "content": reminder.content,
+            "scheduled_time": reminder.scheduled_time.isoformat(),
+        }
+        for reminder in rows
+    ]
+
+
 def build_digest(user_id: Optional[int]) -> Dict[str, Any]:
-    """Compose the rung-2 digest: anomalies, watches, and open proposals."""
+    """Compose the rung-2 digest: anomalies, watches, proposals, and missed reminders."""
     watches = fired_watches()
     anomalies = collect_anomalies(watches)
     anomaly_ids = {id(watch) for watch in anomalies}
     quiet = [watch for watch in watches if id(watch) not in anomaly_ids]
     proposals = open_proposals(user_id)
+    missed = missed_reminders(user_id)
     lines: List[str] = []
     if anomalies:
         lines.append("Anomalies:")
@@ -180,6 +201,13 @@ def build_digest(user_id: Optional[int]) -> Dict[str, Any]:
         lines.append("Waiting on your approval:")
         for proposal in proposals[:5]:
             lines.append(f"- {_sanitize(str(proposal.get('action')))} (room {proposal.get('room_id')})")
+    if missed:
+        lines.append("Missed:")
+        for reminder in missed:
+            lines.append(
+                f"- {_sanitize(reminder['content'])} "
+                f"(was due {reminder['scheduled_time']})"
+            )
     from orchestration.approval_telemetry import approval_digest_lines
 
     approval_lines = approval_digest_lines(user_id)
@@ -192,6 +220,7 @@ def build_digest(user_id: Optional[int]) -> Dict[str, Any]:
         "watches": watches,
         "anomalies": anomalies,
         "proposals": proposals,
+        "missed_reminders": missed,
         "empty": not message,
     }
 

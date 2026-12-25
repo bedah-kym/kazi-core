@@ -185,6 +185,7 @@ class Reminder(models.Model):
         ('sent', 'Sent'),
         ('failed', 'Failed'),
         ('cancelled', 'Cancelled'),
+        ('missed', 'Missed'),
     ]
 
     user = models.ForeignKey(user, on_delete=models.CASCADE, related_name='reminders')

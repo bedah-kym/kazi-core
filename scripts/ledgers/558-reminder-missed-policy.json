@@ -271,6 +271,39 @@
         "old": "    if _is_reminder_stale(fresh_scheduled, now):\n",
         "new": "    if False:\n"
       }
+    },
+    {
+      "id": "L25",
+      "since": "r3",
+      "rule": "A failed reload after the claim releases the claim, so a later sweep can still deliver the reminder.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_releases_the_claim_when_the_reload_fails",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "        # for a short window to turn it into a miss.\n        _release_reminder_claim(reminder_id)\n        raise\n",
+        "new": "        # for a short window to turn it into a miss.\n        raise\n"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r3",
+      "rule": "A reminder deleted before the claim is skipped and its claim is released.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_skips_a_row_deleted_before_the_claim",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if not fresh:\n        _release_reminder_claim(reminder_id)\n",
+        "new": "    if not fresh:\n"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r3",
+      "rule": "The digest notification a person reads names the missed reminder.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_the_saved_digest_notification_names_the_miss_once",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "    if missed:\n        lines.append(\"Missed:\")\n",
+        "new": "    if False:\n        lines.append(\"Missed:\")\n"
+      }
     }
   ]
 }

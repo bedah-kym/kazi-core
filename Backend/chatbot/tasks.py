@@ -983,7 +983,13 @@ def send_reminder(self, reminder_id: int):
     # Reload after taking the claim: the sweep may have marked the row missed
     # or a new request may have moved its time while this task held an older
     # read.
-    fresh = Reminder.objects.filter(id=reminder_id).select_related('user').first()
+    try:
+        fresh = Reminder.objects.filter(id=reminder_id).select_related('user').first()
+    except Exception:
+        # A claim left behind would block the row for two hours, long enough
+        # for a short window to turn it into a miss.
+        _release_reminder_claim(reminder_id)
+        raise
     if not fresh:
         _release_reminder_claim(reminder_id)
         return {"status": "skipped", "reason": "not_found"}

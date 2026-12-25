@@ -4,11 +4,13 @@ from unittest.mock import AsyncMock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import DatabaseError
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from chatbot import tasks as chatbot_tasks
 from chatbot.models import Chatroom, Reminder
+from notifications.models import Notification
 from orchestration.initiative import build_digest, send_digest_for_user
 
 User = get_user_model()
@@ -285,6 +287,43 @@ class MissedReminderPolicyTests(TransactionTestCase):
         self.assertIsNone(reminder.sent_at)
         self.assertIsNone(cache.get(f"reminder_claim:{reminder.id}"))
 
+    def test_send_reminder_releases_the_claim_when_the_reload_fails(self):
+        reminder = self._reminder("Database blip", timedelta(hours=1))
+        first_read = Reminder.objects.filter(id=reminder.id)
+
+        with patch.object(
+            Reminder.objects, "filter", side_effect=[first_read, DatabaseError("down")]
+        ), patch.object(
+            chatbot_tasks, "_deliver_reminder", return_value=(True, "chat")
+        ) as deliver:
+            with self.assertRaises(DatabaseError):
+                chatbot_tasks.send_reminder.run(reminder.id)
+
+        deliver.assert_not_called()
+        reminder.refresh_from_db()
+        self.assertEqual(reminder.status, "pending")
+        self.assertIsNone(cache.get(f"reminder_claim:{reminder.id}"))
+
+    def test_send_reminder_skips_a_row_deleted_before_the_claim(self):
+        reminder = self._reminder("Deleted meanwhile", timedelta(hours=1))
+        reminder_id = reminder.id
+        original_claim = chatbot_tasks._claim_reminder_delivery
+
+        def delete_then_claim(claimed_id):
+            Reminder.objects.filter(pk=claimed_id).delete()
+            return original_claim(claimed_id)
+
+        with patch.object(
+            chatbot_tasks, "_claim_reminder_delivery", side_effect=delete_then_claim
+        ), patch.object(
+            chatbot_tasks, "_deliver_reminder", return_value=(True, "chat")
+        ) as deliver:
+            result = chatbot_tasks.send_reminder.run(reminder_id)
+
+        self.assertEqual(result, {"status": "skipped", "reason": "not_found"})
+        deliver.assert_not_called()
+        self.assertIsNone(cache.get(f"reminder_claim:{reminder_id}"))
+
     @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
     def test_urgent_retry_crossing_cutoff_ends_failed_not_missed(self):
         reminder = Reminder.objects.create(
@@ -416,6 +455,18 @@ class MissedReminderDigestTests(TestCase):
             [item["content"] for item in digest["missed_reminders"]],
             ["Call the bank"],
         )
+
+    def test_the_saved_digest_notification_names_the_miss_once(self):
+        reminder = self._missed(self.user, "Call the bank")
+
+        with patch("orchestration.initiative.fired_watches", return_value=[]):
+            self.assertTrue(send_digest_for_user(self.user.id))
+            self.assertFalse(send_digest_for_user(self.user.id))
+
+        digest = Notification.objects.get(user=self.user, event_type="initiative.digest")
+        self.assertIn("Missed:\n- Call the bank (was due ", digest.body)
+        reminder.refresh_from_db()
+        self.assertIsNotNone(reminder.missed_reported_at)
 
     def test_second_digest_does_not_repeat_a_reported_miss(self):
         reminder = self._missed(self.user, "Call the bank")

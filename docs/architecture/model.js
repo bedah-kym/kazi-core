@@ -537,6 +537,9 @@ window.KAZI_ARCH = {
         {"level": "host", "edge": "h_beat_redis", "title": "Safety sweep",
          "body": "Beat also fires check_due_reminders every REMINDER_SWEEP_SECONDS (3600) for anything missed.",
          "refs": [{"file": "Backend/chatbot/tasks.py", "symbol": "check_due_reminders"}]},
+        {"level": "host", "edge": "h_celery_db", "title": "Stale reminder marked missed",
+         "body": "A pending reminder more than REMINDER_MISSED_WINDOW_HOURS past its scheduled time is marked missed without delivery by send_reminder or the check_due_reminders sweep. The daily digest reports each unreported miss once, newest first, and stamps missed_reported_at only after the digest notification is created.",
+         "refs": [{"file": "Backend/chatbot/tasks.py", "symbol": "_mark_reminder_missed"}, {"file": "Backend/orchestration/initiative.py", "symbol": "send_digest_for_user"}]},
         {"level": "host", "edge": "h_browser_web", "reverse": true, "title": "In the room",
          "body": "The worker writes the reminder through the one Kazi-message door with origin reminder, then pushes it to the room in one group message: v1 sockets get ai_message_saved, v2 sockets get message.created with turn_id null. The model later sees it as a harness note, not its own speech. In the dev in-memory mode nothing runs later, so a future reminder is never delivered (T-F5).",
          "refs": [{"file": "Backend/chatbot/kazi_messages.py", "symbol": "persist_kazi_message"}, {"file": "Backend/chatbot/kazi_messages.py", "symbol": "broadcast_kazi_message"}]}

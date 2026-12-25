@@ -3,6 +3,7 @@ from django.utils import timezone
 from django.core.cache import cache
 import logging
 import json
+import math
 import re
 from datetime import datetime, timedelta
 from base64 import b64decode
@@ -450,13 +451,76 @@ def cleanup_old_moderation_batches():
     return {"deleted": deleted[0]}
 
 
+DEFAULT_REMINDER_MISSED_WINDOW_HOURS = 4.0
+# A reminder is set at most a year ahead. Far larger windows overflow the date arithmetic.
+MAX_REMINDER_MISSED_WINDOW_HOURS = 365 * 24.0
+
+
+def _reminder_missed_window() -> timedelta:
+    raw = getattr(
+        settings,
+        'REMINDER_MISSED_WINDOW_HOURS',
+        DEFAULT_REMINDER_MISSED_WINDOW_HOURS,
+    )
+    try:
+        hours = float(raw)
+    except (TypeError, ValueError):
+        hours = None
+    if (
+        hours is None or not math.isfinite(hours)
+        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS
+    ):
+        logger.warning(
+            "Invalid REMINDER_MISSED_WINDOW_HOURS=%r; using default %s hours",
+            raw,
+            DEFAULT_REMINDER_MISSED_WINDOW_HOURS,
+        )
+        hours = DEFAULT_REMINDER_MISSED_WINDOW_HOURS
+    return timedelta(hours=hours)
+
+
+def _is_reminder_stale(scheduled_time, now=None) -> bool:
+    if timezone.is_naive(scheduled_time):
+        scheduled_time = timezone.make_aware(scheduled_time)
+    if now is None:
+        now = timezone.now()
+    return scheduled_time < now - _reminder_missed_window()
+
+
+def _mark_reminder_missed(
+    reminder_id: int, *, claim_held: bool = False, now=None
+) -> bool:
+    """Move a stale pending reminder to missed under the delivery claim.
+
+    The update repeats the stale-time condition so a reminder rescheduled
+    after the caller's read stays pending until its new time.
+    """
+    if not claim_held and not _claim_reminder_delivery(reminder_id):
+        return False
+    try:
+        if now is None:
+            now = timezone.now()
+        cutoff = now - _reminder_missed_window()
+        return bool(
+            Reminder.objects.filter(
+                pk=reminder_id,
+                status='pending',
+                scheduled_time__lt=cutoff,
+            ).update(status='missed')
+        )
+    finally:
+        _release_reminder_claim(reminder_id)
+
+
 @shared_task(ignore_result=True)
 def check_due_reminders():
     """Dispatch pending reminders scheduled at or before the current time.
 
-    Return a dict whose ``processed`` count includes dispatches that did not
-    raise, not confirmed deliveries. Individual dispatch errors are skipped;
-    database query errors propagate.
+    Pending reminders older than ``REMINDER_MISSED_WINDOW_HOURS`` become
+    ``missed`` without delivery. Return a dict whose ``processed`` count
+    includes dispatches that did not raise, not confirmed deliveries;
+    ``missed`` counts rows moved to missed by this sweep. Individual errors
+    are skipped; database query errors propagate.
     """
     now = timezone.now()
     due_reminders = Reminder.objects.filter(
@@ -465,14 +529,19 @@ def check_due_reminders():
     ).select_related('user')
 
     count = 0
+    missed_count = 0
     for reminder in due_reminders:
         try:
+            if _is_reminder_stale(reminder.scheduled_time, now):
+                if _mark_reminder_missed(reminder.id, now=now):
+                    missed_count += 1
+                continue
             _dispatch_due_reminder(reminder.id)
             count += 1
         except Exception as e:
             logger.error(f"Error queueing reminder {reminder.id}: {e}")
 
-    return {"processed": count}
+    return {"processed": count, "missed": missed_count}
 
 
 def _dispatch_due_reminder(reminder_id: int):
@@ -863,6 +932,26 @@ def _finalize_failed_delivery(reminder: Reminder, attempts: int, channel: str) -
         logger.exception("Reminder failure notification failed")
 
 
+def _handle_stale_reminder(
+    reminder: Reminder, retries: int, *, now, claim_held: bool = False
+) -> Dict[str, Any]:
+    """Apply the missed policy to a stale reminder at the task's seam.
+
+    An urgent retry that crossed the cutoff may already have delivered its
+    in-app notification, so it ends on the failed-delivery path instead of
+    being reported as missed.
+    """
+    if retries > 0:
+        channel = "chat" if reminder.room else "in_app"
+        _finalize_failed_delivery(reminder, retries + 1, channel)
+        _release_reminder_claim(reminder.id)
+        return {"status": "dead_letter", "channel": channel}
+    if not _mark_reminder_missed(reminder.id, claim_held=claim_held, now=now):
+        reason = "state_changed" if claim_held else "delivery_in_progress"
+        return {"status": "skipped", "reason": reason}
+    return {"status": "missed"}
+
+
 @shared_task(bind=True, max_retries=REMINDER_URGENT_MAX_RETRIES, ignore_result=True)
 def send_reminder(self, reminder_id: int):
     reminder = Reminder.objects.filter(id=reminder_id).select_related('user').first()
@@ -883,9 +972,45 @@ def send_reminder(self, reminder_id: int):
         schedule_reminder_delivery(reminder_id, scheduled_time)
         return {"status": "rescheduled", "run_at": scheduled_time.isoformat()}
 
+    if _is_reminder_stale(scheduled_time, now):
+        return _handle_stale_reminder(
+            reminder, self.request.retries, now=now
+        )
+
     if self.request.retries == 0 and not _claim_reminder_delivery(reminder_id):
         return {"status": "skipped", "reason": "delivery_in_progress"}
 
+    # Reload after taking the claim: the sweep may have marked the row missed
+    # or a new request may have moved its time while this task held an older
+    # read.
+    try:
+        fresh = Reminder.objects.filter(id=reminder_id).select_related('user').first()
+    except Exception:
+        # A claim left behind would block the row for two hours, long enough
+        # for a short window to turn it into a miss.
+        _release_reminder_claim(reminder_id)
+        raise
+    if not fresh:
+        _release_reminder_claim(reminder_id)
+        return {"status": "skipped", "reason": "not_found"}
+    if fresh.status != 'pending':
+        _release_reminder_claim(reminder_id)
+        return {"status": "skipped", "reason": "not_pending"}
+
+    now = timezone.now()
+    fresh_scheduled = fresh.scheduled_time
+    if timezone.is_naive(fresh_scheduled):
+        fresh_scheduled = timezone.make_aware(fresh_scheduled)
+    if fresh_scheduled > now:
+        _release_reminder_claim(reminder_id)
+        schedule_reminder_delivery(reminder_id, fresh_scheduled)
+        return {"status": "rescheduled", "run_at": fresh_scheduled.isoformat()}
+    if _is_reminder_stale(fresh_scheduled, now):
+        return _handle_stale_reminder(
+            fresh, self.request.retries, now=now, claim_held=True
+        )
+
+    reminder = fresh
     delivered, channel = _deliver_reminder(
         reminder, create_notification=_should_create_notification(reminder, self.request.retries)
     )

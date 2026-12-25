@@ -1,0 +1,309 @@
+{
+  "pr": 558,
+  "branch": "fix/issue-223-stale-reminder-missed",
+  "suites": [
+    "chatbot.test_reminder_missed_policy",
+    "orchestration.test_reminder_delivery_policy",
+    "orchestration.test_initiative",
+    "tests.test_process_weight"
+  ],
+  "entries": [
+    {
+      "id": "L01",
+      "since": "r2",
+      "rule": "A pending reminder more than the missed window past due is marked missed without delivery by the sweep.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_check_marks_stale_missed_and_still_delivers_recent_due",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "            if _is_reminder_stale(reminder.scheduled_time, now):\n",
+        "new": "            if False:\n"
+      }
+    },
+    {
+      "id": "L02",
+      "since": "r2",
+      "rule": "The missed window is read from REMINDER_MISSED_WINDOW_HOURS.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_missed_window_is_configurable",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    raw = getattr(\n        settings,\n        'REMINDER_MISSED_WINDOW_HOURS',\n        DEFAULT_REMINDER_MISSED_WINDOW_HOURS,\n    )\n",
+        "new": "    raw = DEFAULT_REMINDER_MISSED_WINDOW_HOURS\n"
+      }
+    },
+    {
+      "id": "L03",
+      "since": "r2",
+      "rule": "Only finite window values above zero are accepted; others fall back to four hours with a logged warning.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_invalid_missed_window_values_fall_back_to_default_with_warning",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "        hours is None or not math.isfinite(hours)\n        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n",
+        "new": "        False\n"
+      }
+    },
+    {
+      "id": "L04",
+      "since": "r2",
+      "rule": "A non-finite window setting does not stop stale reminders being marked missed or due reminders being delivered.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_non_finite_window_does_not_block_stale_or_due_reminders",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "        hours is None or not math.isfinite(hours)\n        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n",
+        "new": "        hours is None\n        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n"
+      }
+    },
+    {
+      "id": "L05",
+      "since": "r2",
+      "rule": "A reminder exactly at the window boundary stays eligible; only a reminder later than the boundary is missed.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_exact_window_boundary_is_eligible_and_microsecond_later_is_missed",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    return scheduled_time < now - _reminder_missed_window()\n",
+        "new": "    return scheduled_time <= now - _reminder_missed_window()\n"
+      }
+    },
+    {
+      "id": "L06",
+      "since": "r2",
+      "rule": "The pending to missed update repeats the stale-time predicate so a reminder rescheduled meanwhile stays pending.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_rescheduled_reminder_is_not_marked_missed_by_sweep_update",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "            Reminder.objects.filter(\n                pk=reminder_id,\n                status='pending',\n                scheduled_time__lt=cutoff,\n            ).update(status='missed')\n",
+        "new": "            Reminder.objects.filter(\n                pk=reminder_id,\n                status='pending',\n            ).update(status='missed')\n"
+      }
+    },
+    {
+      "id": "L07",
+      "since": "r2",
+      "rule": "A stale reminder whose claim another worker holds is left pending and skipped.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_stale_reminder_with_claim_held_is_left_pending",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if not claim_held and not _claim_reminder_delivery(reminder_id):\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "L08",
+      "since": "r2",
+      "rule": "After taking the claim, send_reminder reloads the row and does not deliver or overwrite one that is no longer pending.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_does_not_overwrite_missed_after_claim",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if fresh.status != 'pending':\n        _release_reminder_claim(reminder_id)\n        return {\"status\": \"skipped\", \"reason\": \"not_pending\"}\n",
+        "new": "    if False:\n        _release_reminder_claim(reminder_id)\n        return {\"status\": \"skipped\", \"reason\": \"not_pending\"}\n"
+      }
+    },
+    {
+      "id": "L09",
+      "since": "r2",
+      "rule": "An urgent retry that crosses the missed cutoff ends on the failed-delivery path instead of being marked missed.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_urgent_retry_crossing_cutoff_ends_failed_not_missed",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if retries > 0:\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "L10",
+      "since": "r2",
+      "rule": "A stale ETA task marks the reminder missed without delivering it.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_marks_a_late_task_missed_without_delivery",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if not _mark_reminder_missed(reminder.id, claim_held=claim_held, now=now):\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "L11",
+      "since": "r2",
+      "rule": "A missed reminder is not re-armed by a late delivery task.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_check_is_idempotent_and_a_missed_reminder_is_not_rearmed",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if reminder.status != 'pending':\n        return {\"status\": \"skipped\", \"reason\": \"not_pending\"}\n",
+        "new": "    if False:\n        return {\"status\": \"skipped\", \"reason\": \"not_pending\"}\n"
+      }
+    },
+    {
+      "id": "L12",
+      "since": "r2",
+      "rule": "A missed reminder is reported once; a second digest does not repeat it.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_second_digest_does_not_repeat_a_reported_miss",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "    return Reminder.objects.filter(\n        user_id=user_id,\n        status=\"missed\",\n        missed_reported_at__isnull=True,\n    )\n",
+        "new": "    return Reminder.objects.filter(\n        user_id=user_id,\n        status=\"missed\",\n    )\n"
+      }
+    },
+    {
+      "id": "L13",
+      "since": "r2",
+      "rule": "The digest lists only the requesting user's missed reminders.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_digest_lists_only_the_users_missed_reminders",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "    return Reminder.objects.filter(\n        user_id=user_id,\n        status=\"missed\",\n        missed_reported_at__isnull=True,\n    )\n",
+        "new": "    return Reminder.objects.filter(\n        status=\"missed\",\n        missed_reported_at__isnull=True,\n    )\n"
+      }
+    },
+    {
+      "id": "L14",
+      "since": "r2",
+      "rule": "The digest lists unreported misses newest first so a sixth miss is not blocked by older ones.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_sixth_miss_is_accounted_for_and_reported_in_order",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "    rows = queryset.order_by(\"-scheduled_time\", \"-id\")[:limit]\n",
+        "new": "    rows = queryset.order_by(\"scheduled_time\", \"id\")[:limit]\n"
+      }
+    },
+    {
+      "id": "L15",
+      "since": "r2",
+      "rule": "When more than five unreported misses exist, the digest shows how many others there are.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_sixth_miss_is_accounted_for_and_reported_in_order",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "        if missed_more:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "L16",
+      "since": "r2",
+      "rule": "Only the misses shown in this digest are stamped, so the remaining backlog appears on a later run.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_sixth_miss_is_accounted_for_and_reported_in_order",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "        Reminder.objects.filter(\n            pk__in=reported_ids,\n            status=\"missed\",\n            missed_reported_at__isnull=True,\n        ).update(missed_reported_at=timezone.now())\n",
+        "new": "        Reminder.objects.filter(\n            user_id=user_id,\n            status=\"missed\",\n            missed_reported_at__isnull=True,\n        ).update(missed_reported_at=timezone.now())\n"
+      }
+    },
+    {
+      "id": "L17",
+      "since": "r2",
+      "rule": "A failed digest notification leaves the missed rows unreported so a later run can report them.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_failed_digest_send_leaves_missed_rows_unreported",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "    reported_ids = [item[\"id\"] for item in digest.get(\"missed_reminders\", [])]\n    notification = NotificationService.notify(\n        user=user,\n        event_type=\"initiative.digest\",\n        title=\"Daily digest\",\n        body=digest[\"message\"],\n        channels={\"in_app\": True, \"email\": False, \"whatsapp\": False},\n    )\n    if notification is not None and reported_ids:\n        from chatbot.models import Reminder\n\n        Reminder.objects.filter(\n            pk__in=reported_ids,\n            status=\"missed\",\n            missed_reported_at__isnull=True,\n        ).update(missed_reported_at=timezone.now())\n",
+        "new": "    reported_ids = [item[\"id\"] for item in digest.get(\"missed_reminders\", [])]\n    if reported_ids:\n        from chatbot.models import Reminder\n\n        Reminder.objects.filter(\n            pk__in=reported_ids,\n            status=\"missed\",\n            missed_reported_at__isnull=True,\n        ).update(missed_reported_at=timezone.now())\n    notification = NotificationService.notify(\n        user=user,\n        event_type=\"initiative.digest\",\n        title=\"Daily digest\",\n        body=digest[\"message\"],\n        channels={\"in_app\": True, \"email\": False, \"whatsapp\": False},\n    )\n"
+      }
+    },
+    {
+      "id": "L18",
+      "since": "r2",
+      "rule": "A digest whose notification was not created does not stamp missed rows as reported.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_digest_does_not_stamp_when_notification_not_created",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "    if notification is not None and reported_ids:\n",
+        "new": "    if reported_ids:\n"
+      }
+    },
+    {
+      "id": "L19",
+      "since": "r2",
+      "rule": "The digest shows a missed reminder's due time in the reminder's own timezone.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_digest_shows_due_time_in_the_reminders_timezone",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "    return f\"{local.strftime('%b %d, %Y %H:%M')} ({tz_name})\"\n",
+        "new": "    return reminder.scheduled_time.isoformat()\n"
+      }
+    },
+    {
+      "id": "L20",
+      "since": "r3",
+      "rule": "A window longer than a year falls back to four hours.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_window_accepts_a_year_and_no_more",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n",
+        "new": "        or hours <= 0\n"
+      }
+    },
+    {
+      "id": "L21",
+      "since": "r3",
+      "rule": "An oversized window does not stop stale reminders being marked missed or due reminders being delivered.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_oversized_window_does_not_block_stale_or_due_reminders",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "        or hours <= 0 or hours > MAX_REMINDER_MISSED_WINDOW_HOURS\n",
+        "new": "        or hours <= 0\n"
+      }
+    },
+    {
+      "id": "L22",
+      "since": "r3",
+      "rule": "An empty or non-numeric window setting falls back to four hours and never stops startup.",
+      "test": "tests.test_process_weight.LiteProfileTests.test_a_bad_missed_window_does_not_stop_startup",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "REMINDER_MISSED_WINDOW_HOURS = os.environ.get('REMINDER_MISSED_WINDOW_HOURS', '4')\n",
+        "new": "REMINDER_MISSED_WINDOW_HOURS = float(os.environ.get('REMINDER_MISSED_WINDOW_HOURS', '4'))\n"
+      }
+    },
+    {
+      "id": "L23",
+      "since": "r3",
+      "rule": "A reminder moved to a later time before the claim is rescheduled, not delivered, and its claim is released.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_reschedules_a_row_moved_before_the_claim",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if fresh_scheduled > now:\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "L24",
+      "since": "r3",
+      "rule": "A reminder that passes the cutoff before the claim is marked missed, not delivered, and its claim is released.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_marks_missed_when_the_cutoff_passes_before_the_claim",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if _is_reminder_stale(fresh_scheduled, now):\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "L25",
+      "since": "r3",
+      "rule": "A failed reload after the claim releases the claim, so a later sweep can still deliver the reminder.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_releases_the_claim_when_the_reload_fails",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "        # for a short window to turn it into a miss.\n        _release_reminder_claim(reminder_id)\n        raise\n",
+        "new": "        # for a short window to turn it into a miss.\n        raise\n"
+      }
+    },
+    {
+      "id": "L26",
+      "since": "r3",
+      "rule": "A reminder deleted before the claim is skipped and its claim is released.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderPolicyTests.test_send_reminder_skips_a_row_deleted_before_the_claim",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "    if not fresh:\n        _release_reminder_claim(reminder_id)\n",
+        "new": "    if not fresh:\n"
+      }
+    },
+    {
+      "id": "L27",
+      "since": "r3",
+      "rule": "The digest notification a person reads names the missed reminder.",
+      "test": "chatbot.test_reminder_missed_policy.MissedReminderDigestTests.test_the_saved_digest_notification_names_the_miss_once",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "    if missed:\n        lines.append(\"Missed:\")\n",
+        "new": "    if False:\n        lines.append(\"Missed:\")\n"
+      }
+    }
+  ]
+}

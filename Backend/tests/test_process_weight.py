@@ -918,6 +918,19 @@ class LiteProfileTests(SimpleTestCase):
         self.assertEqual(payload["reminder_sweep"], 30)
         self.assertFalse(payload["moderation"])
 
+    def test_a_bad_missed_window_does_not_stop_startup(self):
+        code = (
+            "import django\n"
+            "django.setup()\n"
+            "from chatbot.tasks import _reminder_missed_window\n"
+            "print('WINDOW=%s' % _reminder_missed_window().total_seconds())\n"
+        )
+        for value, seconds in (("6", "21600.0"), ("", "14400.0"), ("four", "14400.0")):
+            with self.subTest(value=value):
+                proc = self._run(code, REMINDER_MISSED_WINDOW_HOURS=value)
+                self.assertEqual(proc.returncode, 0, proc.stderr[-4000:])
+                self.assertIn(f"WINDOW={seconds}", proc.stdout.splitlines())
+
     def test_lite_profile_refuses_explicit_moderation(self):
         proc = self._run("import django; django.setup()\n", MODERATION_ENABLED="1")
         self.assertNotEqual(proc.returncode, 0)

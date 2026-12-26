@@ -16,7 +16,7 @@
     display: grid;
     grid-template-columns: 300px minmax(0, 1fr) auto;
     height: calc(var(--view-height, 100dvh) - env(safe-area-inset-top, 0px));
-    overflow: clip; /* sheets wait outside the edge; `hidden` would let a script scroll to them */
+    overflow: hidden; /* sheets wait outside the edge; `hidden` would let a script scroll to them */
     background: var(--paper);
     color: var(--ink);
     font-family: var(--font-sans);
@@ -1967,7 +1967,7 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     }
 
     /* The tab bar is behind the keyboard then. */
-    .keyboard-open #chatApp .people-list {
+    #chatApp.keyboard-open .people-list {
         bottom: 0;
     }
 

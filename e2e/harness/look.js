@@ -674,7 +674,7 @@ for (const [width, list, from] of [[320, 0, 'below'], [390, 0, 'below'], [820, 2
 }
 
 check('phone: searching in a chat moves the messages and not the page', async (browser) => {
-    const page = await open(browser, TEAM, { width: 390, height: 700 });
+    const page = await open(browser, TEAM, { width: 390, height: 420 });
     await say(page, 'demo-amina', 'The very last word is pineapple');
     await page.click('#moreMenuButton');
     await page.click('#moreMenu li.only-narrow .menu-item');

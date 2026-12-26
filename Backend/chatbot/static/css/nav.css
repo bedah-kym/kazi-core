@@ -256,8 +256,8 @@
 
     .nav-item .count-badge {
         position: absolute;
-        top: 0;
-        right: 0;
+        top: 3px;
+        right: 3px;
     }
 
     .nav-foot {

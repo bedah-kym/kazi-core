@@ -592,8 +592,10 @@ for (const [width, side] of [[1440, 232], [820, 72]]) {
 check('navigation, phone: the dashboard has a bar at the bottom, and nothing of a side menu', async (browser) => {
     const page = await open(browser, DASHBOARD, { width: 390, height: 844 });
     assert.deepStrictEqual(await navOf(page), { at: [0, 390, 0, false], items: ['Home', 'Chats', 'Automations', 'Inbox', 'More'], shadow: 'none', body: 0, sideways: false });
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    assert.ok(await page.evaluate(() => document.querySelector('.app-main').lastElementChild.getBoundingClientRect().bottom <= document.getElementById('appNav').getBoundingClientRect().top), 'the bar covers the end of the page');
+    assert.ok(await page.evaluate(() => { // in one go: the dashboard grows when its numbers come
+        window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+        return document.querySelector('.app-main').lastElementChild.getBoundingClientRect().bottom <= document.getElementById('appNav').getBoundingClientRect().top;
+    }), 'the bar covers the end of the page');
     await page.click('.nav-more');
     await still(page, '#navMore');
     assert.strictEqual(await onScreenWhole(page, '#navMore'), true);

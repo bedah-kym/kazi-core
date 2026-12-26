@@ -589,6 +589,24 @@ for (const [width, side] of [[1440, 232], [820, 72]]) {
     });
 }
 
+check('chat list: it stands on the same wall as the conversation, in both themes', async (browser) => {
+    for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [820, 'light']]) {
+        const page = await open(browser, TEAM, { width, height: 900 });
+        const [list, chat] = await page.evaluate((name) => {
+            document.documentElement.dataset.theme = name;
+            return ['.people-list', '.chat-container'].map((s) => {
+                const el = document.querySelector(s), style = getComputedStyle(el), box = el.getBoundingClientRect();
+                return { wall: style.backgroundImage, from: style.backgroundPosition.split(', ').pop(), origin: style.backgroundOrigin.split(', ')[1], left: box.left, right: box.right, top: box.top };
+            });
+        }, theme);
+        assert.match(list.wall, /brick-wall/);
+        assert.strictEqual(list.wall, chat.wall);
+        // The bricks run on: the list counts them from the edge where the conversation's begin.
+        assert.deepStrictEqual([list.from, list.origin, list.right, list.top], ['100% 0%', 'border-box', chat.left, chat.top]);
+        assert.strictEqual(chat.from, '0% 0%');
+    }
+});
+
 check('navigation, phone: the dashboard has a bar at the bottom, and nothing of a side menu', async (browser) => {
     const page = await open(browser, DASHBOARD, { width: 390, height: 844 });
     assert.deepStrictEqual(await navOf(page), { at: [0, 390, 0, false], items: ['Home', 'Chats', 'Automations', 'Inbox', 'More'], shadow: 'none', body: 0, sideways: false });

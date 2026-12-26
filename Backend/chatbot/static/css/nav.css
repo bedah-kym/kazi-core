@@ -215,6 +215,8 @@
     }
 
     .nav-brand {
+        justify-content: center;
+        width: 48px;
         padding: 14px 0 10px;
     }
 

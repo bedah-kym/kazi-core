@@ -71,7 +71,8 @@
     min-height: 0;
     padding: 12px 12px 8px;
     border-right: 1px solid var(--line);
-    background: var(--surface);
+    /* The same wall as the conversation's. Counted from the right, so the bricks run on across the line. */
+    background: var(--brick) right top border-box, var(--surface);
 }
 
 #chatApp .rooms-head {

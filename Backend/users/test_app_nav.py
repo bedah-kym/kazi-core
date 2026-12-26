@@ -113,6 +113,15 @@ class OneNavigationTests(NavPages):
         row = re.search(r'<div class="listbottom">.*?</div>', page, re.S)[0]
         self.assertEqual(re.findall(r'title="([^"]+)"', row), ["My calendar", "Quick settings", "Guided tour", "Usage quotas", "Theme", "Log out"])
 
+    def test_the_chat_list_stands_on_the_conversations_wall(self):
+        css = (STATIC / "css" / "chat.css").read_text(encoding="utf-8")
+        for box in ("people-list", "chat-container"):
+            with self.subTest(box):
+                self.assertRegex(css, rf"\n#chatApp \.{box} \{{[^}}]*background: var\(--brick\)")
+
+    def test_the_file_picker_is_hidden_without_bootstrap(self):
+        self.assertRegex(self._page("chatbot:bot-home", self.room.pk), r'<input type="file" id="fileInput" hidden ')
+
     def test_the_theme_button_has_one_id_on_the_chat(self):
         self.assertEqual(self._page("chatbot:bot-home", self.room.pk).count('id="darkModeToggle"'), 1)
 

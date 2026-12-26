@@ -365,6 +365,28 @@
     "old": "parseInt(badge.textContent, 10) || 0",
     "new": "0"
    }
+  },
+  {
+   "id": "N33",
+   "since": "r5",
+   "rule": "The chat list stands on the same wall as the conversation.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_chat_list_stands_on_the_conversations_wall",
+   "mutation": {
+    "file": "chatbot/static/css/chat.css",
+    "old": "background: var(--brick) right top border-box, var(--surface);",
+    "new": "background: var(--surface);"
+   }
+  },
+  {
+   "id": "N34",
+   "since": "r5",
+   "rule": "The file picker stays hidden when Bootstrap does not load, so Send stays on the screen.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_file_picker_is_hidden_without_bootstrap",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "id=\"fileInput\" hidden ",
+    "new": "id=\"fileInput\" class=\"d-none\" "
+   }
   }
  ]
 }

@@ -348,7 +348,7 @@
                     <button class="icon-btn" id="upload" type="button" title="Attach a file" aria-label="Attach a file">
                         {% include "brand/icon.html" with name="paperclip" only %}
                     </button>
-                    <input type="file" id="fileInput" class="d-none" accept="image/*, .pdf, .doc, .docx, .txt">
+                    <input type="file" id="fileInput" hidden accept="image/*, .pdf, .doc, .docx, .txt">
                     <textarea id="chat-message-input" rows="1" spellcheck="true" aria-label="Message"
                         placeholder="{% if is_ai_room %}Message Kazi{% else %}Message or @kazi{% endif %}"></textarea>
                     <div id="voice-recording-overlay" class="recording-overlay" role="group" aria-label="Recording" aria-describedby="recording-goes-to" style="display: none;">

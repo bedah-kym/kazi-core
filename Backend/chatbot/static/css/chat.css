@@ -1833,7 +1833,7 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     transition: right 0.3s, bottom 0.28s, visibility 0s 0.3s; /* hidden once it has slid out */
 }
 
-#calendlyInline {
+.chat-page #calendlyInline {
     height: 650px;
 }
 

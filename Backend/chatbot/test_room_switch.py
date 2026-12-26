@@ -36,7 +36,7 @@ class El {
     querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
     querySelectorAll() { return []; }
     replaceChildren() {} remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } scrollIntoView() {}
-    contains(el) { return el === this; } closest() { return null; } hidePopover() {} isConnected = true; open = false;
+    contains(el) { return el === this; } closest() { return null; } hidePopover() {} open = false;
     showModal() { this.open = true; dialogs.add(this); } close() { this.open = false; dialogs.delete(this); log.closed += 1; }
 }
 const dialogs = new Set(); // the ones on screen, as the browser keeps them
@@ -170,11 +170,11 @@ class RoomSwitchTests(TestCase):
 
     def test_a_dialog_gives_the_focus_back_to_a_button_that_is_still_there(self):
         # The menu it was picked from is gone by then, and so is the drawer a phone shows the chats in.
-        seen = self._run("""const doc = page.run('document'), overlay = page.run('KaziOverlay'), more = new page.El('more'), menu = new page.El('moreMenu'), item = new page.El();
+        seen = self._run("""const doc = page.run('document'), overlay = page.run('KaziOverlay'), more = Object.assign(new page.El('more'), { isConnected: true }), menu = new page.El('moreMenu'), item = new page.El();
             menu.closest = (s) => (s === '.menu' ? menu : null); item.closest = menu.closest;
             const find = doc.querySelector; doc.querySelector = (s) => (s === '[popovertarget="moreMenu"]' ? more : find(s));
             const back = (from) => { const dialog = new page.El(); overlay.open(dialog, from); dialog.close(); doc.activeElement = doc.body; doc.dispatchEvent({ type: 'close', target: dialog }); return doc.activeElement.id; };
-            const list = new page.El('list'), chats = new page.El('chats'), row = new page.El(); list.contains = (el) => el === row; list.parentElement = null;
+            const list = new page.El('list'), chats = Object.assign(new page.El('chats'), { isConnected: true }), row = new page.El(); list.contains = (el) => el === row; list.parentElement = doc.body; doc.body.children = [list];
             const fromMenu = back(item); overlay.drawer(list, { button: chats, over: 'small' }).open(); const open = list.classList.contains('open');
             return [fromMenu, open, back(row), list.classList.contains('open')];""", phone=True)
         self.assertEqual(seen, ["more", True, "chats", False])
@@ -753,7 +753,7 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [0, 1])
 
     def test_an_invite_answer_stays_out_of_another_rooms_form(self):
-        scenario = """const email = page.id('inviteEmail'); email.value = 'first@example.com'; page.run('handleInviteUser({ preventDefault() {} })');
+        scenario = """const email = page.id('inviteEmail'); email.value = 'first@example.com'; page.run("KaziOverlay.open(document.getElementById('inviteUserModal'))"); page.run('handleInviteUser({ preventDefault() {} })');
             %s await page.answer('invite', { status: 'success', message: 'Done' }); %s
             page.timers.forEach((fn) => fn()); return [email.value, page.log.closed, page.asked.find((r) => r.url.includes('invite')).body];"""
         body = f"room_id={FIRST}&email=first%40example.com"

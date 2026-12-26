@@ -376,6 +376,7 @@ for (const width of [390, 820, 1280]) {
             }
             await button.waitFor({ state: 'attached' });
             await button.click({ force: true });
+            await still(page, '.message-actions-menu:popover-open');
             const cut = await page.evaluate(() => [...document.querySelectorAll('.message-actions-menu:popover-open')].map((menu) => {
                 const r = menu.getBoundingClientRect();
                 const pane = document.querySelector('.chat-history').getBoundingClientRect();
@@ -474,6 +475,21 @@ for (const [kind, [button, box]] of Object.entries(OVER)) {
         });
     }
 }
+
+check('overlay: Tab goes on into a page that a dialog shows inside itself', async (browser) => {
+    const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
+    await page.evaluate(() => {
+        const frame = document.createElement('iframe');
+        frame.srcdoc = '<button>Pick a time</button>';
+        document.querySelector('#k-sheet .dialog-body').replaceChildren(frame);
+        return new Promise((done) => { frame.onload = done; });
+    });
+    await page.click(OVER.sheet[0]);
+    await still(page, '#k-sheet');
+    await hasFocus(page, '#k-sheet [data-close]');
+    await page.keyboard.press('Tab');
+    await hasFocus(page, 'iframe');
+});
 
 check('overlay: a press that starts in a dialog and ends outside does not close it', async (browser) => {
     const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });

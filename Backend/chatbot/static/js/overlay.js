@@ -20,7 +20,7 @@
     const modalDrawer = () => drawers.find((drawer) => drawer.modal);
 
     function stops(box) {
-        return Array.from(box.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]'))
+        return Array.from(box.querySelectorAll('a[href], button, input, select, textarea, summary, iframe, [tabindex]'))
             .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
     }
 
@@ -226,9 +226,9 @@
         if (event.defaultPrevented || event.isComposing) return;
         const menu = openMenu();
         const dialog = all('dialog[open]').pop();
-        const panel = modalDrawer() || drawers.find((one) => one.isOpen && one.box.contains(event.target));
+        const panel = modalDrawer();
         if (event.key === 'Escape' && !menu && !dialog && panel) { panel.close(); return; } // the browser closes the others
-        const box = menu || dialog || (panel && panel.modal && panel.box);
+        const box = menu || dialog || (panel && panel.box);
         if (!box) return;
         const reach = stops(box);
         const at = reach.indexOf(document.activeElement);

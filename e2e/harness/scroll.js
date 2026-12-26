@@ -755,8 +755,12 @@ async function caseKeyboardAndGrowingBox(browser, args, seed, check) {
         });
         await page.focus('#chat-message-input');
         for (const step of ['Line\nLine\nLine\nLine', '!', '!']) await page.keyboard.insertText(step).then(frames);
-        const typed = await seen(844);
+        const typed = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return { distance: el.scrollHeight - el.scrollTop - el.clientHeight, box: document.getElementById('chat-message-input').offsetHeight };
+        });
         await check('scroll: a message box that grows keeps the newest message in view, key after key', () => {
+            assert.ok(typed.box > 90, `the message box is ${typed.box}px high`);
             assert.ok(typed.distance <= 2, `${typed.distance}px from the newest message`);
         });
         await page.setViewportSize({ width: 1440, height: 844 });

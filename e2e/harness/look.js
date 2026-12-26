@@ -70,7 +70,7 @@ for (const [name, path, signedOut] of [['chat', AI], ['dashboard', '/accounts/da
     });
 }
 
-for (const width of [320, 360, 390, 820, 1280]) {
+for (const width of [320, 360, 390, 820, 1280, 1366]) {
     check(`layout, ${width}px: nothing is cut off and every text size is on the scale`, async (browser) => {
         for (const path of [AI, TEAM]) {
             const page = await open(browser, path, { width, height: 700 });
@@ -275,7 +275,7 @@ check('phone: the room list opens over the chat, closes, and takes no focus whil
     assert.strictEqual(await visible(), true);
     const closed = () => page.waitForFunction(() => getComputedStyle(document.querySelector('.people-list')).visibility === 'hidden'
         && document.getElementById('menuToggle').getAttribute('aria-expanded') === 'false');
-    await page.mouse.click(380, 400);
+    await page.click(`#room-li-${seed.team_room} a`); // it fills the screen: the chat you were in is the way back
     await closed();
     await page.click('#menuToggle');
     await page.keyboard.press('Escape');
@@ -596,15 +596,141 @@ check('chat list: it stands on the same wall as the conversation, in both themes
             document.documentElement.dataset.theme = name;
             return ['.people-list', '.chat-container'].map((s) => {
                 const el = document.querySelector(s), style = getComputedStyle(el), box = el.getBoundingClientRect();
-                return { wall: style.backgroundImage, from: style.backgroundPosition.split(', ')[1], origin: style.backgroundOrigin.split(', ')[1], left: box.left, right: box.right, top: box.top };
+                return { wall: style.backgroundImage, base: style.backgroundColor, from: style.backgroundPosition.split(', ')[1], origin: style.backgroundOrigin.split(', ')[1], left: box.left, right: box.right, top: box.top };
             });
         }, theme);
         assert.match(list.wall, /brick-wall/);
-        assert.strictEqual(list.wall, chat.wall);
+        assert.deepStrictEqual([list.wall, list.base], [chat.wall, chat.base]);
         // The bricks run on: the list counts them from the edge where the conversation's begin.
         assert.deepStrictEqual([list.from, list.origin, list.right, list.top], ['100% 0%', 'border-box', chat.left, chat.top]);
         assert.strictEqual(chat.from, '0% 0%');
     }
+});
+
+// ---------- The columns and sheets of the chat ----------
+const boxOf = (page, selector) => page.evaluate((at) => {
+    const r = document.querySelector(at).getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
+}, selector);
+
+for (const [width, list, theme] of [[1366, 300, 'light'], [1440, 300, 'dark']]) {
+    check(`details, ${width}px: a column beside the conversation, there again after a reload and after a narrow window`, async (browser) => {
+        const page = await open(browser, TEAM, { width, height: 900, theme });
+        const shown = () => page.isVisible('#contextPanel');
+        assert.strictEqual(await shown(), false);
+        await page.focus('#chat-message-input');
+        await page.click('#contextPanelToggle');
+        const [chats, chat, details] = [await boxOf(page, '.people-list'), await boxOf(page, '.chat-container'), await boxOf(page, '#contextPanel')];
+        assert.deepStrictEqual([chats.width, chats.right, chat.right, details.width, details.right, details.bottom], [list, chat.left, details.left, 332, width, 900]);
+        assert.ok(chat.width >= 500, `the conversation has ${chat.width}px`);
+        assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        await page.fill('#chat-message-input', 'typed beside the details');
+
+        // Its first frame already has the column, and nothing moves after that.
+        await page.addInitScript(() => {
+            window.widths = new Set();
+            const look = () => { const el = document.querySelector('.chat-container'); if (el && document.readyState !== 'loading') window.widths.add(el.offsetWidth); requestAnimationFrame(look); };
+            requestAnimationFrame(look);
+        });
+        await page.reload({ waitUntil: 'load' });
+        await page.waitForFunction(() => window.contextPanel && window.contextPanel.isOpen);
+        assert.strictEqual(await shown(), true);
+        assert.deepStrictEqual(await page.evaluate(() => [[...window.widths], document.activeElement.closest('#contextPanel') === null]), [[chat.width], true]);
+
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.waitForSelector('#contextPanel', { state: 'hidden' });
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForSelector('#contextPanel', { state: 'visible' });
+        await page.click('.context-panel-close');
+        await page.waitForSelector('#contextPanel', { state: 'hidden' });
+        await page.reload({ waitUntil: 'load' });
+        await page.waitForFunction(() => window.contextPanel && window.contextPanel.drawer);
+        assert.strictEqual(await shown(), false);
+    });
+}
+
+for (const [width, list, from] of [[320, 0, 'below'], [390, 0, 'below'], [820, 264, 'side'], [1280, 300, 'side']]) {
+    check(`details, ${width}px: a sheet from ${from}, over a page that waits`, async (browser) => {
+        const page = await open(browser, TEAM, { width, height: 800 });
+        const before = await boxOf(page, '.chat-container');
+        if (list) {
+            assert.strictEqual((await boxOf(page, '.people-list')).width, list);
+            const [row, last] = [await boxOf(page, '.listbottom'), await boxOf(page, '.listbottom form button')];
+            const chats = await boxOf(page, '.people-list');
+            assert.ok(last.right <= Math.min(row.right, chats.right) && last.width === 44, `the last icon is ${last.width}px wide and ends ${last.right - chats.right}px past the list`);
+        }
+        await page.click('#contextPanelToggle');
+        await still(page, '#contextPanel');
+        const details = await boxOf(page, '#contextPanel');
+        assert.deepStrictEqual([details.right, details.bottom], [width, 800]);
+        assert.deepStrictEqual(from === 'below' ? [details.left, details.top] : [details.width, details.top], from === 'below' ? [0, 200] : [360, 0]);
+        assert.deepStrictEqual(await boxOf(page, '.chat-container'), before); // it lies over the chat and moves nothing
+        assert.strictEqual(await page.evaluate(() => document.querySelector('.chat-container').inert), true);
+        await page.mouse.click(from === 'below' ? width / 2 : 90, 100); // outside it
+        await page.waitForSelector('#contextPanel', { state: 'hidden' });
+        await hasFocus(page, '#contextPanelToggle');
+        assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    });
+}
+
+check('details: a half-written note survives a narrower window and a failed refresh', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    await page.click('#contextPanelToggle');
+    await page.locator('#contextPanel [data-add-note]').first().click();
+    await page.fill('#noteContent', 'Ask the hall about chairs');
+    await page.setViewportSize({ width: 1300, height: 900 });
+    await page.waitForFunction(() => !document.getElementById('contextPanel').classList.contains('open'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForFunction(() => document.getElementById('contextPanel').classList.contains('open'));
+    assert.strictEqual(await page.inputValue('#noteContent'), 'Ask the hall about chairs');
+    await page.route('**/context/', (route) => route.abort());
+    await page.evaluate(() => window.contextPanel.loadContext());
+    assert.strictEqual(await page.locator('#noteContent').count(), 1, 'the failed refresh took the form');
+    assert.strictEqual(await page.inputValue('#noteContent'), 'Ask the hall about chairs');
+});
+
+check('phone: searching in a chat moves the messages and not the page', async (browser) => {
+    const page = await open(browser, TEAM, { width: 390, height: 420 });
+    await say(page, 'demo-amina', 'The very last word is pineapple');
+    await page.click('#moreMenuButton');
+    await page.click('#moreMenu li.only-narrow .menu-item');
+    await page.fill('#messageSearchInput', 'pineapple');
+    await page.waitForFunction(() => document.querySelector('.search-highlight.active-match'), null, { timeout: 5000 });
+    await page.waitForTimeout(700); // a smooth scroll that should not happen has no end to wait for
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('chatApp').scrollTop, document.querySelector('.chat-header').getBoundingClientRect().top]), [0, 0]);
+});
+
+check('phone: the list of chats is a screen of its own', async (browser) => {
+    for (const width of [320, 390, 700]) {
+        const page = await open(browser, TEAM, { width, height: 800 });
+        await page.click('#menuToggle');
+        await still(page, '.people-list');
+        const chats = await boxOf(page, '.people-list');
+        assert.deepStrictEqual([chats.left, chats.right, chats.top, chats.bottom], [0, width, 0, (await boxOf(page, '#appNav')).top]);
+    }
+});
+
+check('messages: a line holds about 65 characters at every text size, and a table may be wider', async (browser) => {
+    const words = 'The quick brown fox jumps over the lazy dog while the small band plays on and on in the old hall. '.repeat(5);
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    for (const size of [14, 20]) {
+        await page.evaluate((px) => document.documentElement.style.setProperty('--chat-font-size', `${px}px`), size);
+        await say(page, 'kazi', words);
+        const longest = await page.evaluate(() => {
+            const p = [...document.querySelectorAll('.kazi-message p')].pop(), text = p.firstChild, range = document.createRange();
+            const lines = {};
+            for (let i = 0; i < text.length; i += 1) { range.setStart(text, i); range.setEnd(text, i + 1); const y = Math.round(range.getBoundingClientRect().top); lines[y] = (lines[y] || 0) + 1; }
+            return Math.max(...Object.values(lines));
+        });
+        assert.ok(longest >= 55 && longest <= 75, `${longest} characters in a line at ${size}px`);
+    }
+    await page.evaluate(() => document.documentElement.style.removeProperty('--chat-font-size'));
+    await say(page, 'kazi', `${words}\n\n| ${'A wide heading | '.repeat(6)}\n|${'---|'.repeat(6)}\n| ${'some value here | '.repeat(6)}`);
+    const [bubble, text] = await page.evaluate(() => {
+        const last = [...document.querySelectorAll('.kazi-message')].pop();
+        return [last.offsetWidth, last.querySelector('p').offsetWidth];
+    });
+    assert.ok(bubble === 640 && text <= 496, `the bubble has ${bubble}px and its text ${text}px`);
 });
 
 check('navigation, phone: the dashboard has a bar at the bottom, and nothing of a side menu', async (browser) => {

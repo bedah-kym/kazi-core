@@ -67,13 +67,6 @@ a {
 }
 
 /* ---------- Context/memory panel warm tokens ---------- */
-.context-panel {
-    background: hsl(var(--background));
-    border-color: hsl(var(--border));
-    border-radius: 16px 0 0 16px;
-    box-shadow: var(--shadow-float);
-}
-
 .context-panel-header {
     background: hsl(var(--card));
 }
@@ -124,10 +117,6 @@ a {
 }
 
 /* ---------- AI memory panel (tidy) ---------- */
-.context-panel {
-    border-radius: 14px 0 0 14px;
-}
-
 .context-panel-header {
     padding: 1.25rem 1.25rem 0.85rem;
 }

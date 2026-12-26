@@ -1,48 +1,7 @@
 /* Shadcn-inspired Context Panel Styles */
 
 /* Context Panel Layout */
-.context-panel {
-    position: fixed;
-    right: -380px;
-    top: 0;
-    width: 380px;
-    height: 100vh;
-    background: hsl(var(--background));
-    border-left: 1px solid hsl(var(--border));
-    z-index: 9999;
-    transition: right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: -4px 0 24px 0 rgba(0, 0, 0, 0.1);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    pointer-events: none;
-}
-
-.context-panel.open {
-    right: 0;
-    pointer-events: auto;
-}
-
-/* Small screens: make context panel slide up from bottom as a sheet (only on chat page) */
-@media (max-width: 767.98px) {
-    .chat-page .context-panel {
-        right: 0;
-        left: 0;
-        width: 100%;
-        height: 60vh;
-        top: auto;
-        bottom: -100%;
-        border-left: none;
-        border-top: 1px solid hsl(var(--border));
-        box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.2);
-        transition: bottom 0.28s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    .chat-page .context-panel.open {
-        bottom: 0;
-        right: 0;
-    }
-}
+/* Where the panel stands, and its frame: "Details" in chat.css. */
 
 /* Panel Header */
 .context-panel-header {
@@ -676,12 +635,4 @@
 .contact-scope-icon {
     font-size: 0.65rem;
     vertical-align: middle;
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-    .context-panel {
-        width: 100%;
-        right: -100%;
-    }
 }

@@ -102,11 +102,13 @@
         Helvetica, Arial, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo,
         Consolas, monospace;
-    --app-sidebar-width: 232px;
-    --app-rail-width: 72px;
-    --app-tabbar-height: 69px;
+    /* With the edge a phone or tablet keeps for its notch or home bar. */
+    --app-sidebar-width: calc(232px + env(safe-area-inset-left, 0px));
+    --app-rail-width: calc(72px + env(safe-area-inset-left, 0px));
+    --app-tabbar-height: calc(69px + env(safe-area-inset-bottom, 0px));
     --app-topbar-height: 60px;
     --chat-font-size: 14px;
+    --line-length: 33em; /* about 65 characters, at the size of the text it is used on */
 
     /* Type scale: the only sizes new styles may use. rem, so the
        reader's own browser text size still counts. */

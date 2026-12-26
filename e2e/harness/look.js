@@ -596,7 +596,7 @@ check('chat list: it stands on the same wall as the conversation, in both themes
             document.documentElement.dataset.theme = name;
             return ['.people-list', '.chat-container'].map((s) => {
                 const el = document.querySelector(s), style = getComputedStyle(el), box = el.getBoundingClientRect();
-                return { wall: style.backgroundImage, from: style.backgroundPosition.split(', ').pop(), origin: style.backgroundOrigin.split(', ')[1], left: box.left, right: box.right, top: box.top };
+                return { wall: style.backgroundImage, from: style.backgroundPosition.split(', ')[1], origin: style.backgroundOrigin.split(', ')[1], left: box.left, right: box.right, top: box.top };
             });
         }, theme);
         assert.match(list.wall, /brick-wall/);

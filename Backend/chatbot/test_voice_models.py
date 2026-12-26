@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from celery.exceptions import Retry
 from django.contrib.auth import get_user_model
+from django.core.files.storage import default_storage
 from django.test import TestCase
 from django.utils import timezone
 
@@ -77,7 +78,7 @@ class VoiceModelTests(TestCase):
             self.assertEqual(audio.read(), b"MP3-BYTES")
         self.layer.group_send.assert_awaited_once_with(
             f"chat_{self.room.id}",
-            {"type": "ai_voice_ready", "message_id": message.id, "audio_url": message.audio_url},
+            {"type": "ai_voice_ready", "message_id": message.id, "audio_url": default_storage.url(message.audio_url)},
         )
 
     def test_a_reply_that_cannot_be_spoken_stays_text_and_the_log_says_why(self):

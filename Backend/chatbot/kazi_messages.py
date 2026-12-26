@@ -20,6 +20,7 @@ from typing import Any, Dict, Optional
 from channels.layers import get_channel_layer
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.contrib.auth import get_user_model
+from django.core.files.storage import default_storage
 from django.utils import timezone
 
 from users.encryption import TokenEncryption
@@ -37,6 +38,7 @@ ORIGIN_NUDGE = "nudge"
 ORIGIN_ADMIN_ACK = "admin_ack"
 ORIGIN_WELCOME = "welcome"
 ORIGIN_TURN_NOTICE = "turn_notice"
+ORIGIN_VOICE_NOTE = "voice_note"
 ORIGINS = frozenset({
     ORIGIN_TURN,
     ORIGIN_REMINDER,
@@ -44,6 +46,7 @@ ORIGINS = frozenset({
     ORIGIN_ADMIN_ACK,
     ORIGIN_WELCOME,
     ORIGIN_TURN_NOTICE,
+    ORIGIN_VOICE_NOTE,
 })
 
 # Narration is kept for the record but never replayed to the model, so its
@@ -117,6 +120,13 @@ def encrypt_content_for_room(room: Chatroom, content: str) -> Optional[Dict[str,
     return encrypt_for_room(room, {"content": content, "timestamp": str(timezone.now())})
 
 
+def spoken_fields(message: Message) -> Dict[str, Any]:
+    """The sound of a message Kazi wrote: a voice note it made, or a reply read aloud. Its text is its words."""
+    if not message.has_ai_voice or not message.audio_url:
+        return {}
+    return {"spoken_url": default_storage.url(message.audio_url)}
+
+
 def _default_frame(
     message: Message, content: str, turn_continues: bool = False,
 ) -> Dict[str, Any]:
@@ -126,6 +136,7 @@ def _default_frame(
         "content": content,
         "timestamp": str(message.timestamp),
         "parent_id": message.parent_id,
+        **spoken_fields(message),
     }
     if turn_continues:
         frame["turn_continues"] = True
@@ -179,8 +190,11 @@ def persist_kazi_message(
     broadcast: bool = True,
     channel_layer: Any = None,
     turn_continues: bool = False,
+    sound: str = "",
 ) -> Message:
     """Persist and broadcast one Kazi-authored message.
+
+    ``sound`` is the storage path of the message read aloud.
 
     ``origin`` is stored with the message so the transcript can decide whether
     it was the assistant speaking (``turn``) or a harness note. ``turn`` may be
@@ -220,6 +234,8 @@ def persist_kazi_message(
         content=json.dumps(encrypted),
         timestamp=timezone.now(),
         turn_id=getattr(turn, "pk", turn) or None,
+        audio_url=sound or None,
+        has_ai_voice=bool(sound),
     )
     room.chats.add(message)
 

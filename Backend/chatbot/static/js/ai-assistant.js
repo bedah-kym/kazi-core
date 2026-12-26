@@ -402,16 +402,8 @@ class KaziAssistant {
         // Handle Kazi voice ready
         if (data.command === 'ai_voice_ready') {
             console.log('AI voice response ready');
-            const roomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
-            const msgContainer = document.querySelector(`[data-message-id="${data.message_id}"] .kazi-message`);
-            if (msgContainer && typeof renderVoiceBubble === 'function') {
-                renderVoiceBubble(msgContainer, {
-                    id: data.message_id,
-                    audio_url: data.audio_url,
-                    has_ai_voice: true,
-                    member: 'kazi'
-                });
-            }
+            const row = document.getElementById(`message-${data.message_id}`);
+            window.KaziSound?.attach(row && row.querySelector('.kazi-message'), data.audio_url);
             return;
         }
     }

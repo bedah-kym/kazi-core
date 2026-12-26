@@ -1,0 +1,114 @@
+"""Kazi's own voice note reaches the chat, and its sound never reaches the model (#574)."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import tempfile
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from asgiref.sync import async_to_sync
+from django.contrib.auth import get_user_model
+from django.core.files.storage import default_storage
+from django.test import TestCase
+
+from chatbot.history import decrypt_stored
+from chatbot.kazi_messages import KAZI_USERNAME
+from chatbot.models import Chatroom, Member
+from orchestration.connectors.tts_connector import TTSConnector
+
+SOUND = b"ID3-not-really-music"
+VOICE = {
+    "TTS_PROVIDER": "openai_compatible", "TTS_URL": "http://voice.lan/v1/audio/speech",
+    "TTS_MODEL": "kokoro", "TTS_VOICE": "amani", "TTS_API_KEY": "", "OPENAI_API_KEY": "",
+}
+
+
+class KaziVoiceNoteTests(TestCase):
+    def setUp(self):
+        users = get_user_model().objects
+        self.user = users.create_user(username="amina", password="pw")  # nosec B106 - test fixture
+        self.stranger = users.create_user(username="juma", password="pw")  # nosec B106 - test fixture
+        self.room = Chatroom.objects.create()
+        self.room.participants.add(Member.objects.get(User=self.user))
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, True)
+        self.layer = AsyncMock()
+        self.asked = []
+
+        async def post(_client, _url, headers=None, json=None):
+            self.asked.append(json)
+            return httpx.Response(200, content=SOUND)
+
+        for context in (
+            self.settings(MEDIA_ROOT=self.media),
+            patch.dict(os.environ, VOICE),
+            patch.object(httpx.AsyncClient, "post", new=post),
+            patch("chatbot.kazi_messages.get_channel_layer", return_value=self.layer),
+        ):
+            self.enterContext(context)
+
+    def _ask(self, user=None, **parameters):
+        context = {"room_id": self.room.id, "user_id": (user or self.user).id}
+        return async_to_sync(TTSConnector().execute)({"text": "Habari Amina", **parameters}, context)
+
+    def _files(self):
+        return [name for _folder, _dirs, names in os.walk(self.media) for name in names]
+
+    def _notes(self):
+        return list(self.room.chats.filter(member__User__username=KAZI_USERNAME, has_ai_voice=True).order_by("id"))
+
+    def test_a_voice_note_is_in_the_chat_with_its_words(self):
+        result = self._ask()
+        [note] = self._notes()
+        self.assertEqual(decrypt_stored(self.room, note)[0], "Habari Amina")
+        self.assertRegex(note.audio_url, rf"^ai_speech/{self.room.id}/[0-9a-f]{{32}}\.mp3$")
+        with default_storage.open(note.audio_url) as sound:
+            self.assertEqual(sound.read(), SOUND)
+        self.assertEqual(
+            (result["status"], result["data"]["in_chat"], result["data"]["message_id"]), ("success", True, note.id))
+        [sent] = [call.args[1] for call in self.layer.group_send.await_args_list]
+        for message in (sent["message"], sent["v2"][0]["message"]):
+            self.assertEqual((message["id"], message["content"]), (note.id, "Habari Amina"))
+            self.assertEqual(message["spoken_url"], default_storage.url(note.audio_url))
+        self.assertEqual(sent["v2"][0]["type"], "message.created")
+
+    def test_the_model_never_gets_the_sound(self):
+        told = json.dumps(self._ask())
+        self.assertNotIn(base64.b64encode(SOUND).decode(), told)
+        self.assertNotIn("audio_base64", told)
+        self.assertLess(len(told), 500)
+
+    def test_nobody_gets_a_note_in_a_room_they_are_not_in(self):
+        get_user_model().objects.filter(pk=self.user.pk).update(is_active=False)
+        for user in (self.stranger, self.user):
+            with self.subTest(user=user.username):
+                result = self._ask(user=user)
+                self.assertEqual((result["status"], result["reason"]), ("error", "no_chat"))
+        self.assertEqual((self._notes(), self._files()), ([], []))
+
+    def test_without_a_chat_nothing_is_made_and_it_says_so(self):
+        for context in ({}, {"user_id": self.user.id}, {"room_id": self.room.id}):
+            with self.subTest(context=context):
+                result = async_to_sync(TTSConnector().execute)({"text": "Habari"}, context)
+                self.assertEqual((result["status"], result["reason"]), ("error", "no_chat"))
+        self.assertEqual(self.asked, [])
+
+    def test_a_note_that_cannot_be_posted_is_not_called_sent_and_leaves_no_file(self):
+        for broken in ("chatbot.kazi_messages.encrypt_for_room", "chatbot.kazi_voice.default_storage.save"):
+            with self.subTest(broken=broken), patch(broken, side_effect=OSError("full")), \
+                    self.assertLogs("orchestration.connectors.tts_connector", "ERROR"):
+                result = self._ask()
+                self.assertEqual((result["status"], result["reason"]), ("error", "not_delivered"))
+                self.assertIn("did not get it", result["message"])
+        self.assertEqual((self._notes(), self._files()), ([], []))
+
+    def test_only_sounds_a_browser_plays_are_made(self):
+        cases = (("opus", "opus", ".ogg"), ("WAV", "wav", ".wav"), ("pcm", "mp3", ".mp3"), ("flac", "mp3", ".mp3"))
+        for asked, made, ending in cases:
+            with self.subTest(asked=asked):
+                result = self._ask(format=asked)
+                self.assertEqual((self.asked[-1]["response_format"], result["data"]["format"]), (made, made))
+                self.assertTrue(self._notes()[-1].audio_url.endswith(ending))

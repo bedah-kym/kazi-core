@@ -672,6 +672,10 @@ function handleMessageCreated(data, roomId, wasNear) {
     if (!data || !data.message) return;
     const owned = data.message.member === (window.usernameGlobal || username);
     createMessage(data.message, roomId);
+    if (data.message.spoken_url) { // made while the reply is still being written: it stands above it, as after a reload
+        const room = activeRooms[roomId];
+        putInOrder(document.getElementById(`messages-room-${roomId}`), (room && room.turnState && room.turnState.turns) || {});
+    }
     if (!owned && isKaziName(data.message.member) && window.kaziAssistant) {
         window.kaziAssistant.hideAIThinking();
     }
@@ -1169,6 +1173,7 @@ function createMessage(data, roomId, prepend = false) {
         const icon = window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt=""> ' : '';
         msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml(targetRoomId))
             || '<div class="kazi-badge">' + icon + '<span>Kazi</span></div>');
+        window.KaziSound?.attach(msgTextTag, data.spoken_url);
     }
 
     msgListTag.appendChild(msgDivTag);

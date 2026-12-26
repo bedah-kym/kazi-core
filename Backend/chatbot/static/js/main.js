@@ -772,6 +772,10 @@ function handleV2Frame(data, roomId) {
         }
     }
     if (room.turnView) room.turnView.update();
+    if (['tool.result', 'approval.requested', 'approval.resolved'].includes(type) || data.final_message_id !== undefined) {
+        // Until its own script has run, window.contextPanel is the element of that id.
+        if (typeof window.contextPanel?.activityChanged === 'function') window.contextPanel.activityChanged(roomId);
+    }
     if (typeof type === 'string' && type.indexOf('turn.') === 0 &&
         (type === 'turn.completed' || type === 'turn.failed' ||
          type === 'turn.cancelled' || type === 'turn.superseded' ||

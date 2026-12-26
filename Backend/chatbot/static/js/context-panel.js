@@ -1,4 +1,4 @@
-// Context Panel JavaScript - Accordion-based with lazy-loading sections
+// The details panel: Activity, Notes, and Context (what Kazi is told in this chat).
 class ContextPanel {
     constructor() {
         this.panel = document.getElementById('contextPanel');
@@ -7,21 +7,20 @@ class ContextPanel {
         this.roomId = window.currentRoomId || null;
         this.isAddingNote = false;
         this.isAddingContact = false;
-        this.activeMode = this.loadStoredMode();
-        this.receipts = [];
+        this.tab = 'activity';
+        this.activity = null;
+        this.openActions = new Set();
+        this.actionBodies = {};
         this.contextData = null;
         this.contactSearchTimeout = null;
         this._abortController = null;
         this._requestGeneration = 0;
 
-        // Section definitions
+        // The Context tab: each of these goes into what Kazi is told.
         this.sections = [
-            { id: 'controls', label: 'Assistant Controls', icon: 'fa-sliders-h', eager: true },
-            { id: 'contacts', label: 'Contacts', icon: 'fa-address-book', eager: false },
-            { id: 'receipts', label: 'Action Receipts', icon: 'fa-receipt', eager: false },
-            { id: 'notes', label: 'Notes', icon: 'fa-sticky-note', eager: false },
-            { id: 'linked_rooms', label: 'Linked Rooms', icon: 'fa-link', eager: false },
-            { id: 'summary', label: 'AI Summary', icon: 'fa-brain', eager: false },
+            { id: 'summary', label: 'Summary', icon: 'fa-brain' },
+            { id: 'contacts', label: 'Contacts', icon: 'fa-address-book' },
+            { id: 'linked_rooms', label: 'Linked rooms', icon: 'fa-link' },
         ];
 
         // Track loaded/expanded state per section
@@ -73,6 +72,9 @@ class ContextPanel {
         }
 
         this.panel.addEventListener('click', (e) => this.handlePanelClick(e));
+        this.panel.addEventListener('toggle', (e) => this.actionToggled(e.target), true); // toggle does not bubble
+        this.tabs = document.getElementById('contextPanelTabs');
+        this.tabs?.addEventListener('keydown', (e) => this.moveTab(e));
 
         // Refresh context every 30 seconds (only fetches base data)
         setInterval(() => {
@@ -157,12 +159,22 @@ class ContextPanel {
         const contentEl = document.getElementById('contextPanelContent');
         if (!contentEl || this.isAddingNote || this.isAddingContact) return;
 
+        if (this.tab === 'activity') {
+            this.renderActivity();
+            this.loadActivity();
+            return;
+        }
+        if (this.tab === 'notes') {
+            this._loadNotesSection(contentEl);
+            return;
+        }
+
         // Restore collapsed state from localStorage
         this._loadSectionState();
 
         let html = '';
         for (const section of this.sections) {
-            const isExpanded = this.sectionExpanded[section.id] !== false; // default open for eager
+            const isExpanded = this.sectionExpanded[section.id] !== false; // open until the person folds it
             const badge = this._getSectionBadge(section.id);
             html += `
                 <div class="context-section" data-section-id="${section.id}">
@@ -176,7 +188,7 @@ class ContextPanel {
                     </div>
                     <div class="context-section-body ${isExpanded ? 'expanded' : ''}" id="section-body-${section.id}">
                         <div class="context-section-content" id="section-content-${section.id}">
-                            ${section.eager ? this._renderEagerSection(section.id) : '<div class="context-loading"><div class="spinner"></div></div>'}
+                            <div class="context-loading"><div class="spinner"></div></div>
                         </div>
                     </div>
                 </div>
@@ -184,13 +196,8 @@ class ContextPanel {
         }
         contentEl.innerHTML = html;
 
-        // Load eager sections immediately; lazy sections only if expanded
         for (const section of this.sections) {
-            if (section.eager) {
-                this.sectionLoaded[section.id] = true;
-            } else if (this.sectionExpanded[section.id] !== false) {
-                this.loadSection(section.id);
-            }
+            if (this.sectionExpanded[section.id] !== false) this.loadSection(section.id);
         }
     }
 
@@ -198,9 +205,6 @@ class ContextPanel {
         if (!this.contextData) return '';
         if (sectionId === 'contacts' && this.contextData.contacts) {
             return `<span class="notes-count">${this.contextData.contacts.length}</span>`;
-        }
-        if (sectionId === 'notes' && this.contextData.recent_notes) {
-            return `<span class="notes-count">${this.contextData.recent_notes.length}</span>`;
         }
         return '';
     }
@@ -233,12 +237,6 @@ class ContextPanel {
             case 'contacts':
                 await this._loadContactsSection(contentEl);
                 break;
-            case 'receipts':
-                await this._loadReceiptsSection(contentEl);
-                break;
-            case 'notes':
-                this._loadNotesSection(contentEl);
-                break;
             case 'linked_rooms':
                 await this._loadLinkedRoomsSection(contentEl);
                 break;
@@ -246,36 +244,6 @@ class ContextPanel {
                 this._loadSummarySection(contentEl);
                 break;
         }
-    }
-
-    _renderEagerSection(sectionId) {
-        if (sectionId === 'controls') {
-            return this._renderControlsContent();
-        }
-        return '';
-    }
-
-    // ----------------------------------------------------------------
-    // Section: Controls (eager)
-    // ----------------------------------------------------------------
-
-    _renderControlsContent() {
-        return `
-            <div class="assistant-controls-help">
-                Outcome: keep tasks moving while staying human.
-            </div>
-            <div class="mode-toggle-group" role="group" aria-label="Assistant mode">
-                <button class="btn btn-sm mode-pill ${this.activeMode === 'auto' ? 'active' : ''}" data-mode="auto">Auto</button>
-                <button class="btn btn-sm mode-pill ${this.activeMode === 'focus' ? 'active' : ''}" data-mode="focus">Focus</button>
-                <button class="btn btn-sm mode-pill ${this.activeMode === 'social' ? 'active' : ''}" data-mode="social">Social</button>
-            </div>
-            <div class="assistant-actions">
-                <button class="btn btn-sm btn-outline-secondary assistant-action-btn" data-quick-message="undo">Undo last</button>
-                <button class="btn btn-sm btn-outline-secondary assistant-action-btn" data-quick-message="show actions">Show actions</button>
-                <button class="btn btn-sm btn-outline-secondary assistant-action-btn" data-quick-message="stop for now">Pause tasks</button>
-                <button class="btn btn-sm btn-outline-secondary assistant-action-btn" data-quick-message="resume">Resume</button>
-            </div>
-        `;
     }
 
     // ----------------------------------------------------------------
@@ -460,67 +428,178 @@ class ContextPanel {
     }
 
     // ----------------------------------------------------------------
-    // Section: Receipts (lazy)
+    // Tabs
     // ----------------------------------------------------------------
 
-    async _loadReceiptsSection(contentEl) {
-        const receipts = await this.loadReceipts();
-        this.receipts = receipts;
-        contentEl.innerHTML = `
-            <div class="d-flex justify-content-end mb-2">
-                <button class="btn btn-sm btn-link receipt-refresh" type="button">Refresh</button>
-            </div>
-            <div class="assistant-controls-help">
-                Receipts show what ran in this room. Undo where possible.
-            </div>
-            <div id="receiptList">
-                ${this.renderReceipts(receipts)}
-            </div>
-        `;
+    showTab(name) {
+        if (this.isAddingNote || this.isAddingContact) {
+            // A form with words in it is not thrown away by a click beside it.
+            const typed = [...this.panel.querySelectorAll('form textarea, form input[type="text"], form input[type="email"]')]
+                .find((field) => field.value.trim());
+            if (typed) {
+                typed.focus();
+                return;
+            }
+            this.isAddingNote = this.isAddingContact = false;
+        }
+        this.tab = name;
+        this.markTab();
+        this.renderContext();
     }
 
-    async loadReceipts() {
-        if (!this.roomId) return [];
+    markTab() {
+        this.tabs?.querySelectorAll('[data-tab]').forEach((button) => {
+            const chosen = button.dataset.tab === this.tab;
+            button.setAttribute('aria-selected', String(chosen));
+            button.tabIndex = chosen ? 0 : -1;
+            if (chosen) document.getElementById('contextPanelContent').setAttribute('aria-labelledby', button.id);
+        });
+    }
+
+    moveTab(event) {
+        const all = [...this.tabs.querySelectorAll('[data-tab]')];
+        const at = all.findIndex((button) => button.dataset.tab === this.tab);
+        const to = { ArrowRight: (at + 1) % all.length, ArrowLeft: (at + all.length - 1) % all.length, Home: 0, End: all.length - 1 }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        this.showTab(all[to].dataset.tab);
+        all.find((button) => button.dataset.tab === this.tab).focus();
+    }
+
+    // ----------------------------------------------------------------
+    // Activity: one line per action, the rest when it is opened
+    // ----------------------------------------------------------------
+
+    async loadActivity() {
         const gen = this._requestGeneration;
+        let next;
         try {
-            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/actions/?limit=3`, {
+            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/activity/`, {
                 signal: this._abortController?.signal,
             });
-            if (gen !== this._requestGeneration) return [];
-            if (!response.ok) return [];
-            const data = await response.json();
-            return data.receipts || [];
+            if (!response.ok) throw new Error('Failed to fetch activity');
+            next = await response.json();
         } catch (error) {
-            if (error.name === 'AbortError') return [];
-            console.error('Receipt load error:', error);
-            return [];
+            if (error.name === 'AbortError') return;
+            console.error('Activity load error:', error);
+            next = this.activity || { failed: true };
         }
+        if (gen !== this._requestGeneration) return; // another room by now
+        const same = JSON.stringify(next) === JSON.stringify(this.activity);
+        this.activity = next;
+        if (!same) this.renderActivity();
+    }
+
+    // The chat calls this when an action ends or starts to wait.
+    activityChanged(roomId) {
+        if (String(roomId) !== String(this.roomId)) return;
+        clearTimeout(this._activityTimer);
+        this._activityTimer = setTimeout(() => {
+            if (this.isOpen && this.tab === 'activity' && !this.isAddingNote && !this.isAddingContact) this.loadActivity();
+        }, 500);
+    }
+
+    renderActivity() {
+        const contentEl = document.getElementById('contextPanelContent');
+        if (!contentEl || this.tab !== 'activity' || this.isAddingNote || this.isAddingContact) return;
+        const data = this.activity;
+        if (!data) {
+            contentEl.innerHTML = '<div class="context-loading"><div class="spinner"></div></div>';
+            return;
+        }
+        if (data.failed) {
+            contentEl.innerHTML = '<div class="receipts-empty">Could not load what Kazi did. It tries again by itself.</div>';
+            return;
+        }
+        const focused = contentEl.contains(document.activeElement)
+            ? document.activeElement.closest('[data-action-id]')?.dataset.actionId : null;
+        contentEl.innerHTML = `
+            ${data.waiting ? '<div class="activity-waiting">Kazi is waiting for your answer in the chat.</div>' : ''}
+            ${data.actions.some((action) => action.reversible)
+                ? '<div class="activity-tools"><button class="text-btn" type="button" data-quick-message="undo">Undo last</button></div>' : ''}
+            <div class="activity-list">${this.renderReceipts(data.actions)}</div>
+            ${data.more ? '<div class="receipts-hint">Only the newest 50 actions are listed.</div>' : ''}
+        `;
+        contentEl.querySelectorAll('[data-action-id]').forEach((row) => {
+            if (this.openActions.has(row.dataset.actionId)) {
+                this.drawAction(row);
+                row.open = true;
+            }
+            if (row.dataset.actionId === focused) row.querySelector('summary').focus();
+        });
     }
 
     renderReceipts(receipts) {
         if (!receipts || receipts.length === 0) {
-            return `
-                <div class="receipts-empty">
-                    No action receipts yet. Use Kazi to run tasks.
-                    <div class="receipts-hint">Tip: say "show actions" for a fuller log.</div>
-                </div>
-            `;
+            return '<div class="receipts-empty">Nothing yet. What Kazi does in this chat is listed here.</div>';
         }
         return receipts.map(receipt => {
             const summary = receipt.summary || receipt.action || 'Action';
-            const timeLabel = this.formatTimestamp(receipt.created_at);
             const status = receipt.status || 'success';
-            const reversible = receipt.reversible ? '<span class="receipt-pill">undo</span>' : '';
+            const took = typeof receipt.duration_ms === 'number'
+                ? (receipt.duration_ms < 1000 ? '<1s' : `${Math.round(receipt.duration_ms / 1000)}s`) : '';
+            const meta = [receipt.outcome || status, took, receipt.by_helper ? 'by a helper' : '', this.formatTimestamp(receipt.created_at)]
+                .filter(Boolean).join(' · ');
             return `
-                <div class="receipt-item receipt-${this.escapeHtml(status)}">
-                    <div class="receipt-main">
-                        <div class="receipt-summary">${this.escapeHtml(summary)}</div>
-                        <div class="receipt-meta">${timeLabel} - ${this.escapeHtml(status)}</div>
-                    </div>
-                    ${reversible}
-                </div>
+                <details data-action-id="${this.escapeHtml(receipt.id)}" class="receipt-item receipt-${this.escapeHtml(status)}">
+                    <summary class="receipt-main">
+                        <span class="receipt-summary">${this.escapeHtml(summary)}</span>
+                        <span class="receipt-meta">${this.escapeHtml(meta)}</span>
+                    </summary>
+                    <div class="receipt-body"></div>
+                </details>
             `;
         }).join('');
+    }
+
+    async actionToggled(row) {
+        const id = row?.dataset?.actionId;
+        if (!id) return;
+        if (!row.open) {
+            this.openActions.delete(id);
+            return;
+        }
+        this.openActions.add(id);
+        this.drawAction(row);
+        if (this.actionBodies[id]) return;
+        const roomId = this.roomId;
+        let body;
+        try {
+            const response = await fetch(`/chatbot/api/rooms/${roomId}/activity/${id}/`);
+            if (!response.ok) throw new Error('Failed to fetch the action');
+            body = await response.json();
+        } catch (error) {
+            console.error('Action load error:', error);
+            body = null;
+        }
+        if (roomId !== this.roomId) return;
+        if (body) this.actionBodies[id] = body;
+        const now = this.panel.querySelector(`[data-action-id="${id}"]`);
+        if (now) this.drawAction(now, !body);
+    }
+
+    drawAction(row, failed) {
+        const box = row.querySelector('.receipt-body');
+        const body = this.actionBodies[row.dataset.actionId];
+        const line = (className, text, tag = 'div') => {
+            const el = document.createElement(tag);
+            el.className = className;
+            el.textContent = text;
+            box.appendChild(el);
+        };
+        box.textContent = '';
+        if (!body) {
+            line('receipt-meta', failed ? 'Could not load this. Close it and open it again.' : 'Loading…');
+            return;
+        }
+        [['Went in', body.input], ['Came out', body.output]].forEach(([label, text]) => {
+            line('receipt-label', label);
+            if (text === null) line('receipt-meta', 'Not readable any more.');
+            else if (text === '') line('receipt-meta', 'Nothing.');
+            else line('receipt-text', text, 'pre');
+        });
+        if (body.cut) line('receipt-meta', 'Shortened: the whole text was longer.');
+        if (body.receipt_id) line('receipt-meta', `Receipt #${body.receipt_id}`);
     }
 
     // ----------------------------------------------------------------
@@ -835,6 +914,12 @@ class ContextPanel {
     // ----------------------------------------------------------------
 
     handlePanelClick(event) {
+        const tab = event.target.closest('[data-tab]');
+        if (tab) {
+            this.showTab(tab.dataset.tab);
+            return;
+        }
+
         // Section toggle
         const sectionHeader = event.target.closest('[data-toggle-section]');
         if (sectionHeader) {
@@ -843,27 +928,11 @@ class ContextPanel {
             return;
         }
 
-        // Mode buttons
-        const modeBtn = event.target.closest('[data-mode]');
-        if (modeBtn) {
-            event.preventDefault();
-            this.setMode(modeBtn.dataset.mode);
-            return;
-        }
-
         // Quick messages
         const quickBtn = event.target.closest('[data-quick-message]');
         if (quickBtn) {
             event.preventDefault();
             this.sendQuickMessage(quickBtn.dataset.quickMessage);
-            return;
-        }
-
-        // Receipt refresh
-        const refreshBtn = event.target.closest('.receipt-refresh');
-        if (refreshBtn) {
-            event.preventDefault();
-            this.refreshReceipts();
             return;
         }
 
@@ -950,46 +1019,6 @@ class ContextPanel {
         });
     }
 
-    async refreshReceipts() {
-        const listEl = this.panel.querySelector('#receiptList');
-        if (!listEl) return;
-        const receipts = await this.loadReceipts();
-        listEl.innerHTML = this.renderReceipts(receipts);
-    }
-
-    // ----------------------------------------------------------------
-    // Mode management
-    // ----------------------------------------------------------------
-
-    setMode(mode) {
-        if (!mode) return;
-        this.activeMode = mode;
-        this.storeMode(mode);
-        this.updateModeButtons();
-        this.sendQuickMessage(`mode ${mode}`);
-    }
-
-    updateModeButtons() {
-        const buttons = this.panel.querySelectorAll('.mode-pill');
-        buttons.forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.mode === this.activeMode);
-        });
-    }
-
-    modeStorageKey() {
-        return this.roomId ? `assistant_mode_${this.roomId}` : 'assistant_mode_default';
-    }
-
-    loadStoredMode() {
-        try { return localStorage.getItem(this.modeStorageKey()) || 'auto'; }
-        catch { return 'auto'; }
-    }
-
-    storeMode(mode) {
-        try { localStorage.setItem(this.modeStorageKey(), mode); }
-        catch { /* ignore */ }
-    }
-
     // ----------------------------------------------------------------
     // Section state persistence
     // ----------------------------------------------------------------
@@ -1004,11 +1033,10 @@ class ContextPanel {
             if (stored) {
                 this.sectionExpanded = JSON.parse(stored);
             } else {
-                // Default: controls open, rest closed
-                this.sectionExpanded = { controls: true };
+                this.sectionExpanded = {};
             }
         } catch {
-            this.sectionExpanded = { controls: true };
+            this.sectionExpanded = {};
         }
     }
 
@@ -1078,6 +1106,9 @@ class ContextPanel {
 
         // Full state reset
         this.contextData = null;
+        this.activity = null;
+        this.openActions.clear();
+        this.actionBodies = {};
         this.sectionLoaded = {};
         this.sectionExpanded = {};
         this.isAddingNote = false;
@@ -1090,9 +1121,6 @@ class ContextPanel {
                 contentEl.innerHTML = '<div class="context-loading"><div class="spinner"></div></div>';
             }
         }
-
-        this.activeMode = this.loadStoredMode();
-        this.updateModeButtons();
 
         if (this.isOpen) {
             this.loadContext();

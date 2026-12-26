@@ -223,7 +223,7 @@
                     </div>
                     {% endwith %}
                     <button class="icon-btn" id="contextPanelToggle" type="button"
-                        title="Memory and controls" aria-label="Memory and controls">
+                        title="Details" aria-label="Details">
                         {% include "brand/icon.html" with name="panel-right" only %}
                     </button>
                     <div>
@@ -389,11 +389,7 @@
             <div class="context-panel-header">
                 <div class="d-flex justify-content-between align-items-start w-100">
                     <div>
-                        <h2 class="context-panel-title" id="contextPanel-title">
-                            <i class="fas fa-brain"></i>
-                            AI Memory
-                        </h2>
-                        <p class="context-panel-subtitle">Context & Important Notes</p>
+                        <h2 class="context-panel-title" id="contextPanel-title">Details</h2>
                     </div>
                     <!-- Close button in header -->
                     <button class="btn btn-link text-muted p-0 context-panel-close" id="closeContextPanel"
@@ -403,7 +399,13 @@
                 </div>
             </div>
 
-            <div class="context-panel-content" id="contextPanelContent">
+            <div class="tabs" id="contextPanelTabs" role="tablist" aria-label="Details">
+                <button type="button" class="tab" role="tab" id="contextTab-activity" data-tab="activity" aria-controls="contextPanelContent" aria-selected="true">Activity</button>
+                <button type="button" class="tab" role="tab" id="contextTab-notes" data-tab="notes" aria-controls="contextPanelContent" aria-selected="false" tabindex="-1">Notes</button>
+                <button type="button" class="tab" role="tab" id="contextTab-context" data-tab="context" aria-controls="contextPanelContent" aria-selected="false" tabindex="-1">Context</button>
+            </div>
+
+            <div class="context-panel-content" id="contextPanelContent" role="tabpanel" aria-labelledby="contextTab-activity">
                 <div class="context-loading">
                     <div class="spinner"></div>
                     <p style="margin-top: 0.75rem;">Loading context...</p>

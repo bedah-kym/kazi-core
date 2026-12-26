@@ -1,6 +1,7 @@
 
 from django.urls import path
 from . import views
+from . import activity_api
 from . import context_api
 from . import contact_api
 from . import linked_rooms_api
@@ -39,6 +40,8 @@ urlpatterns = [
     path('api/rooms/<int:room_id>/messages/<int:message_id>/reply/', message_actions.reply_to_message, name='reply-message'),
     path('api/rooms/<int:room_id>/messages/<int:message_id>/retry/', message_actions.retry_ai_message, name='retry-message'),
     path('api/rooms/<int:room_id>/actions/', message_actions.get_action_receipts, name='action-receipts'),
+    path('api/rooms/<int:room_id>/activity/', activity_api.list_activity, name='activity'),
+    path('api/rooms/<int:room_id>/activity/<int:action_id>/', activity_api.get_activity, name='activity-item'),
     path('api/rooms/<int:room_id>/documents/upload/', message_actions.upload_document_to_ai, name='upload-document'),
     path('api/rooms/<int:room_id>/documents/quota/', message_actions.get_upload_quota, name='upload-quota'),
 

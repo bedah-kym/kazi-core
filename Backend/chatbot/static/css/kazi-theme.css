@@ -178,18 +178,7 @@ a {
 }
 
 .context-section-content {
-    max-height: 42vh;
-    overflow-y: auto;
     padding-right: 4px;
-}
-
-.context-section-content::-webkit-scrollbar {
-    width: 5px;
-}
-
-.context-section-content::-webkit-scrollbar-thumb {
-    background: var(--line-strong);
-    border-radius: 3px;
 }
 
 .context-summary-card,

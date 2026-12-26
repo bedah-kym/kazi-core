@@ -769,6 +769,9 @@ check('details: the tabs work with a mouse and the arrow keys, and a tab does no
     await page.keyboard.press('ArrowLeft');
     assert.deepStrictEqual([await chosen(), await page.evaluate(() => document.activeElement.id)], [['Context'], 'contextTab-context']);
     assert.deepStrictEqual(await page.locator('#contextPanel .context-section-label').allTextContents(), ['Summary', 'Contacts', 'Linked rooms']);
+    // one scroll for the whole tab: a long summary is not cut inside its own box
+    await page.evaluate(() => { document.querySelector('#contextPanel .context-summary-text').textContent = 'A long summary. '.repeat(120); });
+    assert.ok(await page.evaluate(() => { const box = document.getElementById('section-content-summary'); return box.clientHeight === box.scrollHeight && box.clientHeight > 600; }));
     await page.click('#contextTab-notes');
     await page.click('#contextPanel [data-add-note]');
     await page.fill('#noteContent', 'Ask about chairs');

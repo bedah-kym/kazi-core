@@ -1983,7 +1983,7 @@ function runMainExtraCases() {
         s.turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a2' });
         s.fetch(...asked, yes);
         cases.secondAsked = s.rows();
-        s.saved(5, 'Something else');
+        s.saved(5, 'Something else'); s.fetch(...asked, yes, [5, 'kazi', 'Something else', 't-1']);
         cases.secondSaved = s.rows();
 
         // the approved work failed with nothing saved
@@ -1992,7 +1992,7 @@ function runMainExtraCases() {
         s.turn('turn.failed', { reason_code: 'error', partial: true });
         const failed = s.rows();
         s.fetch(...asked, yes, armed);
-        cases.failedRefetched = [failed, s.rows()];
+        cases.failedKept = [failed, s.rows()];
 
         // a message of the next day comes with the fetch while a reply is being written
         s = story();
@@ -2696,7 +2696,7 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(self._pauses("secondSaved"), self.ASKED + [["message-5", "Something else"]])
 
     def test_a_reply_that_failed_keeps_its_place_after_a_reconnect(self):
-        before, after = self._pauses("failedRefetched")
+        before, after = self._pauses("failedKept")
         self.assertEqual([row[0] for row in before], ["message-1", "message-2", "message-3", "message-4", ""])
         self.assertEqual(after, before)
 

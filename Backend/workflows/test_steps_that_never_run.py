@@ -193,10 +193,12 @@ class SavedWorkflowTests(RefusedStepsCase):
         weather = MagicMock(execute=AsyncMock(return_value={"status": "success"}))
         with patch("orchestration.connector_registry.discover_connectors", return_value={"get_weather": weather}):
             said = async_to_sync(execute_workflow_step)(
-                {**WEATHER, "params": {"city": "{{nobody.city}}"}}, {"user_id": self.user.id})
+                {**WEATHER, "params": {"city": "{{nobody.city}}", "near": "by {{nobody.city}}"}},
+                {"user_id": self.user.id})
 
         self.assertEqual(said["status"], "success", said)
-        self.assertEqual(weather.execute.await_args.args[0]["city"], "")
+        given = weather.execute.await_args.args[0]
+        self.assertEqual((given["city"], given["near"]), (None, "by "))
 
 
 class BuilderTests(RefusedStepsCase):

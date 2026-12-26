@@ -184,8 +184,7 @@
 }
 
 .nav-item[aria-current] .count-badge {
-    background: #fff;
-    color: var(--clay-strong);
+    background: var(--clay-strong); /* white would glare on a dark page */
 }
 
 /* ---------- The More sheet ---------- */

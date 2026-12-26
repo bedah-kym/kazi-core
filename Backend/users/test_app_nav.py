@@ -16,7 +16,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from chatbot.models import Chatroom, Member, Reminder
+from chatbot.models import Chatroom, Member, Reminder, RoomReadState
 from notifications.models import Notification
 from tests.turn_store_node import run_node
 from users.models import Workspace
@@ -159,9 +159,14 @@ class InboxTests(NavPages):
 
     def test_the_other_counts_are_in_the_navigation_too(self):
         nav = self._nav("users:dashboard")
-        self.assertEqual((self._badge("chats", nav), self._badge("reminders", nav)), ((" is-hidden", "0"), (" is-hidden", "0")))
+        self.assertEqual(self._badge("chats", nav), (None, "1"))  # a new account's first room greets it
+        self.assertEqual(self._badge("reminders", nav), (" is-hidden", "0"))
+        for room in Chatroom.objects.filter(participants__User=self.user):
+            RoomReadState.objects.update_or_create(user=self.user, room=room, defaults={"last_read_at": timezone.now()})
         Reminder.objects.create(user=self.user, content="Call", scheduled_time=timezone.now(), status="pending")
-        self.assertEqual(self._badge("reminders", self._nav("users:dashboard")), (None, "1"))
+        nav = self._nav("users:dashboard")
+        self.assertEqual(self._badge("chats", nav), (" is-hidden", "0"))
+        self.assertEqual(self._badge("reminders", nav), (None, "1"))
 
 
 SCRIPT_RUNNER = r"""

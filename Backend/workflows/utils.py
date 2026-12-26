@@ -2,7 +2,7 @@
 import ast
 import operator
 import re
-from typing import Any, Dict, Set
+from typing import Any, Dict, Optional, Set
 
 _TEMPLATE_RE = re.compile(r"{{\s*([^{}]+?)\s*}}")
 
@@ -75,17 +75,22 @@ def template_paths(value: Any) -> Set[str]:
 
 
 def names_read_by(step: Dict[str, Any]) -> Set[str]:
-    """The names a step looks up in the run: in its params, its condition and ``depends_on``."""
+    """The names a step looks up in the run: in its params, condition, ``depends_on`` and idempotency key."""
     depends_on = step.get("depends_on")
     names = {depends_on} if isinstance(depends_on, str) else set()
     if isinstance(depends_on, list):
         names = {name for name in depends_on if isinstance(name, str)}
     names = {name.strip() for name in names} | {path.split(".")[0] for path in template_paths(step.get("params"))}
+    source = str(step.get("idempotency_key_source") or "").strip()
+    if source != "execution":  # that word is the run's own, see resolve_step_idempotency_key
+        names.add(source.strip(".").split(".")[0])
+    names.discard("")  # the run ignores a blank too
     try:
         tree = ast.parse(str(step.get("condition") or "None"), mode="eval")
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return names  # such a condition is never true, so it reads nothing
-    return names | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    # A condition may say null: a name nobody has reads as None, which is what is meant.
+    return names | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} - {"null"}
 
 
 _ALLOWED_NODES = (
@@ -218,18 +223,26 @@ def _eval_node(node: ast.AST, env: Dict[str, Any]) -> Any:
     return None
 
 
+def _condition_tree(expr: Any) -> Optional[ast.Expression]:
+    """The condition as a tree, or None when it cannot be read; such a condition is never true."""
+    try:
+        tree = ast.parse(expr, mode='eval')
+    except Exception:
+        return None
+    return tree if all(isinstance(node, _ALLOWED_NODES) for node in ast.walk(tree)) else None
+
+
+def can_read_condition(expr: Any) -> bool:
+    return isinstance(expr, str) and (not expr or _condition_tree(expr) is not None)
+
+
 def safe_eval_condition(expr: str, context: Dict[str, Any]) -> bool:
     if not expr:
         return True
 
-    try:
-        tree = ast.parse(expr, mode='eval')
-    except Exception:
+    tree = _condition_tree(expr)
+    if tree is None:
         return False
-
-    for node in ast.walk(tree):
-        if not isinstance(node, _ALLOWED_NODES):
-            return False
 
     eval_context = {k: to_dotdict(v) for k, v in context.items()}
 

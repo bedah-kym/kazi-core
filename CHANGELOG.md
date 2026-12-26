@@ -55,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed the travel code that no page or tool used: the trip builder, recommendations, the visa
   and weather helpers, and the trip export (PDF, calendar, JSON), which had no button. The address
   `/travel/api/events/` is gone too: nothing filled its list. Saved trips and all tables stay (#422).
+- **A scheduled workflow with a step that can never run is refused, with the reason**, instead of being saved,
+  called ready, and failing every time (#554): a chat tool that cannot be a step, the wrong service, something not set
+  up on this install, or a required detail that is missing. Every new workflow is now also refused when a step uses a
+  name no step has, takes its `idempotency_key_source` from a later step, or has a condition that cannot be read.
+  Saved workflows are not changed.
 - **A workflow made in a chat needs you to still be in that room**, when it starts and when a queued
   one starts later. While Redis is down it does not start (#362).
 - **A workflow step that returns an error now stops the run**, which ends as `failed`

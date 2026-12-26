@@ -269,7 +269,7 @@ def validate_workflow_definition(workflow_def: Dict) -> Tuple[bool, str]:
         return False, "routine must be an object"
 
     try:
-        own_step_names(workflow_def)  # what saving it would refuse is told before the person approves
+        own_step_names(workflow_def)  # a name or condition that saving would refuse is told before the person approves
     except ValueError as exc:
         return False, str(exc)
 

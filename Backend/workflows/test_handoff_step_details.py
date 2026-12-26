@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from chatbot.models import Chatroom, Member
 from orchestration.agent_loop import META_TOOL_DEFINITIONS, _create_workflow_handoff
-from orchestration.connector_registry import reset_registry
+from orchestration.connector_registry import discover_connectors, reset_registry
 from travel.models import Itinerary, ItineraryItem
 from workflows import temporal_integration as ti
 from workflows import workflow_agent
@@ -30,6 +30,14 @@ RUN_KNOWS = ("trigger", "workflow", "user_id", "room_id", "execution_id", "prefe
 DAILY = {"trigger_type": "schedule", "schedule": "0 9 * * *", "timezone": "Africa/Nairobi"}
 
 
+def set_up_here(case, *actions):
+    """The install has these tools, whatever keys the test machine has."""
+    connector = MagicMock(execute=AsyncMock(return_value={"status": "success"}))
+    tools = patch.dict(discover_connectors(), dict.fromkeys(actions, connector))
+    tools.start()
+    case.addCleanup(tools.stop)
+
+
 class HandoffCase(TransactionTestCase):
     def setUp(self):
         caches["default"].clear()
@@ -38,6 +46,7 @@ class HandoffCase(TransactionTestCase):
         member, _ = Member.objects.get_or_create(User=self.user)
         self.room = Chatroom.objects.create()
         self.room.participants.add(member)
+        set_up_here(self, "send_email", "get_weather")
 
     def _handoff(self, *steps, **extra):
         """What the chat model is told, for the steps it wrote as the JSON text the tool asks for."""
@@ -188,9 +197,11 @@ class StepDetailsTests(HandoffCase):
         self.assertIn("I need a recent list of options", said["message"])
 
     def test_a_number_that_no_step_gave_back_is_still_an_option_number(self):
-        for written in ("{{user_id}}", "{{ .user_id }}", "2{{nobody.id}}"):
+        for written in ("{{user_id}}", "{{ .user_id }}", "2{{skipped.id}}"):
             with self.subTest(written=written):
-                said = self._handoff({"action": "view_itinerary", "params": {"itinerary_id": written}})
+                said = self._handoff(
+                    {"id": "skipped", "action": "view_itinerary", "condition": "trigger.go == 'yes'"},
+                    {"action": "view_itinerary", "params": {"itinerary_id": written}})
                 self.assertIn("I need a recent list of options", said["message"])
 
     def test_a_step_named_zero_gives_its_id_to_a_later_step(self):

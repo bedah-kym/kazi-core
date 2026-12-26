@@ -53,6 +53,7 @@ this shape (see also
 | `max_attempts` | no | Retry count on transient errors. Defaults to 3. |
 | `on_error` | no | What to do when the step fails, whether it raises or returns an error: `stop` (the default) ends the run as `failed`; `continue` goes on to the next step. A returned error is not tried again. |
 | `depends_on` | no | List of step ids whose results this step needs. Steps run in the order written; a step stops with an error when a listed step has not run or returned an error. A dependency cycle is rejected when the definition is validated. |
+| `condition` | no | A comparison of earlier results, for example `weather.status == 'success'`. The step is skipped when it is not true. It cannot call functions. |
 
 ## How to add one
 
@@ -128,9 +129,30 @@ A param value can reference a prior step's output:
 ```
 
 The runtime resolves the template just before this step runs. Nothing
-reorders steps for you: a reference to a step that has not run yet
-resolves to empty text. List the step in `depends_on` so the run stops
-with an error instead.
+reorders steps for you: a reference to a step that was skipped, or to
+something a failed step did not give back, resolves to nothing (to empty
+text inside a longer text). List the step in `depends_on` so the run
+stops with an error instead.
+
+## What is refused before a workflow is saved
+
+A workflow made in the chat or with the builder is not saved, and the
+reason is given, when a step:
+
+- is not an object, or has a `condition` that cannot be read;
+- uses the name of a later step, of itself, or of no step at all, in its
+  `params`, `condition`, `depends_on` or `idempotency_key_source`. What
+  the run itself knows can always be used: `trigger`, `workflow`,
+  `user_id`, `room_id`, `execution_id` and `preferences`.
+
+A scheduled workflow, and any workflow made with the builder, is also
+refused when a step's action cannot be a workflow step (notes, skills,
+delegation and Telegram actions cannot), does not belong to the named
+`service`, is not set up on this install, or misses a detail the tool
+marks as required. A workflow that runs at once is not checked for these:
+the step reports what goes wrong when it runs.
+
+Rows created directly or with a seed command skip these checks.
 
 ## Scheduled and event workflows are routines
 

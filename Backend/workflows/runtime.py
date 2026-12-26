@@ -40,8 +40,8 @@ def _readable_step(step: Dict[str, Any], name: str) -> Dict[str, Any]:
         step["service"] = service
     if step.get("condition") is not None and not can_read_condition(step["condition"]):
         raise ValueError(
-            f"The 'condition' of step '{name}' cannot be read, so the step would never run as written. "
-            "Compare values only, for example: weather.status == 'success'."
+            f"The 'condition' of step '{name}' cannot be read. "
+            "Write it as text that only compares values, for example: weather.status == 'success'."
         )
     return step
 
@@ -51,9 +51,10 @@ def _refuse_results_that_are_not_there(steps: List[Dict[str, Any]]) -> None:
     for name, index in places.items():
         for wanted in sorted(names_read_by(steps[index]) - _RUN_NAMES):
             if wanted not in places:
+                capital = " Write True and False with a capital letter." if wanted in ("true", "false") else ""
                 raise ValueError(
                     f"Step '{name}' uses '{wanted}', but no step has that name. "
-                    f"The steps are: {', '.join(list(places)[:20])}."
+                    f"The steps are: {', '.join(list(places)[:20])}.{capital}"
                 )
             if places.get(wanted, -1) >= index:
                 raise ValueError(

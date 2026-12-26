@@ -115,7 +115,7 @@ def _normalize_triggers(definition: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [_classify_trigger(raw) for raw in raw_triggers]
 
 
-def _refuse_steps_that_cannot_run(steps: List[Dict[str, Any]]) -> None:
+def refuse_steps_that_cannot_run(steps: List[Dict[str, Any]]) -> None:
     """Such a step fails at every scheduled run, so say it while the workflow is being made."""
     for index, step in enumerate(steps):
         reason = why_it_cannot_run(step)
@@ -141,7 +141,7 @@ async def create_workflow_with_triggers(
         definition = own_step_names(definition or {})
     except ValueError as exc:
         raise WorkflowCreationError(str(exc)) from exc
-    _refuse_steps_that_cannot_run(definition["steps"])
+    refuse_steps_that_cannot_run(definition["steps"])
     triggers = _normalize_triggers(definition)
 
     def _create_rows():

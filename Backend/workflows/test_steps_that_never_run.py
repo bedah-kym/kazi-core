@@ -9,7 +9,10 @@ from asgiref.sync import async_to_sync
 from django.test import override_settings
 
 from orchestration.connector_registry import reset_registry
+from orchestration.connectors.tts_connector import TTSConnector
+from orchestration.tool_router import register_search_backend
 from workflows import workflow_agent
+from workflows.activity_executors import execute_workflow_step
 from workflows.models import UserWorkflow, WorkflowDraft, WorkflowTrigger
 from workflows.test_handoff_step_details import DAILY, NOTE, TRIP, WEATHER, HandoffCase
 
@@ -61,6 +64,22 @@ class ScheduledStepsTests(RefusedStepsCase):
         self._never(
             "Step 'check_balance' cannot be saved: Action 'check_balance' is not set up on this install.",
             {"action": "check_balance", "params": {}})
+
+    def test_search_with_nothing_behind_it(self):
+        look = {"action": "search_info", "params": {"query": "news"}}
+        self.addCleanup(register_search_backend, None)
+        register_search_backend(None)
+        self._never("Action 'search_info' is not set up on this install.", look)
+        register_search_backend(AsyncMock())
+        self.assertEqual(self._handoff(look, **DAILY)["status"], "success")
+
+    def test_speech_without_a_key(self):
+        speak = {"action": "generate_speech", "params": {"text": "hello"}}
+        with patch.dict("os.environ", {"TTS_PROVIDER": "openai", "TTS_URL": ""}):
+            with patch.object(TTSConnector, "get_credential", return_value=None):
+                self._never("Action 'generate_speech' is not set up on this install.", speak)
+            with patch.object(TTSConnector, "get_credential", return_value="fake-token"):
+                self.assertEqual(self._handoff(speak, **DAILY)["status"], "success")
 
     def test_a_required_detail_that_is_missing_or_empty(self):
         for params in ({}, {"city": ""}, {"city": None}):
@@ -119,6 +138,25 @@ class EveryNewWorkflowTests(RefusedStepsCase):
                 "Step 'next' uses 'weather', but no step has that name. The steps are: get_weather, next.",
                 WEATHER, {**WEATHER, "id": "next", **uses})
 
+    def test_a_blank_name_is_ignored_as_the_run_does(self):
+        for blank in ("", " ", [""], [" "], []):
+            for extra in (NOW, DAILY):
+                with self.subTest(blank=blank, extra=extra):
+                    self.assertEqual(self._handoff({**WEATHER, "depends_on": blank}, **extra)["status"], "success")
+
+    def test_true_and_false_without_a_capital_letter(self):
+        for word in ("true", "false"):
+            self._refused(
+                f"Step 'next' uses '{word}', but no step has that name. The steps are: get_weather, next. "
+                "Write True and False with a capital letter.",
+                WEATHER, {**WEATHER, "id": "next", "condition": f"get_weather.rain == {word}"})
+
+    def test_a_key_from_the_run_that_the_run_would_not_find(self):
+        for source in (".execution", "execution.", "execution.id"):
+            self._refused(
+                "Step 'get_weather' uses 'execution', but no step has that name.",
+                {**WEATHER, "idempotency_key_source": source})
+
     def test_an_idempotency_key_from_a_later_step_or_from_itself(self):
         for source in ("last.city", "last", ".last.city", " last.city "):
             self._refused(
@@ -136,17 +174,29 @@ class EveryNewWorkflowTests(RefusedStepsCase):
                     WEATHER, {**WEATHER, "id": "next", "idempotency_key_source": source}, **DAILY)
                 self.assertEqual(said["status"], "success", said)
 
-    def test_a_condition_that_can_never_be_true(self):
+    def test_a_condition_that_cannot_be_read(self):
         for condition in ("get_weather.temp > 20 && True", "len(get_weather.city) > 1", " ", True, False, 1, {}):
             self._refused(
-                "The 'condition' of step 'next' cannot be read, so the step would never run as written.",
+                "The 'condition' of step 'next' cannot be read. Write it as text that only compares values",
                 WEATHER, {**WEATHER, "id": "next", "condition": condition})
 
     def test_a_condition_that_can_be_read(self):
-        for condition in ("get_weather.temp > 20 and not trigger.quiet", "get_weather['city'] in ['a', 'b']", "", None):
+        for condition in ("get_weather.temp > 20 and not trigger.quiet", "get_weather['city'] in ['a', 'b']",
+                          "get_weather.temp != null", "trigger.email == None", "", None):
             with self.subTest(condition=condition):
                 said = self._handoff(WEATHER, {**WEATHER, "id": "next", "condition": condition}, **DAILY)
                 self.assertEqual(said["status"], "success", said)
+
+
+class SavedWorkflowTests(RefusedStepsCase):
+    def test_a_saved_step_that_uses_a_name_no_step_has_still_runs_with_nothing_there(self):
+        weather = MagicMock(execute=AsyncMock(return_value={"status": "success"}))
+        with patch("orchestration.connector_registry.discover_connectors", return_value={"get_weather": weather}):
+            said = async_to_sync(execute_workflow_step)(
+                {**WEATHER, "params": {"city": "{{nobody.city}}"}}, {"user_id": self.user.id})
+
+        self.assertEqual(said["status"], "success", said)
+        self.assertEqual(weather.execute.await_args.args[0]["city"], "")
 
 
 class BuilderTests(RefusedStepsCase):
@@ -156,16 +206,35 @@ class BuilderTests(RefusedStepsCase):
             "steps": list(steps),
         }
 
-    def test_a_draft_that_uses_a_name_no_step_has_is_refused_before_the_person_approves(self):
-        definition = self._definition({"service": "weather", **WEATHER, "id": "a", "condition": "b.status == 'success'"})
+    def _drafted(self, step):
+        """What the person reads when the model drafts a workflow with this one step."""
         llm = MagicMock(extract_json=json.loads, generate_text=AsyncMock(return_value=json.dumps(
-            {"assistant_message": "Here it is.", "workflow_definition": definition})))
+            {"assistant_message": "Here it is.", "workflow_definition": self._definition(step)})))
         with patch.object(workflow_agent, "get_llm_client", return_value=llm):
-            said = async_to_sync(workflow_agent.handle_workflow_message)(self.user.id, self.room.id, "look")
+            return async_to_sync(workflow_agent.handle_workflow_message)(self.user.id, self.room.id, "look")
+
+    def test_a_draft_that_uses_a_name_no_step_has_is_refused_before_the_person_approves(self):
+        said = self._drafted({"service": "weather", **WEATHER, "id": "a", "condition": "b.status == 'success'"})
 
         self.assertEqual(said, (
             "Here it is.\n\nValidation issue: Step 'a' uses 'b', but no step has that name. The steps are: a."))
         self.assertFalse(WorkflowDraft.objects.exists())
+
+    def test_a_draft_with_a_step_that_cannot_run_is_refused_before_the_person_approves(self):
+        said = self._drafted({
+            "id": "tell", "service": "telegram", "action": "send_telegram_message",
+            "params": {"chat_id": "1", "message": "hi"}})
+
+        self.assertEqual(said, (
+            "Here it is.\n\nValidation issue: Step 'tell' cannot be saved: "
+            "Action 'send_telegram_message' is not available as a workflow step."))
+        self.assertFalse(WorkflowDraft.objects.exists())
+
+    def test_a_draft_that_can_run_is_offered_for_approval(self):
+        said = self._drafted({"service": "weather", **WEATHER, "id": "a"})
+
+        self.assertIn("Reply 'approve' to create it", said)
+        self.assertEqual(WorkflowDraft.objects.get().status, "awaiting_confirmation")
 
     def test_a_draft_whose_step_is_no_longer_set_up_is_not_created_on_approve(self):
         draft = WorkflowDraft.objects.create(

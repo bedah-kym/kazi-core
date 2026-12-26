@@ -59,8 +59,8 @@
    "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_an_action_that_is_not_set_up_here",
    "mutation": {
     "file": "workflows/activity_executors.py",
-    "old": "    if action not in connectors:\n",
-    "new": "    if False:\n"
+    "old": "    return action in connectors\n",
+    "new": "    return True\n"
    }
   },
   {
@@ -81,8 +81,8 @@
    "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_good_step_before_it_does_not_hide_it",
    "mutation": {
     "file": "workflows/creation.py",
-    "old": "    _refuse_steps_that_cannot_run(definition[\"steps\"])",
-    "new": "    _refuse_steps_that_cannot_run(definition[\"steps\"][:1])"
+    "old": "    refuse_steps_that_cannot_run(definition[\"steps\"])",
+    "new": "    refuse_steps_that_cannot_run(definition[\"steps\"][:1])"
    }
   },
   {
@@ -136,7 +136,7 @@
    "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_an_idempotency_key_from_a_later_step_or_from_itself",
    "mutation": {
     "file": "workflows/utils.py",
-    "old": "        names.add(source[0])\n",
+    "old": "        names.add(source.strip(\".\").split(\".\")[0])\n",
     "new": "        pass\n"
    }
   },
@@ -147,15 +147,15 @@
    "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_an_idempotency_key_from_an_earlier_step_or_from_the_run",
    "mutation": {
     "file": "workflows/utils.py",
-    "old": " and source != [\"execution\"]",
-    "new": ""
+    "old": "    if source != \"execution\":",
+    "new": "    if source:"
    }
   },
   {
    "id": "N14",
    "since": "r1",
    "rule": "A condition that can never be read is refused.",
-   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_can_never_be_true",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_cannot_be_read",
    "mutation": {
     "file": "workflows/runtime.py",
     "old": "is not None and not can_read_condition(step[\"condition\"])",
@@ -166,7 +166,7 @@
    "id": "N15",
    "since": "r1",
    "rule": "A condition that calls something counts as one that cannot be read.",
-   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_can_never_be_true",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_cannot_be_read",
    "mutation": {
     "file": "workflows/utils.py",
     "old": "return tree if all(isinstance(node, _ALLOWED_NODES) for node in ast.walk(tree)) else None",
@@ -177,7 +177,7 @@
    "id": "N16",
    "since": "r1",
    "rule": "A condition that is not text counts as one that cannot be read.",
-   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_can_never_be_true",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_cannot_be_read",
    "mutation": {
     "file": "workflows/utils.py",
     "old": "return isinstance(expr, str) and (",
@@ -213,8 +213,96 @@
    "test": "workflows.test_steps_that_never_run.BuilderTests.test_a_draft_whose_step_is_no_longer_set_up_is_not_created_on_approve",
    "mutation": {
     "file": "workflows/creation.py",
-    "old": "    _refuse_steps_that_cannot_run(definition[\"steps\"])\n",
+    "old": "    refuse_steps_that_cannot_run(definition[\"steps\"])\n",
     "new": ""
+   }
+  },
+  {
+   "id": "N20",
+   "since": "r1",
+   "rule": "A blank name in depends_on is ignored, as the run ignores it.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_blank_name_is_ignored_as_the_run_does",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "    names.discard(\"\")",
+    "new": "    pass"
+   }
+  },
+  {
+   "id": "N21",
+   "since": "r1",
+   "rule": "A condition may compare with null.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_can_be_read",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": " - {\"null\"}",
+    "new": ""
+   }
+  },
+  {
+   "id": "N22",
+   "since": "r1",
+   "rule": "A condition that says true or false without a capital letter is refused and told how to write it.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_true_and_false_without_a_capital_letter",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "if wanted in (\"true\", \"false\") else \"\"",
+    "new": "if False else \"\""
+   }
+  },
+  {
+   "id": "N23",
+   "since": "r1",
+   "rule": "A key source that looks like the run's own word but that the run would not find is refused.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_key_from_the_run_that_the_run_would_not_find",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "    if source != \"execution\":",
+    "new": "    if source.strip(\".\") != \"execution\":"
+   }
+  },
+  {
+   "id": "N24",
+   "since": "r1",
+   "rule": "A scheduled web search is refused while no search is behind it, and accepted once there is one.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_search_with_nothing_behind_it",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "        return search_backend_available()\n",
+    "new": "        return True\n"
+   }
+  },
+  {
+   "id": "N25",
+   "since": "r1",
+   "rule": "A scheduled voice step is refused while no voice is set up, and accepted once there is one.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_speech_without_a_key",
+   "mutation": {
+    "file": "orchestration/connectors/tts_connector.py",
+    "old": "        return \"error\" not in self._resolve_provider()\n",
+    "new": "        return True\n"
+   }
+  },
+  {
+   "id": "N26",
+   "since": "r1",
+   "rule": "A draft with a step that cannot run is refused before the person approves it.",
+   "test": "workflows.test_steps_that_never_run.BuilderTests.test_a_draft_with_a_step_that_cannot_run_is_refused_before_the_person_approves",
+   "mutation": {
+    "file": "workflows/workflow_agent.py",
+    "old": "            refuse_steps_that_cannot_run(workflow_definition[\"steps\"])",
+    "new": "            pass"
+   }
+  },
+  {
+   "id": "N27",
+   "since": "r1",
+   "rule": "A saved step that uses a name no step has still runs, with nothing in its place.",
+   "test": "workflows.test_steps_that_never_run.SavedWorkflowTests.test_a_saved_step_that_uses_a_name_no_step_has_still_runs_with_nothing_there",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "        if name in _RUN_NAMES or not isinstance(result, dict):\n",
+    "new": "        if name in _RUN_NAMES:\n"
    }
   }
  ]

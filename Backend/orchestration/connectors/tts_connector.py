@@ -146,6 +146,9 @@ class TTSConnector(BaseConnector):
             "voice": str(_env_setting("TTS_VOICE", "") or spec["voice"]),
         }
 
+    def is_set_up(self) -> bool:
+        return "error" not in self._resolve_provider()
+
     async def execute(self, parameters: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
         action = parameters.get("action", "generate_speech")
         if action != "generate_speech":

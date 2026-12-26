@@ -81,14 +81,16 @@ def names_read_by(step: Dict[str, Any]) -> Set[str]:
     if isinstance(depends_on, list):
         names = {name for name in depends_on if isinstance(name, str)}
     names = {name.strip() for name in names} | {path.split(".")[0] for path in template_paths(step.get("params"))}
-    source = [part for part in str(step.get("idempotency_key_source") or "").strip().split(".") if part]
-    if source and source != ["execution"]:  # that word is the run's own, see resolve_step_idempotency_key
-        names.add(source[0])
+    source = str(step.get("idempotency_key_source") or "").strip()
+    if source != "execution":  # that word is the run's own, see resolve_step_idempotency_key
+        names.add(source.strip(".").split(".")[0])
+    names.discard("")  # the run ignores a blank too
     try:
         tree = ast.parse(str(step.get("condition") or "None"), mode="eval")
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return names  # such a condition is never true, so it reads nothing
-    return names | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    # A condition may say null: a name nobody has reads as None, which is what is meant.
+    return names | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} - {"null"}
 
 
 _ALLOWED_NODES = (

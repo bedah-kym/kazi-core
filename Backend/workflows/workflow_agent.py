@@ -7,7 +7,7 @@ from asgiref.sync import sync_to_async
 from orchestration.llm_client import get_llm_client
 
 from .capabilities import get_capabilities_prompt, validate_workflow_definition
-from .creation import WorkflowCreationError, create_workflow_with_triggers
+from .creation import WorkflowCreationError, create_workflow_with_triggers, refuse_steps_that_cannot_run
 from .models import WorkflowDraft, UserWorkflow
 from .promotion import PromotionError, is_save_skill_request, save_session_as_skill
 from .routine import normalize_routine, validate_routine_contract
@@ -164,6 +164,10 @@ async def handle_workflow_message(user_id: int, room_id: Optional[int], message:
         valid, error = validate_workflow_definition(workflow_definition)
         if not valid:
             return f"{assistant_message}\n\nValidation issue: {error}"
+        try:
+            refuse_steps_that_cannot_run(workflow_definition["steps"])  # told before the person approves
+        except WorkflowCreationError as exc:
+            return f"{assistant_message}\n\nValidation issue: {exc}"
 
         await _save_draft(user_id, room_id, normalize_routine(workflow_definition))
         summary = _format_summary(workflow_definition)

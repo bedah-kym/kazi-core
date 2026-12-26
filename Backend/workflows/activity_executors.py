@@ -216,6 +216,17 @@ def _wrong_service(action: str, service: str, action_def: Dict[str, Any]) -> str
     return ""
 
 
+def _is_set_up(action: str, connectors: Dict[str, Any]) -> bool:
+    """Search and speech are listed on every install, and say only when called that nothing is behind them."""
+    if action == "search_info":
+        from orchestration.tool_router import search_backend_available
+
+        return search_backend_available()
+    if action == "generate_speech":
+        return action in connectors and connectors[action].is_set_up()
+    return action in connectors
+
+
 def why_it_cannot_run(step: Dict[str, Any]) -> str:
     """Why this step cannot work on this install as it is written, or "". Told before a workflow is saved."""
     from orchestration.connector_registry import discover_connectors
@@ -227,7 +238,7 @@ def why_it_cannot_run(step: Dict[str, Any]) -> str:
         return "it has no 'action'."
     if action in _CONNECTOR_ONLY_ACTIONS or not (action_def or action in connectors):
         return f"Action '{action}' is not available as a workflow step."
-    if action not in connectors:
+    if not _is_set_up(action, connectors):
         return f"Action '{action}' is not set up on this install."
     if not action_def:
         return ""

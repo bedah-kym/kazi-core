@@ -140,13 +140,16 @@ reason is given, when a step:
 
 - is not an object, or has a `condition` that cannot be read;
 - uses the name of a later step, of itself, or of no step at all, in its
-  `params`, `condition`, `depends_on` or `idempotency_key_source`.
+  `params`, `condition`, `depends_on` or `idempotency_key_source`. What
+  the run itself knows can always be used: `trigger`, `workflow`,
+  `user_id`, `room_id`, `execution_id` and `preferences`.
 
 A scheduled workflow, and any workflow made with the builder, is also
 refused when a step's action cannot be a workflow step (notes, skills,
 delegation and Telegram actions cannot), does not belong to the named
-`service`, is not set up on this install, or misses a required detail.
-A workflow that runs at once reports these when it reaches the step.
+`service`, is not set up on this install, or misses a detail the tool
+marks as required. A workflow that runs at once is not checked for these:
+the step reports what goes wrong when it runs.
 
 Rows created directly or with a seed command skip these checks.
 

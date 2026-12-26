@@ -7,7 +7,7 @@ class ContextPanel {
         this.roomId = window.currentRoomId || null;
         this.isAddingNote = false;
         this.isAddingContact = false;
-        this.tab = 'activity';
+        this.tab = this.rememberedTab();
         this.activity = null;
         this.openActions = new Set();
         this.actionBodies = {};
@@ -74,6 +74,7 @@ class ContextPanel {
         this.panel.addEventListener('click', (e) => this.handlePanelClick(e));
         this.panel.addEventListener('toggle', (e) => this.actionToggled(e.target), true); // toggle does not bubble
         this.tabs = document.getElementById('contextPanelTabs');
+        this.markTab();
         this.tabs?.addEventListener('keydown', (e) => this.moveTab(e));
 
         // Refresh context every 30 seconds (only fetches base data)
@@ -445,8 +446,19 @@ class ContextPanel {
             this.isAddingNote = this.isAddingContact = false;
         }
         this.tab = name;
+        try { localStorage.setItem('kazi_panel_tab', name); }
+        catch { /* storage is blocked: it starts on Activity next time */ }
         this.markTab();
         this.renderContext();
+    }
+
+    rememberedTab() {
+        try {
+            const name = localStorage.getItem('kazi_panel_tab');
+            return ['activity', 'notes', 'context'].includes(name) ? name : 'activity';
+        } catch {
+            return 'activity';
+        }
     }
 
     markTab() {

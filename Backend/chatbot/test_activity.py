@@ -7,7 +7,7 @@ from django.test import TestCase
 
 from chatbot.models import Chatroom, Member
 from orchestration.models import ActionReceipt, Turn
-from orchestration.tool_calls import record_tool_calls
+from orchestration.tool_calls import encrypt_body, record_tool_calls
 
 
 class ActivityTests(TestCase):
@@ -78,6 +78,9 @@ class ActivityTests(TestCase):
     def test_secrets_are_removed_from_the_line_the_input_and_the_output(self):
         secret = "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456"  # nosec B105 (fake)
         row = self._call(given={"command": f"curl -H '{secret}' x"}, shown=f"sent {secret}", receipt={"exit_code": 0})
+        # Saved without the redaction that recording does today, as an older row may be.
+        row.input_enc = encrypt_body(self.room, {"command": f"curl -H '{secret}' x"}, turn_id=row.turn_id, seq=row.seq)
+        row.save(update_fields=["input_enc"])
         body = self.client.get(f"{self.url}{row.id}/").json()
         self.assertIn("sent", body["output"])
         self.assertIn("curl", body["input"])
@@ -88,6 +91,11 @@ class ActivityTests(TestCase):
         row = self._call(shown="x" * 60000, receipt={"exit_code": 0})
         body = self.client.get(f"{self.url}{row.id}/").json()
         self.assertLessEqual(len(body["output"]), 4000)
+        self.assertTrue(body["cut"])
+        many = self._call(given={f"field{n}": "y" * 500 for n in range(12)}, receipt={"exit_code": 0})
+        self.assertFalse(many.truncated)
+        body = self.client.get(f"{self.url}{many.id}/").json()
+        self.assertLessEqual(len(body["input"]), 4000)
         self.assertTrue(body["cut"])
         for _ in range(50):
             self._call()

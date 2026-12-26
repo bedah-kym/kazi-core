@@ -160,6 +160,15 @@ class DetailsColumnTests(SimpleTestCase):
             return (async () => [await ask(false), await ask(true)])();""")
         self.assertEqual(seen, [[1, 1], [1, None]])
 
+    def test_the_chosen_tab_is_remembered_and_an_unknown_one_is_not_used(self):
+        for stored, tab in (("notes", "notes"), ("memory", "activity"), (None, "activity")):
+            with self.subTest(stored=stored):
+                store = {"kazi_panel_tab": stored} if stored else {}
+                self.assertEqual(self._run("return window.contextPanel.tab;", store=store), tab)
+        self.assertEqual(self._run("window.contextPanel.renderContext = () => {}; window.contextPanel.showTab('context'); "
+                                   "return localStorage.getItem('kazi_panel_tab');"), "context")
+        self.assertEqual(self._run("return window.contextPanel.tab;", blocked=True), "activity")
+
     def test_an_action_that_ends_refreshes_the_open_activity_of_its_own_room(self):
         seen = self._run("""const panel = window.contextPanel; let asked = 0; panel.loadActivity = () => { asked += 1; };
             global.setTimeout = (fn) => { fn(); return 0; }; const after = (room) => { panel.activityChanged(room); return asked; };

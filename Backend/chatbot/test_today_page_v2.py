@@ -2019,6 +2019,11 @@ function runMainExtraCases() {
             part_id: 'p0', text: 'First' });
         p.emit({ v: 2, type: 'turn.completed', turn_id: 't-one', seq: 3,
             final_message_id: 55, final_text: 'First', end_reason: 'finished' });
+        // one that ended without naming its saved message
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-gone', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'turn.cancelled', turn_id: 't-gone', seq: 1,
+            final_message_id: null, reason: 'x', partial: false });
         p.emit({ v: 2, type: 'turn.started', turn_id: 't-two', seq: 0,
             request_message_id: 2, model: 'm', user: 'alice', persona: null });
         p.emit({ v: 2, type: 'part.started', turn_id: 't-two', seq: 1,

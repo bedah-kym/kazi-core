@@ -48,6 +48,7 @@ async function openRoom(browser, args, seed) {
     if (typeof context.routeWebSocket === 'function') {
         await context.routeWebSocket((url) => new URL(url).host !== base.host, (ws) => ws.close());
     }
+    await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (err) => errors.push(String(err.message).split('\n')[0]));
@@ -760,7 +761,7 @@ async function caseKeyboardAndGrowingBox(browser, args, seed, check) {
         });
         await page.setViewportSize({ width: 1440, height: 844 });
         for (const turn of ['open', 'shut']) {
-            await page.click('#contextPanelToggle');
+            await page.evaluate(() => document.getElementById('contextPanelToggle').click());
             const at = await seen(844);
             await check(`scroll: the newest message stays in view when the details ${turn}`, () => {
                 assert.ok(at.distance <= 2, `${at.distance}px from the newest message`);

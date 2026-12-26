@@ -1922,6 +1922,13 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     }
 }
 
+/* Six buttons side by side in the narrower list. */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+    #chatApp .listbottom .icon-btn {
+        width: 41px;
+    }
+}
+
 @media (max-width: 767.98px) {
     #chatApp {
         grid-template-columns: minmax(0, 1fr);

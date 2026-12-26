@@ -653,7 +653,11 @@ for (const [width, list, from] of [[320, 0, 'below'], [390, 0, 'below'], [820, 2
     check(`details, ${width}px: a sheet from ${from}, over a page that waits`, async (browser) => {
         const page = await open(browser, TEAM, { width, height: 800 });
         const before = await boxOf(page, '.chat-container');
-        if (list) assert.strictEqual((await boxOf(page, '.people-list')).width, list);
+        if (list) {
+            assert.strictEqual((await boxOf(page, '.people-list')).width, list);
+            const [row, last] = [await boxOf(page, '.listbottom'), await boxOf(page, '.listbottom form button')];
+            assert.ok(last.right <= row.right, `the row of icons goes ${last.right - row.right}px past its end`);
+        }
         await page.click('#contextPanelToggle');
         await still(page, '#contextPanel');
         const details = await boxOf(page, '#contextPanel');

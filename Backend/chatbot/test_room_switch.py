@@ -261,6 +261,14 @@ class RoomSwitchTests(TestCase):
             await counts(2, 1); return [bell(), alerts(), Number(page.id('notificationTotalBadge').textContent)];""")
         self.assertEqual(seen, [1, 4, 5])
 
+    def test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read(self):
+        seen = self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts) };
+            const inbox = (n) => page.answer('exclude_room_id=', { unread_rooms: 2, pending_reminders: 1, unread_notifications: 0, inbox: n });
+            page.run('notificationCenter.refresh()'); await inbox(4); const at = [{ ...nav }];
+            hears({ type: 'notification', id: 1, title: 'New' }); at.push(nav.inbox);
+            hears({ type: 'ack', action: 'mark_read', unread_count: 0 }); await inbox(4); return [...at, nav.inbox];""")
+        self.assertEqual(seen, [{"chats": 2, "reminders": 1, "inbox": 4}, 5, 4])
+
     def test_a_count_shows_alerts_that_were_read_in_another_tab(self):
         seen = self._bell("""page.run('socket').readyState = 1; page.run('socket').onmessage({ data: JSON.stringify({ type: 'init', unread_count: 3 }) });
             const at = [Number(page.id('unreadNotificationsBadge').textContent)]; await page.go('2'); await page.answer('rooms/901/read', {});

@@ -10,7 +10,23 @@ document.addEventListener('DOMContentLoaded', () => {
         ? 'Just type like you\'re talking to a friend. Ask for advice, a summary, or a joke!'
         : 'Start with @kazi then just type like you\'re talking to a friend, e.g. @kazi how is the weather in Nairobi.';
 
-    const driverObj = driver({
+    const phone = window.matchMedia('(max-width: 767.98px)');
+
+    // On a phone the list of chats covers the conversation, and the tab bar comes with it: each step has the
+    // list open when it points into them, and shut when it does not.
+    function showPlace(element) {
+        const list = window.kaziChatList;
+        if (!phone.matches || !list) return;
+        list.close();
+        if (element && element.closest('.people-list, .app-nav')) list.open({ plain: true });
+    }
+
+    // Reminders and Settings are in the tab bar's More.
+    const navItem = (key) => (phone.matches ? '.nav-more' : `[data-nav="${key}"]`);
+
+    const tour = () => driver({
+        onHighlightStarted: showPlace,
+        onDestroyed: () => showPlace(null),
         showProgress: true,
         animate: true,
         allowClose: true,
@@ -46,7 +62,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             },
             {
-                element: 'a[title="Dashboard"]',
+                element: '[data-nav="dashboard"]',
                 popover: {
                     title: 'The Big Picture 📊',
                     description: 'Jump to your Dashboard anytime for a high-level view of your activity and what needs your attention next.',
@@ -55,7 +71,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             },
             {
-                element: 'a[title="Reminders"]',
+                element: navItem('reminders'),
                 popover: {
                     title: 'Never Miss a Beat 🔔',
                     description: 'Set and view your personal reminders. Kazi makes sure you\'re always on top of your schedule.',
@@ -64,7 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             },
             {
-                element: 'a[title="Settings"]',
+                element: navItem('settings'),
                 popover: {
                     title: 'Make it Yours ⚙️',
                     description: 'Adjust your preferences and profile to tailor the Kazi experience exactly how you like it.',
@@ -115,14 +131,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (startTourBtn) {
         startTourBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            driverObj.drive();
+            tour().drive();
         });
     }
 
     // Auto-start for first-time users
     if (!localStorage.getItem('kazi_tour_seen')) {
         setTimeout(() => {
-            driverObj.drive();
+            tour().drive();
             localStorage.setItem('kazi_tour_seen', 'true');
         }, 1500);
     }

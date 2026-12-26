@@ -57,6 +57,13 @@
         if (mobileUnread) mobileUnread.textContent = unread;
         if (mobileReminders) mobileReminders.textContent = reminders;
         lastTotal = total;
+        window.KaziNav?.show({ chats: unread, reminders });
+    };
+
+    let inbox = parseCount(document.querySelector('[data-count="inbox"]')?.textContent);
+    const showInbox = (count) => {
+        inbox = count;
+        window.KaziNav?.show({ inbox });
     };
 
     const updateUnifiedBadge = (count) => {
@@ -237,6 +244,7 @@
                         unreadNotifCount++;
                         updateUnifiedBadge(unreadNotifCount);
                         playSound();
+                        showInbox(inbox + 1); // an approval and its alert are one
 
                         // Prepend to dropdown if open
                         if (notificationList) {
@@ -259,6 +267,7 @@
                             unreadNotifCount = 0;
                             updateUnifiedBadge(0);
                         }
+                        fetchCounts({ silent: true }); // what was read may be the alert of an approval that still waits
                     }
                 } catch {
                     // Ignore parse errors
@@ -370,6 +379,7 @@
                 lastReminders = reminders;
                 lastUnreadNotifications = unreadNotifications;
                 updateCounts(unread, reminders);
+                if (heard === alertsHeard) showInbox(parseCount(payload.inbox));
                 updateUnifiedBadge(unreadNotifications);
             })
             .catch(() => {});

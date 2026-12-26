@@ -564,6 +564,99 @@ for (const [width, list] of Object.entries(CHAT_OPENS)) {
     });
 }
 
+// ---------- The navigation: one markup, laid out for the width ----------
+const DASHBOARD = '/accounts/dashboard/';
+const navOf = (page) => page.evaluate(() => {
+    const nav = document.getElementById('appNav');
+    const box = nav.getBoundingClientRect();
+    const shown = (el) => el.getClientRects().length > 0;
+    return {
+        at: [box.left, box.width, Math.round(innerHeight - box.bottom), box.height === innerHeight],
+        items: [...nav.querySelectorAll('.nav-item')].filter(shown).map((el) => el.innerText.replace(/[\d+\s]+$/, '').trim()),
+        shadow: getComputedStyle(nav).boxShadow,
+        body: parseFloat(getComputedStyle(document.body).paddingLeft),
+        sideways: document.documentElement.scrollWidth > innerWidth,
+    };
+});
+const ALL = ['Dashboard', 'Chats', 'Automations', 'Inbox', 'Reminders', 'Travel', 'Settings']; // the wallet waits for PAYMENTS_ENABLED
+for (const [width, side] of [[1440, 232], [820, 72]]) {
+    check(`navigation, ${width}px: the chat and the dashboard have the same one down the left side`, async (browser) => {
+        for (const path of [DASHBOARD, TEAM]) {
+            const seen = await navOf(await open(browser, path, { width, height: 900 }));
+            assert.deepStrictEqual({ ...seen, items: seen.items.filter((name) => name !== 'Wallet') },
+                { at: [0, side, 0, true], items: ALL, shadow: 'none', body: side, sideways: false }, path);
+        }
+    });
+}
+
+check('navigation, phone: the dashboard has a bar at the bottom, and nothing of a side menu', async (browser) => {
+    const page = await open(browser, DASHBOARD, { width: 390, height: 844 });
+    assert.deepStrictEqual(await navOf(page), { at: [0, 390, 0, false], items: ['Home', 'Chats', 'Automations', 'Inbox', 'More'], shadow: 'none', body: 0, sideways: false });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    assert.ok(await page.evaluate(() => document.querySelector('.app-main').lastElementChild.getBoundingClientRect().bottom <= document.getElementById('appNav').getBoundingClientRect().top), 'the bar covers the end of the page');
+    await page.click('.nav-more');
+    await still(page, '#navMore');
+    assert.strictEqual(await onScreenWhole(page, '#navMore'), true);
+    await page.keyboard.press('Escape');
+    await hasFocus(page, '.nav-more');
+    await page.click('[data-nav="chats"]');
+    await page.waitForURL(/\/chatbot\/home\/\d+\/$/);
+    await still(page, '.people-list');
+});
+
+check('navigation, phone: the bar comes with the list of chats, and the row of icons stays whole above it', async (browser) => {
+    const page = await open(browser, TEAM, { width: 390, height: 844 });
+    assert.strictEqual(await page.isVisible('#appNav'), false);
+    await page.click('#menuToggle');
+    await page.waitForFunction(() => document.querySelector('.people-list').getBoundingClientRect().left === 0);
+    assert.deepStrictEqual((await navOf(page)).items, ['Home', 'Chats', 'Automations', 'Inbox', 'More']);
+    assert.deepStrictEqual(await page.evaluate(() => {
+        const row = document.querySelector('.listbottom');
+        const bar = document.getElementById('appNav').getBoundingClientRect().top;
+        return [row.getBoundingClientRect().bottom <= bar, [...row.querySelectorAll('button')].filter((b) => b.getClientRects().length).map((b) => b.title)];
+    }), [true, ['My calendar', 'Quick settings', 'Guided tour', 'Usage quotas', 'Theme', 'Log out']]);
+    const met = new Set();
+    for (let i = 0; i < 40; i += 1) {
+        await page.keyboard.press('Tab');
+        met.add(await page.evaluate(() => (document.activeElement.closest('.app-nav') ? 'bar' : document.activeElement.closest('.people-list') ? 'list' : 'elsewhere')));
+    }
+    assert.deepStrictEqual([...met].sort(), ['bar', 'list']);
+    await page.click('.nav-more');
+    await still(page, '#navMore');
+    await page.keyboard.press('Escape');
+    await hasFocus(page, '.nav-more');
+    assert.strictEqual(await page.isVisible('.people-list'), true);
+    await page.keyboard.press('Escape');
+    await hasFocus(page, '#menuToggle');
+    assert.strictEqual(await page.isVisible('#appNav'), false);
+});
+
+for (const width of [390, 820, 1440]) {
+    check(`tour, ${width}px: every step points at something a person can see`, async (browser) => {
+        const page = await open(browser, TEAM, { width, height: 844 });
+        await page.addStyleTag({ content: '.driver-active * { pointer-events: auto !important; }' }); // or elementsFromPoint cannot see them
+        if (width < 768) await page.click('#menuToggle');
+        await page.click('#startTour');
+        const steps = [];
+        for (let step = 1; step <= 10; step += 1) {
+            await page.waitForFunction((n) => document.querySelector('.driver-popover-progress-text')?.textContent.startsWith(`${n} of`)
+                && document.querySelector('.driver-popover').style.display !== 'none', step);
+            await page.waitForTimeout(450); // the library glides for 400 ms and has no event for the end
+            steps.push(await page.evaluate(() => {
+                const at = document.querySelector('.driver-active-element');
+                if (at.id === 'driver-dummy-element') return 'middle';
+                const r = at.getBoundingClientRect();
+                const top = document.elementsFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 40)).find((el) => !el.closest('.driver-overlay, .driver-popover'));
+                return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1 && at.contains(top) ? 'seen' : `hidden: ${at.id || at.className}`;
+            }));
+            await page.click('.driver-popover-next-btn');
+        }
+        assert.deepStrictEqual(steps, ['middle', ...Array(8).fill('seen'), 'middle']);
+        await page.waitForFunction(() => !document.querySelector('.driver-popover'));
+        if (width < 768) assert.strictEqual(await page.isVisible('.people-list'), false);
+    });
+}
+
 (async () => {
     const browser = await launchBrowser();
     let failed = 0;

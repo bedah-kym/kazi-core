@@ -17,6 +17,7 @@ from rest_framework.response import Response
 
 from chatbot.models import Chatroom, Message, Reminder
 from chatbot.notification_utils import get_unread_room_count
+from notifications.inbox import inbox_counts
 from notifications.models import Notification
 from users.quota_service import QuotaService
 from workflows.models import UserWorkflow, WorkflowExecution
@@ -109,6 +110,7 @@ def dashboard_overview(request):
             user=user, status="pending", scheduled_time__date=timezone.now().date()
         ).count(),
         "unread_notifications": unread_notifications,
+        "inbox": inbox_counts(user)["total"],
         "messages_this_week": Message.objects.filter(
             member__User=user, timestamp__gte=week_ago
         ).count(),

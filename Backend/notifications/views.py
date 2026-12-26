@@ -8,6 +8,7 @@ from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from .inbox import inbox_counts
 from .models import Notification
 
 
@@ -137,6 +138,7 @@ def notification_counts(request):
             ).count(),
             # New unified count
             "unread_notifications": unread_notifications,
+            "inbox": inbox_counts(request.user)["total"],
         }
     )
 

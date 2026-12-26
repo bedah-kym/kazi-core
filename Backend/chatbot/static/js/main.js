@@ -958,19 +958,27 @@ window.addEventListener('popstate', function (event) {
     switchRoom(event, roomId, name.textContent, true);
 });
 
-// On a phone the list of chats is a drawer
+// On a phone the list of chats is a drawer, with the tab bar under it
 window.addEventListener('load', function () {
+    const PHONE = '(max-width: 767.98px)';
     const button = document.getElementById('menuToggle');
     const list = document.querySelector('.people-list');
     if (!button || !list) return;
     const drawer = window.KaziOverlay.drawer(list, {
         button,
         backdrop: document.getElementById('peopleBackdrop'),
-        over: '(max-width: 767.98px)',
+        beside: document.getElementById('appNav'),
+        over: PHONE,
         onOpen: () => document.body.classList.add('people-open'),
         onClose: () => document.body.classList.remove('people-open'),
     });
     list.addEventListener('click', (e) => { if (e.target.closest('.room-row')) drawer.close(); });
+    window.kaziChatList = drawer;
+    document.querySelector('[data-nav="chats"]')?.addEventListener('click', (e) => { if (drawer.modal) e.preventDefault(); }); // they are on screen
+    if (window.location.hash === '#chats') {
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+        if (window.matchMedia(PHONE).matches) drawer.open();
+    }
 });
 
 // FIX: createMessage now accepts roomId parameter and prepend flag

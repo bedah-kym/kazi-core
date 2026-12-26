@@ -69,7 +69,7 @@
     document.addEventListener('DOMContentLoaded', syncControls);
     window.addEventListener('load', syncControls); // a page can be ready before its stylesheet is
     document.addEventListener('click', function (event) {
-        if (event.target.closest && event.target.closest('#darkModeToggle')) {
+        if (event.target.closest && (event.target.closest('#darkModeToggle') || event.target.closest('[data-theme-toggle]'))) {
             set(get() === 'dark' ? 'light' : 'dark');
         }
     });

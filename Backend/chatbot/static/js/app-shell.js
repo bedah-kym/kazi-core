@@ -1,27 +1,7 @@
-/* App shell behaviour: mobile drawer, badges, toasts.
+/* App shell behaviour: the login token for page scripts, toasts.
    Plain JS, exposes window.AppShell for page scripts. */
 (function () {
     'use strict';
-
-    function toggleDrawer(open) {
-        var sidebar = document.getElementById('appSidebar');
-        var backdrop = document.getElementById('appBackdrop');
-        var show = open !== undefined ? open : !sidebar.classList.contains('open');
-        if (sidebar) sidebar.classList.toggle('open', show);
-        if (backdrop) backdrop.classList.toggle('show', show);
-    }
-
-    function setBadge(id, count) {
-        var el = document.getElementById(id);
-        if (!el) return;
-        var n = Number(count) || 0;
-        if (n > 0) {
-            el.textContent = n > 99 ? '99+' : String(n);
-            el.classList.remove('d-none');
-        } else {
-            el.classList.add('d-none');
-        }
-    }
 
     function csrfToken() {
         var cookies = document.cookie.split(';');
@@ -45,17 +25,10 @@
     }
 
     function init() {
-        var burger = document.getElementById('appBurger');
-        if (burger) burger.addEventListener('click', function () { toggleDrawer(); });
-
-        var backdrop = document.getElementById('appBackdrop');
-        if (backdrop) backdrop.addEventListener('click', function () { toggleDrawer(false); });
-
         initToastDismiss();
     }
 
     window.AppShell = {
-        setBadge: setBadge,
         csrfToken: csrfToken
     };
 

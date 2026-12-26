@@ -37,7 +37,7 @@
     function open(dialog, from) {
         if (!dialog || dialog.open) return;
         openers.set(dialog, home(from || document.activeElement));
-        if (modalDrawer()) modalDrawer().close(); // it would keep the dialog out of reach
+        if (modalDrawer() && !modalDrawer().has(dialog)) modalDrawer().close(); // it would keep the dialog out of reach
         dialog.showModal();
         shown = shown.filter((other) => other.open).concat(dialog);
         dialog.dispatchEvent(new CustomEvent('kazi:open'));
@@ -105,24 +105,28 @@
 
     // ---------- Drawers ----------
     // A panel that belongs to the page on a wide screen, and lies over it where `over` (a media query) matches.
-    function drawer(box, { button, backdrop, over, onOpen, onClose }) {
+    // `beside` stays in reach next to the open panel: a phone's tab bar.
+    function drawer(box, { button, backdrop, beside, over, onOpen, onClose }) {
         const small = window.matchMedia(over);
         let shut = [];
         const self = {
-            box, button, isOpen: false, modal: false,
-            open() {
+            box, button, beside, isOpen: false, modal: false,
+            has: (el) => box.contains(el) || Boolean(beside && beside.contains(el)),
+            stops: () => stops(box).concat(beside ? stops(beside) : []),
+            // plain: the guided tour shows the panel and keeps the focus and the rest of the page.
+            open({ plain = false } = {}) {
                 if (self.isOpen) return;
                 self.isOpen = true;
-                self.modal = small.matches;
+                self.modal = small.matches && !plain;
                 box.classList.add('open');
                 button.setAttribute('aria-expanded', 'true');
                 if (onOpen) onOpen();
                 if (!self.modal) return;
                 if (backdrop) backdrop.classList.add('show');
                 box.setAttribute('role', 'dialog');
-                box.setAttribute('aria-modal', 'true');
+                if (!beside) box.setAttribute('aria-modal', 'true'); // it would hide the bar from a screen reader
                 for (let el = box; el && el !== document.body; el = el.parentElement) {
-                    shut.push(...Array.from(el.parentElement.children).filter((other) => other !== el && other !== backdrop && !other.inert));
+                    shut.push(...Array.from(el.parentElement.children).filter((other) => other !== el && other !== backdrop && other !== beside && !other.inert));
                 }
                 shut.forEach((el) => { el.inert = true; });
                 const [first] = stops(box);
@@ -130,7 +134,7 @@
             },
             close() {
                 if (!self.isOpen) return;
-                const had = box.contains(document.activeElement) || (self.modal && document.activeElement === document.body);
+                const had = self.has(document.activeElement) || (self.modal && document.activeElement === document.body);
                 self.isOpen = false;
                 self.modal = false;
                 shut.forEach((el) => { el.inert = false; });
@@ -243,14 +247,15 @@
             panel.close();
             return;
         }
-        const box = menu || dialog || (panel && panel.box);
-        if (!box) return;
-        const reach = stops(box);
+        const box = menu || dialog;
+        if (!box && !panel) return;
+        const reach = box ? stops(box) : panel.stops();
         const at = reach.indexOf(document.activeElement);
         const steps = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: reach.length - 1 };
         let next = null;
         if (event.key === 'Tab') {
             if (at < 0 || at === (event.shiftKey ? 0 : reach.length - 1)) next = event.shiftKey ? reach.length - 1 : 0;
+            else if (!box && panel.beside) next = at + (event.shiftKey ? -1 : 1); // the bar is not next to the panel on the page
         } else if (menu && event.key in steps) next = (steps[event.key] + reach.length) % reach.length;
         if (next === null || !reach.length) return;
         event.preventDefault();

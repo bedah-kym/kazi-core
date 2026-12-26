@@ -73,13 +73,7 @@
     }
 
     function renderBadges(stats) {
-        var shell = window.AppShell;
-        if (!shell) return;
-        shell.setBadge('navUnreadRooms', stats.unread_rooms);
-        shell.setBadge('navPendingReminders', stats.pending_reminders);
-        shell.setBadge('navUnreadNotifications', stats.unread_notifications);
-        var combined = (stats.unread_rooms || 0) + (stats.pending_reminders || 0) + (stats.unread_notifications || 0);
-        shell.setBadge('topbarUnreadBadge', combined);
+        window.KaziNav.show({ chats: stats.unread_rooms, reminders: stats.pending_reminders, inbox: stats.inbox });
     }
 
     function quotaClass(status) {

@@ -97,12 +97,16 @@ async function main() {
                 assert.strictEqual(seen.saved, null);
             });
             await check(`theme, ${pageName}: the button switches once and the choice stays`, path, { system: 'light' }, async (page) => {
-                await page.evaluate(() => document.getElementById('darkModeToggle').click());
+                await page.evaluate(() => (document.getElementById('darkModeToggle') || document.querySelector('[data-theme-toggle]')).click());
                 await page.addStyleTag({ content: '* { transition: none !important; }' });
                 const clicked = await look(page);
                 assertTheme(clicked, 'dark');
                 assert.strictEqual(clicked.saved, 'dark');
-                assert.strictEqual(await page.evaluate(() => document.querySelector('#darkModeToggle i').className), 'fas fa-sun');
+                assert.deepStrictEqual(await page.evaluate(() => {
+                    const button = document.getElementById('darkModeToggle') || document.querySelector('[data-theme-toggle]');
+                    return [...button.querySelectorAll('.icon')].filter((icon) => icon.getClientRects().length)
+                        .map((icon) => icon.querySelector('use').getAttribute('href').split('#')[1]);
+                }), ['sun']);
                 await page.reload({ waitUntil: 'load' });
                 assertTheme(await look(page), 'dark');
             });

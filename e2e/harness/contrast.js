@@ -16,7 +16,7 @@ const STILL = '*, *::before, *::after { transition: none !important; animation: 
 // Shows what a click would show: dialogs, menus, panels, badges, the steps of a form.
 const HIDDEN = ['.modal', '.dialog', '.menu', '#moreModels', '.wizard-step', '#chatApp .search-panel', '#searchNavigation',
     '.message-actions-menu', '#chatApp .kazi-quick-prompts', '#voice-recording-overlay', '#calendarConnected',
-    '#navUnreadNotifications', '#topbarUnreadBadge'];
+    '.app-nav .count-badge'];
 const OPENED = `${HIDDEN.join(', ')} {
     display: block !important; position: static !important; opacity: 1 !important; transform: none !important; visibility: visible !important;
 }

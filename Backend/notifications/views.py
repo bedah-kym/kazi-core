@@ -126,6 +126,7 @@ def notification_counts(request):
     unread_notifications = Notification.objects.filter(
         user=request.user, is_read=False, is_dismissed=False
     ).count()
+    inbox = inbox_counts(request.user)
 
     return JsonResponse(
         {
@@ -138,7 +139,8 @@ def notification_counts(request):
             ).count(),
             # New unified count
             "unread_notifications": unread_notifications,
-            "inbox": inbox_counts(request.user)["total"],
+            "inbox": inbox["total"],
+            "inbox_alerts": inbox["alerts"],
         }
     )
 

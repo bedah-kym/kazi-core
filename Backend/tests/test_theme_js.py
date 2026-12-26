@@ -41,6 +41,7 @@ new Function(fs.readFileSync(input.file, 'utf8'))();
 const seen = [attrs['data-theme']];
 const steps = {
     toggle: () => on.click({target: {closest: (s) => s === '#darkModeToggle'}}),
+    navToggle: () => on.click({target: {closest: (s) => s === '[data-theme-toggle]'}}),
     systemDark: () => { media.matches = true; on.system(); },
     ready: () => on.DOMContentLoaded(),
     loaded: () => { surfaces = colours; on.load(); },
@@ -82,6 +83,9 @@ class ThemeScriptTests(unittest.TestCase):
         seen, store = self._run("toggle", "toggle", "systemDark")
         self.assertEqual(seen, ["light", "dark", "light", "light"])
         self.assertEqual(store, {"kazi-theme": "light"})
+
+    def test_the_button_in_the_navigation_switches_it_too(self):
+        self.assertEqual(self._run("navToggle"), (["light", "dark"], {"kazi-theme": "dark"}))
 
     def test_the_emoji_picker_and_quick_settings_show_the_theme_in_use(self):
         self._run("toggle")

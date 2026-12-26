@@ -180,7 +180,10 @@ class El {
         this.classList = { add: (n) => this.names.add(n), remove: (n) => this.names.delete(n), contains: (n) => this.names.has(n), toggle: (n, want) => (want ? this.names.add(n) : this.names.delete(n)) }; }
     get all() { return this.children.flatMap((kid) => [kid, ...kid.all]); }
     contains(el) { return el === this || this.all.includes(el); }
-    querySelectorAll() { return this.all.filter((el) => el.tabIndex === 0); }
+    querySelectorAll(s) { return this.all.filter((el) => (s === 'dialog[open]' ? el.open : el.tabIndex === 0)); }
+    dispatchEvent() {} remove() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; }
     getClientRects() { return [1]; }
     setAttribute(k, v) { this.attrs[k] = String(v); }
     getAttribute(k) { return this.attrs[k] || null; }
@@ -190,10 +193,13 @@ class El {
 }
 const stop = (id) => Object.assign(new El(id), { tabIndex: 0 });
 const badges = Object.entries(input.badges || {}).map(([key, text]) => Object.assign(new El(key), { dataset: { count: key }, textContent: text }));
-const parts = { bar: new El('bar', [stop('home'), stop('more')]), list: new El('list', [stop('search'), stop('room')]), chat: new El('chat', [stop('button')]) };
+const parts = { bar: new El('bar', [stop('home'), stop('more')]), list: new El('list', [stop('search'), stop('room')]), chat: new El('chat', [stop('button')]), notifList: new El('notifList') };
 const body = new El('body', [parts.bar, new El('app', [parts.list, parts.chat])]);
 global.document = { body, activeElement: body, addEventListener: listen, querySelector: () => null, querySelectorAll: (s) => (s === '[data-count]' ? badges : []),
-    getElementById: (id) => (id === 'startTour' ? Object.assign(new El(id), { addEventListener: (type, fn) => { on.tour = [fn]; } }) : null) };
+    getElementById: (id) => (id === 'startTour' ? Object.assign(new El(id), { addEventListener: (type, fn) => { on.tour = [fn]; } }) : id === 'notifList' ? parts.notifList : null) };
+const asked = [];
+global.fetch = (url) => { asked.push(url); return Promise.resolve({ ok: true, json: async () => input.answer }); };
+global.setInterval = () => 0;
 global.getComputedStyle = () => ({ visibility: 'visible' });
 global.localStorage = { getItem: () => 'true', setItem() {} };
 const drives = [];
@@ -201,7 +207,9 @@ global.window = { matchMedia: () => ({ matches: input.phone, addEventListener() 
     driver: { js: { driver: (options) => ({ drive: () => drives.push(options) }) } } };
 new Function(input.script)();
 const send = (type, event) => (on[type] || []).forEach((fn) => fn(event));
-process.stdout.write(JSON.stringify(new Function('parts', 'send', 'badges', 'drives', input.scenario)(parts, send, badges, drives)));
+const settle = () => new Promise((done) => { setTimeout(done, 20); }); // the answers are ready: only promises to run
+Promise.resolve(new Function('parts', 'send', 'badges', 'drives', 'asked', 'settle', input.scenario)(parts, send, badges, drives, asked, settle))
+    .then((seen) => process.stdout.write(JSON.stringify(seen)));
 """
 
 
@@ -212,7 +220,7 @@ class NavScriptTests(SimpleTestCase):
             if os.environ.get("CI"):
                 self.fail("node is required in CI")
             raise unittest.SkipTest("node is not installed")
-        script = (STATIC / "js" / name).read_text(encoding="utf-8")
+        script = "\n".join((STATIC / "js" / one).read_text(encoding="utf-8") for one in name.split())
         proc = run_node([node, "-e", SCRIPT_RUNNER], json.dumps({"script": script, "scenario": scenario, **given}), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
         return json.loads(proc.stdout)
@@ -221,6 +229,24 @@ class NavScriptTests(SimpleTestCase):
         seen = self._run("nav.js", """const at = () => badges.map((b) => [b.textContent, b.names.has('is-hidden')]);
             window.KaziNav.show({ inbox: 120, chats: 0 }); return at();""", badges={"inbox": "1", "chats": "4", "reminders": "2"})
         self.assertEqual(seen, [["99+", False], ["0", True], ["2", False]])
+
+    ANSWER = {"unread_rooms": 1, "pending_reminders": 2, "inbox": 3, "inbox_alerts": 0}
+
+    def test_reading_or_dismissing_an_alert_counts_again(self):
+        for action in ("read", "dismiss"):
+            with self.subTest(action):
+                seen = self._run("nav.js page-notifications.js", """const item = Object.assign(parts.chat, { querySelector: () => null });
+                    const button = { dataset: { action: '%s', id: 7 }, closest: () => item, remove() {} }; parts.notifList.querySelector = () => item;
+                    parts.notifList.on.click({ target: { closest: () => button } });
+                    return settle().then(() => [asked, badges.map((b) => [b.textContent, b.names.has('is-hidden')])]);""" % action,
+                    badges={"inbox": "9", "alerts": "6"}, answer=self.ANSWER)
+                self.assertEqual(seen, [[f"/notifications/api/7/{action}/", "/notifications/api/counts/"], [["3", False], ["0", True]]])
+
+    def test_the_dashboard_keeps_the_counts_up_to_date(self):
+        stats = {"unread_rooms": 1, "pending_reminders": 2, "inbox": 3}
+        seen = self._run("nav.js dashboard.js", "return settle().then(() => badges.map((b) => b.textContent));",
+                         badges={"chats": "0", "reminders": "0", "inbox": "0"}, answer={"stats": stats})
+        self.assertEqual(seen, ["1", "2", "3"])
 
     DRAWER = """const drawer = window.KaziOverlay.drawer(parts.list, { button: parts.chat.children[0], beside: parts.bar, over: 'phone' });
         const tab = (shiftKey = false) => { send('keydown', { key: 'Tab', shiftKey, preventDefault() {} }); return document.activeElement.id; };
@@ -235,6 +261,11 @@ class NavScriptTests(SimpleTestCase):
             "first": "search", "away": ["chat"], "modal": None, "on": ["room", "home", "more", "search"], "back": "more",
             "home": "button", "left": [],
         })
+
+    def test_more_opens_over_the_list_and_goes_when_the_list_does(self):
+        seen = self._run("overlay.js", self.DRAWER + """const sheet = Object.assign(parts.bar.children[1], { open: false });
+            drawer.open(); window.KaziOverlay.open(sheet); const both = [drawer.isOpen, sheet.open]; drawer.close(); return [both, sheet.open];""", phone=True)
+        self.assertEqual(seen, [[True, True], False])
 
     def test_the_tour_opens_the_list_and_leaves_the_page_and_the_focus_alone(self):
         seen = self._run("overlay.js", self.DRAWER + """drawer.open({ plain: true });

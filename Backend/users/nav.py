@@ -12,7 +12,7 @@ NAV_SECTIONS = [
         "key": "main",
         "items": [
             {"key": "dashboard", "label": "Dashboard", "short": "Home", "icon": "house", "url": "users:dashboard"},
-            # On a phone the hash opens the list of chats, not the last conversation.
+            # On a phone the hash opens the list of chats, not a conversation.
             {"key": "chats", "label": "Chats", "icon": "message-square", "url": "chatbot:redirect_to_home", "hash": "#chats"},
             {"key": "workflows", "label": "Automations", "icon": "workflow", "url": "workflows:workflows_list"},
             {"key": "inbox", "label": "Inbox", "icon": "inbox", "url": "notifications:notification-center"},

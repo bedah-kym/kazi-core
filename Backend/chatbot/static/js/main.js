@@ -974,10 +974,13 @@ window.addEventListener('load', function () {
     });
     list.addEventListener('click', (e) => { if (e.target.closest('.room-row')) drawer.close(); });
     window.kaziChatList = drawer;
-    document.querySelector('[data-nav="chats"]')?.addEventListener('click', (e) => { if (drawer.modal) e.preventDefault(); }); // they are on screen
+    document.querySelector('[data-nav="chats"]')?.addEventListener('click', (e) => { // they are on screen, and the link would leave this one
+        if (!e.ctrlKey && !e.metaKey && !e.shiftKey) e.preventDefault();
+    });
     if (window.location.hash === '#chats') {
         window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-        if (window.matchMedia(PHONE).matches) drawer.open();
+        // The guided tour opens and shuts the list itself.
+        if (window.matchMedia(PHONE).matches && !document.body.classList.contains('driver-active')) drawer.open();
     }
 });
 

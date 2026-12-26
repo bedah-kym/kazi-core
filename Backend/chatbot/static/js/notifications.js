@@ -219,6 +219,7 @@
     //  WebSocket connection                                               //
     // ------------------------------------------------------------------ //
 
+    let connected = false;
     const connectNotifSocket = () => {
         try {
             const wsScheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -239,6 +240,8 @@
 
                     if (data.type === 'init') {
                         updateUnifiedBadge(data.unread_count);
+                        if (connected) fetchCounts({ silent: true }); // back after a break: news may have come meanwhile
+                        connected = true;
                     } else if (data.type === 'notification') {
                         // New notification arrived
                         unreadNotifCount++;
@@ -380,6 +383,7 @@
                 lastUnreadNotifications = unreadNotifications;
                 updateCounts(unread, reminders);
                 if (heard === alertsHeard) showInbox(parseCount(payload.inbox));
+                else fetchCounts({ silent: true });
                 updateUnifiedBadge(unreadNotifications);
             })
             .catch(() => {});

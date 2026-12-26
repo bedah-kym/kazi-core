@@ -135,6 +135,7 @@
             close() {
                 if (!self.isOpen) return;
                 const had = self.has(document.activeElement) || (self.modal && document.activeElement === document.body);
+                if (beside) beside.querySelectorAll('dialog[open]').forEach(close); // it can go away with the panel, and would keep the page shut off
                 self.isOpen = false;
                 self.modal = false;
                 shut.forEach((el) => { el.inert = false; });

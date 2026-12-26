@@ -2,7 +2,7 @@
 (function () {
     'use strict';
 
-    // counts: {chats, inbox, reminders}; one that is left out stays as it is.
+    // counts: {chats, inbox, reminders, alerts}; one that is left out stays as it is.
     function show(counts) {
         document.querySelectorAll('[data-count]').forEach((badge) => {
             const count = counts[badge.dataset.count];
@@ -12,5 +12,13 @@
         });
     }
 
-    window.KaziNav = { show };
+    // After something on the page was read or dismissed: the server knows what is left.
+    function refresh() {
+        return fetch('/notifications/api/counts/', { credentials: 'same-origin' })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((now) => { if (now) show({ chats: now.unread_rooms, reminders: now.pending_reminders, inbox: now.inbox, alerts: now.inbox_alerts }); })
+            .catch(() => {});
+    }
+
+    window.KaziNav = { show, refresh };
 })();

@@ -628,6 +628,13 @@ check('navigation, phone: the bar comes with the list of chats, and the row of i
     await page.keyboard.press('Escape');
     await hasFocus(page, '.nav-more');
     assert.strictEqual(await page.isVisible('.people-list'), true);
+    await page.click('.nav-more'); // turned on its side and back, the page can still be used
+    await still(page, '#navMore');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForFunction(() => !document.body.classList.contains('people-open'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click('#menuToggle', { timeout: 3000 });
+    await still(page, '.people-list');
     await page.keyboard.press('Escape');
     await hasFocus(page, '#menuToggle');
     assert.strictEqual(await page.isVisible('#appNav'), false);

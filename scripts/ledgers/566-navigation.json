@@ -231,6 +231,127 @@
     "old": "with key=\"chats\" count=unread_rooms only",
     "new": "with key=\"chats\" only"
    }
+  },
+  {
+   "id": "N21",
+   "since": "r3",
+   "rule": "What is read or dismissed on the Notifications page leaves the counts at once.",
+   "test": "users.test_app_nav.NavScriptTests.test_reading_or_dismissing_an_alert_counts_again",
+   "mutation": {
+    "file": "chatbot/static/js/page-notifications.js",
+    "old": "                    post('/notifications/api/' + id + '/dismiss/')\n                        .then(window.KaziNav.refresh)\n",
+    "new": "                    post('/notifications/api/' + id + '/dismiss/')\n"
+   }
+  },
+  {
+   "id": "N22",
+   "since": "r3",
+   "rule": "The dashboard's live numbers reach the navigation.",
+   "test": "users.test_app_nav.NavScriptTests.test_the_dashboard_keeps_the_counts_up_to_date",
+   "mutation": {
+    "file": "chatbot/static/js/dashboard.js",
+    "old": ", inbox: stats.inbox",
+    "new": ""
+   }
+  },
+  {
+   "id": "N23",
+   "since": "r3",
+   "rule": "More opens over the open chat list and leaves it open.",
+   "test": "users.test_app_nav.NavScriptTests.test_more_opens_over_the_list_and_goes_when_the_list_does",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "modalDrawer() && !modalDrawer().has(dialog)",
+    "new": "modalDrawer()"
+   }
+  },
+  {
+   "id": "N24",
+   "since": "r3",
+   "rule": "More shuts with the chat list, so a hidden sheet never keeps the page shut off.",
+   "test": "users.test_app_nav.NavScriptTests.test_more_opens_over_the_list_and_goes_when_the_list_does",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "                if (beside) beside.querySelectorAll('dialog[open]').forEach(close);",
+    "new": ""
+   }
+  },
+  {
+   "id": "N25",
+   "since": "r3",
+   "rule": "Chats in the tab bar opens the list of chats on a phone.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_chats_in_a_phones_bar_opens_the_list_and_not_under_the_tour",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (window.location.hash === '#chats') {",
+    "new": "    if (false) {"
+   }
+  },
+  {
+   "id": "N26",
+   "since": "r3",
+   "rule": "The list does not open over the guided tour.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_chats_in_a_phones_bar_opens_the_list_and_not_under_the_tour",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": " && !document.body.classList.contains('driver-active')",
+    "new": ""
+   }
+  },
+  {
+   "id": "N27",
+   "since": "r3",
+   "rule": "Chats on the chat page does not leave the conversation.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_chats_on_the_chat_page_does_not_leave_the_conversation",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (!e.ctrlKey && !e.metaKey && !e.shiftKey) e.preventDefault();",
+    "new": ""
+   }
+  },
+  {
+   "id": "N28",
+   "since": "r3",
+   "rule": "The theme button in the navigation switches the theme.",
+   "test": "tests.test_theme_js.ThemeScriptTests.test_the_button_in_the_navigation_switches_it_too",
+   "mutation": {
+    "file": "chatbot/static/js/theme.js",
+    "old": " || event.target.closest('[data-theme-toggle]')",
+    "new": ""
+   }
+  },
+  {
+   "id": "N29",
+   "since": "r3",
+   "rule": "Reading an alert counts the Inbox again.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read",
+   "mutation": {
+    "file": "chatbot/static/js/notifications.js",
+    "old": "fetchCounts({ silent: true }); // what was read",
+    "new": "// what was read"
+   }
+  },
+  {
+   "id": "N30",
+   "since": "r3",
+   "rule": "A count that missed an alert is asked for again.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_answer_that_missed_an_alert_is_asked_for_again",
+   "mutation": {
+    "file": "chatbot/static/js/notifications.js",
+    "old": "                else fetchCounts({ silent: true });\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "N31",
+   "since": "r3",
+   "rule": "The Inbox counts again when a lost connection is back.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_inbox_counts_again_when_the_connection_is_back",
+   "mutation": {
+    "file": "chatbot/static/js/notifications.js",
+    "old": "if (connected) fetchCounts({ silent: true });",
+    "new": ""
+   }
   }
  ]
 }

@@ -1803,6 +1803,21 @@ function runMainExtraCases() {
             p.list.querySelectorAll('#' + id).length);
     }
 
+    // a reply that ended live, then a fetch that brings its turn's question for the first time
+    {
+        const p = bootMain();
+        const row = (id, member, content) => ({ id, member, content, turn_id: 't-late',
+            parent_id: null, timestamp: '2026-12-21T10:00:00Z' });
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-late', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'turn.completed', turn_id: 't-late', seq: 1,
+            final_message_id: 4, final_text: 'The reply', end_reason: 'finished' });
+        p.emit({ v: 2, type: 'messages', has_more: false, oldest_id: 2, messages: [
+            row(4, 'kazi', 'The reply'), row(3, 'alice', 'Yes'), row(2, 'kazi', 'The question')] });
+        out.lateQuestion = ['The question', 'The reply'].map((text) => p.list.childNodes
+            .filter((el) => String(el.textContent || '').indexOf(text) !== -1).map((el) => el.id));
+    }
+
     // non-turn v2 pass-through frames keep working
     {
         const p = bootMain();
@@ -2403,6 +2418,9 @@ class TodayPageNodeTests(SimpleTestCase):
 
     def test_a_fetch_during_a_second_question_leaves_out_nothing_before_it(self):
         self.assertEqual(self._scroll()["extra"]["pausedAgainFetch"], [1, 1, 1])
+
+    def test_a_finished_reply_is_not_moved_to_its_turns_earlier_question(self):
+        self.assertEqual(self._scroll()["extra"]["lateQuestion"], [["message-2"], ["message-4"]])
 
     def test_non_turn_v2_commands_keep_working(self):
         result = self._scroll()["extra"]["nonTurn"]

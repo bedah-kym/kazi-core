@@ -235,10 +235,11 @@ check('answered approval: the live order is the order after a reload, and the ne
         turn('tool.started', { call_id: 'c1', name: 'run_command', kind: 'tool', summary: '' });
     }, saved);
     const line = await live.evaluate(() => {
-        const box = document.querySelector('.kazi-steps-line').getBoundingClientRect();
+        const steps = document.querySelector('.kazi-steps-line');
+        if (!steps) return null;
+        const box = steps.getBoundingClientRect();
         return { tall: box.height >= 36, inside: box.left >= 0 && box.right <= innerWidth, open: document.querySelector('.kazi-tool-timeline').open };
     });
-    assert.deepStrictEqual(line, { tall: true, inside: true, open: false });
     await live.evaluate((last) => {
         handleV2Frame({ v: 2, type: 'tool.result', turn_id: 'look-turn', seq: 7, call_id: 'c1', status: 'ok', duration_ms: 5 }, window.currentRoomId);
         handleV2Frame({ v: 2, type: 'turn.completed', turn_id: 'look-turn', seq: 8, final_message_id: last.id, final_text: last.content, end_reason: 'finished' }, window.currentRoomId);
@@ -247,6 +248,7 @@ check('answered approval: the live order is the order after a reload, and the ne
     await reloaded.evaluate((all) => all.forEach((message) => createMessage(message, window.currentRoomId)), saved);
     assert.deepStrictEqual(await rows(live), ['one', 'two', 'three', 'four', 'five']);
     assert.deepStrictEqual(await rows(live), await rows(reloaded));
+    assert.deepStrictEqual(line, { tall: true, inside: true, open: false });
 });
 
 const KINDS = [

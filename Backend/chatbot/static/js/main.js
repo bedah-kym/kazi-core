@@ -547,22 +547,34 @@ function handleMessagesFrame(data, roomId, wasNear) {
             chatRestoreScrollTop = scroller.scrollTop;
         }
     } else {
+        // Newest first: the first one of a turn from Kazi is what its live row shows.
+        const newestOfTurn = {};
+        data.messages.forEach((msg) => {
+            if (msg && msg.turn_id && isKaziName(msg.member) && !newestOfTurn[msg.turn_id]) {
+                newestOfTurn[msg.turn_id] = msg.id;
+            }
+        });
         for (let i = data.messages.length - 1; i >= 0; i--) {
             const msg = data.messages[i];
             if (msg && msg.turn_id && room && room.turnState) {
                 const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
-                if (turn && turn.paused && !turn.ended) {
+                if (turn && isKaziName(msg.member) && room.turnView &&
+                    !document.getElementById(`message-${msg.id}`) &&
+                    String(turn.final_message_id) !== String(msg.id) &&
+                    room.turnView.bindEarlierRow(msg.turn_id, msg.id)) continue;
+                if (turn && turn.paused && !turn.ended && newestOfTurn[msg.turn_id] === msg.id &&
+                    (!room.turnView || room.turnView.shows(msg.turn_id, turn))) {
                     if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);
                     continue;
                 } else if (turn && turn.resync_state && turn.ended) {
                     // Drop the live bubble so the reloaded saved reply is the one drawn.
                     if (room.turnView) room.turnView.removeTurn(msg.turn_id);
+                    if (room.turnView && turn.final_text !== null && turn.final_text !== undefined) {
+                        room.turnView.hideTurns([msg.turn_id]);
+                    }
                 } else if (turn && turn.ended &&
                     (turn.final_text === null || turn.final_text === undefined)) {
-                    const namesFinal = turn.final_message_id === null ||
-                        turn.final_message_id === undefined ||
-                        String(turn.final_message_id) === String(msg.id);
-                    if (namesFinal) {
+                    if (isSavedReplyOf(room, turn, msg, newestOfTurn)) {
                         room.turnState = room.turnSession.applySavedText(
                             msg.turn_id, msg.content,
                         );
@@ -575,7 +587,10 @@ function handleMessagesFrame(data, roomId, wasNear) {
             if (!existed && msg && msg.id && room && room.turnView &&
                 msg.turn_id && room.turnState) {
                 const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
-                if (turn && turn.ended && turn.final_text !== null &&
+                const isFinal = turn && (turn.final_message_id === null ||
+                    turn.final_message_id === undefined ||
+                    String(turn.final_message_id) === String(msg.id));
+                if (turn && turn.ended && isFinal && turn.final_text !== null &&
                     turn.final_text !== undefined) {
                     const live = room.turnView.getTurnElement(msg.turn_id);
                     const saved = document.getElementById(`message-${msg.id}`);
@@ -588,6 +603,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
             }
         }
         if (room && room.turnView) room.turnView.update();
+        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {});
         const isFirstLoad = !room || !room.messagesLoaded;
         if (isFirstLoad || wasNear) scrollToLastMessage(roomId);
     }
@@ -613,6 +629,45 @@ function isKaziName(name) {
     return String(name || '').toLowerCase() === 'kazi';
 }
 
+// Whether a fetched message is the reply of a turn that ended, and not its request or an earlier question.
+function isSavedReplyOf(room, turn, msg, newestOfTurn) {
+    if (turn.final_message_id !== null && turn.final_message_id !== undefined) {
+        return String(turn.final_message_id) === String(msg.id);
+    }
+    if (newestOfTurn[msg.turn_id] !== msg.id) return false;
+    if (!room.turnView) return true;
+    const drawn = document.getElementById(`message-${msg.id}`);
+    if (drawn && drawn !== room.turnView.getTurnElement(msg.turn_id)) return false;
+    return !room.turnView.isSplit(msg.turn_id) ||
+        window.KaziTurnView.fitsSavedText(room.turnView.stretch(msg.turn_id, turn), msg.content);
+}
+
+// A fetch can bring messages that belong above rows already here: the order is the one a reload shows.
+function putInOrder(list, turns) {
+    if (!list) return;
+    const idOf = (row) => {
+        const saved = /^message-(\d+)$/.exec(row.id || '');
+        if (saved) return Number(saved[1]);
+        // A reply still being written will be saved after everything here. Another row without an id stands
+        // right below the message it answers.
+        const turn = row.dataset && turns[row.dataset.turnId];
+        if (!turn || !turn.request_message_id) return 0;
+        return turn.started && !turn.paused && !turn.ended ? Infinity : Number(turn.request_message_id) + 0.5;
+    };
+    const passed = [];
+    Array.from(list.childNodes).forEach((row) => {
+        const id = idOf(row);
+        if (!id) return;
+        const next = passed.find((other) => idOf(other) > id);
+        if (!next) {
+            passed.push(row);
+            return;
+        }
+        list.insertBefore(row, next);
+        passed.splice(passed.indexOf(next), 0, row);
+    });
+}
+
 function handleMessageCreated(data, roomId, wasNear) {
     if (!data || !data.message) return;
     const owned = data.message.member === (window.usernameGlobal || username);
@@ -632,8 +687,18 @@ function handleMessageCreated(data, roomId, wasNear) {
 function handleV2SavedMessage(data, roomId, wasNear) {
     const message = data && data.message;
     if (!message) return;
-    if (message.turn_continues === true) return;
     const room = activeRooms[roomId];
+    if (message.turn_continues === true) {
+        // "Autopilot armed" comes only as this message, between the answer and the rest of the turn.
+        // A turn that is running shows its own notices.
+        const live = (room && room.turnState && room.turnState.turns) || {};
+        const open = Object.keys(live).filter((id) => !live[id].ended);
+        if (open.some((id) => live[id].paused) || !open.some((id) => live[id].started)) {
+            createMessage(message, roomId);
+            if (wasNear) scrollChatToBottom(roomId);
+        }
+        return;
+    }
     if (!room || !room.turnSession || !window.KaziTurnView) {
         createMessage(message, roomId);
         if (wasNear) scrollChatToBottom(roomId);
@@ -641,19 +706,24 @@ function handleV2SavedMessage(data, roomId, wasNear) {
     }
     const state = room.turnSession.getState();
     const turns = state.turns || {};
-    const turnId = window.KaziTurnView.matchSavedTurn(state, message);
+    const turnId = window.KaziTurnView.matchSavedTurn(
+        state, message, room.turnView && room.turnView.stretch,
+    );
     if (!turnId) {
-        const paused = Object.keys(turns).find(function (id) {
-            return turns[id] && turns[id].paused && !turns[id].ended;
-        });
-        if (paused) {
-            if (room.turnView) room.turnView.setSavedId(paused, message.id);
+        const waiting = Object.keys(turns).filter((id) => turns[id].paused && !turns[id].ended);
+        const asked = waiting.find((id) => room.turnView &&
+            window.KaziTurnView.fitsSavedText(room.turnView.stretch(id, turns[id]), message.content));
+        if (asked) {
+            room.turnView.setSavedId(asked, message.id);
             return;
         }
-        const running = Object.keys(turns).some(function (id) {
-            return turns[id] && !turns[id].ended && turns[id].started;
-        });
-        if (running) return;
+        // A reply that runs beside a waiting question brings its own id when it ends.
+        if (Object.keys(turns).some((id) => !turns[id].paused && !turns[id].ended && turns[id].started)) return;
+        const unnamed = waiting.find((id) => !room.turnView || !room.turnView.hasSavedId(id));
+        if (unnamed) {
+            if (room.turnView) room.turnView.setSavedId(unnamed, message.id);
+            return;
+        }
     }
     if (turnId && turns[turnId]) {
         room.turnState = room.turnSession.applySavedText(turnId, message.content);

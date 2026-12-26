@@ -235,8 +235,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "Infinity : Number(turn.request_message_id) + 0.5;",
-        "new": "Infinity : 0;"
+        "old": "Infinity : Math.max(above, Number(turn.request_message_id)) + 0.5",
+        "new": "Infinity : 0"
       }
     },
     {
@@ -301,7 +301,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reconnect_keeps_the_autopilot_notice_above_the_work_it_allowed",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "turn.started && !turn.paused && !turn.ended ? Infinity : ",
+        "old": "turn.started && !turn.ended ? Infinity : ",
         "new": ""
       }
     },

@@ -415,6 +415,50 @@
         "old": "    if row.provenance == \"delegated\" and row.receipt is None:",
         "new": "    if False:"
       }
+    },
+    {
+      "id": "D38",
+      "since": "r5",
+      "rule": "After a reconnect, a question just asked stays below the last answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_question_just_asked_stays_below_the_last_answer_after_a_reconnect",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "turn.started && !turn.ended ? Infinity : ",
+        "new": "turn.started && !turn.paused && !turn.ended ? Infinity : "
+      }
+    },
+    {
+      "id": "D39",
+      "since": "r5",
+      "rule": "A reply that failed with nothing saved keeps its place after a reconnect.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reply_that_failed_keeps_its_place_after_a_reconnect",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "Math.max(above, Number(turn.request_message_id)) + 0.5",
+        "new": "Number(turn.request_message_id) + 0.5"
+      }
+    },
+    {
+      "id": "D40",
+      "since": "r5",
+      "rule": "A day label stands above its first message after a reconnect.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_day_label_stands_above_its_first_message_after_a_reconnect",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (moved) placeDayLabels(list);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "D41",
+      "since": "r5",
+      "rule": "A waiting question never takes the id of an earlier one that has its own row.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_question_just_asked_stays_below_the_last_answer_after_a_reconnect",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "if (turn && turn.paused && drawn && room.turnView &&",
+        "new": "if (false && drawn && room.turnView &&"
+      }
     }
   ]
 }

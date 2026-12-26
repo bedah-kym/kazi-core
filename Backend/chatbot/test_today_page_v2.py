@@ -1830,8 +1830,8 @@ function runMainExtraCases() {
     {
         const story = (answer) => {
             const p = bootMain();
-            const say = (id, member, content, turnId) => ({ id, member, content,
-                turn_id: turnId || null, parent_id: null, timestamp: '2026-12-21T10:00:00Z' });
+            const say = (id, member, content, turnId, at) => ({ id, member, content,
+                turn_id: turnId || null, parent_id: null, timestamp: at || '2026-12-21T10:00:00Z' });
             const seqs = {};
             const s = {
                 turn: (type, extra, id = 't-1') => p.emit(Object.assign(
@@ -1862,6 +1862,8 @@ function runMainExtraCases() {
                 },
                 end: (type, id, text) => s.turn(type, { final_message_id: id, final_text: text,
                     end_reason: 'finished', reason: 'x', reason_code: 'error', partial: false }),
+                days: () => p.list.childNodes.filter((el) => el.className === 'date-separator' || el.tagName === 'LI')
+                    .map((el) => (el.className === 'date-separator' ? 'day' : String(el.id || ''))),
                 rows: () => p.list.childNodes.filter((el) => el.querySelector && el.querySelector('.message'))
                     .map((el) => [String(el.id || ''), ['Please run', 'The question', 'Answered', 'Okay, cancelled.',
                         'The rest', 'Armed', 'Stopped.', 'Something else', 'Other reply', 'Kazi could not finish this.']
@@ -1971,6 +1973,32 @@ function runMainExtraCases() {
         s.ask(); s.human(3, 'Answered'); s.goOn('The rest'); s.fetch(...asked, yes, armed);
         s.end('turn.completed', 7, 'The rest');
         cases.armedMissed = s.rows();
+
+        // a reconnect just after a second question was asked, before it is saved
+        s = story();
+        s.ask(); s.human(3, 'Answered');
+        s.turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
+        s.turn('turn.resumed', { request_message_id: 3 });
+        s.turn('notice', { kind: 'info', text: 'Something else' });
+        s.turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a2' });
+        s.fetch(...asked, yes);
+        cases.secondAsked = s.rows();
+        s.saved(5, 'Something else');
+        cases.secondSaved = s.rows();
+
+        // the approved work failed with nothing saved
+        s = story();
+        s.ask(); s.human(3, 'Answered'); s.saved(4, 'Armed', { turn_continues: true }); s.goOn('The rest');
+        s.turn('turn.failed', { reason_code: 'error', partial: true });
+        const failed = s.rows();
+        s.fetch(...asked, yes, armed);
+        cases.failedRefetched = [failed, s.rows()];
+
+        // a message of the next day comes with the fetch while a reply is being written
+        s = story();
+        s.ask(); s.human(3, 'Answered'); s.goOn('The rest');
+        s.fetch(...asked, yes, [4, 'bob', 'Something else', null, '2026-12-22T10:00:00Z']);
+        cases.midnight = s.days();
 
         s = story();
         s.ask(); s.human(3, 'Something else'); s.start('t-2', 3);
@@ -2662,6 +2690,20 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(self._pauses("armedRefetched"), above + [["", "The rest"]])
         self.assertEqual(self._pauses("armedRefetchedEnded"), above + [["message-7", "The rest"]])
         self.assertEqual(self._pauses("armedMissed"), above + [["message-7", "The rest"]])
+
+    def test_a_question_just_asked_stays_below_the_last_answer_after_a_reconnect(self):
+        self.assertEqual(self._pauses("secondAsked"), self.ASKED + [["", "Something else"]])
+        self.assertEqual(self._pauses("secondSaved"), self.ASKED + [["message-5", "Something else"]])
+
+    def test_a_reply_that_failed_keeps_its_place_after_a_reconnect(self):
+        before, after = self._pauses("failedRefetched")
+        self.assertEqual([row[0] for row in before], ["message-1", "message-2", "message-3", "message-4", ""])
+        self.assertEqual(after, before)
+
+    def test_a_day_label_stands_above_its_first_message_after_a_reconnect(self):
+        days = self._pauses("midnight")
+        self.assertEqual(days[-3:], ["day", "message-4", ""])
+        self.assertEqual(days.count("day"), 2 if days[0] == "day" else 1)
 
     def test_a_reply_beside_a_waiting_question_does_not_take_its_place(self):
         self.assertEqual(self._pauses("besideAnother"), [

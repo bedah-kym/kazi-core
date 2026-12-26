@@ -730,10 +730,11 @@ async function caseWheelUpStopsFollowing(browser, args, seed, check, gap) {
 async function caseKeyboardAndGrowingBox(browser, args, seed, check) {
     const { context, page, errors } = await openRoom(browser, args, seed);
     const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
-    const seen = (height) => page.evaluate((h) => {
+    const seen = (height, offset = 0) => page.evaluate(([h, top]) => {
         Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: h });
+        Object.defineProperty(window.visualViewport, 'offsetTop', { configurable: true, value: top });
         window.visualViewport.dispatchEvent(new Event('resize'));
-    }, height).then(frames).then(() => page.evaluate(() => {
+    }, [height, offset]).then(frames).then(() => page.evaluate(() => {
         const el = document.getElementById('chat-rooms-container');
         return { top: el.scrollTop, distance: el.scrollHeight - el.scrollTop - el.clientHeight,
             composer: Math.round(document.querySelector('#chatApp .input-group').getBoundingClientRect().bottom), chat: document.getElementById('chatApp').getBoundingClientRect().bottom };
@@ -747,6 +748,10 @@ async function caseKeyboardAndGrowingBox(browser, args, seed, check) {
             assert.strictEqual(open.chat, 500);
             assert.ok(open.composer <= 500 && open.composer > 440, `the message box ends at ${open.composer}`);
             assert.ok(open.distance <= 2, `${open.distance}px from the newest message`);
+        });
+        const panned = await seen(500, 120);
+        await check('scroll: the chat follows a page that the keyboard has moved', () => {
+            assert.strictEqual(panned.chat, 620);
         });
         const shut = await seen(844);
         await check('scroll: with the keyboard gone the chat has its full height again', () => {

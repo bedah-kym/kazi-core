@@ -673,6 +673,17 @@ for (const [width, list, from] of [[320, 0, 'below'], [390, 0, 'below'], [820, 2
     });
 }
 
+check('phone: searching in a chat moves the messages and not the page', async (browser) => {
+    const page = await open(browser, TEAM, { width: 390, height: 700 });
+    await say(page, 'demo-amina', 'The very last word is pineapple');
+    await page.click('#moreMenuButton');
+    await page.click('#moreMenu li.only-narrow .menu-item');
+    await page.fill('#messageSearchInput', 'pineapple');
+    await page.waitForFunction(() => document.querySelector('.search-highlight.active-match'), null, { timeout: 5000 });
+    await page.waitForTimeout(700); // a smooth scroll that should not happen has no end to wait for
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('chatApp').scrollTop, document.querySelector('.chat-header').getBoundingClientRect().top]), [0, 0]);
+});
+
 check('phone: the list of chats is a screen of its own', async (browser) => {
     for (const width of [320, 390, 700]) {
         const page = await open(browser, TEAM, { width, height: 800 });

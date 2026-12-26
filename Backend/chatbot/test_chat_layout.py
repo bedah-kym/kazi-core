@@ -34,7 +34,7 @@ class El {
     matches(s) { return s.split(', ').includes(this.tag); }
 }
 const ids = {};
-['chatApp', 'chat', 'contextPanel', 'contextPanelToggle', 'contextBackdrop', 'x', 'composer', 'contacts'].forEach((id) => { ids[id] = new El(id); });
+['chatApp', 'chat', 'contextPanel', 'contextPanelToggle', 'contextBackdrop', 'x', 'composer', 'contacts', 'contextPanelContent'].forEach((id) => { ids[id] = new El(id); });
 ids.x.tabIndex = ids.composer.tabIndex = ids.contextPanelToggle.tabIndex = 0;
 ids.contacts.tag = ids.composer.tag = 'input';
 ids.contextPanel.put(ids.x, ids.contacts);
@@ -145,6 +145,12 @@ class DetailsColumnTests(SimpleTestCase):
         seen = self._run("""window.contextPanel.isAddingNote = true; resize(1300); resize(1440); const before = window.loads; tick();
             return [isOpen(), window.contextPanel.isAddingNote, window.loads - before];""", store=self.LEFT_OPEN)
         self.assertEqual(seen, [True, True, 0])
+
+    def test_a_failed_refresh_leaves_a_form_alone(self):
+        seen = self._run("""const box = ids.contextPanelContent, panel = window.contextPanel;
+            const after = (note, contact) => { box.innerHTML = 'the form'; panel.isAddingNote = note; panel.isAddingContact = contact; panel.renderError(); return box.innerHTML; };
+            return [after(true, false), after(false, true), after(false, false).includes('Try Again')];""")
+        self.assertEqual(seen, ["the form", "the form", True])
 
     def test_the_column_and_the_sheet_change_over_at_the_same_width(self):
         css = _css("chat.css")

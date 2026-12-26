@@ -673,6 +673,22 @@ for (const [width, list, from] of [[320, 0, 'below'], [390, 0, 'below'], [820, 2
     });
 }
 
+check('details: a half-written note survives a narrower window and a failed refresh', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    await page.click('#contextPanelToggle');
+    await page.locator('#contextPanel [data-add-note]').first().click();
+    await page.fill('#noteContent', 'Ask the hall about chairs');
+    await page.setViewportSize({ width: 1300, height: 900 });
+    await page.waitForFunction(() => !document.getElementById('contextPanel').classList.contains('open'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForFunction(() => document.getElementById('contextPanel').classList.contains('open'));
+    assert.strictEqual(await page.inputValue('#noteContent'), 'Ask the hall about chairs');
+    await page.route('**/context/', (route) => route.abort());
+    await page.evaluate(() => window.contextPanel.loadContext());
+    assert.strictEqual(await page.locator('#noteContent').count(), 1, 'the failed refresh took the form');
+    assert.strictEqual(await page.inputValue('#noteContent'), 'Ask the hall about chairs');
+});
+
 check('phone: searching in a chat moves the messages and not the page', async (browser) => {
     const page = await open(browser, TEAM, { width: 390, height: 420 });
     await say(page, 'demo-amina', 'The very last word is pineapple');

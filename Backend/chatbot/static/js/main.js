@@ -603,7 +603,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
             }
         }
         if (room && room.turnView) room.turnView.update();
-        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {});
+        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {}, newestOfTurn);
         const isFirstLoad = !room || !room.messagesLoaded;
         if (isFirstLoad || wasNear) scrollToLastMessage(roomId);
     }
@@ -643,14 +643,15 @@ function isSavedReplyOf(room, turn, msg, newestOfTurn) {
 }
 
 // A fetch can bring messages that belong above rows already here: the order is the one a reload shows.
-function putInOrder(list, turns) {
+function putInOrder(list, turns, newestOfTurn) {
     if (!list) return;
     const idOf = (row) => {
         const saved = /^message-(\d+)$/.exec(row.id || '');
         if (saved) return Number(saved[1]);
-        // A live row without an id yet stands right below the message it answers.
+        // A live row without an id yet stands right below the message it answers and what its turn already saved.
         const turn = row.dataset && turns[row.dataset.turnId];
-        return turn && turn.request_message_id ? Number(turn.request_message_id) + 0.5 : 0;
+        if (!turn || !turn.request_message_id) return 0;
+        return Math.max(Number(turn.request_message_id), Number(newestOfTurn[row.dataset.turnId]) || 0) + 0.5;
     };
     const passed = [];
     Array.from(list.childNodes).forEach((row) => {

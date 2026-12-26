@@ -235,8 +235,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        return turn && turn.request_message_id ? Number(turn.request_message_id) + 0.5 : 0;",
-        "new": "        return 0;"
+        "old": "        if (!turn || !turn.request_message_id) return 0;\n        return Math",
+        "new": "        return 0;\n        return Math"
       }
     },
     {
@@ -292,6 +292,28 @@
         "file": "chatbot/static/js/main.js",
         "old": "open.some((id) => live[id].paused) || ",
         "new": ""
+      }
+    },
+    {
+      "id": "T27",
+      "since": "r4",
+      "rule": "After a reconnect, a reply being written stays below what its turn already saved.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reconnect_keeps_the_autopilot_notice_above_the_work_it_allowed",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "Number(newestOfTurn[row.dataset.turnId]) || 0",
+        "new": "0"
+      }
+    },
+    {
+      "id": "T28",
+      "since": "r4",
+      "rule": "An empty reply says that Kazi finished without one.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_turn_that_ends_with_an_empty_reply_says_so_and_draws_no_empty_bubble",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "if (hasFinal && !normalizeText(turn.final_text)) {",
+        "new": "if (false) {"
       }
     }
   ]

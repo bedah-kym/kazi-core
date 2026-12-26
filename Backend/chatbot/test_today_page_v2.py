@@ -574,6 +574,13 @@ function runViewCases() {
             reason_code: 'error', partial: false }]);
         return t.list.querySelector('.turn-content').textContent;
     });
+    {
+        const t = setup();
+        t.feed([{ v: 2, type: 'turn.started', turn_id: 't-empty', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null },
+        { v: 2, type: 'turn.completed', turn_id: 't-empty', seq: 1, final_message_id: null, final_text: '', end_reason: 'finished' }]);
+        result.emptyFinal = t.list.querySelector('.turn-content').childNodes.map((el) => [el.className, el.textContent]);
+    }
 
     // an approval pause shows the card; answering carries on in the same reply
     {
@@ -1952,6 +1959,19 @@ function runMainExtraCases() {
         s.skip(9); s.goOn('The rest'); s.saved(7, 'The rest'); s.end('turn.completed', 7, 'The rest');
         cases.openedWhileWaiting = s.rows();
 
+        // a reconnect while the approved work runs: the notice came first, live or only with the fetch
+        const armed = [4, 'kazi', 'Armed', 't-1'];
+        s = story();
+        s.ask(); s.human(3, 'Answered'); s.saved(4, 'Armed', { turn_continues: true }); s.goOn('The rest');
+        s.fetch(...asked, yes, armed);
+        cases.armedRefetched = s.rows();
+        s.end('turn.completed', 7, 'The rest');
+        cases.armedRefetchedEnded = s.rows();
+        s = story();
+        s.ask(); s.human(3, 'Answered'); s.goOn('The rest'); s.fetch(...asked, yes, armed);
+        s.end('turn.completed', 7, 'The rest');
+        cases.armedMissed = s.rows();
+
         s = story();
         s.ask(); s.human(3, 'Something else'); s.start('t-2', 3);
         s.saved(4, 'Other reply');
@@ -2390,6 +2410,9 @@ class TodayPageNodeTests(SimpleTestCase):
             "Replaced by a newer request.", "This waited too long and was closed.",
         ])
 
+    def test_a_turn_that_ends_with_an_empty_reply_says_so_and_draws_no_empty_bubble(self):
+        self.assertEqual(self._view()["emptyFinal"], [["turn-ending", "Kazi finished without a reply."]])
+
     def test_approval_pause_shows_a_card_and_answering_continues_the_same_reply(self):
         result = self._view()["pause_then_answer"]
         paused = result["paused"]
@@ -2616,6 +2639,12 @@ class TodayPageNodeTests(SimpleTestCase):
 
     def test_the_autopilot_notice_shows_while_another_turn_runs(self):
         self.assertEqual(self._pauses("armedBesideAnother"), 1)
+
+    def test_a_reconnect_keeps_the_autopilot_notice_above_the_work_it_allowed(self):
+        above = self.ASKED + [["message-4", "Armed"]]
+        self.assertEqual(self._pauses("armedRefetched"), above + [["", "The rest"]])
+        self.assertEqual(self._pauses("armedRefetchedEnded"), above + [["message-7", "The rest"]])
+        self.assertEqual(self._pauses("armedMissed"), above + [["message-7", "The rest"]])
 
     def test_a_reply_beside_a_waiting_question_does_not_take_its_place(self):
         self.assertEqual(self._pauses("besideAnother"), [

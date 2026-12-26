@@ -1820,7 +1820,7 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
 }
 
 @media (min-width: 1360px) {
-    .chat-page:has(.context-panel.open) em-emoji-picker {
+    .chat-page:has(#chatApp .context-panel.open) em-emoji-picker {
         right: 356px; /* over the message box, not the details */
     }
 }

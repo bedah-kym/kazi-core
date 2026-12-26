@@ -1581,6 +1581,11 @@
     display: none;
 }
 
+/* Bootstrap squares the corners of what stands in an input group. */
+#chatApp .input-group .icon-btn {
+    border-radius: 50%;
+}
+
 /* Recording takes the composer's place: cancel, level, time, send. */
 #chatApp .input-group:has(.recording) {
     align-items: center;

@@ -95,7 +95,6 @@
 }
 
 .pill-btn {
-    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -152,6 +151,7 @@
 }
 
 .pill-btn.is-small {
+    position: relative;
     min-height: 36px;
     padding: 0 14px;
 }
@@ -336,9 +336,8 @@
 }
 
 .field :is(input, select, textarea):focus-visible {
-    border-color: var(--clay-fg);
-    outline: 1px solid var(--clay-fg);
-    outline-offset: 0;
+    outline: 2px solid var(--clay-fg);
+    outline-offset: -1px; /* over the edge, not around it */
 }
 
 .field [aria-invalid="true"] {

@@ -1,5 +1,6 @@
 // What a person sees on the chat screen: our own font, sizes from the scale,
 // nothing cut off, readable code, a room list that opens. Run through run.sh.
+// LOOK_ONLY="shared parts" runs the checks whose name holds those words.
 const assert = require('assert');
 const fs = require('fs');
 
@@ -414,6 +415,15 @@ for (const width of [320, 390, 820, 1440]) {
     });
 }
 
+check('shared parts: the buttons by the message box are round', async (browser) => {
+    const page = await open(browser, AI);
+    const corners = await page.evaluate(() => ['upload', 'emoji', 'voice-record-btn', 'chat-message-submit'].map((id) => {
+        const s = getComputedStyle(document.getElementById(id));
+        return [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius].join(' ');
+    }));
+    assert.deepStrictEqual(corners, Array(4).fill('50% 50% 50% 50%'));
+});
+
 check('shared parts: people are circles, assistants are rounded squares', async (browser) => {
     const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
     const corners = await page.evaluate(() => [...document.querySelectorAll('.avatar')].map((el) => getComputedStyle(el).borderTopLeftRadius));
@@ -436,10 +446,12 @@ check('shared parts: people are circles, assistants are rounded squares', async 
         await Promise.all(contexts.map((c) => c.close()));
     };
     // Each check has its own browser context, so two can run side by side.
-    const queue = [...CHECKS];
+    const chosen = CHECKS.filter(([name]) => name.includes(process.env.LOOK_ONLY || ''));
+    if (!chosen.length) throw new Error(`no check is called ${process.env.LOOK_ONLY}`);
+    const queue = [...chosen];
     const lane = async () => { while (queue.length) await run(queue.shift()); };
     await Promise.all([lane(), lane()]);
     await browser.close();
-    console.log(`${CHECKS.length - failed} passed, ${failed} failed`);
+    console.log(`${chosen.length - failed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
 })().catch((err) => { console.error(err); process.exit(1); });

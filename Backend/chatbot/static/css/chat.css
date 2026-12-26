@@ -1096,6 +1096,56 @@
     font-size: var(--text-secondary);
 }
 
+#chatApp .kazi-steps-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--raised);
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+    list-style: none;
+    cursor: pointer;
+}
+
+#chatApp .kazi-steps-line::-webkit-details-marker {
+    display: none;
+}
+
+#chatApp .kazi-steps-line::before {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    content: "";
+    transform: rotate(-45deg);
+}
+
+#chatApp .kazi-tool-timeline[open] > .kazi-steps-line::before {
+    transform: rotate(45deg);
+}
+
+#chatApp .kazi-tool-timeline[open] > .kazi-steps-line {
+    margin-bottom: 8px;
+}
+
+#chatApp .kazi-steps-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#chatApp .turn-ending {
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+}
+
 #chatApp .kazi-step {
     display: flex;
     align-items: baseline;

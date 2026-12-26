@@ -77,9 +77,37 @@
         return Boolean(turn.started || turn.paused);
     }
 
-    function renderTools(container, turn) {
+    // One line for all steps: the running one, or how many there were and how long they took.
+    function stepsLine(tools) {
+        var running = tools.filter(function (tool) {
+            return (tool.status === null || tool.status === undefined) && tool.closed !== true;
+        });
+        var names = tools.map(function (tool) { return tool.name || 'action'; });
+        var line = make('summary', 'kazi-steps-line');
+        line.appendChild(make('span', 'kazi-steps-text', running.length
+            ? 'Working: ' + (running[running.length - 1].name || 'action')
+            : tools.length + (tools.length === 1 ? ' step: ' : ' steps: ') + names.join(', ')));
+        var ms = tools.reduce(function (sum, tool) { return sum + (Number(tool.duration_ms) || 0); }, 0);
+        if (!running.length && ms) {
+            line.appendChild(make('span', 'kazi-step-detail', ms < 1000 ? '<1s' : Math.round(ms / 1000) + 's'));
+        }
+        return line;
+    }
+
+    var ENDINGS = {
+        'turn.completed': 'Kazi finished without a reply.',
+        'turn.failed': 'Kazi could not finish this.',
+        'turn.cancelled': 'Stopped.',
+        'turn.superseded': 'Replaced by a newer request.',
+        'turn.expired': 'This waited too long and was closed.'
+    };
+
+    function renderTools(container, turn, folds) {
         if (!hasTools(turn)) return;
-        var timeline = make('div', 'kazi-tool-timeline');
+        var timeline = make('details', 'kazi-tool-timeline');
+        timeline.open = folds.open === true;
+        timeline.addEventListener('toggle', function () { folds.open = timeline.open; });
+        timeline.appendChild(stepsLine(Object.keys(turn.tools).map(function (id) { return turn.tools[id] || {}; })));
         Object.keys(turn.tools).forEach(function (callId) {
             var tool = turn.tools[callId] || {};
             var closed = tool.closed === true;
@@ -227,6 +255,7 @@
         var pausedTurns = {};
         var drawnUpTo = {};
         var earlierRows = {};
+        var folds = {};
 
         // The turn without what its earlier rows already show.
         function currentStretch(turnId, turn) {
@@ -267,12 +296,13 @@
                 li.classList.remove('ai-stream-container');
                 var content = li.querySelector('.turn-content');
                 content.textContent = '';
-                drawStretch(content, currentStretch(turnId, turn));
+                drawStretch(content, currentStretch(turnId, turn), {});
                 (earlierRows[turnId] = earlierRows[turnId] || []).push(li);
             }
             delete elements[turnId];
             delete savedIds[turnId];
             delete drawnFinals[turnId];
+            delete folds[turnId];
             drawnUpTo[turnId] = {
                 parts: turn.part_order.length,
                 notices: turn.notices.length,
@@ -280,8 +310,8 @@
             };
         }
 
-        function drawStretch(content, stretch) {
-            renderTools(content, stretch);
+        function drawStretch(content, stretch, fold) {
+            renderTools(content, stretch, fold);
             renderParts(content, stretch, renderText);
             renderNotices(content, stretch, renderText);
             renderApprovals(content, stretch, renderText);
@@ -303,6 +333,7 @@
             delete earlierRows[turnId];
             delete pausedTurns[turnId];
             delete drawnUpTo[turnId];
+            delete folds[turnId];
             removeTurn(turnId);
         }
 
@@ -405,10 +436,14 @@
                 }
                 content.appendChild(answer);
             } else {
-                drawStretch(content, turn);
+                drawStretch(content, turn, folds[turnId] = folds[turnId] || {});
             }
-            if (isCutOff(turn)) {
+            if (isCutOff(turn) && content.childNodes.length) {
                 content.appendChild(make('div', 'turn-cutoff', 'Reply cut off.'));
+            }
+            // A turn never just goes quiet: with nothing to show, its row says how it ended.
+            if (turn.terminal && !turn.awaiting_reload && !content.childNodes.length) {
+                content.appendChild(make('div', 'turn-ending', ENDINGS[turn.terminal.type]));
             }
             if (writing && !content.childNodes.length) content.appendChild(workingDots());
         }

@@ -542,6 +542,38 @@ function runViewCases() {
         result.narration_apart = { live, saved: t.snap() };
     }
 
+    // the steps fold into one line, and stay open when the reader opened them
+    {
+        const t = setup();
+        const step = (seq, id, name) => [
+            { v: 2, type: 'tool.started', turn_id: 't-fold', seq, call_id: id, name, kind: 'tool', summary: '' },
+            { v: 2, type: 'tool.result', turn_id: 't-fold', seq: seq + 1, call_id: id, status: 'ok', duration_ms: 1600 }];
+        const line = () => t.list.querySelector('.kazi-steps-line').textContent;
+        const first = step(1, 'c1', 'read_file');
+        t.feed([{ v: 2, type: 'turn.started', turn_id: 't-fold', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null }, first[0]]);
+        const running = line();
+        const closed = t.list.querySelector('.kazi-tool-timeline').open;
+        t.feed([first[1]]);
+        const box = t.list.querySelector('.kazi-tool-timeline');
+        box.open = true;
+        dispatchFake(box, 'toggle', { type: 'toggle', target: box });
+        t.feed(step(3, 'c2', 'run_command'));
+        result.folded = { running, closed, done: line(),
+            open: t.list.querySelector('.kazi-tool-timeline').open,
+            steps: t.list.querySelectorAll('.kazi-step').length };
+    }
+
+    // a turn that ends with nothing to show says how it ended
+    result.silent = ['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.superseded', 'turn.expired'].map((type) => {
+        const t = setup();
+        t.feed([{ v: 2, type: 'turn.started', turn_id: 't-quiet', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null },
+        { v: 2, type, turn_id: 't-quiet', seq: 1, final_message_id: null, end_reason: 'finished', reason: 'x',
+            reason_code: 'error', partial: false }]);
+        return t.list.querySelector('.turn-content').textContent;
+    });
+
     // an approval pause shows the card; answering carries on in the same reply
     {
         const t = setup();
@@ -2184,6 +2216,18 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(saved["narration"], [])
         self.assertEqual(saved["answers"], ["It is 22C."])
         self.assertEqual(saved["timeline"], [])
+
+    def test_steps_fold_into_one_line_and_stay_open_once_opened(self):
+        self.assertEqual(self._view()["folded"], {
+            "running": "Working: read_file", "closed": False,
+            "done": "2 steps: read_file, run_command3s", "open": True, "steps": 2,
+        })
+
+    def test_a_turn_that_ends_with_nothing_to_show_says_how_it_ended(self):
+        self.assertEqual(self._view()["silent"], [
+            "Kazi finished without a reply.", "Kazi could not finish this.", "Stopped.",
+            "Replaced by a newer request.", "This waited too long and was closed.",
+        ])
 
     def test_approval_pause_shows_a_card_and_answering_continues_the_same_reply(self):
         result = self._view()["pause_then_answer"]

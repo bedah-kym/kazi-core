@@ -1112,7 +1112,11 @@ class ContextPanel {
 
     formatTimestamp(value) {
         if (!value) return 'just now';
-        try { return new Date(value).toLocaleString(); }
+        try {
+            const at = new Date(value);
+            const day = at.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' };
+            return at.toLocaleString([], { ...day, hour: 'numeric', minute: '2-digit' });
+        }
         catch { return 'just now'; }
     }
 

@@ -162,6 +162,17 @@
         "old": "        try { localStorage.setItem('kazi_panel_tab', name); }",
         "new": "        try { void 0; }"
       }
+    },
+    {
+      "id": "D15",
+      "since": "r1",
+      "rule": "An opened command shows what it printed and its exit code, never the wrapper's word success.",
+      "test": "chatbot.test_activity.ActivityTests.test_an_opened_command_shows_its_own_words_and_not_the_wrapper",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "    if name != \"run_command\" or not",
+        "new": "    if True or not"
+      }
     }
   ]
 }

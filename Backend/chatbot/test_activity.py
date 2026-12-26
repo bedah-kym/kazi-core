@@ -1,4 +1,5 @@
 """The Activity tab's data: what Kazi did, for the person who asked, told truthfully."""
+import json
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -41,6 +42,16 @@ class ActivityTests(TestCase):
                    shown='{"exit_code": 0, "status": "success"}')
         self.assertEqual(self._lines(), [("run command: sh -c 'exit 7'", "error", "Failed, exit code 7")])
         self.assertEqual(self.client.get(self.url).json()["actions"][0]["duration_ms"], 1200)
+
+    def test_an_opened_command_shows_its_own_words_and_not_the_wrapper(self):
+        shown = {"status": "success", "message": "Command exited with code 7.",
+                 "data": {"stdout": "one\n", "stderr": "bad", "exit_code": 7, "blocked_hosts": []}}
+        row = self._call(given={"command": "sh x"}, receipt={"exit_code": 7}, shown=json.dumps(shown))
+        body = self.client.get(f"{self.url}{row.id}/").json()
+        self.assertEqual((body["input"], body["output"]), ("sh x", "Command exited with code 7.\none\nbad"))
+        row = self._call(name="web_search", given={"query": "chairs", "limit": 3}, shown="cut {in the mid")
+        body = self.client.get(f"{self.url}{row.id}/").json()
+        self.assertEqual((body["input"], body["output"]), ("query: chairs\nlimit: 3", "cut {in the mid"))
 
     def test_only_a_recorded_zero_is_done(self):
         self._call(receipt={"exit_code": 0})

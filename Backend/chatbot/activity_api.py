@@ -62,6 +62,28 @@ def _target(value):
     return ""
 
 
+def _lines(value):
+    if not isinstance(value, dict):
+        return json.dumps(value, indent=2, ensure_ascii=False)
+    texts = {key: item if isinstance(item, str) else json.dumps(item, ensure_ascii=False) for key, item in value.items()}
+    if len(texts) == 1:
+        return next(iter(texts.values()))
+    return "\n".join(f"{key}: {text}" for key, text in texts.items())
+
+
+def _output_text(name, shown):
+    """What the tool gave back, for a person: a command's own words, not the wrapper around them."""
+    try:
+        result = json.loads(shown)
+    except ValueError:
+        return shown  # plain text, or cut in the middle
+    data = result.get("data") if isinstance(result, dict) else None
+    if name != "run_command" or not isinstance(data, dict) or "exit_code" not in data:
+        return json.dumps(result, indent=2, ensure_ascii=False)
+    parts = [str(result.get("message") or ""), str(data.get("stdout") or ""), str(data.get("stderr") or "")]
+    return "\n".join(part.rstrip("\n") for part in parts if part)
+
+
 def _own_calls(user, room_id):
     return TurnToolCall.objects.filter(turn__room_id=room_id, turn__user=user).select_related("receipt")
 
@@ -131,11 +153,13 @@ def get_activity(request, room_id, action_id):
         given = decrypt_body(room, row.input_enc, turn_id=row.turn_id, seq=row.seq)
         shown = decrypt_body(room, row.shown_enc, turn_id=row.turn_id, seq=row.seq)
         body = {"id": row.id, "receipt_id": row.receipt_id, "cut": bool(row.truncated)}
-        for key, value in (("input", given), ("output", shown)):
-            if value is None:
+        for key, text in (
+            ("input", None if given is None else _lines(given)),
+            ("output", None if shown is None else _output_text(row.name, shown)),
+        ):
+            if text is None:
                 body[key] = None
                 continue
-            text = value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)
             body[key], cut = shorten_for_record(redact_sensitive_text(text), MAX_BODY)
             body["cut"] = body["cut"] or cut
         return Response(body)

@@ -423,13 +423,11 @@
 }
 
 .context-section-body {
-    max-height: 0;
-    overflow: hidden;
-    transition: max-height 0.25s ease;
+    display: none;
 }
 
 .context-section-body.expanded {
-    max-height: 2000px; /* large enough for content */
+    display: block;
 }
 
 .context-section-content {
@@ -635,4 +633,9 @@
     font-size: var(--text-meta);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+#contextPanelTabs {
+    flex: none;
+    padding: 0 20px;
 }

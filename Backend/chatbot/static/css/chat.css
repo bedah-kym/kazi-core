@@ -6,14 +6,17 @@
    fields are in kit.css. Colours, sizes of text and shadows come
    from tokens.css; dark mode needs no rules here.
 
-   Widths: phone below 768px, narrow below 992px, wide above.
+   Widths: phone below 768px (one thing at a time), tablet below 1200px,
+   and from 1360px the details are a column. narrow: below 992px.
    ============================================================ */
 
 #chatApp {
+    position: relative; /* what lies over the chat is measured from it, so it ends above a keyboard too */
+    top: var(--view-top, 0);
     display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
-    height: 100vh;
-    height: 100dvh;
+    grid-template-columns: 300px minmax(0, 1fr) auto;
+    height: calc(var(--view-height, 100dvh) - env(safe-area-inset-top, 0px));
+    overflow: hidden; /* sheets wait outside the edge */
     background: var(--paper);
     color: var(--ink);
     font-family: var(--font-sans);
@@ -33,10 +36,7 @@
     box-sizing: border-box;
 }
 
-#chatApp h2,
-#chatApp h6,
-#chatApp p,
-#chatApp ul {
+#chatApp :is(h2, h6, p, ul):not(:where(.context-panel *)) {
     margin: 0;
 }
 
@@ -69,16 +69,18 @@
     flex-direction: column;
     gap: 12px;
     min-height: 0;
-    padding: 12px 12px 8px;
+    padding: 0 12px max(8px, env(safe-area-inset-bottom));
     border-right: 1px solid var(--line);
     /* The same wall as the conversation's. Counted from the right, so the bricks run on across the line. */
-    background: var(--brick) right top border-box, var(--surface);
+    background: var(--brick) right top border-box, var(--paper);
 }
 
 #chatApp .rooms-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    height: 64px; /* as the conversation's header */
+    margin-bottom: -4px;
     padding-left: 8px;
 }
 
@@ -144,7 +146,7 @@
     bottom: -1px;
     width: 12px;
     height: 12px;
-    border: 2px solid var(--surface);
+    border: 2px solid var(--paper);
 }
 
 #chatApp .room-text {
@@ -256,7 +258,7 @@
 
 /* ---------- Menus ---------- */
 #chatApp .model-selector-menu {
-    max-height: min(420px, 60vh);
+    max-height: min(420px, 60dvh);
     overflow-y: auto;
 }
 
@@ -308,7 +310,7 @@
 }
 
 #chatApp .notification-list {
-    max-height: min(350px, 50vh);
+    max-height: min(350px, 50dvh);
     overflow-y: auto;
 }
 
@@ -459,11 +461,14 @@
     font-weight: 600;
 }
 
-/* The quick settings slider moves --chat-font-size (14px by default, 15px here). */
+/* The quick settings slider moves --chat-font-size (14px by default, 15px here).
+   A line of text holds about 65 characters, at every size; a table or code may be wider. */
 #chatApp .message {
+    --line-length: 33em;
+    --bubble: calc(var(--line-length) + 34px);
     position: relative;
     width: fit-content;
-    max-width: min(640px, 100%);
+    max-width: min(var(--bubble), 100%);
     padding: 12px 16px;
     border: 1px solid var(--line);
     border-radius: 16px 16px 16px 5px;
@@ -475,13 +480,26 @@
     text-align: left;
 }
 
+#chatApp .message:where(:has(table, pre)) {
+    --bubble: max(640px, var(--line-length) + 34px);
+}
+
+#chatApp .message :is(p, ul, ol, blockquote) {
+    max-width: var(--line-length);
+}
+
 #chatApp .my-message {
-    max-width: min(480px, 86%);
+    --bubble: 440px;
+    max-width: min(var(--bubble), 86%);
     border-color: var(--bubble-own-line);
     border-radius: 16px 16px 5px 16px;
     background: var(--bubble-own);
     box-shadow: var(--shadow-own);
     color: var(--bubble-own-text);
+}
+
+#chatApp .my-message:where(:has(table, pre)) {
+    --bubble: 480px;
 }
 
 #chatApp .kazi-message {
@@ -1401,7 +1419,7 @@
 
 #chatApp .chat-message {
     flex: none;
-    padding: 4px 24px 20px;
+    padding: 4px 24px max(20px, env(safe-area-inset-bottom));
 }
 
 #chatApp .input-group {
@@ -1599,7 +1617,7 @@
 
 #chatApp textarea.voice-check-words {
     width: 100%;
-    max-height: 40vh;
+    max-height: 40dvh;
     padding: 10px 12px;
     border: 1px solid var(--line-strong);
     border-radius: 12px;
@@ -1827,11 +1845,58 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     color: var(--ink-soft) !important;
 }
 
-/* The memory panel waits off-screen: no shadow at the edge, no focus inside it. */
-.chat-page .context-panel:not(.open) {
+/* ---------- Details ---------- */
+/* A sheet from the side, a sheet from below on a phone, and a column from 1360px. What is in it: context-panel.css. */
+#chatApp .context-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 1040;
+    display: flex;
+    flex-direction: column;
+    width: 360px;
+    min-height: 0;
+    overflow: hidden;
+    border-left: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-float);
+    transition: transform 220ms ease;
+}
+
+#chatApp .context-panel:not(.open) {
     box-shadow: none;
     visibility: hidden;
-    transition: right 0.3s, bottom 0.28s, visibility 0s 0.3s; /* hidden once it has slid out */
+    transform: translateX(100%);
+    transition: transform 220ms ease, visibility 0s 220ms; /* hidden once it has slid out */
+}
+
+#chatApp .context-panel-content {
+    min-height: 0;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+
+.chat-page .panel-backdrop {
+    display: none;
+}
+
+.chat-page .panel-backdrop.show {
+    position: fixed;
+    inset: 0;
+    z-index: 1035;
+    display: block;
+    background: var(--scrim);
+}
+
+@media (min-width: 1360px) {
+    #chatApp .context-panel {
+        position: static;
+        width: 332px;
+        box-shadow: none;
+        transition: none;
+    }
+
+    #chatApp .context-panel:not(.open) {
+        display: none;
+    }
 }
 
 .chat-page #calendlyInline {
@@ -1854,8 +1919,10 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     }
 }
 
-.chat-page .people-backdrop {
-    display: none;
+@media (max-width: 1199.98px) {
+    #chatApp {
+        grid-template-columns: 264px minmax(0, 1fr);
+    }
 }
 
 @media (max-width: 767.98px) {
@@ -1871,13 +1938,13 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
         display: none;
     }
 
+    /* A screen of its own, with the tab bar under it. */
     #chatApp .people-list {
-        position: fixed;
-        inset: 0 auto var(--app-tabbar-height) 0;
+        position: absolute;
+        inset: 0 0 var(--app-tabbar-height);
         z-index: 1040;
-        width: min(320px, calc(100vw - 56px));
         padding-bottom: 8px;
-        box-shadow: var(--shadow-float);
+        border-right: 0;
         visibility: hidden;
         transform: translateX(-100%);
         transition: transform 220ms ease, visibility 0s 220ms;
@@ -1889,12 +1956,33 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
         transition: transform 220ms ease;
     }
 
-    .chat-page .people-backdrop.show {
-        position: fixed;
-        inset: 0;
-        z-index: 1035;
-        display: block;
-        background: var(--scrim);
+    #chatApp .rooms-title {
+        font-size: var(--text-phone-title);
+    }
+
+    #chatApp .context-panel {
+        inset: auto 0 0;
+        width: auto;
+        height: 75%;
+        border-top: 1px solid var(--line);
+        border-left: 0;
+        border-radius: 20px 20px 0 0;
+        box-shadow: var(--shadow-sheet);
+    }
+
+    #chatApp .context-panel:not(.open) {
+        transform: translateY(100%);
+    }
+
+    #chatApp .context-panel::before {
+        content: "";
+        flex: none;
+        align-self: center;
+        width: 40px;
+        height: 4px;
+        margin-top: 8px;
+        border-radius: 999px;
+        background: var(--line-strong);
     }
 
     #chatApp .chat-header {
@@ -1917,7 +2005,7 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     }
 
     #chatApp .kazi-message {
-        max-width: 92%;
+        max-width: min(var(--bubble), 92%);
     }
 
     #chatApp .kazi-quick-prompts,

@@ -102,9 +102,10 @@
         Helvetica, Arial, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo,
         Consolas, monospace;
-    --app-sidebar-width: 232px;
-    --app-rail-width: 72px;
-    --app-tabbar-height: 69px;
+    /* With the edge a phone or tablet keeps for its notch or home bar. */
+    --app-sidebar-width: calc(232px + env(safe-area-inset-left, 0px));
+    --app-rail-width: calc(72px + env(safe-area-inset-left, 0px));
+    --app-tabbar-height: calc(69px + env(safe-area-inset-bottom, 0px));
     --app-topbar-height: 60px;
     --chat-font-size: 14px;
 

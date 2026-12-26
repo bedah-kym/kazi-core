@@ -23,7 +23,7 @@ def _definition(**trigger_overrides):
         "workflow_description": "Check the weather",
         "triggers": [trigger],
         "steps": [
-            {"id": "s1", "service": "weather", "action": "get_weather", "params": {}},
+            {"id": "s1", "service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}},
         ],
     }
 
@@ -55,7 +55,7 @@ class CreateWorkflowWithTriggersTests(TestCase):
     def test_steps_that_share_a_name_are_saved_with_their_own(self, _schedule):
         from workflows.creation import create_workflow_with_triggers
 
-        step = {"service": "weather", "action": "get_weather", "params": {}}
+        step = {"service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}}
         async_to_sync(create_workflow_with_triggers)(
             user_id=self.user.id, room_id=None,
             definition={**_definition(), "steps": [step, step, {**step, "id": "get_weather_2"}, step]},
@@ -70,7 +70,7 @@ class CreateWorkflowWithTriggersTests(TestCase):
     def test_a_name_that_was_chosen_stays_with_its_step(self, _schedule):
         from workflows.creation import create_workflow_with_triggers
 
-        step = {"service": "weather", "action": "get_weather", "params": {}}
+        step = {"service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}}
         async_to_sync(create_workflow_with_triggers)(
             user_id=self.user.id, room_id=None,
             definition={**_definition(), "steps": [step, {**step, "id": "get_weather"}]},
@@ -213,7 +213,7 @@ class CreateWorkflowWithTriggersTests(TestCase):
                 {"trigger_type": "schedule", "cron": "0 18 * * *", "timezone": "UTC"},
             ],
             "steps": [
-                {"id": "s1", "service": "weather", "action": "get_weather", "params": {}},
+                {"id": "s1", "service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}},
             ],
         }
 

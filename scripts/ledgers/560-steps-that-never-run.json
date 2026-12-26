@@ -1,0 +1,221 @@
+{
+ "pr": 560,
+ "branch": "fix/554-steps-that-cannot-run",
+ "suites": [
+  "workflows",
+  "orchestration.test_unified_orchestration",
+  "orchestration.test_workflow_room_check",
+  "users.test_payments_off"
+ ],
+ "entries": [
+  {
+   "id": "N01",
+   "since": "r1",
+   "rule": "A scheduled workflow with a step whose service does not fit its action is refused before it is saved, with the reason.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_service_that_does_not_fit_the_action",
+   "mutation": {
+    "file": "workflows/creation.py",
+    "old": "        if reason:\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "N02",
+   "since": "r1",
+   "rule": "A chat tool that cannot be a workflow step is refused before the schedule is saved.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_tool_of_the_chat_that_cannot_be_a_step",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": " or not (action_def or action in connectors):",
+    "new": ":"
+   }
+  },
+  {
+   "id": "N03",
+   "since": "r1",
+   "rule": "A Telegram action is refused before the schedule is saved.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_telegram_action",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "if action in _CONNECTOR_ONLY_ACTIONS or not (",
+    "new": "if not ("
+   }
+  },
+  {
+   "id": "N04",
+   "since": "r1",
+   "rule": "A step without an action is refused with that reason.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_step_without_an_action",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "    if not action:\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "N05",
+   "since": "r1",
+   "rule": "An action that is not set up on this install is refused before the schedule is saved.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_an_action_that_is_not_set_up_here",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "    if action not in connectors:\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "N06",
+   "since": "r1",
+   "rule": "A scheduled step that misses a required detail, or has it empty, is refused and told which.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_required_detail_that_is_missing_or_empty",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "params.get(name) in (None, \"\")]",
+    "new": "name not in params]"
+   }
+  },
+  {
+   "id": "N07",
+   "since": "r1",
+   "rule": "Every step is looked at, not only the first.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_good_step_before_it_does_not_hide_it",
+   "mutation": {
+    "file": "workflows/creation.py",
+    "old": "    _refuse_steps_that_never_run(definition[\"steps\"])",
+    "new": "    _refuse_steps_that_never_run(definition[\"steps\"][:1])"
+   }
+  },
+  {
+   "id": "N08",
+   "since": "r1",
+   "rule": "Steps that can run are still saved and scheduled, by any name of their action or service.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_steps_that_can_run_are_saved_and_scheduled",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "service_aliases = {\"mailgun\": \"gmail\"}",
+    "new": "service_aliases = {}"
+   }
+  },
+  {
+   "id": "N09",
+   "since": "r1",
+   "rule": "A connector that only the demo has can be a step there.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_connector_that_only_the_demo_has_can_be_a_step_there",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "not (action_def or action in connectors)",
+    "new": "not action_def"
+   }
+  },
+  {
+   "id": "N10",
+   "since": "r1",
+   "rule": "A step that is not an object is refused with its place in the list.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_step_that_is_not_an_object",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "        if not isinstance(step, dict):\n            raise",
+    "new": "        if step is None:\n            raise"
+   }
+  },
+  {
+   "id": "N11",
+   "since": "r1",
+   "rule": "A step that uses a name no step has is refused, and told the names there are.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_name_that_no_step_has",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "            if wanted not in places:\n",
+    "new": "            if False:\n"
+   }
+  },
+  {
+   "id": "N12",
+   "since": "r1",
+   "rule": "An idempotency key may not come from a later step, nor from the step itself.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_an_idempotency_key_from_a_later_step_or_from_itself",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "        names.add(source[0])\n",
+    "new": "        pass\n"
+   }
+  },
+  {
+   "id": "N13",
+   "since": "r1",
+   "rule": "An idempotency key may come from the run or from an earlier step.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_an_idempotency_key_from_an_earlier_step_or_from_the_run",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": " and source != [\"execution\"]",
+    "new": ""
+   }
+  },
+  {
+   "id": "N14",
+   "since": "r1",
+   "rule": "A condition that can never be read is refused.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_can_never_be_true",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "is not None and not can_read_condition(step[\"condition\"])",
+    "new": "is not None and False"
+   }
+  },
+  {
+   "id": "N15",
+   "since": "r1",
+   "rule": "A condition that calls something counts as one that cannot be read.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_can_never_be_true",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "return tree if all(isinstance(node, _ALLOWED_NODES) for node in ast.walk(tree)) else None",
+    "new": "return tree"
+   }
+  },
+  {
+   "id": "N16",
+   "since": "r1",
+   "rule": "A condition that is not text counts as one that cannot be read.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_can_never_be_true",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "return isinstance(expr, str) and (",
+    "new": "return ("
+   }
+  },
+  {
+   "id": "N17",
+   "since": "r1",
+   "rule": "A condition that can be read, or an empty one, is accepted.",
+   "test": "workflows.test_steps_that_never_run.EveryNewWorkflowTests.test_a_condition_that_can_be_read",
+   "mutation": {
+    "file": "workflows/utils.py",
+    "old": "(not expr or _condition_tree(expr) is not None)",
+    "new": "(_condition_tree(expr) is not None)"
+   }
+  },
+  {
+   "id": "N18",
+   "since": "r1",
+   "rule": "A draft that uses a name no step has is refused before the person approves it.",
+   "test": "workflows.test_steps_that_never_run.BuilderTests.test_a_draft_that_uses_a_name_no_step_has_is_refused_before_the_person_approves",
+   "mutation": {
+    "file": "workflows/runtime.py",
+    "old": "            if wanted not in places:\n",
+    "new": "            if False:\n"
+   }
+  },
+  {
+   "id": "N19",
+   "since": "r1",
+   "rule": "A draft whose step is no longer set up is not created on approve, and the draft is kept.",
+   "test": "workflows.test_steps_that_never_run.BuilderTests.test_a_draft_whose_step_is_no_longer_set_up_is_not_created_on_approve",
+   "mutation": {
+    "file": "workflows/creation.py",
+    "old": "    _refuse_steps_that_never_run(definition[\"steps\"])\n",
+    "new": ""
+   }
+  }
+ ]
+}

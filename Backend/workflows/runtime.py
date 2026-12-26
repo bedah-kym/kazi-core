@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from orchestration.action_catalog import get_action_definition, is_high_risk_action, resolve_action_alias
 from orchestration.action_receipts import requires_confirmation
 
-from .utils import get_context_value, names_read_by, template_paths
+from .utils import can_read_condition, get_context_value, names_read_by, template_paths
 
 
 APPROVAL_TIMEOUT_POLICIES = {"cancel", "continue", "fail"}
@@ -38,13 +38,23 @@ def _readable_step(step: Dict[str, Any], name: str) -> Dict[str, Any]:
     service = (get_action_definition(step.get("action")) or {}).get("service")
     if service and not step.get("service"):
         step["service"] = service
+    if step.get("condition") is not None and not can_read_condition(step["condition"]):
+        raise ValueError(
+            f"The 'condition' of step '{name}' cannot be read, so the step would never run as written. "
+            "Compare values only, for example: weather.status == 'success'."
+        )
     return step
 
 
-def _refuse_results_that_come_later(steps: List[Any]) -> None:
-    places = {get_step_id(step, index): index for index, step in enumerate(steps) if isinstance(step, dict)}
+def _refuse_results_that_are_not_there(steps: List[Dict[str, Any]]) -> None:
+    places = {get_step_id(step, index): index for index, step in enumerate(steps)}
     for name, index in places.items():
         for wanted in sorted(names_read_by(steps[index]) - _RUN_NAMES):
+            if wanted not in places:
+                raise ValueError(
+                    f"Step '{name}' uses '{wanted}', but no step has that name. "
+                    f"The steps are: {', '.join(list(places)[:20])}."
+                )
             if places.get(wanted, -1) >= index:
                 raise ValueError(
                     f"Step '{name}' uses the result of '{wanted}', which has not run by then. "
@@ -57,22 +67,23 @@ def own_step_names(definition: Dict[str, Any]) -> Dict[str, Any]:
 
     A step whose name is taken gets a number: results are kept by name, so the later one would replace the earlier.
     """
-    steps = [
-        _readable_step(step, get_step_id(step, index)) if isinstance(step, dict) else step
-        for index, step in enumerate(definition.get("steps") or [])
-    ]
-    names = [get_step_id(step, index) if isinstance(step, dict) else None for index, step in enumerate(steps)]
-    chosen = {name for step, name in zip(steps, names) if name is not None and step.get("id")}
+    steps = []
+    for index, step in enumerate(definition.get("steps") or []):
+        if not isinstance(step, dict):
+            raise ValueError(f"Step {index + 1} must be an object with an 'action' and its 'params'.")
+        steps.append(_readable_step(step, get_step_id(step, index)))
+    names = [get_step_id(step, index) for index, step in enumerate(steps)]
+    chosen = {name for step, name in zip(steps, names) if step.get("id")}
     taken, seen = set(names), set()
     for step, name in zip(steps, names):
-        if name is not None and (name in seen or (name in chosen and not step.get("id"))):
+        if name in seen or (name in chosen and not step.get("id")):
             number = 2
             while f"{name}_{number}" in taken:
                 number += 1
             name = step["id"] = f"{name}_{number}"
             taken.add(name)
         seen.add(name)
-    _refuse_results_that_come_later(steps)
+    _refuse_results_that_are_not_there(steps)
     return {**definition, "steps": steps}
 
 

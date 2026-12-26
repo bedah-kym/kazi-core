@@ -16,6 +16,7 @@ from orchestration.action_receipts import attach_receipt_to_result, record_actio
 from orchestration.action_catalog import (
     get_action_definition,
     get_capability_gate,
+    get_required_params,
     resolve_action_alias,
 )
 from orchestration.security_policy import SENSITIVE_CAPABILITY_GATES, should_block_action, sanitize_parameters
@@ -205,6 +206,37 @@ def _enforce_withdraw_policy(params: Dict[str, Any], context: Dict[str, Any]) ->
     return ""
 
 
+def _wrong_service(action: str, service: str, action_def: Dict[str, Any]) -> str:
+    """Guard against mismatched service/action pairs in user-provided workflow JSON."""
+    canonical_service = str(action_def.get("service") or "").lower()
+    service_aliases = {"mailgun": "gmail"}
+    normalized_service = service_aliases.get(service, service)
+    if normalized_service and canonical_service and normalized_service != canonical_service:
+        return f"Action '{action}' is not valid for service '{service}'."
+    return ""
+
+
+def why_it_never_runs(step: Dict[str, Any]) -> str:
+    """The reason this step would fail at every run on this install, or "". Told before a workflow is saved."""
+    from orchestration.connector_registry import discover_connectors
+
+    connectors = discover_connectors()  # first: loading them also completes the action catalog
+    action = resolve_action_alias(step.get("action"))
+    action_def = get_action_definition(action)
+    if not action:
+        return "it has no 'action'."
+    if action in _CONNECTOR_ONLY_ACTIONS or not (action_def or action in connectors):
+        return f"Action '{action}' is not available as a workflow step."
+    if action not in connectors:
+        return f"Action '{action}' is not set up on this install."
+    if not action_def:
+        return ""
+    params = step.get("params") or {}
+    missing = [name for name in get_required_params(action) if params.get(name) in (None, "")]
+    return _wrong_service(action, str(step.get("service") or "").lower(), action_def) or (
+        f"its 'params' need {', '.join(missing)}." if missing else "")
+
+
 async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     service = (step.get('service') or '').lower()
     action = resolve_action_alias(step.get('action'))
@@ -274,15 +306,9 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
             return await registry_connector.execute(params, context)
         return {"status": "error", "error": f"Unsupported workflow action: {action}"}
 
-    # Guard against mismatched service/action pairs in user-provided workflow JSON.
-    canonical_service = str(action_def.get("service") or "").lower()
-    service_aliases = {"mailgun": "gmail"}
-    normalized_service = service_aliases.get(service, service)
-    if normalized_service and canonical_service and normalized_service != canonical_service:
-        return {
-            "status": "error",
-            "error": f"Action '{action}' is not valid for service '{service}'.",
-        }
+    wrong_service = _wrong_service(action, service, action_def)
+    if wrong_service:
+        return {"status": "error", "error": wrong_service}
 
     preferences = await _effective_preferences()
     capability_gate = get_capability_gate(action)

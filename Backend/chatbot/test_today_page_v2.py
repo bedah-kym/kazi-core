@@ -2033,6 +2033,23 @@ function runMainExtraCases() {
         };
     }
 
+    // every way a request ends or pauses is told to the open Activity
+    {
+        const ends = { 'turn.completed': { final_message_id: 77, end_reason: 'finished' },
+            'turn.failed': { reason_code: 'x', partial: false }, 'turn.cancelled': { reason: 'user', partial: false },
+            'turn.superseded': { by_turn_id: 't-z' }, 'turn.expired': { reason: 'x' },
+            'turn.paused': { pause_kind: 'budget', expires_at: null } };
+        out.activityTold = Object.keys(ends).filter((type) => {
+            const p = bootMain();
+            p.run('window.told = []; window.contextPanel = { activityChanged: (room) => window.told.push(room) };');
+            p.emit({ v: 2, type: 'turn.started', turn_id: 't-end', seq: 0,
+                request_message_id: 1, model: 'm', user: 'alice', persona: null });
+            const before = p.run('window.told.length');
+            p.emit({ v: 2, type, turn_id: 't-end', seq: 1, ...ends[type] });
+            return before === 0 && p.run('window.told.length') === 1;
+        });
+    }
+
     // a terminal with final_message_id but no final_text reloads the saved reply
     {
         const p = bootMain();
@@ -2664,6 +2681,10 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["transcript"], "spoken words")
         self.assertTrue(any("cancel_denied" in text or "cannot be cancelled" in text
                             for text in result["errors"]))
+
+    def test_every_way_a_request_ends_or_pauses_refreshes_the_activity(self):
+        self.assertEqual(self._scroll()["extra"]["activityTold"], [
+            "turn.completed", "turn.failed", "turn.cancelled", "turn.superseded", "turn.expired", "turn.paused"])
 
     def test_terminal_without_final_text_reloads_the_saved_reply(self):
         result = self._scroll()["extra"]["awaitingReload"]

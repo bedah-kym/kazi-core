@@ -804,6 +804,10 @@ function handleV2Frame(data, roomId) {
         if (room.turnView) room.turnView.removeTurn(data.turn_id);
         return;
     }
+    if (/^(tool\.result|approval\.(requested|resolved)|turn\.(completed|failed|cancelled|superseded|expired|paused))$/.test(type)) {
+        // Until its own script has run, window.contextPanel is the element of that id.
+        if (typeof window.contextPanel?.activityChanged === 'function') window.contextPanel.activityChanged(roomId);
+    }
     if (type !== 'turn.queued') {
         const turns = (room.turnState && room.turnState.turns) || {};
         const awaiting = Object.keys(turns).find(function (id) {
@@ -820,10 +824,6 @@ function handleV2Frame(data, roomId) {
         }
     }
     if (room.turnView) room.turnView.update();
-    if (['tool.result', 'approval.requested', 'approval.resolved'].includes(type) || data.final_message_id !== undefined) {
-        // Until its own script has run, window.contextPanel is the element of that id.
-        if (typeof window.contextPanel?.activityChanged === 'function') window.contextPanel.activityChanged(roomId);
-    }
     if (typeof type === 'string' && type.indexOf('turn.') === 0 &&
         (type === 'turn.completed' || type === 'turn.failed' ||
          type === 'turn.cancelled' || type === 'turn.superseded' ||

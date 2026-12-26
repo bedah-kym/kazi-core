@@ -45,6 +45,8 @@ class ContextPanel {
                 this.toggle.classList.add('active');
                 if (this.panel.dataset.loaded !== 'true') {
                     this.loadContext();
+                } else if (this.tab === 'activity') {
+                    this.loadActivity(); // nothing refreshes it while it is closed
                 }
             },
             onClose: () => {

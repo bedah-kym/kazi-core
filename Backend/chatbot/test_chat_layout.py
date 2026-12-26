@@ -260,6 +260,12 @@ class DetailsColumnTests(SimpleTestCase):
             const closed = after('901'); ids.contextPanelToggle.click(); asked = 0; return { closed, own: after('901'), other: after('902') };""")
         self.assertEqual(seen, {"closed": 0, "own": 1, "other": 1})
 
+    def test_opening_the_panel_asks_for_what_kazi_did_while_it_was_closed(self):
+        seen = self._run("""const panel = window.contextPanel; let asked = 0; panel.loadActivity = () => { asked += 1; };
+            ids.contextPanel.dataset.loaded = 'true'; ids.contextPanelToggle.click(); const activity = asked;
+            ids.x.click(); panel.tab = 'notes'; ids.contextPanelToggle.click(); return { activity, notes: asked - activity };""")
+        self.assertEqual(seen, {"activity": 1, "notes": 0})
+
     def test_the_column_and_the_sheet_change_over_at_the_same_width(self):
         css = _css("chat.css")
         self.assertIn("position: absolute;", _rule(css, "#chatApp .context-panel"))

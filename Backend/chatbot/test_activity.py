@@ -92,6 +92,13 @@ class ActivityTests(TestCase):
             self.assertEqual(look, "cancelled")
             self.assertRegex(outcome.lower(), "did not run")
 
+    def test_a_helpers_step_claims_no_more_than_was_recorded(self):
+        self._call(provenance="delegated")
+        self._call(provenance="delegated", result={"status": "error"})
+        self._call(provenance="delegated", name="web_search", given={"query": "x"})
+        self.assertEqual([line[1:] for line in self._lines()], [
+            ("success", "Done"), ("error", "Failed or did not run"), ("pending", "Ran, open it for the result")])
+
     def test_another_member_sees_only_their_own_and_an_outsider_nothing(self):
         row = self._call(receipt={"exit_code": 0})
         self.client.force_login(self.other)

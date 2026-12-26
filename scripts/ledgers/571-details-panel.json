@@ -382,6 +382,39 @@
         "old": "\"steps\": turn.steps}",
         "new": "\"steps\": 1}"
       }
+    },
+    {
+      "id": "D35",
+      "since": "r5",
+      "rule": "Opening the panel asks for what Kazi did while it was closed.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_opening_the_panel_asks_for_what_kazi_did_while_it_was_closed",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "} else if (this.tab === 'activity') {\n                    this.loadActivity();",
+        "new": "} else if (this.tab === 'activity') {\n"
+      }
+    },
+    {
+      "id": "D36",
+      "since": "r5",
+      "rule": "Every way a request ends or pauses refreshes the open Activity.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_every_way_a_request_ends_or_pauses_refreshes_the_activity",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "completed|failed|cancelled|superseded|expired|paused",
+        "new": "completed|failed"
+      }
+    },
+    {
+      "id": "D37",
+      "since": "r5",
+      "rule": "A helper's step claims no more than was recorded.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_helpers_step_claims_no_more_than_was_recorded",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "    if row.provenance == \"delegated\" and row.receipt is None:",
+        "new": "    if False:"
+      }
     }
   ]
 }

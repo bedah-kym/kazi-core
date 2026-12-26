@@ -41,6 +41,12 @@ def _is_command(name):
 
 
 def _outcome(row):
+    if row.provenance == "delegated" and row.receipt is None:
+        # A helper's call is recorded without its receipt, and one refused before it ran looks like one that failed.
+        if row.status == "error":
+            return "error", "Failed or did not run"
+        if row.status == "ok" and _is_command(row.name):
+            return "pending", "Ran, open it for the result"
     if row.status != "ok":
         return _OUTCOMES.get(row.status, ("pending", "Outcome unknown"))
     if row.receipt is not None and getattr(row.receipt, "undone", False):

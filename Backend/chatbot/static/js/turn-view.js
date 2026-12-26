@@ -78,12 +78,12 @@
     }
 
     // One line for all steps: the running one, or how many there were and how long they took.
-    function stepsLine(tools) {
+    function stepsLine(line, tools) {
         var running = tools.filter(function (tool) {
             return (tool.status === null || tool.status === undefined) && tool.closed !== true;
         });
         var names = tools.map(function (tool) { return tool.name || 'action'; });
-        var line = make('summary', 'kazi-steps-line');
+        line.textContent = '';
         line.appendChild(make('span', 'kazi-steps-text', running.length
             ? 'Working: ' + (running[running.length - 1].name || 'action')
             : tools.length + (tools.length === 1 ? ' step: ' : ' steps: ') + names.join(', ')));
@@ -91,7 +91,6 @@
         if (!running.length && ms) {
             line.appendChild(make('span', 'kazi-step-detail', ms < 1000 ? '<1s' : Math.round(ms / 1000) + 's'));
         }
-        return line;
     }
 
     var ENDINGS = {
@@ -104,10 +103,17 @@
 
     function renderTools(container, turn, folds) {
         if (!hasTools(turn)) return;
-        var timeline = make('details', 'kazi-tool-timeline');
-        timeline.open = folds.open === true;
-        timeline.addEventListener('toggle', function () { folds.open = timeline.open; });
-        timeline.appendChild(stepsLine(Object.keys(turn.tools).map(function (id) { return turn.tools[id] || {}; })));
+        // Kept while the row lives: a new one on every frame would lose a click, the focus and what is open.
+        var timeline = folds.box;
+        if (!timeline) {
+            timeline = folds.box = make('details', 'kazi-tool-timeline');
+            timeline.open = false;
+            timeline.appendChild(make('summary', 'kazi-steps-line'));
+            timeline.appendChild(make('div'));
+        }
+        stepsLine(timeline.childNodes[0], Object.keys(turn.tools).map(function (id) { return turn.tools[id] || {}; }));
+        var steps = timeline.childNodes[1];
+        steps.textContent = '';
         Object.keys(turn.tools).forEach(function (callId) {
             var tool = turn.tools[callId] || {};
             var closed = tool.closed === true;
@@ -134,9 +140,9 @@
             body.appendChild(make('div', 'kazi-step-detail', detail));
             step.appendChild(iconWrap);
             step.appendChild(body);
-            timeline.appendChild(step);
+            steps.appendChild(step);
         });
-        container.appendChild(timeline);
+        if (timeline.parentNode !== container) container.appendChild(timeline);
     }
 
     function renderParts(container, turn, renderText) {
@@ -252,20 +258,32 @@
         var hidden = {};
         var drawnFinals = {};
         // A turn that goes on after a pause goes on in a new row, below the answer to it.
-        var pausedTurns = {};
+        var pauses = {};
         var drawnUpTo = {};
         var earlierRows = {};
         var folds = {};
 
-        // The turn without what its earlier rows already show.
-        function currentStretch(turnId, turn) {
-            var from = drawnUpTo[turnId];
-            if (!from) return turn;
+        function countsOf(turn) {
+            return {
+                parts: turn.part_order.length,
+                notices: turn.notices.length,
+                tools: Object.keys(turn.tools).length
+            };
+        }
+
+        function goesPast(a, b) {
+            return a.parts > b.parts || a.notices > b.notices || a.tools > b.tools;
+        }
+
+        // The turn without what its earlier rows show, up to `to` when that is given.
+        function currentStretch(turnId, turn, to) {
+            var from = drawnUpTo[turnId] || { parts: 0, notices: 0, tools: 0 };
+            to = to || {};
             var stretch = Object.assign({}, turn);
-            stretch.part_order = turn.part_order.slice(from.parts);
-            stretch.notices = turn.notices.slice(from.notices);
+            stretch.part_order = turn.part_order.slice(from.parts, to.parts);
+            stretch.notices = turn.notices.slice(from.notices, to.notices);
             stretch.tools = {};
-            Object.keys(turn.tools).slice(from.tools).forEach(function (id) {
+            Object.keys(turn.tools).slice(from.tools, to.tools).forEach(function (id) {
                 stretch.tools[id] = turn.tools[id];
             });
             return stretch;
@@ -280,34 +298,58 @@
         }
 
         function splitAfterPause(turnId, turn) {
+            var now = countsOf(turn);
+            // A resync empties the turn, so older counts no longer say anything.
+            if (drawnUpTo[turnId] && goesPast(drawnUpTo[turnId], now)) delete drawnUpTo[turnId];
+            if (pauses[turnId] && goesPast(pauses[turnId], now)) delete pauses[turnId];
+            var pause = pauses[turnId];
             if (turn.paused) {
-                pausedTurns[turnId] = true;
+                if (pause && !pause.answered) return;
+                if (pause) splitAt(turnId, turn, pause);
+                pauses[turnId] = now;
                 return;
             }
-            if (!owns(pausedTurns, turnId)) return;
-            delete pausedTurns[turnId];
-            var ownReply = turn.final_message_id !== null && turn.final_message_id !== undefined &&
-                owns(savedIds, turnId) && String(savedIds[turnId]) !== String(turn.final_message_id);
-            if (turn.ended && !ownReply) return;
+            if (!pause) return;
+            pause.answered = true;
             var li = elements[turnId];
-            if (li && !somethingBelow(li)) return;
+            var below = !li || somethingBelow(li);
+            var past = goesPast(now, pause);
+            if (turn.ended) {
+                delete pauses[turnId];
+                var finalId = turn.final_message_id;
+                if (finalId === null || finalId === undefined) {
+                    if (!past) return;
+                } else if (!below || !(past || (owns(savedIds, turnId) &&
+                    String(savedIds[turnId]) !== String(finalId)))) {
+                    return;
+                }
+            } else if (!below) {
+                return; // The answer may still arrive, after a reconnect: split then.
+            }
+            delete pauses[turnId];
+            splitAt(turnId, turn, pause);
+        }
+
+        function splitAt(turnId, turn, pause) {
+            var li = elements[turnId];
             if (li) {
                 if (owns(savedIds, turnId)) li.id = 'message-' + savedIds[turnId];
                 li.classList.remove('ai-stream-container');
                 var content = li.querySelector('.turn-content');
                 content.textContent = '';
-                drawStretch(content, currentStretch(turnId, turn), {});
+                var stretch = currentStretch(turnId, turn, pause);
+                stretch.approvals = {}; // An open card belongs to the row below.
+                Object.keys(turn.approvals || {}).forEach(function (id) {
+                    if (!turn.approvals[id].open) stretch.approvals[id] = turn.approvals[id];
+                });
+                drawStretch(content, stretch, folds[turnId] || {});
                 (earlierRows[turnId] = earlierRows[turnId] || []).push(li);
             }
             delete elements[turnId];
             delete savedIds[turnId];
             delete drawnFinals[turnId];
             delete folds[turnId];
-            drawnUpTo[turnId] = {
-                parts: turn.part_order.length,
-                notices: turn.notices.length,
-                tools: Object.keys(turn.tools).length
-            };
+            drawnUpTo[turnId] = { parts: pause.parts, notices: pause.notices, tools: pause.tools };
         }
 
         function drawStretch(content, stretch, fold) {
@@ -317,12 +359,25 @@
             renderApprovals(content, stretch, renderText);
         }
 
-        // Gives a saved message to the earlier row that shows it. False when there is none.
+        // Gives a saved question to the row that shows it. False when there is none.
         function bindEarlierRow(turnId, messageId) {
-            return (earlierRows[turnId] || []).some(function (li) {
+            var bound = (earlierRows[turnId] || []).some(function (li) {
                 if (li.id) return false;
                 li.id = 'message-' + messageId;
                 return true;
+            });
+            if (bound) return true;
+            if (!pauses[turnId] || !pauses[turnId].answered || !elements[turnId] || owns(savedIds, turnId)) return false;
+            savedIds[turnId] = messageId;
+            elements[turnId].id = 'message-' + messageId;
+            return true;
+        }
+
+        // A reply already drawn from its saved message, on a page that did not see the whole turn.
+        function drawnElsewhere(turnId, messageId) {
+            var list = getList();
+            return Boolean(list) && Array.prototype.some.call(list.childNodes, function (row) {
+                return row.id === 'message-' + messageId && row !== elements[turnId];
             });
         }
 
@@ -331,7 +386,7 @@
                 if (li.parentNode) li.parentNode.removeChild(li);
             });
             delete earlierRows[turnId];
-            delete pausedTurns[turnId];
+            delete pauses[turnId];
             delete drawnUpTo[turnId];
             delete folds[turnId];
             removeTurn(turnId);
@@ -410,6 +465,11 @@
                 removeTurn(turnId);
                 return;
             }
+            if (turn.final_message_id !== null && turn.final_message_id !== undefined &&
+                drawnElsewhere(turnId, turn.final_message_id)) {
+                removeTurn(turnId);
+                return;
+            }
             var li = ensureTurn(turnId);
             if (!li) return;
             var writing = Boolean(turn.started && !turn.ended && !turn.paused &&
@@ -427,7 +487,10 @@
             var finalKey = hasFinal ? (isCutOff(turn) ? 'cut:' : 'whole:') + turn.final_text : null;
             if (hasFinal && drawnFinals[turnId] === finalKey) return;
             drawnFinals[turnId] = finalKey;
-            content.textContent = '';
+            var steps = hasFinal ? null : (folds[turnId] = folds[turnId] || {}).box;
+            Array.prototype.slice.call(content.childNodes).forEach(function (node) {
+                if (node !== steps) content.removeChild(node);
+            });
             if (hasFinal) {
                 var answer = make('div', 'turn-answer');
                 renderText(answer, turn.final_text);
@@ -436,7 +499,7 @@
                 }
                 content.appendChild(answer);
             } else {
-                drawStretch(content, turn, folds[turnId] = folds[turnId] || {});
+                drawStretch(content, turn, folds[turnId]);
             }
             if (isCutOff(turn) && content.childNodes.length) {
                 content.appendChild(make('div', 'turn-cutoff', 'Reply cut off.'));
@@ -478,7 +541,13 @@
             unhideTurn: unhideTurn,
             getTurnElement: function (turnId) { return elements[turnId] || null; },
             setSavedId: function (turnId, id) { savedIds[turnId] = id; },
-            hasSavedId: function (turnId) { return owns(savedIds, turnId); }
+            hasSavedId: function (turnId) { return owns(savedIds, turnId); },
+            // What the live row shows of a turn, and whether there is anything to show.
+            stretch: currentStretch,
+            isSplit: function (turnId) { return owns(drawnUpTo, turnId); },
+            shows: function (turnId, turn) {
+                return !hidden[turnId] && isRenderable(currentStretch(turnId, turn));
+            }
         };
     }
 
@@ -486,7 +555,30 @@
         return String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
     }
 
-    function matchSavedTurn(state, message) {
+    // Whether a saved text is what this stretch of a turn shows, or starts with it.
+    function fitsSavedText(turn, text) {
+        var content = normalizeText(text);
+        var visibleAll = '';
+        var visibleAnswer = '';
+        (turn.part_order || []).forEach(function (partId) {
+            var part = turn.parts && turn.parts[partId];
+            if (!part || !part.text) return;
+            visibleAll += part.text;
+            if (part.channel !== 'narration') visibleAnswer += part.text;
+        });
+        (turn.notices || []).forEach(function (notice) {
+            if (notice && typeof notice.text === 'string') {
+                visibleAll += notice.text;
+                visibleAnswer += notice.text;
+            }
+        });
+        return [visibleAll, visibleAnswer].map(normalizeText).some(function (seen) {
+            return Boolean(seen) && content.indexOf(seen) === 0;
+        });
+    }
+
+    // `stretchOf` (the view's) leaves out what earlier rows of the turn already show.
+    function matchSavedTurn(state, message, stretchOf) {
         if (!state || !state.turns || !message) return null;
         var turns = state.turns;
         var ids = Object.keys(turns);
@@ -501,8 +593,6 @@
                 }
             }
         }
-        var content = normalizeText(message.content);
-        if (!content) return null;
         var candidates = ids.filter(function (id) {
             var turn = turns[id];
             return turn && turn.ended && !turn.paused &&
@@ -510,28 +600,8 @@
         });
         for (var j = candidates.length - 1; j >= 0; j -= 1) {
             var candidate = turns[candidates[j]];
-            var visibleAll = '';
-            var visibleAnswer = '';
-            (candidate.part_order || []).forEach(function (partId) {
-                var part = candidate.parts && candidate.parts[partId];
-                if (!part || !part.text) return;
-                visibleAll += part.text;
-                if (part.channel !== 'narration') visibleAnswer += part.text;
-            });
-            (candidate.notices || []).forEach(function (notice) {
-                if (notice && typeof notice.text === 'string') {
-                    visibleAll += notice.text;
-                    visibleAnswer += notice.text;
-                }
-            });
-            var normalizedAll = normalizeText(visibleAll);
-            var normalizedAnswer = normalizeText(visibleAnswer);
-            if (normalizedAll && content.indexOf(normalizedAll) === 0) {
-                return candidates[j];
-            }
-            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {
-                return candidates[j];
-            }
+            if (stretchOf) candidate = stretchOf(candidates[j], candidate);
+            if (fitsSavedText(candidate, message.content)) return candidates[j];
         }
         return null;
     }
@@ -685,6 +755,7 @@
         create_turn_session: createTurnSession,
         matchSavedTurn: matchSavedTurn,
         match_saved_turn: matchSavedTurn,
+        fitsSavedText: fitsSavedText,
         isCutOff: isCutOff,
         is_cut_off: isCutOff,
         RESUME_RETRY_MS: RESUME_RETRY_MS

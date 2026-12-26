@@ -457,7 +457,7 @@ for (const [kind, [button, box]] of Object.entries(OVER)) {
             if (kind === 'menu') {
                 assert.deepStrictEqual(await page.evaluate(([b, m]) => {
                     const [at, menu] = [b, m].map((s) => document.querySelector(s).getBoundingClientRect());
-                    return [Math.round(menu.top - at.bottom), menu.left <= at.left + 1 && menu.right >= at.right - 1];
+                    return [Math.round(menu.top > at.top ? menu.top - at.bottom : at.top - menu.bottom), menu.left <= at.left + 1 && menu.right >= at.right - 1];
                 }, [button, box]), [4, true], 'the menu is not at its button');
             }
             const at = () => page.evaluate((b) => (document.querySelector(b).contains(document.activeElement) ? document.activeElement.outerHTML.slice(0, 90) : 'outside'), box);

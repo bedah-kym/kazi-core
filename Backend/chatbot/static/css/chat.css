@@ -16,7 +16,7 @@
     display: grid;
     grid-template-columns: 300px minmax(0, 1fr) auto;
     height: calc(var(--view-height, 100dvh) - env(safe-area-inset-top, 0px));
-    overflow: hidden; /* sheets wait outside the edge */
+    overflow: clip; /* sheets wait outside the edge; `hidden` would let a script scroll to them */
     background: var(--paper);
     color: var(--ink);
     font-family: var(--font-sans);
@@ -1819,6 +1819,12 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     z-index: 1040;
 }
 
+@media (min-width: 1360px) {
+    .chat-page:has(.context-panel.open) em-emoji-picker {
+        right: 356px; /* over the message box, not the details */
+    }
+}
+
 /* ---------- Calendar and quota windows ---------- */
 .chat-page .dialog :is(.card, .meeting-card) {
     border: 1px solid var(--line);
@@ -1960,8 +1966,18 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
         transition: transform 220ms ease;
     }
 
+    /* The tab bar is behind the keyboard then. */
+    .keyboard-open #chatApp .people-list {
+        bottom: 0;
+    }
+
     #chatApp .rooms-title {
         font-size: var(--text-phone-title);
+    }
+
+    /* An iPhone zooms into a field with smaller text. */
+    #chatApp .context-panel :is(input, textarea, select) {
+        font-size: var(--text-title);
     }
 
     #chatApp .context-panel {

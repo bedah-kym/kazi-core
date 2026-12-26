@@ -31,19 +31,22 @@ class El {
     addEventListener(type, fn) { (this.on[type] = this.on[type] || []).push(fn); }
     click() { (this.on.click || []).forEach((fn) => fn({ target: this })); }
     focus() { document.activeElement = this; }
+    matches(s) { return s.split(', ').includes(this.tag); }
 }
 const ids = {};
-['chatApp', 'chat', 'contextPanel', 'contextPanelToggle', 'contextBackdrop', 'x', 'composer'].forEach((id) => { ids[id] = new El(id); });
+['chatApp', 'chat', 'contextPanel', 'contextPanelToggle', 'contextBackdrop', 'x', 'composer', 'contacts'].forEach((id) => { ids[id] = new El(id); });
 ids.x.tabIndex = ids.composer.tabIndex = ids.contextPanelToggle.tabIndex = 0;
-ids.contextPanel.put(ids.x);
+ids.contacts.tag = ids.composer.tag = 'input';
+ids.contextPanel.put(ids.x, ids.contacts);
 ids.chat.put(ids.contextPanelToggle, ids.composer);
 const body = new El('body').put(ids.chatApp.put(ids.chat, ids.contextPanel), ids.contextBackdrop);
-ids.chatApp.dataset.detailsKey = 'kazi_details_amina';
+ids.chatApp.dataset.detailsKey = 'kazi_details_7';
 let ready = null;
 global.document = { body, activeElement: body, getElementById: (id) => ids[id] || null, querySelector: () => null, querySelectorAll: () => [],
     addEventListener: (type, fn) => { if (type === 'DOMContentLoaded') ready = fn; } };
 global.getComputedStyle = () => ({ visibility: 'visible' });
-global.setInterval = () => 0;
+let tick = null;
+global.setInterval = (fn) => { tick = fn; return 0; };
 const store = Object.assign({}, input.store), saved = [];
 global.localStorage = { getItem: (k) => { if (input.blocked) throw new Error('blocked'); return k in store ? store[k] : null; },
     setItem: (k, v) => { if (input.blocked) throw new Error('blocked'); if (k.startsWith('kazi_details')) saved.push(v); store[k] = v; } };
@@ -64,7 +67,7 @@ new Function(`${input.script}; ContextPanel.prototype.loadContext = function () 
 window.currentRoomId = '901';
 ready();
 const isOpen = () => ids.contextPanel.names.has('open');
-process.stdout.write(JSON.stringify(new Function('ids', 'resize', 'isOpen', 'saved', 'early', input.scenario)(ids, resize, isOpen, saved, early)));
+process.stdout.write(JSON.stringify(new Function('ids', 'resize', 'isOpen', 'saved', 'early', 'tick', input.scenario)(ids, resize, isOpen, saved, early, tick)));
 """
 
 
@@ -99,7 +102,7 @@ class DetailsColumnTests(SimpleTestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
         return json.loads(proc.stdout)
 
-    LEFT_OPEN = {"kazi_details_amina": "open"}
+    LEFT_OPEN = {"kazi_details_7": "open"}
 
     def test_it_starts_closed_and_the_persons_click_is_remembered(self):
         seen = self._run("""const start = [early, isOpen()]; ids.contextPanelToggle.click(); const opened = isOpen(); ids.x.click();
@@ -112,7 +115,7 @@ class DetailsColumnTests(SimpleTestCase):
         self.assertEqual(seen, {"early": True, "open": True, "focus": "body", "expanded": "true", "shut": False, "role": None, "saved": [], "loads": 1})
 
     def test_it_is_remembered_for_one_person_only(self):
-        seen = self._run("return [early, isOpen()];", store={"kazi_details_brian": "open"})
+        seen = self._run("return [early, isOpen()];", store={"kazi_details_8": "open"})
         self.assertEqual(seen, [False, False])
 
     def test_going_narrow_and_wide_again_brings_it_back(self):
@@ -131,6 +134,17 @@ class DetailsColumnTests(SimpleTestCase):
     def test_blocked_storage_means_closed_and_the_button_still_works(self):
         seen = self._run("const start = [early, isOpen()]; ids.contextPanelToggle.click(); return [start, isOpen()];", blocked=True)
         self.assertEqual(seen, [[False, False], True])
+
+    def test_it_is_not_drawn_again_while_someone_types_in_it_or_nobody_looks(self):
+        seen = self._run("""const loads = () => { const before = window.loads; tick(); return window.loads - before; }; const idle = loads();
+            ids.contacts.focus(); const typing = loads(); ids.composer.focus(); const elsewhere = loads(); document.hidden = true; return { idle, typing, elsewhere, hidden: loads() };""",
+                         store=self.LEFT_OPEN)
+        self.assertEqual(seen, {"idle": 1, "typing": 0, "elsewhere": 1, "hidden": 0})
+
+    def test_a_half_written_note_survives_a_narrow_window(self):
+        seen = self._run("""window.contextPanel.isAddingNote = true; resize(1300); resize(1440); const before = window.loads; tick();
+            return [isOpen(), window.contextPanel.isAddingNote, window.loads - before];""", store=self.LEFT_OPEN)
+        self.assertEqual(seen, [True, True, 0])
 
     def test_the_column_and_the_sheet_change_over_at_the_same_width(self):
         css = _css("chat.css")
@@ -157,7 +171,7 @@ class ChatFrameTests(RoomPage):
     def test_the_details_are_inside_the_frame(self):
         frame = self.html.index('<div id="chatApp"')
         panel = self.html.index('id="contextPanel"')
-        self.assertIn('data-details-key="kazi_details_room-switch"', self.html[frame:frame + 200])
+        self.assertRegex(self.html[frame:frame + 200], r'data-details-key="kazi_details_\d+"')
         between = self.html[frame:panel]
         self.assertEqual(len(re.findall(r"<div\b", between)) - between.count("</div>"), 1)
 
@@ -178,6 +192,8 @@ class ChatFrameTests(RoomPage):
 
     def test_the_height_follows_what_can_be_seen(self):
         css = _css("chat.css")
+        self.assertRegex(_rule(css, "#chatApp"), r"top: var\(--view-top, 0\);")
+        self.assertIn("overflow: clip;", _rule(css, "#chatApp"))  # not `hidden`, which a script can still scroll
         self.assertRegex(_rule(css, "#chatApp"), r"height: calc\(var\(--view-height, 100dvh\) - env\(safe-area-inset-top, 0px\)\);")
         for name in ("chat.css", "context-panel.css"):
             with self.subTest(name):

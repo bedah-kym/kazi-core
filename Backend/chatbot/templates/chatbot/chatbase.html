@@ -100,7 +100,7 @@
     {% unread_rooms_count room_id as unread_rooms %}
     {% pending_reminders_count as pending_reminders %}
     {% include "users/app_nav.html" %}
-    <div id="chatApp" class="chat-app" data-details-key="kazi_details_{{ request.user.username }}">
+    <div id="chatApp" class="chat-app" data-details-key="kazi_details_{{ request.user.pk }}">
         <aside class="people-list" aria-label="Chats">
             <div class="rooms-head">
                 <h2 class="rooms-title">Chats</h2>

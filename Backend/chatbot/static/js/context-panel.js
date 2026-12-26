@@ -48,8 +48,6 @@ class ContextPanel {
             },
             onClose: () => {
                 this.toggle.classList.remove('active');
-                this.isAddingNote = false;
-                this.isAddingContact = false;
             },
         });
 
@@ -78,7 +76,7 @@ class ContextPanel {
 
         // Refresh context every 30 seconds (only fetches base data)
         setInterval(() => {
-            if (this.isOpen && !this.isAddingNote && !this.isAddingContact) {
+            if (this.isOpen && !this.isInUse()) {
                 this.loadContext();
             }
         }, 30000);
@@ -95,6 +93,13 @@ class ContextPanel {
     closePanel() {
         this.drawer.close();
         this.rememberColumn();
+    }
+
+    // Drawing it again would take what is being typed. A tab nobody looks at can wait.
+    isInUse() {
+        const at = document.activeElement;
+        return this.isAddingNote || this.isAddingContact || document.hidden
+            || (this.panel.contains(at) && at.matches('input, textarea, select'));
     }
 
     rememberColumn() {

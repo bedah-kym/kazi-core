@@ -92,11 +92,11 @@
     {
       "id": "C08",
       "since": "r1",
-      "rule": "What is remembered belongs to one user name.",
+      "rule": "What is remembered belongs to one person.",
       "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_details_are_inside_the_frame",
       "mutation": {
         "file": "chatbot/templates/chatbot/chatbase.html",
-        "old": "data-details-key=\"kazi_details_{{ request.user.username }}\"",
+        "old": "data-details-key=\"kazi_details_{{ request.user.pk }}\"",
         "new": "data-details-key=\"kazi_details\""
       }
     },
@@ -239,8 +239,8 @@
       "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_keyboard_over_the_page_leaves_the_chat_what_can_be_seen",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "if (page.clientHeight - seen > 1) {",
-        "new": "if (page.clientHeight - seen > 400) {"
+        "old": "page.clientHeight - seen > 1;",
+        "new": "page.clientHeight - seen > 400;"
       }
     },
     {
@@ -296,6 +296,61 @@
         "file": "chatbot/static/js/main.js",
         "old": "        if (chatFollowing) scrollChatToBottom(); // measuring",
         "new": "        // measuring"
+      }
+    },
+    {
+      "id": "C27",
+      "since": "r2",
+      "rule": "A script that scrolls to a message cannot scroll the whole chat.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_height_follows_what_can_be_seen",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "    overflow: clip; /*",
+        "new": "    overflow: hidden; /*"
+      }
+    },
+    {
+      "id": "C28",
+      "since": "r2",
+      "rule": "The chat follows a page that the keyboard has moved.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_height_follows_what_can_be_seen",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "    top: var(--view-top, 0);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "C29",
+      "since": "r2",
+      "rule": "The details are not drawn again under someone who types in them.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_it_is_not_drawn_again_while_someone_types_in_it_or_nobody_looks",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "\n            || (this.panel.contains(at) && at.matches('input, textarea, select'))",
+        "new": ""
+      }
+    },
+    {
+      "id": "C30",
+      "since": "r2",
+      "rule": "The details do not ask the server for anything in a tab nobody looks at.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_it_is_not_drawn_again_while_someone_types_in_it_or_nobody_looks",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": " || document.hidden",
+        "new": ""
+      }
+    },
+    {
+      "id": "C31",
+      "since": "r2",
+      "rule": "A half-written note survives a window made narrow and wide again.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_half_written_note_survives_a_narrow_window",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "                this.toggle.classList.remove('active');\n",
+        "new": "                this.toggle.classList.remove('active');\n                this.isAddingNote = false;\n"
       }
     }
   ]

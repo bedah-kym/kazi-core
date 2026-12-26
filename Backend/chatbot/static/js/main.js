@@ -198,7 +198,9 @@ function fitChatToView() {
     const view = window.visualViewport;
     const page = document.documentElement;
     const seen = Math.round(view.height * view.scale);
-    if (page.clientHeight - seen > 1) {
+    const covered = page.clientHeight - seen > 1;
+    page.classList.toggle('keyboard-open', covered);
+    if (covered) {
         page.style.setProperty('--view-height', `${seen}px`);
         page.style.setProperty('--view-top', `${view.scale > 1.01 ? 0 : view.offsetTop}px`);
     } else {

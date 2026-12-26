@@ -147,7 +147,8 @@
     }
 
     // ---------- Menus ----------
-    // Under its button and ending with it, or above when there is more room there; always whole on the screen.
+    // Under its button, or above when there is more room there. It starts where the button does, and ends
+    // with it when there is no room for that; always whole on the screen.
     function place(menu) {
         const button = buttonOf(menu);
         const at = button.getBoundingClientRect();
@@ -157,7 +158,7 @@
         menu.style.maxHeight = '';
         const box = menu.getBoundingClientRect();
         const up = box.height > below && above > below;
-        const left = at.left + at.width / 2 < wide / 2 ? at.left : at.right - box.width;
+        const left = at.left + box.width + EDGE <= wide ? at.left : at.right - box.width;
         menu.style.left = `${Math.max(EDGE, Math.min(left, wide - box.width - EDGE))}px`;
         menu.style.top = up ? 'auto' : `${at.bottom + GAP}px`;
         menu.style.bottom = up ? `${window.innerHeight - at.top + GAP}px` : 'auto';

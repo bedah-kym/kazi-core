@@ -264,6 +264,7 @@ class KaziAssistant {
             container.classList.remove('active');
         });
 
+        body.querySelector('input, select, textarea')?.setAttribute('autofocus', '');
         window.KaziOverlay.open(dialog);
     }
 

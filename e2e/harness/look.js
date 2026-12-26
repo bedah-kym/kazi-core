@@ -546,6 +546,10 @@ for (const [width, list] of Object.entries(CHAT_OPENS)) {
             for (const tap of taps) await page.click(tap);
             await still(page, box);
             await page.waitForFunction((b) => document.querySelector(b).contains(document.activeElement), box, { timeout: 3000 }).catch(() => { throw new Error(`${what}: the focus is not in it`); });
+            if (what === 'more') {
+                assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('#moreMenu > li')]
+                    .filter((li) => !li.querySelector('.menu-item')?.getClientRects().length).map((li) => li.offsetHeight).filter((h) => h > 13)), [], 'an empty row, or a divider, is taller than it should be');
+            }
             if (what !== 'details' && what !== 'the chats') assert.strictEqual(await onScreenWhole(page, box), true, what);
             await page.keyboard.press('Escape');
             await page.waitForSelector(box, { state: 'hidden', timeout: 3000 }).catch(() => { throw new Error(`${what}: Escape did not close it`); });

@@ -693,7 +693,7 @@
                     + '<span class="model-avatar model-avatar-auto"><i class="fas fa-wand-magic-sparkles"></i></span>'
                     + '<span class="model-option-label">Auto</span>'
                     + '<span class="menu-note">smart routing</span></button></li>';
-                html += '<li><hr class="menu-divider"></li>';
+                if (models.length) html += '<li><hr class="menu-divider"></li>';
                 Object.keys(groups).forEach(function (provider) {
                     html += '<li class="section-label">' + esc(providerName(provider)) + '</li>';
                     groups[provider].forEach(function (m) {

@@ -104,6 +104,7 @@
 .pill-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
     min-height: 44px;
     padding: 0 16px;
@@ -113,10 +114,12 @@
     color: var(--ink);
     font-size: var(--text-control);
     font-weight: 500;
+    text-decoration: none;
     cursor: pointer;
 }
 
 .pill-btn:hover {
+    color: var(--ink);
     border-color: var(--line-strong);
 }
 
@@ -353,7 +356,7 @@
     padding: 0;
     border: 0;
     background: none;
-    accent-color: var(--clay);
+    accent-color: var(--clay-fg); /* on a dark page a dark accent makes the browser draw a white track */
 }
 
 .field [aria-invalid="true"] {
@@ -534,6 +537,7 @@
     box-shadow: var(--shadow-float);
     color: var(--ink);
     font-size: var(--text-control);
+    list-style: none; /* a marker would give an empty row its own height */
     overflow-y: auto;
 }
 

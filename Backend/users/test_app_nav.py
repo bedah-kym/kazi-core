@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import unittest
+from datetime import timedelta
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
@@ -163,7 +164,7 @@ class InboxTests(NavPages):
         self.assertEqual(self._badge("reminders", nav), (" is-hidden", "0"))
         for room in Chatroom.objects.filter(participants__User=self.user):
             RoomReadState.objects.update_or_create(user=self.user, room=room, defaults={"last_read_at": timezone.now()})
-        Reminder.objects.create(user=self.user, content="Call", scheduled_time=timezone.now(), status="pending")
+        Reminder.objects.create(user=self.user, content="Call", scheduled_time=timezone.now() + timedelta(hours=1), status="pending")
         nav = self._nav("users:dashboard")
         self.assertEqual(self._badge("chats", nav), (" is-hidden", "0"))
         self.assertEqual(self._badge("reminders", nav), (None, "1"))

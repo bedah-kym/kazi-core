@@ -220,6 +220,17 @@
     "old": "showInbox(inbox + 1);",
     "new": ""
    }
+  },
+  {
+   "id": "N20",
+   "since": "r1",
+   "rule": "Chats shows how many rooms are unread, a new account's first room included.",
+   "test": "users.test_app_nav.InboxTests.test_the_other_counts_are_in_the_navigation_too",
+   "mutation": {
+    "file": "users/templates/users/app_nav.html",
+    "old": "with key=\"chats\" count=unread_rooms only",
+    "new": "with key=\"chats\" only"
+   }
   }
  ]
 }

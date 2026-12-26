@@ -12,6 +12,11 @@
         });
     }
 
+    function add(key, more) {
+        const badge = document.querySelector(`[data-count="${key}"]`);
+        show({ [key]: (badge ? parseInt(badge.textContent, 10) || 0 : 0) + more });
+    }
+
     // After something on the page was read or dismissed: the server knows what is left.
     function refresh() {
         return fetch('/notifications/api/counts/', { credentials: 'same-origin' })
@@ -20,5 +25,5 @@
             .catch(() => {});
     }
 
-    window.KaziNav = { show, refresh };
+    window.KaziNav = { show, add, refresh };
 })();

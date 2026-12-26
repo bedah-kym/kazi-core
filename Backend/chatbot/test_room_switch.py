@@ -263,7 +263,7 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [1, 4, 5])
 
     def test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read(self):
-        seen = self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts) };
+        seen = self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts), add: (key, more) => { nav[key] = (nav[key] || 0) + more; } };
             const inbox = (n) => page.answer('exclude_room_id=', { unread_rooms: 2, pending_reminders: 1, unread_notifications: 0, inbox: n });
             page.run('notificationCenter.refresh()'); await inbox(4); const at = [{ ...nav }];
             hears({ type: 'notification', id: 1, title: 'New' }); at.push(nav.inbox);
@@ -271,7 +271,7 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [{"chats": 2, "reminders": 1, "inbox": 4}, 5, 4])
 
     def _inbox(self, steps):
-        return self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts) };
+        return self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts), add: (key, more) => { nav[key] = (nav[key] || 0) + more; } };
             const inbox = (n) => page.answer('exclude_room_id=', { unread_rooms: 0, pending_reminders: 0, unread_notifications: 0, inbox: n }); """ + steps)
 
     def test_an_answer_that_missed_an_alert_is_asked_for_again(self):
@@ -284,7 +284,7 @@ class RoomSwitchTests(TestCase):
 
     def _chats(self, before=""):
         return self._run("""const place = page.run('location'), cleared = []; Object.assign(place, { hash: '#chats', search: '' }); page.run('history').replaceState = (state, title, url) => cleared.push(url);
-            place.pathname = '/chatbot/home/901/'; %s page.load(); return [page.run("document.querySelector('.people-list')").classList.contains('open'), cleared];""" % before, phone=True)
+            place.pathname = '/chatbot/home/901/'; const list = page.run("document.querySelector('.people-list')"), body = page.run('document.body'); list.parentElement = body; body.children = [list]; %s page.load(); return [page.run("document.querySelector('.people-list')").classList.contains('open'), cleared];""" % before, phone=True)
 
     def test_chats_in_a_phones_bar_opens_the_list_and_not_under_the_tour(self):
         self.assertEqual(self._chats(), [True, ["/chatbot/home/901/"]])

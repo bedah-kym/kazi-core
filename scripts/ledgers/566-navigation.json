@@ -9,7 +9,9 @@
   "chatbot.test_branding",
   "chatbot.test_room_switch",
   "tests.test_css_tokens",
-  "tests.test_theme_js"
+  "tests.test_theme_js",
+  "chatbot.test_client_access_close",
+  "chatbot.test_room_faces"
  ],
  "entries": [
   {
@@ -217,7 +219,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read",
    "mutation": {
     "file": "chatbot/static/js/notifications.js",
-    "old": "showInbox(inbox + 1);",
+    "old": "window.KaziNav?.add('inbox', 1);",
     "new": ""
    }
   },
@@ -338,7 +340,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_answer_that_missed_an_alert_is_asked_for_again",
    "mutation": {
     "file": "chatbot/static/js/notifications.js",
-    "old": "                else fetchCounts({ silent: true });\n",
+    "old": "                if (missedOne) fetchCounts({ silent: true });\n",
     "new": ""
    }
   },
@@ -351,6 +353,17 @@
     "file": "chatbot/static/js/notifications.js",
     "old": "if (connected) fetchCounts({ silent: true });",
     "new": ""
+   }
+  },
+  {
+   "id": "N32",
+   "since": "r3",
+   "rule": "An alert adds to the Inbox count the page came with.",
+   "test": "users.test_app_nav.NavScriptTests.test_an_alert_adds_to_the_count_the_page_came_with",
+   "mutation": {
+    "file": "chatbot/static/js/nav.js",
+    "old": "parseInt(badge.textContent, 10) || 0",
+    "new": "0"
    }
   }
  ]

@@ -60,12 +60,6 @@
         window.KaziNav?.show({ chats: unread, reminders });
     };
 
-    let inbox = parseCount(document.querySelector('[data-count="inbox"]')?.textContent);
-    const showInbox = (count) => {
-        inbox = count;
-        window.KaziNav?.show({ inbox });
-    };
-
     const updateUnifiedBadge = (count) => {
         alertsHeard += 1;
         unreadNotifCount = count;
@@ -247,7 +241,7 @@
                         unreadNotifCount++;
                         updateUnifiedBadge(unreadNotifCount);
                         playSound();
-                        showInbox(inbox + 1); // an approval and its alert are one
+                        window.KaziNav?.add('inbox', 1); // an approval and its alert are one
 
                         // Prepend to dropdown if open
                         if (notificationList) {
@@ -382,9 +376,10 @@
                 lastReminders = reminders;
                 lastUnreadNotifications = unreadNotifications;
                 updateCounts(unread, reminders);
-                if (heard === alertsHeard) showInbox(parseCount(payload.inbox));
-                else fetchCounts({ silent: true });
+                const missedOne = heard !== alertsHeard;
+                if (!missedOne) window.KaziNav?.show({ inbox: parseCount(payload.inbox) });
                 updateUnifiedBadge(unreadNotifications);
+                if (missedOne) fetchCounts({ silent: true });
             })
             .catch(() => {});
     };

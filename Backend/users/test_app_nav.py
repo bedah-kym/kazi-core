@@ -195,11 +195,12 @@ const stop = (id) => Object.assign(new El(id), { tabIndex: 0 });
 const badges = Object.entries(input.badges || {}).map(([key, text]) => Object.assign(new El(key), { dataset: { count: key }, textContent: text }));
 const parts = { bar: new El('bar', [stop('home'), stop('more')]), list: new El('list', [stop('search'), stop('room')]), chat: new El('chat', [stop('button')]), notifList: new El('notifList') };
 const body = new El('body', [parts.bar, new El('app', [parts.list, parts.chat])]);
-global.document = { body, activeElement: body, addEventListener: listen, querySelector: () => null, querySelectorAll: (s) => (s === '[data-count]' ? badges : []),
+global.document = { body, activeElement: body, addEventListener: listen, querySelector: (s) => badges.find((el) => s === `[data-count="${el.id}"]`) || null, querySelectorAll: (s) => (s === '[data-count]' ? badges : []),
     getElementById: (id) => (id === 'startTour' ? Object.assign(new El(id), { addEventListener: (type, fn) => { on.tour = [fn]; } }) : id === 'notifList' ? parts.notifList : null) };
 const asked = [];
 global.fetch = (url) => { asked.push(url); return Promise.resolve({ ok: true, json: async () => input.answer }); };
 global.setInterval = () => 0;
+global.CustomEvent = class {};
 global.getComputedStyle = () => ({ visibility: 'visible' });
 global.localStorage = { getItem: () => 'true', setItem() {} };
 const drives = [];
@@ -235,12 +236,16 @@ class NavScriptTests(SimpleTestCase):
     def test_reading_or_dismissing_an_alert_counts_again(self):
         for action in ("read", "dismiss"):
             with self.subTest(action):
-                seen = self._run("nav.js page-notifications.js", """const item = Object.assign(parts.chat, { querySelector: () => null });
+                steps = """const item = Object.assign(parts.chat, { querySelector: () => null });
                     const button = { dataset: { action: '%s', id: 7 }, closest: () => item, remove() {} }; parts.notifList.querySelector = () => item;
                     parts.notifList.on.click({ target: { closest: () => button } });
-                    return settle().then(() => [asked, badges.map((b) => [b.textContent, b.names.has('is-hidden')])]);""" % action,
-                    badges={"inbox": "9", "alerts": "6"}, answer=self.ANSWER)
+                    return settle().then(() => [asked, badges.map((b) => [b.textContent, b.names.has('is-hidden')])]);""" % action
+                seen = self._run("nav.js page-notifications.js", steps, badges={"inbox": "9", "alerts": "6"}, answer=self.ANSWER)
                 self.assertEqual(seen, [[f"/notifications/api/7/{action}/", "/notifications/api/counts/"], [["3", False], ["0", True]]])
+
+    def test_an_alert_adds_to_the_count_the_page_came_with(self):
+        seen = self._run("nav.js", "window.KaziNav.add('inbox', 1); return badges.map((b) => b.textContent);", badges={"inbox": "12", "chats": "2"})
+        self.assertEqual(seen, ["13", "2"])
 
     def test_the_dashboard_keeps_the_counts_up_to_date(self):
         stats = {"unread_rooms": 1, "pending_reminders": 2, "inbox": 3}

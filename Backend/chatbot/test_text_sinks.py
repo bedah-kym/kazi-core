@@ -2102,6 +2102,9 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", '''linkable.map(r => `<option value="${r.id}">${this.escapeHtml(r.name || `Room #${r.id}`)}</option>`).join('')'''): (
         "room names are escaped by this.escapeHtml; ids are server integers"
     ),
+    ("static/js/context-panel.js", "mark"): (
+        "icon class from a fixed map in this file, with a constant fallback"
+    ),
     ("static/js/context-panel.js", "new Date(note.created_at || Date.now()).toLocaleDateString()"): (
         "browser-formatted date"
     ),

@@ -569,6 +569,9 @@ function handleMessagesFrame(data, roomId, wasNear) {
                 } else if (turn && turn.resync_state && turn.ended) {
                     // Drop the live bubble so the reloaded saved reply is the one drawn.
                     if (room.turnView) room.turnView.removeTurn(msg.turn_id);
+                    if (room.turnView && turn.final_text !== null && turn.final_text !== undefined) {
+                        room.turnView.hideTurns([msg.turn_id]);
+                    }
                 } else if (turn && turn.ended &&
                     (turn.final_text === null || turn.final_text === undefined)) {
                     if (isSavedReplyOf(room, turn, msg, newestOfTurn)) {
@@ -687,7 +690,8 @@ function handleV2SavedMessage(data, roomId, wasNear) {
         // "Autopilot armed" comes only as this message, between the answer and the rest of the turn.
         // A turn that is running shows its own notices.
         const live = (room && room.turnState && room.turnState.turns) || {};
-        if (!Object.keys(live).some((id) => !live[id].paused && !live[id].ended)) {
+        const open = Object.keys(live).filter((id) => !live[id].ended);
+        if (open.some((id) => live[id].paused) || !open.some((id) => live[id].started)) {
             createMessage(message, roomId);
             if (wasNear) scrollChatToBottom(roomId);
         }

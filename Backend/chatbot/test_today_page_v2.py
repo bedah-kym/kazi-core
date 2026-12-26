@@ -1914,6 +1914,38 @@ function runMainExtraCases() {
         s.human(3, 'Answered'); s.skip(9); s.goOn('The rest'); s.end('turn.completed', 7, 'The rest');
         cases.resyncAnswered = s.rows();
 
+        // the same resync, then a no; and the room is opened again later
+        const no = () => {
+            s.turn('notice', { kind: 'info', text: 'Okay, cancelled.' });
+            s.turn('approval.resolved', { approval_id: 'a1', decision: 'declined', by: 'alice' });
+            s.end('turn.cancelled', null); s.saved(4, 'Okay, cancelled.');
+        };
+        s = story();
+        s.ask();
+        s.raw({ v: 2, type: 'turn.resync', turn_id: 't-1', state: 'paused', final_message_id: null });
+        s.fetch(...asked); s.human(3, 'Answered'); s.skip(9); no();
+        cases.resyncDeclined = s.rows();
+        s.fetch(...asked, yes, [4, 'kazi', 'Okay, cancelled.', 't-1']);
+        cases.resyncDeclinedRefetched = s.rows();
+
+        s = story();
+        s.fetch(...asked); s.human(3, 'Answered'); s.skip(9); no();
+        cases.openedThenDeclined = s.rows();
+
+        s = story();
+        s.ask(); s.human(3, 'Answered');
+        s.turn('turn.resumed', { request_message_id: 3 });
+        s.turn('notice', { kind: 'info', text: 'Continuing.' });
+        s.turn('part.started', { part_id: 'p0', channel: 'answer' });
+        s.turn('text.delta', { part_id: 'p0', text: 'The rest' });
+        s.end('turn.cancelled', null); s.saved(4, 'Continuing. The rest [Harness: you stopped this]');
+        cases.stoppedAfterNotice = s.rows();
+
+        s = story();
+        s.ask(); s.start('t-2', 1); s.human(3, 'Answered');
+        s.saved(4, 'Armed', { turn_continues: true });
+        cases.armedBesideAnother = s.rows().filter((row) => row[1] === 'Armed').length;
+
         s = story();
         s.fetch(...asked); s.human(3, 'Answered');
         s.saved(4, 'Armed', { turn_continues: true });
@@ -2570,6 +2602,20 @@ class TodayPageNodeTests(SimpleTestCase):
     def test_a_page_opened_while_a_question_waits_misses_nothing_and_repeats_nothing(self):
         self.assertEqual(
             self._pauses("openedWhileWaiting"), self.ASKED + [["message-4", "Armed"], ["message-7", "The rest"]])
+
+    def test_a_no_after_a_resync_is_answered_once_also_when_the_room_opens_again(self):
+        whole = self.ASKED + [["message-4", "Okay, cancelled."]]
+        self.assertEqual(self._pauses("resyncDeclined"), whole)
+        self.assertEqual(self._pauses("resyncDeclinedRefetched"), whole)
+
+    def test_a_page_opened_while_a_question_waits_shows_one_answer_to_a_no(self):
+        self.assertEqual(self._pauses("openedThenDeclined"), self.ASKED + [["message-4", "Okay, cancelled."]])
+
+    def test_a_reply_stopped_after_a_notice_is_drawn_once(self):
+        self.assertEqual(self._pauses("stoppedAfterNotice"), self.ASKED + [["message-4", "The rest"]])
+
+    def test_the_autopilot_notice_shows_while_another_turn_runs(self):
+        self.assertEqual(self._pauses("armedBesideAnother"), 1)
 
     def test_a_reply_beside_a_waiting_question_does_not_take_its_place(self):
         self.assertEqual(self._pauses("besideAnother"), [

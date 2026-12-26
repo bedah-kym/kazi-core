@@ -254,8 +254,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_mid_turn_saved_notice_does_not_replace_the_live_reply",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return null;\n    }",
-        "new": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        if (candidates.length) return candidates[candidates.length - 1];\n        var running = ids.filter(function (id) {\n            var turn = turns[id];\n            return turn && turn.started && !turn.ended && !turn.paused &&\n                !turn.resync_state &&\n                (turn.final_text === null || turn.final_text === undefined);\n        });\n        return running.length ? running[running.length - 1] : null;\n    }"
+        "old": "            if (fitsSavedText(candidate, message.content)) return candidates[j];\n        }\n        return null;\n    }",
+        "new": "            if (fitsSavedText(candidate, message.content)) return candidates[j];\n        }\n        if (candidates.length) return candidates[candidates.length - 1];\n        var running = ids.filter(function (id) {\n            var turn = turns[id];\n            return turn && turn.started && !turn.ended && !turn.paused &&\n                !turn.resync_state &&\n                (turn.final_text === null || turn.final_text === undefined);\n        });\n        return running.length ? running[running.length - 1] : null;\n    }"
       }
     },
     {
@@ -331,8 +331,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_an_unmatched_saved_reply_is_not_taken_by_an_older_ended_turn",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }\n            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return null;",
-        "new": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }\n            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }\n        }\n        return candidates.length ? candidates[candidates.length - 1] : null;"
+        "old": "            if (fitsSavedText(candidate, message.content)) return candidates[j];\n        }\n        return null;",
+        "new": "            if (fitsSavedText(candidate, message.content)) return candidates[j];\n        }\n        return candidates.length ? candidates[candidates.length - 1] : null;"
       }
     },
     {
@@ -463,8 +463,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_round3_narration_then_answer_binds_saved_answer",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "            if (normalizedAnswer && content.indexOf(normalizedAnswer) === 0) {\n                return candidates[j];\n            }",
-        "new": "            if (false) {\n                return candidates[j];\n            }"
+        "old": "return [visibleAll, visibleAnswer].map(normalizeText)",
+        "new": "return [visibleAll].map(normalizeText)"
       }
     },
     {
@@ -474,8 +474,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_round3_unmatched_saved_reply_still_binds_to_none",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "            if (normalizedAll && content.indexOf(normalizedAll) === 0) {\n                return candidates[j];\n            }",
-        "new": "            if (true) {\n                return candidates[j];\n            }"
+        "old": "            return Boolean(seen) && content.indexOf(seen) === 0;",
+        "new": "            return Boolean(seen);"
       }
     }
   ]

@@ -1,0 +1,302 @@
+{
+  "pr": 568,
+  "branch": "fe/f40-chat-layout",
+  "suites": [
+    "chatbot.test_chat_layout",
+    "chatbot.test_room_switch",
+    "users.test_app_nav",
+    "users.test_ui_kit",
+    "tests.test_css_tokens",
+    "tests.test_chat_look",
+    "tests.test_dead_weight",
+    "chatbot.test_text_sinks"
+  ],
+  "entries": [
+    {
+      "id": "C01",
+      "since": "r1",
+      "rule": "From 1360px the details are a column beside the conversation and cover none of it.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_column_and_the_sheet_change_over_at_the_same_width",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "        position: static;\n        width: 332px;",
+        "new": "        width: 332px;"
+      }
+    },
+    {
+      "id": "C02",
+      "since": "r1",
+      "rule": "The script and the sheet change from sheet to column at the same width.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_column_and_the_sheet_change_over_at_the_same_width",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "'(max-width: 1359.98px)'",
+        "new": "'(max-width: 1279.98px)'"
+      }
+    },
+    {
+      "id": "C03",
+      "since": "r1",
+      "rule": "The details start closed, and what the person clicks is remembered.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_it_starts_closed_and_the_persons_click_is_remembered",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        this.drawer.close();\n        this.rememberColumn();\n",
+        "new": "        this.drawer.close();\n"
+      }
+    },
+    {
+      "id": "C04",
+      "since": "r1",
+      "rule": "A sheet that is opened or closed does not change what was left on a wide screen.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_sheet_does_not_change_what_was_left",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "    rememberColumn() {\n        if (this.sheet.matches) return;\n",
+        "new": "    rememberColumn() {\n"
+      }
+    },
+    {
+      "id": "C05",
+      "since": "r1",
+      "rule": "What was left open on a wide screen does not open a sheet by itself.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_sheet_does_not_change_what_was_left",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "    restoreColumn() {\n        if (this.sheet.matches) return;\n",
+        "new": "    restoreColumn() {\n"
+      }
+    },
+    {
+      "id": "C06",
+      "since": "r1",
+      "rule": "A column that was open is back when the window is wide again.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_going_narrow_and_wide_again_brings_it_back",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        this.sheet.addEventListener('change', () => this.restoreColumn());\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "C07",
+      "since": "r1",
+      "rule": "A column that was left open is there before the first paint.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_left_open_it_is_there_before_the_first_paint_and_takes_no_focus",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "localStorage.getItem(key) === 'open'",
+        "new": "localStorage.getItem(key) === 'left'"
+      }
+    },
+    {
+      "id": "C08",
+      "since": "r1",
+      "rule": "What is remembered belongs to one user name.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_details_are_inside_the_frame",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "data-details-key=\"kazi_details_{{ request.user.username }}\"",
+        "new": "data-details-key=\"kazi_details\""
+      }
+    },
+    {
+      "id": "C09",
+      "since": "r1",
+      "rule": "Blocked browser storage means closed, never an error.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_blocked_storage_means_closed_and_the_button_still_works",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        try { left = localStorage.getItem(this.columnKey); }\n        catch { /* storage is blocked: it stays closed */ }\n",
+        "new": "        left = localStorage.getItem(this.columnKey);\n"
+      }
+    },
+    {
+      "id": "C10",
+      "since": "r1",
+      "rule": "Closed details take no focus.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_closed_sheet_takes_no_focus",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "    visibility: hidden;\n    transform: translateX(100%);\n",
+        "new": "    transform: translateX(100%);\n"
+      }
+    },
+    {
+      "id": "C11",
+      "since": "r1",
+      "rule": "The frame of the details is described in one sheet.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_one_sheet_describes_the_frame",
+      "mutation": {
+        "file": "chatbot/static/css/context-panel.css",
+        "old": "/* Panel Header */",
+        "new": ".context-panel {\n    width: 380px;\n}\n\n/* Panel Header */"
+      }
+    },
+    {
+      "id": "C12",
+      "since": "r1",
+      "rule": "The details are part of the chat's frame.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_details_are_inside_the_frame",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "        <section class=\"context-panel\"",
+        "new": "    </div><section class=\"context-panel\""
+      }
+    },
+    {
+      "id": "C13",
+      "since": "r1",
+      "rule": "On a phone the header has a way back to the chats.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_phone_goes_back_to_its_list_of_chats",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "title=\"Back to chats\" aria-label=\"Back to chats\"",
+        "new": "title=\"Chats\" aria-label=\"Chats\""
+      }
+    },
+    {
+      "id": "C14",
+      "since": "r1",
+      "rule": "On a phone the list of chats fills the screen above the tab bar.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_phone_goes_back_to_its_list_of_chats",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "inset: 0 0 var(--app-tabbar-height);",
+        "new": "inset: 0 56px var(--app-tabbar-height) 0;"
+      }
+    },
+    {
+      "id": "C15",
+      "since": "r1",
+      "rule": "The page reaches the screen's edges, and an Android keyboard makes it smaller.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_chat_reaches_the_edges_and_clears_them",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": ", viewport-fit=cover, interactive-widget=resizes-content",
+        "new": ""
+      }
+    },
+    {
+      "id": "C16",
+      "since": "r1",
+      "rule": "The navigation clears the notch and the home bar.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_chat_reaches_the_edges_and_clears_them",
+      "mutation": {
+        "file": "chatbot/static/css/tokens.css",
+        "old": "calc(69px + env(safe-area-inset-bottom, 0px))",
+        "new": "69px"
+      }
+    },
+    {
+      "id": "C17",
+      "since": "r1",
+      "rule": "The chat's height follows what can be seen.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_height_follows_what_can_be_seen",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "height: calc(var(--view-height, 100dvh) - env(safe-area-inset-top, 0px));",
+        "new": "height: 100vh;"
+      }
+    },
+    {
+      "id": "C18",
+      "since": "r1",
+      "rule": "The list has the same base colour as the conversation.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_the_list_and_the_conversation_are_one_wall",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "right top border-box, var(--paper);",
+        "new": "right top border-box, var(--surface);"
+      }
+    },
+    {
+      "id": "C19",
+      "since": "r1",
+      "rule": "A line of text has a limit that follows the size of the text.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_line_of_text_has_a_limit_and_a_table_does_not_keep_to_it",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "    max-width: min(var(--line-length) + 34px, 100%);",
+        "new": "    max-width: min(640px, 100%);"
+      }
+    },
+    {
+      "id": "C20",
+      "since": "r1",
+      "rule": "A bubble with a table or code may be wider than a line of text.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_line_of_text_has_a_limit_and_a_table_does_not_keep_to_it",
+      "mutation": {
+        "file": "chatbot/static/css/chat.css",
+        "old": "min(max(640px, var(--line-length) + 34px), 100%)",
+        "new": "min(var(--line-length) + 34px, 100%)"
+      }
+    },
+    {
+      "id": "C21",
+      "since": "r1",
+      "rule": "With a keyboard over the page the chat takes what can still be seen.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_keyboard_over_the_page_leaves_the_chat_what_can_be_seen",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "if (page.clientHeight - seen > 1) {",
+        "new": "if (page.clientHeight - seen > 400) {"
+      }
+    },
+    {
+      "id": "C22",
+      "since": "r1",
+      "rule": "With the keyboard gone the chat has its full height again.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_keyboard_over_the_page_leaves_the_chat_what_can_be_seen",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        page.style.removeProperty('--view-height');\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "C23",
+      "since": "r1",
+      "rule": "Zooming in with two fingers is not taken for a keyboard.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_two_fingers_are_not_a_keyboard",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "Math.round(view.height * view.scale)",
+        "new": "Math.round(view.height)"
+      }
+    },
+    {
+      "id": "C24",
+      "since": "r1",
+      "rule": "A new size keeps the newest message in view for someone who follows.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_new_size_keeps_the_newest_message_and_leaves_a_reader_alone",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "new ResizeObserver(() => { if (chatFollowing) scrollChatToBottom(); })",
+        "new": "new ResizeObserver(() => {})"
+      }
+    },
+    {
+      "id": "C25",
+      "since": "r1",
+      "rule": "A new size does not move someone who has scrolled up.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_new_size_keeps_the_newest_message_and_leaves_a_reader_alone",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "new ResizeObserver(() => { if (chatFollowing) scrollChatToBottom(); })",
+        "new": "new ResizeObserver(() => { scrollChatToBottom(); })"
+      }
+    },
+    {
+      "id": "C26",
+      "since": "r1",
+      "rule": "A message box that grows keeps the newest message in view, and does not move a reader.",
+      "test": "chatbot.test_chat_layout.ChatFrameTests.test_a_growing_message_box_keeps_the_newest_message_and_leaves_a_reader_alone",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (chatFollowing) scrollChatToBottom(); // measuring",
+        "new": "        // measuring"
+      }
+    }
+  ]
+}

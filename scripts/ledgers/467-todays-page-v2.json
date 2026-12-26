@@ -111,8 +111,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_a_turn_ends_the_reply_matches_the_saved_message",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "            if (hasFinal) {",
-        "new": "            if (false) {"
+        "old": "            } else if (hasFinal) {",
+        "new": "            } else if (false) {"
       }
     },
     {

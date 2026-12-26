@@ -542,6 +542,39 @@ function runViewCases() {
         result.narration_apart = { live, saved: t.snap() };
     }
 
+    // the steps fold into one line, and stay open when the reader opened them
+    {
+        const t = setup();
+        const step = (seq, id, name) => [
+            { v: 2, type: 'tool.started', turn_id: 't-fold', seq, call_id: id, name, kind: 'tool', summary: '' },
+            { v: 2, type: 'tool.result', turn_id: 't-fold', seq: seq + 1, call_id: id, status: 'ok', duration_ms: 1600 }];
+        const line = () => t.list.querySelector('.kazi-steps-line').textContent;
+        const first = step(1, 'c1', 'read_file');
+        t.feed([{ v: 2, type: 'turn.started', turn_id: 't-fold', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null }, first[0]]);
+        const running = line();
+        const closed = t.list.querySelector('.kazi-tool-timeline').open;
+        t.feed([first[1]]);
+        const box = t.list.querySelector('.kazi-tool-timeline');
+        box.open = true;
+        dispatchFake(box, 'toggle', { type: 'toggle', target: box });
+        t.feed(step(3, 'c2', 'run_command'));
+        result.folded = { running, closed, done: line(),
+            open: t.list.querySelector('.kazi-tool-timeline').open,
+            same: t.list.querySelector('.kazi-tool-timeline') === box,
+            steps: t.list.querySelectorAll('.kazi-step').length };
+    }
+
+    // a turn that ends with nothing to show says how it ended
+    result.silent = ['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.superseded', 'turn.expired'].map((type) => {
+        const t = setup();
+        t.feed([{ v: 2, type: 'turn.started', turn_id: 't-quiet', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null },
+        { v: 2, type, turn_id: 't-quiet', seq: 1, final_message_id: null, end_reason: 'finished', reason: 'x',
+            reason_code: 'error', partial: false }]);
+        return t.list.querySelector('.turn-content').textContent;
+    });
+
     // an approval pause shows the card; answering carries on in the same reply
     {
         const t = setup();
@@ -1704,6 +1737,196 @@ function runMainExtraCases() {
         };
     }
 
+    // after an answered pause the rest of the turn is drawn below the answer (#473)
+    {
+        const p = bootMain();
+        const say = (id, member, content, extra) => Object.assign({ id, member, content,
+            turn_id: null, parent_id: null, timestamp: '2026-12-21T10:00:00Z' }, extra);
+        const saved = (message) => p.emit({ v: 2, type: 'ai_message_saved', command: 'ai_message_saved', message });
+        const human = (id, content) => p.emit({ v: 2, type: 'message.created', message: say(id, 'alice', content) });
+        let seq = 0;
+        const turn = (type, extra) => p.emit(Object.assign({ v: 2, type, turn_id: 't-split', seq: seq++ }, extra));
+        const ask = (approval, prompt, id) => {
+            turn('notice', { kind: 'info', text: prompt });
+            turn('approval.requested', { approval_id: approval, owner: 'alice', prompt_text: prompt,
+                calls: [], effects: null, tier: 'bounded', expires_at: null });
+            turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: approval });
+            saved(say(id, 'kazi', prompt));
+        };
+        const goOn = (approval, id) => {
+            turn('approval.resolved', { approval_id: approval, decision: 'approved', by: 'alice' });
+            turn('turn.resumed', { request_message_id: id });
+        };
+        const words = ['Please run', 'Question one', 'Autopilot', 'Armed notice', 'Question two', 'Yes', 'All done'];
+        const order = () => p.list.querySelectorAll('.message').map((el) =>
+            words.filter((word) => el.textContent.indexOf(word) !== -1).join('+'));
+        human(1, 'Please run');
+        turn('turn.started', { request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        ask('a1', 'Question one', 2);
+        human(3, 'Autopilot');
+        saved(say(4, 'kazi', 'Armed notice', { turn_continues: true }));
+        goOn('a1', 3);
+        ask('a2', 'Question two', 5);
+        human(6, 'Yes');
+        goOn('a2', 6);
+        turn('part.started', { part_id: 'p0', channel: 'answer' });
+        turn('text.delta', { part_id: 'p0', text: 'All done' });
+        const during = order();
+        const history = { v: 2, type: 'messages', has_more: false, oldest_id: 1, messages: [
+            say(6, 'alice', 'Yes'), say(5, 'kazi', 'Question two', { turn_id: 't-split' }),
+            say(4, 'kazi', 'Armed notice'), say(3, 'alice', 'Autopilot'),
+            say(2, 'kazi', 'Question one', { turn_id: 't-split' }),
+            say(1, 'alice', 'Please run', { turn_id: 't-split' })] };
+        p.emit(history);
+        const reconnected = order();
+        turn('turn.completed', { final_message_id: 7, final_text: 'All done', end_reason: 'finished' });
+        saved(say(7, 'kazi', 'All done'));
+        const ended = order();
+        p.emit(Object.assign({}, history, { messages:
+            [say(7, 'kazi', 'All done', { turn_id: 't-split' })].concat(history.messages) }));
+        out.answeredPause = { during, reconnected, ended, refetched: order(),
+            ids: p.list.childNodes.map((el) => String(el.id || '')).filter((id) => id.indexOf('message-') === 0) };
+    }
+
+    // the page fetched afresh while a second question waits: nothing earlier is left out
+    {
+        const p = bootMain();
+        const row = (id, member, content) => ({ id, member, content, turn_id: 't-again',
+            parent_id: null, timestamp: '2026-12-21T10:00:00Z' });
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-again', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'notice', turn_id: 't-again', seq: 1, kind: 'info', text: 'Second question' });
+        p.emit({ v: 2, type: 'turn.paused', turn_id: 't-again', seq: 2,
+            pause_kind: 'approval', expires_at: null, approval_id: 'b2' });
+        p.emit({ v: 2, type: 'messages', has_more: false, oldest_id: 1, messages: [
+            row(3, 'kazi', 'Second question'), row(2, 'kazi', 'First question'), row(1, 'alice', 'Please run')] });
+        out.pausedAgainFetch = ['message-1', 'message-2', 'message-3'].map((id) =>
+            p.list.querySelectorAll('#' + id).length);
+    }
+
+    // a reply that ended live, then a fetch that brings its turn's question for the first time
+    {
+        const p = bootMain();
+        const row = (id, member, content) => ({ id, member, content, turn_id: 't-late',
+            parent_id: null, timestamp: '2026-12-21T10:00:00Z' });
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-late', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'turn.completed', turn_id: 't-late', seq: 1,
+            final_message_id: 4, final_text: 'The reply', end_reason: 'finished' });
+        p.emit({ v: 2, type: 'messages', has_more: false, oldest_id: 2, messages: [
+            row(4, 'kazi', 'The reply'), row(3, 'alice', 'Yes'), row(2, 'kazi', 'The question')] });
+        out.lateQuestion = ['The question', 'The reply'].map((text) => p.list.childNodes
+            .filter((el) => String(el.textContent || '').indexOf(text) !== -1).map((el) => el.id));
+    }
+
+    // a pause that ends in every other way: each message once, in the order a reload shows (#473)
+    {
+        const story = (answer) => {
+            const p = bootMain();
+            const say = (id, member, content, turnId) => ({ id, member, content,
+                turn_id: turnId || null, parent_id: null, timestamp: '2026-12-21T10:00:00Z' });
+            const seqs = {};
+            const s = {
+                turn: (type, extra, id = 't-1') => p.emit(Object.assign(
+                    { v: 2, type, turn_id: id, seq: seqs[id] = (id in seqs ? seqs[id] + 1 : 0) }, extra)),
+                skip: (n) => { seqs['t-1'] = n; },
+                raw: p.emit,
+                saved: (id, text, extra) => p.emit({ v: 2, type: 'ai_message_saved', command: 'ai_message_saved',
+                    message: Object.assign(say(id, 'kazi', text), extra) }),
+                human: (id, text) => p.emit({ v: 2, type: 'message.created', message: say(id, 'alice', text) }),
+                fetch: (...rows) => p.emit({ v: 2, type: 'messages', has_more: false, oldest_id: 1,
+                    messages: rows.reverse().map((row) => say(...row)) }),
+                start: (id, request) => s.turn('turn.started',
+                    { request_message_id: request, model: 'm', user: 'alice', persona: null }, id),
+                ask: () => {
+                    s.human(1, 'Please run');
+                    s.start('t-1', 1);
+                    s.turn('notice', { kind: 'info', text: 'The question' });
+                    s.turn('approval.requested', { approval_id: 'a1', owner: 'alice', prompt_text: 'The question',
+                        calls: [], effects: null, tier: 'bounded', expires_at: null });
+                    s.turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a1' });
+                    s.saved(2, 'The question');
+                },
+                goOn: (text) => {
+                    s.turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
+                    s.turn('turn.resumed', { request_message_id: 3 });
+                    s.turn('part.started', { part_id: 'p0', channel: 'answer' });
+                    s.turn('text.delta', { part_id: 'p0', text });
+                },
+                end: (type, id, text) => s.turn(type, { final_message_id: id, final_text: text,
+                    end_reason: 'finished', reason: 'x', reason_code: 'error', partial: false }),
+                rows: () => p.list.childNodes.filter((el) => el.querySelector && el.querySelector('.message'))
+                    .map((el) => [String(el.id || ''), ['Please run', 'The question', 'Answered', 'Okay, cancelled.',
+                        'The rest', 'Armed', 'Stopped.', 'Something else', 'Other reply', 'Kazi could not finish this.']
+                        .filter((word) => el.textContent.indexOf(word) !== -1).join('+')]),
+            };
+            return s;
+        };
+        const asked = [[1, 'alice', 'Please run', 't-1'], [2, 'kazi', 'The question', 't-1']];
+        const yes = [3, 'alice', 'Answered'];
+        const rest = [7, 'kazi', 'The rest', 't-1'];
+        const cases = out.pauses = {};
+        let s = story();
+        s.ask(); s.goOn('The rest'); s.fetch(...asked, yes);
+        cases.reconnectRunning = s.rows().map((row) => row[1]);
+        s.end('turn.completed', 7, 'The rest');
+        cases.reconnectRunningEnded = s.rows();
+
+        s = story();
+        s.ask(); s.goOn('The rest'); s.end('turn.completed', 7, 'The rest'); s.fetch(...asked, yes, rest);
+        cases.reconnectEnded = s.rows();
+
+        s = story();
+        s.ask(); s.human(3, 'Answered');
+        s.turn('notice', { kind: 'info', text: 'Okay, cancelled.' });
+        s.turn('approval.resolved', { approval_id: 'a1', decision: 'declined', by: 'alice' });
+        s.end('turn.cancelled', null); s.saved(4, 'Okay, cancelled.');
+        cases.declined = s.rows();
+        s.fetch(...asked, yes, [4, 'kazi', 'Okay, cancelled.', 't-1']);
+        cases.declinedRefetched = s.rows();
+
+        s = story();
+        s.ask(); s.human(3, 'Answered'); s.goOn('The rest');
+        s.end('turn.cancelled', null); s.saved(4, 'The rest');
+        cases.stopped = s.rows();
+
+        s = story();
+        s.ask(); s.human(3, 'Answered');
+        s.turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
+        s.turn('turn.resumed', { request_message_id: 3 });
+        s.end('turn.cancelled', null); s.fetch(...asked, yes);
+        cases.stoppedSilently = s.rows().map((row) => row[1]);
+
+        s = story();
+        s.human(1, 'Please run'); s.start('t-1', 1); s.end('turn.failed', null); s.fetch(asked[0]);
+        cases.failedRefetched = s.rows().map((row) => row[1]);
+
+        // a turn that another device started: its request comes only with the fetch
+        s = story();
+        s.start('t-1', 1); s.end('turn.failed', null); s.fetch(asked[0]);
+        cases.requestFetched = s.rows().map((row) => row[1]);
+
+        s = story();
+        s.ask();
+        s.raw({ v: 2, type: 'turn.resync', turn_id: 't-1', state: 'paused', final_message_id: null });
+        s.fetch(...asked);
+        cases.resyncWaiting = s.rows();
+        s.human(3, 'Answered'); s.skip(9); s.goOn('The rest'); s.end('turn.completed', 7, 'The rest');
+        cases.resyncAnswered = s.rows();
+
+        s = story();
+        s.fetch(...asked); s.human(3, 'Answered');
+        s.saved(4, 'Armed', { turn_continues: true });
+        s.skip(9); s.goOn('The rest'); s.saved(7, 'The rest'); s.end('turn.completed', 7, 'The rest');
+        cases.openedWhileWaiting = s.rows();
+
+        s = story();
+        s.ask(); s.human(3, 'Something else'); s.start('t-2', 3);
+        s.saved(4, 'Other reply');
+        s.turn('turn.completed', { final_message_id: 4, final_text: 'Other reply', end_reason: 'finished' }, 't-2');
+        cases.besideAnother = s.rows();
+    }
+
     // non-turn v2 pass-through frames keep working
     {
         const p = bootMain();
@@ -1796,6 +2019,11 @@ function runMainExtraCases() {
             part_id: 'p0', text: 'First' });
         p.emit({ v: 2, type: 'turn.completed', turn_id: 't-one', seq: 3,
             final_message_id: 55, final_text: 'First', end_reason: 'finished' });
+        // one that ended without naming its saved message
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-gone', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'turn.cancelled', turn_id: 't-gone', seq: 1,
+            final_message_id: null, reason: 'x', partial: false });
         p.emit({ v: 2, type: 'turn.started', turn_id: 't-two', seq: 0,
             request_message_id: 2, model: 'm', user: 'alice', persona: null });
         p.emit({ v: 2, type: 'part.started', turn_id: 't-two', seq: 1,
@@ -2118,6 +2346,18 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(saved["answers"], ["It is 22C."])
         self.assertEqual(saved["timeline"], [])
 
+    def test_steps_fold_into_one_line_and_stay_open_once_opened(self):
+        self.assertEqual(self._view()["folded"], {
+            "running": "Working: read_file", "closed": False,
+            "done": "2 steps: read_file, run_command3s", "open": True, "same": True, "steps": 2,
+        })
+
+    def test_a_turn_that_ends_with_nothing_to_show_says_how_it_ended(self):
+        self.assertEqual(self._view()["silent"], [
+            "Kazi finished without a reply.", "Kazi could not finish this.", "Stopped.",
+            "Replaced by a newer request.", "This waited too long and was closed.",
+        ])
+
     def test_approval_pause_shows_a_card_and_answering_continues_the_same_reply(self):
         result = self._view()["pause_then_answer"]
         paused = result["paused"]
@@ -2280,6 +2520,61 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertNotIn("Arm notice", result["turnText"])
         self.assertNotIn("Premature saved", result["turnText"])
         self.assertEqual(result["messages"], 1)
+
+    def test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload(self):
+        result = self._scroll()["extra"]["answeredPause"]
+        order = ["Please run", "Question one", "Autopilot", "Armed notice", "Question two", "Yes", "All done"]
+        self.assertEqual(result["during"], order)
+        self.assertEqual(result["reconnected"], order)
+        self.assertEqual(result["ended"], order)
+        self.assertEqual(result["refetched"], order)
+        self.assertEqual(result["ids"], ["message-%d" % n for n in range(1, 8)])
+
+    def test_a_fetch_during_a_second_question_leaves_out_nothing_before_it(self):
+        self.assertEqual(self._scroll()["extra"]["pausedAgainFetch"], [1, 1, 1])
+
+    def test_a_finished_reply_is_not_moved_to_its_turns_earlier_question(self):
+        self.assertEqual(self._scroll()["extra"]["lateQuestion"], [["message-2"], ["message-4"]])
+
+    def _pauses(self, name):
+        return self._scroll()["extra"]["pauses"][name]
+
+    ASKED = [["message-1", "Please run"], ["message-2", "The question"], ["message-3", "Answered"]]
+
+    def test_an_answer_that_arrives_after_a_reconnect_stands_above_the_rest(self):
+        whole = self.ASKED + [["message-7", "The rest"]]
+        self.assertEqual(self._pauses("reconnectRunning"), [text for _id, text in whole])
+        self.assertEqual(self._pauses("reconnectRunningEnded"), whole)
+
+    def test_messages_fetched_after_the_reply_go_above_it(self):
+        self.assertEqual(self._pauses("reconnectEnded"), self.ASKED + [["message-7", "The rest"]])
+
+    def test_a_declined_question_gets_one_answer_below_the_no(self):
+        whole = self.ASKED + [["message-4", "Okay, cancelled."]]
+        self.assertEqual(self._pauses("declined"), whole)
+        self.assertEqual(self._pauses("declinedRefetched"), whole)
+
+    def test_a_reply_stopped_after_an_approval_is_drawn_once(self):
+        self.assertEqual(self._pauses("stopped"), self.ASKED + [["message-4", "The rest"]])
+
+    def test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn(self):
+        self.assertEqual(self._pauses("failedRefetched"), ["Please run", "Kazi could not finish this."])
+        self.assertEqual(self._pauses("requestFetched"), ["Please run", "Kazi could not finish this."])
+        self.assertEqual(
+            self._pauses("stoppedSilently"), ["Please run", "The question", "Answered", "Stopped."])
+
+    def test_a_waiting_question_is_shown_after_a_resync(self):
+        self.assertEqual(self._pauses("resyncWaiting"), self.ASKED[:2])
+        self.assertEqual(self._pauses("resyncAnswered"), self.ASKED + [["message-7", "The rest"]])
+
+    def test_a_page_opened_while_a_question_waits_misses_nothing_and_repeats_nothing(self):
+        self.assertEqual(
+            self._pauses("openedWhileWaiting"), self.ASKED + [["message-4", "Armed"], ["message-7", "The rest"]])
+
+    def test_a_reply_beside_a_waiting_question_does_not_take_its_place(self):
+        self.assertEqual(self._pauses("besideAnother"), [
+            ["message-1", "Please run"], ["message-2", "The question"],
+            ["message-3", "Something else"], ["message-4", "Other reply"]])
 
     def test_non_turn_v2_commands_keep_working(self):
         result = self._scroll()["extra"]["nonTurn"]

@@ -1,0 +1,243 @@
+{
+  "pr": 569,
+  "branch": "fe/f41-turn-renderer",
+  "suites": [
+    "chatbot.test_today_page_v2",
+    "chatbot.test_turn_store_js",
+    "chatbot.test_render_paths",
+    "chatbot.test_text_sinks"
+  ],
+  "entries": [
+    {
+      "id": "T01",
+      "since": "r1",
+      "rule": "After an answered pause the rest of the turn is drawn in a new row below the answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            splitAfterPause(turnId, whole);\n",
+        "new": "            void 0;\n"
+      }
+    },
+    {
+      "id": "T02",
+      "since": "r1",
+      "rule": "The new row shows only what came after the pause, not the question again.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            var from = drawnUpTo[turnId] || { parts: 0, notices: 0, tools: 0 };",
+        "new": "            var from = { parts: 0, notices: 0, tools: 0 };"
+      }
+    },
+    {
+      "id": "T03",
+      "since": "r1",
+      "rule": "The question stays readable once its approval is settled.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "var prompt = entry && entry.open && entry.card",
+        "new": "var prompt = entry && entry.card"
+      }
+    },
+    {
+      "id": "T04",
+      "since": "r1",
+      "rule": "A notice saved while a turn waits is shown at once, below the answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (!Object.keys(live).some((id) => !live[id].paused && !live[id].ended)) {",
+        "new": "        if (false) {"
+      }
+    },
+    {
+      "id": "T05",
+      "since": "r1",
+      "rule": "A finished reply never moves into the place of an earlier question of its turn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_finished_reply_is_not_moved_to_its_turns_earlier_question",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "                if (turn && turn.ended && isFinal && turn.final_text !== null &&",
+        "new": "                if (turn && turn.ended && turn.final_text !== null &&"
+      }
+    },
+    {
+      "id": "T06",
+      "since": "r1",
+      "rule": "While a question waits, only the newest message of its turn belongs to the live row; the rest are drawn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_during_a_second_question_leaves_out_nothing_before_it",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "!turn.ended && newestOfTurn[msg.turn_id] === msg.id &&",
+        "new": "!turn.ended &&"
+      }
+    },
+    {
+      "id": "T07",
+      "since": "r1",
+      "rule": "Steps are folded into one line until the reader opens them.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_steps_fold_into_one_line_and_stay_open_once_opened",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            timeline.open = false;",
+        "new": "            timeline.open = true;"
+      }
+    },
+    {
+      "id": "T08",
+      "since": "r1",
+      "rule": "Steps the reader opened stay open when the next step arrives.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_steps_fold_into_one_line_and_stay_open_once_opened",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "        var timeline = folds.box;",
+        "new": "        var timeline = null;"
+      }
+    },
+    {
+      "id": "T09",
+      "since": "r1",
+      "rule": "The folded line names the step that is running.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_steps_fold_into_one_line_and_stay_open_once_opened",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "line.appendChild(make('span', 'kazi-steps-text', running.length",
+        "new": "line.appendChild(make('span', 'kazi-steps-text', false"
+      }
+    },
+    {
+      "id": "T10",
+      "since": "r1",
+      "rule": "A turn that ends with nothing to show says how it ended.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_turn_that_ends_with_nothing_to_show_says_how_it_ended",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                content.appendChild(make('div', 'turn-ending', ENDINGS[turn.terminal.type]));",
+        "new": "                void 0;"
+      }
+    },
+    {
+      "id": "T11",
+      "since": "r1",
+      "rule": "Only a reply that has text can be called cut off.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_turn_that_ends_with_nothing_to_show_says_how_it_ended",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "if (isCutOff(turn) && content.childNodes.length) {",
+        "new": "if (isCutOff(turn)) {"
+      }
+    },
+    {
+      "id": "T12",
+      "since": "r2",
+      "rule": "An answer that arrives only with a fetch still stands above the rest of the turn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_an_answer_that_arrives_after_a_reconnect_stands_above_the_rest",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            } else if (!below) {\n                return;",
+        "new": "            } else if (!below) {\n                delete pauses[turnId];\n                return;"
+      }
+    },
+    {
+      "id": "T13",
+      "since": "r2",
+      "rule": "Messages that a fetch brings late stand where a reload shows them.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_messages_fetched_after_the_reply_go_above_it",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {});\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "T14",
+      "since": "r2",
+      "rule": "A declined question keeps its row, and the answer to the no is drawn once, below it.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_declined_question_gets_one_answer_below_the_no",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                    if (!past) return;",
+        "new": "                    return;"
+      }
+    },
+    {
+      "id": "T15",
+      "since": "r2",
+      "rule": "A saved reply is matched with what its own row shows, not with the question above it.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reply_stopped_after_an_approval_is_drawn_once",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        state, message, room.turnView && room.turnView.stretch,",
+        "new": "        state, message,"
+      }
+    },
+    {
+      "id": "T16",
+      "since": "r2",
+      "rule": "The request is never drawn as the reply of its turn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "            if (msg && msg.turn_id && isKaziName(msg.member) && !newestOfTurn[msg.turn_id]) {",
+        "new": "            if (msg && msg.turn_id && !newestOfTurn[msg.turn_id]) {"
+      }
+    },
+    {
+      "id": "T17",
+      "since": "r2",
+      "rule": "An earlier question is never drawn as the reply of its turn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (drawn && drawn !== room.turnView.getTurnElement(msg.turn_id)) return false;\n    return !room.turnView.isSplit(msg.turn_id) ||\n        window",
+        "new": "    return true ||\n        window"
+      }
+    },
+    {
+      "id": "T18",
+      "since": "r2",
+      "rule": "A question that waits is shown after a resync emptied its live row.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_waiting_question_is_shown_after_a_resync",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "(!room.turnView || room.turnView.shows(msg.turn_id, turn))",
+        "new": "(!room.turnView || true)"
+      }
+    },
+    {
+      "id": "T19",
+      "since": "r2",
+      "rule": "A reply already drawn from its saved message is not drawn again by its turn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_page_opened_while_a_question_waits_misses_nothing_and_repeats_nothing",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                drawnElsewhere(turnId, turn.final_message_id)) {",
+        "new": "                false) {"
+      }
+    },
+    {
+      "id": "T20",
+      "since": "r2",
+      "rule": "A saved reply never gives its id to a question that waits beside it.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reply_beside_a_waiting_question_does_not_take_its_place",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (Object.keys(turns).some((id) => !turns[id].paused && !turns[id].ended && turns[id].started)) return;\n        const unnamed = waiting.find((id) => !room.turnView || !room.turnView.hasSavedId(id));",
+        "new": "        const unnamed = waiting[0];"
+      }
+    },
+    {
+      "id": "T21",
+      "since": "r2",
+      "rule": "A live row without a saved id stands below the message it answers, also when that message comes later.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        return turn && turn.request_message_id ? Number(turn.request_message_id) + 0.5 : 0;",
+        "new": "        return 0;"
+      }
+    }
+  ]
+}

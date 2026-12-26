@@ -34,10 +34,12 @@ class ContextPanel {
     init() {
         if (!this.panel || !this.toggle) return;
 
+        const SHEET = '(max-width: 1359.98px)'; // wider, it is a column (chat.css)
+        this.panel.classList.remove('open'); // the page may have shown it already; the drawer opens it below
         this.drawer = window.KaziOverlay.drawer(this.panel, {
             button: this.toggle,
             backdrop: document.getElementById('contextBackdrop'),
-            over: '(max-width: 767.98px)',
+            over: SHEET,
             onOpen: () => {
                 this.toggle.classList.add('active');
                 if (this.panel.dataset.loaded !== 'true') {
@@ -46,10 +48,14 @@ class ContextPanel {
             },
             onClose: () => {
                 this.toggle.classList.remove('active');
-                this.isAddingNote = false;
-                this.isAddingContact = false;
             },
         });
+
+        // Only the person's own click is remembered. After the drawer's listeners: it closes at a new width.
+        this.sheet = window.matchMedia(SHEET);
+        this.columnKey = document.getElementById('chatApp').dataset.detailsKey;
+        this.sheet.addEventListener('change', () => this.restoreColumn());
+        this.toggle.addEventListener('click', () => this.rememberColumn());
 
         if (this.closeBtn) {
             this.closeBtn.addEventListener('click', () => this.closePanel());
@@ -61,7 +67,8 @@ class ContextPanel {
             });
         }
 
-        if (this.roomId) {
+        this.restoreColumn();
+        if (this.roomId && !this.isOpen) {
             this.loadContext();
         }
 
@@ -69,7 +76,7 @@ class ContextPanel {
 
         // Refresh context every 30 seconds (only fetches base data)
         setInterval(() => {
-            if (this.isOpen && !this.isAddingNote && !this.isAddingContact) {
+            if (this.isOpen && !this.isInUse()) {
                 this.loadContext();
             }
         }, 30000);
@@ -85,6 +92,28 @@ class ContextPanel {
 
     closePanel() {
         this.drawer.close();
+        this.rememberColumn();
+    }
+
+    // Drawing it again would take what is being typed. A tab nobody looks at can wait.
+    isInUse() {
+        const at = document.activeElement;
+        return this.isAddingNote || this.isAddingContact || document.hidden
+            || (this.panel.contains(at) && at.matches('input, textarea, select'));
+    }
+
+    rememberColumn() {
+        if (this.sheet.matches) return;
+        try { localStorage.setItem(this.columnKey, this.isOpen ? 'open' : 'closed'); }
+        catch { /* storage is blocked: it starts closed next time */ }
+    }
+
+    restoreColumn() {
+        if (this.sheet.matches) return;
+        let left = null;
+        try { left = localStorage.getItem(this.columnKey); }
+        catch { /* storage is blocked: it stays closed */ }
+        if (left === 'open') this.drawer.open();
     }
 
     // ----------------------------------------------------------------
@@ -789,7 +818,7 @@ class ContextPanel {
 
     renderError() {
         const contentEl = document.getElementById('contextPanelContent');
-        if (!contentEl) return;
+        if (!contentEl || this.isAddingNote || this.isAddingContact) return; // a form keeps what is typed in it
         contentEl.innerHTML = `
             <div class="notes-empty">
                 <i class="fas fa-exclamation-triangle"></i>

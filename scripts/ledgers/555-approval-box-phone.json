@@ -326,7 +326,7 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_back_closes_a_dialog_that_is_still_sliding_in",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "    dialogsOpening.forEach((wanted, el) => dialogsOpening.set(el, false));\n",
+        "old": "    window.KaziOverlay.closeAll();\n",
         "new": ""
       }
     },

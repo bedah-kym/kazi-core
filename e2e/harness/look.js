@@ -336,7 +336,7 @@ for (const width of [390, 820, 1280]) {
         assert.strictEqual(await size(), '15px');
         if (width < 768) await page.click('#menuToggle');
         await page.click('#openSettings');
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-settings-overlay')).opacity === '1');
+        await still(page, '.mini-settings');
         const box = await page.evaluate(() => {
             const r = document.querySelector('.mini-settings').getBoundingClientRect();
             return [r.left >= 0, r.top >= 0, r.right <= innerWidth, r.bottom <= innerHeight, r.width > 200];
@@ -347,8 +347,8 @@ for (const width of [390, 820, 1280]) {
         assert.strictEqual(await size(), '21px');
         await page.click('.theme-btn[data-theme-choice="dark"]');
         assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-        await page.click('.mini-settings-close');
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-settings-overlay')).visibility === 'hidden');
+        await page.click('.mini-settings [data-close]');
+        await page.waitForSelector('.mini-settings', { state: 'hidden' });
     });
 
     check(`authors, ${width}px: a person called kazi-helper is not shown as Kazi`, async (browser) => {
@@ -376,7 +376,7 @@ for (const width of [390, 820, 1280]) {
             }
             await button.waitFor({ state: 'attached' });
             await button.click({ force: true });
-            const cut = await page.evaluate(() => [...document.querySelectorAll('.message-actions-menu.show')].map((menu) => {
+            const cut = await page.evaluate(() => [...document.querySelectorAll('.message-actions-menu:popover-open')].map((menu) => {
                 const r = menu.getBoundingClientRect();
                 const pane = document.querySelector('.chat-history').getBoundingClientRect();
                 return r.left < pane.left || r.right > pane.right;
@@ -388,7 +388,7 @@ for (const width of [390, 820, 1280]) {
 }
 
 // Runs in the page. What a finger or a keyboard would find wrong with a control.
-const poorControls = () => [...document.querySelectorAll('button, input, select, textarea')].flatMap((el) => {
+const poorControls = () => [...document.querySelectorAll('button, input, select, textarea')].filter((el) => el.getClientRects().length && getComputedStyle(el).visibility === 'visible').flatMap((el) => {
     el.scrollIntoView({ block: 'center', inline: 'center' });
     const name = el.getAttribute('aria-label') || (el.labels && el.labels[0] ? el.labels[0].textContent.trim() : el.textContent.trim());
     const box = (el.closest('.search-field') || el).getBoundingClientRect();
@@ -397,6 +397,7 @@ const poorControls = () => [...document.querySelectorAll('button, input, select,
     const wrong = [];
     if (![[0, -21.5], [0, 21.5], [-21.5, 0], [21.5, 0]].every(([dx, dy]) => mine(dx, dy))) wrong.push('smaller than 44px');
     if (!name) wrong.push('no name');
+    if (!getComputedStyle(el).fontFamily.startsWith('Inter')) wrong.push(`drawn in ${getComputedStyle(el).fontFamily}`);
     if (!el.disabled) {
         el.focus();
         const ring = [el, el.closest('.search-field')].filter(Boolean).map((part) => getComputedStyle(part));
@@ -428,7 +429,114 @@ check('shared parts: people are circles, assistants are rounded squares', async 
     const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
     const corners = await page.evaluate(() => [...document.querySelectorAll('.avatar')].map((el) => getComputedStyle(el).borderTopLeftRadius));
     assert.deepStrictEqual(corners, ['50%', '50%', '10px', '50%', '8px']);
+    assert.deepStrictEqual(await page.evaluate(() => { const r = document.querySelector('.count-badge').getBoundingClientRect(); return [r.width, r.height]; }), [20, 20]);
 });
+
+const still = (page, selector) => page.waitForFunction((at) => {
+    const box = document.querySelector(at);
+    return box && box.getClientRects().length && box.style.visibility !== 'hidden' && getComputedStyle(box).visibility === 'visible'
+        && box.getAnimations().every((a) => a.playState === 'finished');
+}, selector, { timeout: 5000 });
+const hasFocus = (page, selector) => page.waitForFunction((at) => document.activeElement.matches(at), selector, { timeout: 3000 });
+const onScreenWhole = (page, selector) => page.evaluate((at) => {
+    const r = document.querySelector(at).getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1;
+}, selector);
+
+const OVER = { dialog: ['[data-dialog="k-dialog"].pill-btn', '#k-dialog'], sheet: ['[data-dialog="k-sheet"]', '#k-sheet'], drawer: ['#k-drawer-button', '#k-drawer'], menu: ['[popovertarget="k-menu"]', '#k-menu'] };
+for (const [kind, [button, box]] of Object.entries(OVER)) {
+    for (const width of [390, 1280]) {
+        check(`overlay, ${kind}, ${width}px: opens, keeps Tab inside, closes on Escape and outside, gives the focus back`, async (browser) => {
+            const page = await open(browser, '/accounts/ui-kit/', { width, height: 700, signedOut: true });
+            const shut = async () => { await page.waitForSelector(box, { state: 'hidden' }); await hasFocus(page, button); };
+            await page.focus(button);
+            await page.keyboard.press('Enter');
+            await still(page, box);
+            assert.strictEqual(await onScreenWhole(page, box), true);
+            const at = () => page.evaluate((b) => (document.querySelector(b).contains(document.activeElement) ? document.activeElement.outerHTML.slice(0, 90) : 'outside'), box);
+            await page.waitForFunction((b) => document.querySelector(b).contains(document.activeElement), box);
+            const start = await at();
+            const stops = [start];
+            for (let i = 0; i < 12; i += 1) {
+                await page.keyboard.press('Tab');
+                if (await at() === start) break;
+                stops.push(await at());
+            }
+            assert.ok(stops.length > 1 && stops.length < 12 && !stops.includes('outside'), stops.join('\n'));
+            await page.keyboard.press('Shift+Tab');
+            assert.strictEqual(await at(), stops[stops.length - 1]);
+            await page.keyboard.press('Escape');
+            await shut();
+            await page.click(button);
+            await still(page, box);
+            await page.mouse.click(width - 4, 4);
+            await shut();
+        });
+    }
+}
+
+check('overlay: a press that starts in a dialog and ends outside does not close it', async (browser) => {
+    const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
+    await page.click(OVER.dialog[0]);
+    await still(page, '#k-dialog');
+    await page.mouse.move(640, 400);
+    await page.mouse.down();
+    await page.mouse.move(4, 4);
+    await page.mouse.up();
+    assert.strictEqual(await page.evaluate(() => document.getElementById('k-dialog').open), true);
+});
+
+check('overlay: a list folded into a menu opens in place, by keyboard too, and is folded again next time', async (browser) => {
+    const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
+    await page.click(OVER.menu[0]);
+    await still(page, '#k-menu');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#k-more', { state: 'visible' });
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter'); // Remove, which opens a dialog
+    await still(page, '#k-dialog');
+    await page.keyboard.press('Escape');
+    await hasFocus(page, OVER.menu[0]);
+    await page.click(OVER.menu[0]);
+    await still(page, '#k-menu');
+    assert.strictEqual(await page.isVisible('#k-more'), false);
+});
+
+// Everything the chat opens, from where a person opens it. [what, taps on the way, what shows, where the focus ends]
+const CHAT_OPENS = {
+    390: [
+        ['the chats', ['#menuToggle'], '.people-list', '#menuToggle'],
+        ['details', ['#contextPanelToggle'], '#contextPanel', '#contextPanelToggle'],
+        ['new chat', ['#menuToggle', '.rooms-head [data-dialog]'], '#createRoomModal', '#menuToggle'],
+        ['settings', ['#menuToggle', '#openSettings'], '#quickSettings', '#menuToggle'],
+        ['more', ['#moreMenuButton'], '#moreMenu', '#moreMenuButton'],
+        ['notifications', ['#notificationMenuButton'], '#notificationMenu', '#notificationMenuButton'],
+        ['invite', ['#moreMenuButton', '.invite-user-action'], '#inviteUserModal', '#moreMenuButton'],
+    ],
+    1280: [
+        ['model', ['[popovertarget="modelMenu"]'], '#modelMenu', '[popovertarget="modelMenu"]'],
+        ['calendar', ['.btn-calendar'], '#calendarModal', '.btn-calendar'],
+        ['usage', ['[onclick="fetchQuotas()"]'], '#quotaModal', '[onclick="fetchQuotas()"]'],
+        ['settings', ['#openSettings'], '#quickSettings', '#openSettings'],
+        ['more', ['#moreMenuButton'], '#moreMenu', '#moreMenuButton'],
+        ['invite', ['#moreMenuButton', '.invite-user-action'], '#inviteUserModal', '#moreMenuButton'],
+    ],
+};
+for (const [width, list] of Object.entries(CHAT_OPENS)) {
+    check(`overlay, chat, ${width}px: all of it opens on screen with the focus in it, and gives the focus back`, async (browser) => {
+        const page = await open(browser, TEAM, { width: Number(width), height: 740 });
+        for (const [what, taps, box, back] of list) {
+            for (const tap of taps) await page.click(tap);
+            await still(page, box);
+            await page.waitForFunction((b) => document.querySelector(b).contains(document.activeElement), box, { timeout: 3000 }).catch(() => { throw new Error(`${what}: the focus is not in it`); });
+            if (what !== 'details' && what !== 'the chats') assert.strictEqual(await onScreenWhole(page, box), true, what);
+            await page.keyboard.press('Escape');
+            await page.waitForSelector(box, { state: 'hidden', timeout: 3000 }).catch(() => { throw new Error(`${what}: Escape did not close it`); });
+            await hasFocus(page, back).catch(() => { throw new Error(`${what}: the focus did not come back`); });
+        }
+    });
+}
 
 (async () => {
     const browser = await launchBrowser();

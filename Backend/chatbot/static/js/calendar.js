@@ -1,4 +1,4 @@
-// Calendar Modal - Bootstrap Version (No conflicts with settings)
+// The calendar dialog, and booking a time with someone
 
 (function () {
     console.log('[calendar] Script loaded')
@@ -18,19 +18,7 @@
         disconnect: !!disconnectBtn
     })
 
-    // Initialize Bootstrap modal instance
-    let modalInstance = null
-    if (calendarModal) {
-        modalInstance = new bootstrap.Modal(calendarModal)
-
-        // Fetch status when modal opens
-        calendarModal.addEventListener('show.bs.modal', function () {
-            console.log('[calendar] Modal opening, fetching status...')
-            fetchStatus()
-        })
-        calendarModal.addEventListener('hide.bs.modal', () => document.activeElement?.blur());
-
-    }
+    calendarModal?.addEventListener('kazi:open', fetchStatus)
 
     // Fetch connection status
     async function fetchStatus() {
@@ -297,7 +285,7 @@
                                 alert('Your booking link copied to clipboard!')
                             } else {
                                 alert('Connect Calendly first to share your booking link')
-                                if (modalInstance) modalInstance.show()
+                                window.KaziOverlay.open(calendarModal)
                             }
                         } catch (err) {
                             console.error(err)
@@ -310,7 +298,7 @@
                     // /calendly connect
                     if (value === '/calendly connect') {
                         e.preventDefault()
-                        if (modalInstance) modalInstance.show()
+                        window.KaziOverlay.open(calendarModal)
                         chatInput.value = ''
                         return
                     }
@@ -391,8 +379,6 @@
             return
         }
 
-        const modal = new bootstrap.Modal(schedulingModal)
-
         // Clear previous content
         calendlyInline.innerHTML = ''
 
@@ -404,7 +390,7 @@
                     prefill: {},
                     utm: {}
                 })
-                modal.show()
+                window.KaziOverlay.open(schedulingModal)
             } else {
                 throw new Error('Calendly widget not loaded')
             }

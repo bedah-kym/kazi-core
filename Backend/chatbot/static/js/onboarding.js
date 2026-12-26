@@ -37,7 +37,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             },
             {
-                element: 'button[data-bs-target="#createRoomModal"]',
+                element: '.rooms-head [data-dialog="createRoomModal"]',
                 popover: {
                     title: 'Start a New Space ➕',
                     description: 'Need a new area for a project or specialized chat? Just click "+" to create a fresh room in seconds.',

@@ -130,14 +130,13 @@ check('back: Back and Forward show the room in the address', async (browser) => 
         assert.deepStrictEqual([...await shown(), await name()], [...Array(4).fill(String(room)), called]);
     }
     // A dialog would act on the room Back brings up.
-    // `over` is set once the dialog can no longer open by itself: the invite was hidden, the upload window's wait has ended.
+    // `over` is set once the dialog can no longer open by itself: the upload window's wait has ended.
     const dialogs = {
-        invite: `document.getElementById('inviteUserModal').addEventListener('hidden.bs.modal', () => { window.over = true; }, { once: true });
-            bootstrap.Modal.getOrCreateInstance(document.getElementById('inviteUserModal')).show();`,
+        invite: "KaziOverlay.open(document.getElementById('inviteUserModal')); window.over = true;",
         upload: 'window.messageActions.openUploadModal().then(() => { window.over = true; });',
         form: "window.kaziAssistant.openActionForm({ label: 'Sample' }, document.body); window.over = true;",
     };
-    const shows = '.modal.show, .upload-modal.show, .kazi-action-modal';
+    const shows = 'dialog[open]';
     for (const dialog of Object.values(dialogs)) {
         for (const slidIn of [true, false]) {
             await go(page, TEAM);
@@ -149,7 +148,7 @@ check('back: Back and Forward show the room in the address', async (browser) => 
             }
             await page.waitForFunction((id) => window.currentRoomId === String(id), AI, { timeout: 5000 });
             await onScreen(page, AI);
-            await page.waitForFunction((s) => window.over && !document.querySelector(`${s}, .modal-backdrop`), shows, { timeout: 5000 });
+            await page.waitForFunction((s) => window.over && !document.querySelector(s), shows, { timeout: 5000 });
         }
     }
 });
@@ -189,7 +188,7 @@ check('menu: a reply that ended in a hidden room has a menu that opens', async (
     await go(page, AI);
     for (const id of [990002, 990003]) {
         await page.click(`.message-actions-btn[data-message-id="${id}"]`);
-        await page.waitForSelector(`.message-actions-menu.show [data-action="pin"][data-message-id="${id}"]`, { state: 'visible', timeout: 5000 });
+        await page.waitForSelector(`.message-actions-menu:popover-open [data-action="pin"][data-message-id="${id}"]`, { state: 'visible', timeout: 5000 });
         await page.keyboard.press('Escape');
     }
 });

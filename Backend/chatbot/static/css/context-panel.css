@@ -24,7 +24,7 @@
 }
 
 /* Small screens: make context panel slide up from bottom as a sheet (only on chat page) */
-@media (max-width: 768px) {
+@media (max-width: 767.98px) {
     .chat-page .context-panel {
         right: 0;
         left: 0;

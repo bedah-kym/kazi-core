@@ -229,61 +229,42 @@ class KaziAssistant {
     }
 
     openActionForm(action, container) {
-        const existing = document.querySelector('.kazi-action-modal');
-        if (existing) existing.remove();
-
-        const modal = document.createElement('div');
-        modal.className = 'kazi-action-modal';
         const fieldsHtml = (action.fields || []).map(f => {
             const required = f.required ? 'required' : '';
             if (f.type === 'select') {
                 const opts = (f.options || []).map(o => `<option value="${o}" ${f.default === o ? 'selected' : ''}>${o}</option>`).join('');
-                return `<label>${f.label}<select name="${f.name}" ${required}>${opts}</select></label>`;
+                return `<div class="field"><label for="action-${f.name}">${f.label}</label><select id="action-${f.name}" name="${f.name}" ${required}>${opts}</select></div>`;
             }
             if (f.type === 'textarea') {
-                return `<label>${f.label}<textarea name="${f.name}" placeholder="${f.placeholder || ''}" ${required}></textarea></label>`;
+                return `<div class="field"><label for="action-${f.name}">${f.label}</label><textarea id="action-${f.name}" name="${f.name}" rows="3" placeholder="${f.placeholder || ''}" ${required}></textarea></div>`;
             }
-            return `<label>${f.label}<input name="${f.name}" type="${f.type || 'text'}" placeholder="${f.placeholder || ''}" value="${f.default || ''}" ${required}/></label>`;
+            return `<div class="field"><label for="action-${f.name}">${f.label}</label><input id="action-${f.name}" name="${f.name}" type="${f.type || 'text'}" placeholder="${f.placeholder || ''}" value="${f.default || ''}" ${required}/></div>`;
         }).join('');
 
-        modal.innerHTML = `
-            <div class="kazi-action-modal-content">
-                <div class="modal-header">
-                    <span>${action.label}</span>
-                    <button class="close-modal">&times;</button>
+        const { dialog, body } = window.KaziOverlay.make('actionForm', action.label, 'is-sheet kazi-action-modal');
+        body.innerHTML = `
+            <form class="kazi-action-form">
+                ${fieldsHtml || '<p>No inputs needed.</p>'}
+                <div class="dialog-actions">
+                    <button type="submit" class="pill-btn is-primary">Run</button>
+                    <button type="button" class="pill-btn" data-close>Cancel</button>
                 </div>
-                <form class="kazi-action-form">
-                    ${fieldsHtml || '<p>No inputs needed.</p>'}
-                    <div class="modal-actions">
-                        <button type="submit" class="btn-primary">Run</button>
-                        <button type="button" class="btn-secondary close-modal">Cancel</button>
-                    </div>
-                </form>
-            </div>
+            </form>
         `;
+        dialog.addEventListener('close', () => dialog.remove());
 
-        // Close modal when clicking X or Cancel buttons
-        modal.querySelectorAll('.close-modal').forEach(btn => btn.addEventListener('click', () => modal.remove()));
-
-        // Close modal when clicking the backdrop (outside .kazi-action-modal-content)
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) {
-                modal.remove();
-            }
-        });
-
-        modal.querySelector('form').addEventListener('submit', (e) => {
+        body.querySelector('form').addEventListener('submit', (e) => {
             e.preventDefault();
             const formData = new FormData(e.target);
             const values = {};
             formData.forEach((v, k) => values[k] = v.toString().trim());
             const prompt = action.buildPrompt(values);
             this.sendToKazi(prompt);
-            modal.remove();
+            window.KaziOverlay.close(dialog);
             container.classList.remove('active');
         });
 
-        document.body.appendChild(modal);
+        window.KaziOverlay.open(dialog);
     }
 
     sendToKazi(message) {

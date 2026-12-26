@@ -102,8 +102,8 @@
         <aside class="people-list" aria-label="Chats">
             <div class="rooms-head">
                 <h2 class="rooms-title">Chats</h2>
-                <button class="icon-btn is-tinted" type="button" data-bs-toggle="modal"
-                    data-bs-target="#createRoomModal" title="New chat" aria-label="New chat">
+                <button class="icon-btn is-tinted" type="button" data-dialog="createRoomModal"
+                    title="New chat" aria-label="New chat">
                     {% include "brand/icon.html" with name="plus" only %}
                 </button>
             </div>
@@ -131,14 +131,13 @@
                 {% empty %}
                 <li class="empty-state">
                     <p>No chats yet</p>
-                    <button class="pill-btn is-primary" type="button" data-bs-toggle="modal"
-                        data-bs-target="#createRoomModal">Start a chat</button>
+                    <button class="pill-btn is-primary" type="button" data-dialog="createRoomModal">Start a chat</button>
                 </li>
                 {% endfor %}
             </ul>
             <div class="listbottom">
                 <button type="button" class="icon-btn btn-calendar" title="My calendar" aria-label="My calendar"
-                    data-bs-toggle="modal" data-bs-target="#calendarModal">
+                    data-dialog="calendarModal">
                     {% include "brand/icon.html" with name="calendar-days" only %}
                 </button>
                 <button type="button" class="icon-btn" id="openSettings" title="Quick settings" aria-label="Quick settings">
@@ -181,28 +180,27 @@
                     </div>
                 </div>
                 <div class="chat-tools">
-                    <div class="dropdown model-selector only-wide">
-                        <button class="pill-btn is-plain dropdown-toggle" type="button" data-bs-toggle="dropdown"
-                            aria-expanded="false" title="Select model">
+                    <div class="model-selector only-wide">
+                        <button class="pill-btn is-plain" type="button" popovertarget="modelMenu" aria-expanded="false" title="Select model">
                             <span class="model-selector-avatar"></span>
                             <span class="model-selector-label">Auto</span>
                             {% include "brand/icon.html" with name="chevron-down" only %}
                         </button>
-                        <ul class="dropdown-menu dropdown-menu-end model-selector-menu"></ul>
+                        <ul class="menu model-selector-menu" id="modelMenu" popover></ul>
                     </div>
                     <button class="icon-btn only-wide" id="searchToggle" type="button" title="Search in chat"
                         aria-label="Search in chat">
                         {% include "brand/icon.html" with name="search" only %}
                     </button>
                     {% with total_notifications=unread_rooms|add:pending_reminders %}
-                    <div class="dropdown notification-dropdown">
-                        <button class="icon-btn" type="button" id="notificationMenuButton" data-bs-toggle="dropdown"
+                    <div>
+                        <button class="icon-btn" type="button" id="notificationMenuButton" popovertarget="notificationMenu"
                             aria-expanded="false" data-unread="{{ unread_rooms }}"
                             data-reminders="{{ pending_reminders }}" title="Notifications" aria-label="Notifications">
                             {% include "brand/icon.html" with name="bell" only %}
                             <span class="count-badge" id="notificationTotalBadge">{{ total_notifications }}</span>
                         </button>
-                        <div class="dropdown-menu dropdown-menu-end notification-menu">
+                        <div class="menu notification-menu" id="notificationMenu" popover>
                             <div class="menu-head">
                                 <strong>Notifications</strong>
                                 <button class="text-btn" type="button"
@@ -216,10 +214,10 @@
                             <div id="notificationList" class="notification-list">
                                 <div class="notification-none" id="noNotifications">No notifications</div>
                             </div>
-                            <hr class="dropdown-divider">
-                            <a class="dropdown-item" href="{% url 'users:reminders' %}">
+                            <hr class="menu-divider">
+                            <a class="menu-item" href="{% url 'users:reminders' %}">
                                 {% include "brand/icon.html" with name="clock" only %}Reminders</a>
-                            <a class="dropdown-item" href="/notifications/">
+                            <a class="menu-item" href="/notifications/">
                                 {% include "brand/icon.html" with name="bell" only %}All notifications</a>
                         </div>
                     </div>
@@ -228,46 +226,41 @@
                         title="Memory and controls" aria-label="Memory and controls">
                         {% include "brand/icon.html" with name="panel-right" only %}
                     </button>
-                    <div class="dropdown">
-                        <button class="icon-btn" id="moreMenuButton" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                    <div>
+                        <button class="icon-btn" id="moreMenuButton" type="button" popovertarget="moreMenu"
                             aria-expanded="false" title="More" aria-label="More">
                             {% include "brand/icon.html" with name="ellipsis-vertical" only %}
                         </button>
-                        <ul class="dropdown-menu dropdown-menu-end">
+                        <ul class="menu" id="moreMenu" popover>
                             <li class="only-narrow">
-                                <button class="dropdown-item" type="button"
-                                    onclick="bootstrap.Dropdown.getInstance('#moreMenuButton')?.hide(); document.getElementById('searchToggle').click();">
+                                <button class="menu-item" type="button" onclick="document.getElementById('searchToggle').click();">
                                     {% include "brand/icon.html" with name="search" only %}Search in chat</button>
                             </li>
-                            <li class="only-narrow">
-                                <div class="dropdown model-selector">
-                                    <button class="dropdown-item dropdown-toggle" type="button" data-bs-toggle="dropdown"
-                                        data-bs-display="static" aria-expanded="false">
-                                        {% include "brand/icon.html" with name="sparkles" only %}
-                                        <span>Model: <span class="model-selector-label">Auto</span></span>
-                                    </button>
-                                    <ul class="dropdown-menu model-selector-menu"></ul>
-                                </div>
+                            <li class="only-narrow model-selector">
+                                <button class="menu-item" type="button" data-fold="moreModels" aria-controls="moreModels" aria-expanded="false">
+                                    {% include "brand/icon.html" with name="sparkles" only %}
+                                    <span>Model: <span class="model-selector-label">Auto</span></span>
+                                </button>
+                                <ul class="model-selector-menu" id="moreModels" hidden></ul>
                             </li>
                             <li>
-                                <button class="dropdown-item invite-user-action" type="button" data-bs-toggle="modal"
-                                    data-bs-target="#inviteUserModal">
+                                <button class="menu-item invite-user-action" type="button" data-dialog="inviteUserModal">
                                     {% include "brand/icon.html" with name="user-plus" only %}Invite someone</button>
                             </li>
                             <li>
-                                <button id="profileScheduleBtn" class="dropdown-item" type="button" style="display:none;">
+                                <button id="profileScheduleBtn" class="menu-item" type="button" style="display:none;">
                                     {% include "brand/icon.html" with name="calendar-days" only %}Schedule a meeting</button>
                             </li>
-                            <li><a class="dropdown-item" id="exportChatLink" href="{% url 'chatbot:export-chat' room_id %}">
+                            <li><a class="menu-item" id="exportChatLink" href="{% url 'chatbot:export-chat' room_id %}">
                                     {% include "brand/icon.html" with name="download" only %}Export chat</a></li>
-                            <li><hr class="dropdown-divider"></li>
-                            <li><a class="dropdown-item" href="{% url 'users:dashboard' %}">
+                            <li><hr class="menu-divider"></li>
+                            <li><a class="menu-item" href="{% url 'users:dashboard' %}">
                                     {% include "brand/icon.html" with name="house" only %}Dashboard</a></li>
-                            {% if payments_enabled %}<li><a class="dropdown-item" href="{% url 'payments:wallet_dashboard' %}">
+                            {% if payments_enabled %}<li><a class="menu-item" href="{% url 'payments:wallet_dashboard' %}">
                                     {% include "brand/icon.html" with name="wallet" only %}Wallet</a></li>{% endif %}
-                            <li><a class="dropdown-item" href="/workflows/">
+                            <li><a class="menu-item" href="/workflows/">
                                     {% include "brand/icon.html" with name="workflow" only %}Automations</a></li>
-                            <li><a class="dropdown-item" href="{% url 'users:settings' %}">
+                            <li><a class="menu-item" href="{% url 'users:settings' %}">
                                     {% include "brand/icon.html" with name="settings" only %}Settings</a></li>
                         </ul>
                     </div>
@@ -429,180 +422,120 @@
         </div>
     </div>
 
-    <!-- INVITE USER MODAL -->
-    <div class="modal fade" id="inviteUserModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Invite User</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+    <div class="people-backdrop" id="contextBackdrop"></div>
+
+    <dialog class="dialog is-sheet" id="inviteUserModal" aria-labelledby="inviteUserModal-title">
+        {% include "kit/dialog_head.html" with id="inviteUserModal" title="Invite someone" only %}
+        <div class="dialog-body">
+            <form id="inviteUserForm" onsubmit="handleInviteUser(event)">
+                {% include "kit/field.html" with id="inviteEmail" label="Email" type="email" placeholder="user@example.com" required=True autofocus=True only %}
+                <div id="inviteMessage" role="status"></div>
+                <div class="dialog-actions">
+                    <button type="submit" class="pill-btn is-primary">Send invite</button>
                 </div>
-                <div class="modal-body p-4">
-                    <form id="inviteUserForm" onsubmit="handleInviteUser(event)">
-                        <div class="mb-3">
-                            <label for="inviteEmail" class="form-label">User Email</label>
-                            <input type="email" class="form-control" id="inviteEmail" required
-                                placeholder="user@example.com">
-                        </div>
-                        <div id="inviteMessage" class="mb-3 text-center"></div>
-                        <button type="submit" class="btn btn-primary w-100">Invite</button>
-                    </form>
+            </form>
+        </div>
+    </dialog>
+
+    <dialog class="dialog is-sheet" id="createRoomModal" aria-labelledby="createRoomModal-title">
+        {% include "kit/dialog_head.html" with id="createRoomModal" title="New chat" only %}
+        <div class="dialog-body">
+            <form action="{% url 'chatbot:create_room' %}" method="POST">
+                {% csrf_token %}
+                <button type="submit" class="menu-item" name="room_type" value="general">
+                    {% include "brand/icon.html" with name="sparkles" only %}
+                    <span>General room<span class="menu-note">Chat with Kazi</span></span></button>
+                <button type="submit" class="menu-item" name="room_type" value="private">
+                    {% include "brand/icon.html" with name="lock" only %}
+                    <span>Private room<span class="menu-note">Your private space</span></span></button>
+            </form>
+        </div>
+    </dialog>
+
+    <dialog class="dialog is-sheet" id="calendarModal" aria-labelledby="calendarModal-title">
+        {% include "kit/dialog_head.html" with id="calendarModal" title="My calendar" only %}
+        <div class="dialog-body">
+            <!-- NOT CONNECTED STATE -->
+            <div id="calendarStatus">
+                <div class="text-center py-4">
+                    <i class="fas fa-calendar-alt fa-3x text-muted mb-3"></i>
+                    <h6>Connect Your Calendly</h6>
+                    <p class="small text-muted mb-3">Share your availability and let others book time with you
+                    </p>
+                    <button id="connectCalendly" class="btn btn-primary">
+                        <i class="fas fa-link me-2"></i>Connect Calendly
+                    </button>
                 </div>
             </div>
-        </div>
-    </div>
 
-    <!-- CREATE ROOM MODAL -->
-    <div class="modal fade" id="createRoomModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Create New Room</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            <!-- CONNECTED STATE -->
+            <div id="calendarConnected" style="display:none;">
+                <!-- Connection Info -->
+                <div class="alert alert-success d-flex justify-content-between align-items-center">
+                    <div>
+                        <i class="fas fa-check-circle me-2"></i>
+                        <strong>Connected</strong>
+                        <div class="small" id="connectedUser">Loading...</div>
+                    </div>
+                    <button id="disconnectCalendly" class="btn btn-sm btn-outline-danger">
+                        Disconnect
+                    </button>
                 </div>
-                <div class="modal-body p-4">
-                    <div class="row g-3">
-                        <div class="col-6">
-                            <form action="{% url 'chatbot:create_room' %}" method="POST">
-                                {% csrf_token %}
-                                <input type="hidden" name="room_type" value="general">
-                                <button type="submit" class="btn btn-outline-primary w-100 h-100 p-4 border-2">
-                                    <div class="text-center">
-                                        <span class="d-inline-block mb-3">{% include "brand/kazi_mark.html" with size=48 only %}</span>
-                                        <h5 class="mb-1">General Room</h5>
-                                        <small class="text-muted">Chat with Kazi AI</small>
-                                    </div>
-                                </button>
-                            </form>
+
+                <!-- Event Type Info -->
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <h6 class="card-title mb-2">
+                            <i class="fas fa-calendar-check me-2"></i>Your Event Type
+                        </h6>
+                        <p class="card-text mb-2" id="connectedEvent">Default Event</p>
+                        <button id="copyBookingLink" class="btn btn-sm btn-outline-primary w-100">
+                            <i class="fas fa-copy me-2"></i>Copy Booking Link
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Upcoming Meetings -->
+                <div class="mb-3">
+                    <h6 class="mb-2">
+                        <i class="fas fa-clock me-2"></i>Upcoming Meetings
+                    </h6>
+                    <div id="upcomingMeetings">
+                        <div class="text-center text-muted py-3">
+                            <div class="spinner-border spinner-border-sm me-2" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                            Loading meetings...
                         </div>
-                        <div class="col-6">
-                            <form action="{% url 'chatbot:create_room' %}" method="POST">
-                                {% csrf_token %}
-                                <input type="hidden" name="room_type" value="private">
-                                <button type="submit" class="btn btn-outline-secondary w-100 h-100 p-4 border-2">
-                                    <div class="text-center">
-                                        <i class="fas fa-lock fa-3x mb-3 text-secondary"></i>
-                                        <h5 class="mb-1">Private Room</h5>
-                                        <small class="text-muted">Your private space</small>
-                                    </div>
-                                </button>
-                            </form>
-                        </div>
+                    </div>
+                </div>
+
+                <!-- Manage on Calendly -->
+                <div class="card bg-light">
+                    <div class="card-body text-center">
+                        <p class="small text-muted mb-2">Manage your availability and settings</p>
+                        <a id="editOnCalendly" href="https://calendly.com" target="_blank"
+                            class="btn btn-sm btn-outline-secondary">
+                            <i class="fas fa-external-link-alt me-2"></i>Open Calendly Dashboard
+                        </a>
                     </div>
                 </div>
             </div>
         </div>
-    </div>
+    </dialog>
 
-    <!-- CALENDAR MODAL - Main calendar management modal -->
-    <div class="modal fade" id="calendarModal" tabindex="-1" aria-labelledby="calendarModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-scrollable" style="max-width: 500px;">
-            <div class="modal-content">
-                <!-- Header -->
-                <div class="modal-header">
-                    <h5 class="modal-title" id="calendarModalLabel">
-                        <i class="fas fa-calendar-days me-2"></i>My Calendar
-                    </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-
-                <!-- Body -->
-                <div class="modal-body">
-                    <!-- NOT CONNECTED STATE -->
-                    <div id="calendarStatus">
-                        <div class="text-center py-4">
-                            <i class="fas fa-calendar-alt fa-3x text-muted mb-3"></i>
-                            <h6>Connect Your Calendly</h6>
-                            <p class="small text-muted mb-3">Share your availability and let others book time with you
-                            </p>
-                            <button id="connectCalendly" class="btn btn-primary">
-                                <i class="fas fa-link me-2"></i>Connect Calendly
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- CONNECTED STATE -->
-                    <div id="calendarConnected" style="display:none;">
-                        <!-- Connection Info -->
-                        <div class="alert alert-success d-flex justify-content-between align-items-center">
-                            <div>
-                                <i class="fas fa-check-circle me-2"></i>
-                                <strong>Connected</strong>
-                                <div class="small" id="connectedUser">Loading...</div>
-                            </div>
-                            <button id="disconnectCalendly" class="btn btn-sm btn-outline-danger">
-                                Disconnect
-                            </button>
-                        </div>
-
-                        <!-- Event Type Info -->
-                        <div class="card mb-3">
-                            <div class="card-body">
-                                <h6 class="card-title mb-2">
-                                    <i class="fas fa-calendar-check me-2"></i>Your Event Type
-                                </h6>
-                                <p class="card-text mb-2" id="connectedEvent">Default Event</p>
-                                <button id="copyBookingLink" class="btn btn-sm btn-outline-primary w-100">
-                                    <i class="fas fa-copy me-2"></i>Copy Booking Link
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- Upcoming Meetings -->
-                        <div class="mb-3">
-                            <h6 class="mb-2">
-                                <i class="fas fa-clock me-2"></i>Upcoming Meetings
-                            </h6>
-                            <div id="upcomingMeetings">
-                                <div class="text-center text-muted py-3">
-                                    <div class="spinner-border spinner-border-sm me-2" role="status">
-                                        <span class="visually-hidden">Loading...</span>
-                                    </div>
-                                    Loading meetings...
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Manage on Calendly -->
-                        <div class="card bg-light">
-                            <div class="card-body text-center">
-                                <p class="small text-muted mb-2">Manage your availability and settings</p>
-                                <a id="editOnCalendly" href="https://calendly.com" target="_blank"
-                                    class="btn btn-sm btn-outline-secondary">
-                                    <i class="fas fa-external-link-alt me-2"></i>Open Calendly Dashboard
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+    <dialog class="dialog is-wide" id="calendlySchedulingModal" aria-labelledby="calendlySchedulingModal-title">
+        {% include "kit/dialog_head.html" with id="calendlySchedulingModal" title="Schedule a meeting" only %}
+        <div class="dialog-body">
+            <div id="calendlyInline"></div>
         </div>
-    </div>
-
-    <!-- SCHEDULING MODAL - For booking with other users -->
-    <div class="modal fade" id="calendlySchedulingModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-xl modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">
-                        <i class="fas fa-calendar-plus me-2"></i>Schedule a Meeting
-                    </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body p-0" style="min-height:650px;">
-                    <div id="calendlyInline" style="width:100%;height:100%;min-height:650px;"></div>
-                </div>
-            </div>
-        </div>
-    </div>
+    </dialog>
 
     <!-- Scripts -->
     <!-- Markdown & Security Libraries -->
     <script src="{% static 'vendor/marked-15.0.12/marked.min.js' %}"></script>
     <script src="{% static 'vendor/dompurify-3.5.1/purify.min.js' %}"></script>
     <script src="{% static 'vendor/highlight.js-11.9.0/highlight.min.js' %}"></script>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Calendly embed (for inline scheduling) -->
     <link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet">
@@ -663,8 +596,7 @@
                     document.getElementById('inviteEmail').value = '';
                     setTimeout(function() {
                         if (roomLeft()) return;
-                        var modal = bootstrap.Modal.getInstance(document.getElementById('inviteUserModal'));
-                        if (modal) modal.hide();
+                        window.KaziOverlay.close(document.getElementById('inviteUserModal'));
                         msgEl.textContent = '';
                     }, 1500);
                 } else {
@@ -723,9 +655,9 @@
 
             function tierBadge(tier) {
                 var map = {
-                    fast: '<span class="badge text-bg-info ms-1">Fast</span>',
-                    high: '<span class="badge text-bg-primary ms-1">High</span>',
-                    vision: '<span class="badge text-bg-warning ms-1">Vision</span>'
+                    fast: '<span class="state-pill">Fast</span>',
+                    high: '<span class="state-pill">High</span>',
+                    vision: '<span class="state-pill">Vision</span>'
                 };
                 return map[tier] || '';
             }
@@ -757,15 +689,15 @@
                 });
 
                 var html = '';
-                html += '<li><button class="dropdown-item model-option' + (selected ? '' : ' active') + '" data-model="">'
+                html += '<li><button type="button" class="menu-item model-option"' + (selected ? '' : ' aria-current="true"') + ' data-model="">'
                     + '<span class="model-avatar model-avatar-auto"><i class="fas fa-wand-magic-sparkles"></i></span>'
                     + '<span class="model-option-label">Auto</span>'
-                    + '<span class="text-muted small ms-2">smart routing</span></button></li>';
-                html += '<li><hr class="dropdown-divider"></li>';
+                    + '<span class="menu-note">smart routing</span></button></li>';
+                html += '<li><hr class="menu-divider"></li>';
                 Object.keys(groups).forEach(function (provider) {
-                    html += '<li><h6 class="dropdown-header">' + esc(providerName(provider)) + '</h6></li>';
+                    html += '<li class="section-label">' + esc(providerName(provider)) + '</li>';
                     groups[provider].forEach(function (m) {
-                        html += '<li><button class="dropdown-item model-option' + (selected === m.id ? ' active' : '') + '" data-model="' + esc(m.id) + '">'
+                        html += '<li><button type="button" class="menu-item model-option"' + (selected === m.id ? ' aria-current="true"' : '') + ' data-model="' + esc(m.id) + '">'
                             + modelAvatarHtml(m) + '<span class="model-option-label">' + esc(m.label) + '</span>' + tierBadge(m.tier) + '</button></li>';
                     });
                 });
@@ -846,6 +778,7 @@
         })();
     </script>
 
+    <script src="{% static 'js/overlay.js'%}"></script>
     <script src="{% static 'js/message-format.js'%}"></script>
     <script src="{% static 'js/kazi-render.js'%}"></script>
     <script src="{% static 'js/activity.js'%}"></script>
@@ -866,36 +799,19 @@
     <script src="{% static 'js/voice-check.js' %}"></script>
 
     <!-- Quota Modal -->
-    <div class="modal fade" id="quotaModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content border-0 shadow">
-                <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title fw-bold">
-                        <i class="fas fa-tachometer-alt me-2 text-primary"></i>Usage & Limits
-                    </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body pt-3" id="quota-modal-body">
-                    <div class="text-center py-4">
-                        <div class="spinner-border text-primary spinner-border-sm me-2" role="status"></div>
-                        <span class="text-muted">Fetching latest usage data...</span>
-                    </div>
-                </div>
-                <div class="modal-footer border-0 pt-0">
-                    <small class="text-muted w-100 text-center">Limits are based on your current workspace plan.</small>
-                </div>
+    <dialog class="dialog is-sheet" id="quotaModal" aria-labelledby="quotaModal-title">
+        {% include "kit/dialog_head.html" with id="quotaModal" title="Usage and limits" only %}
+        <div class="dialog-body">
+            <div id="quota-modal-body">
+                <p class="text-muted">Fetching the latest numbers...</p>
             </div>
+            <small class="text-muted">Limits are based on your current workspace plan.</small>
         </div>
-    </div>
+    </dialog>
 
     <script>
         function fetchQuotas() {
-            const modalElement = document.getElementById('quotaModal');
-            let modal = bootstrap.Modal.getInstance(modalElement);
-            if (!modal) {
-                modal = new bootstrap.Modal(modalElement);
-            }
-            modal.show();
+            window.KaziOverlay.open(document.getElementById('quotaModal'));
 
             const socket = typeof getCurrentSocket === 'function' ? getCurrentSocket() : null;
             if (socket && socket.readyState === WebSocket.OPEN) {

@@ -11,7 +11,7 @@ from django.urls import reverse
 BACKEND = Path(__file__).resolve().parent.parent
 CSS = BACKEND / "chatbot" / "static" / "css"
 PARTS = {
-    "avatar", "chip", "count-badge", "empty-state", "field", "icon", "icon-btn", "panel-card", "pill-btn", "search-field",
+    "avatar", "chip", "count-badge", "dialog", "dialog-head", "empty-state", "field", "icon", "icon-btn", "menu", "menu-item", "panel-card", "pill-btn", "search-field",
     "section-label", "segment", "segmented", "skeleton", "state-pill", "tab", "tabs", "text-btn",
 }
 
@@ -52,10 +52,32 @@ class IncludeTests(SimpleTestCase):
 
 
 class ChatUsesTheKitTests(SimpleTestCase):
+    page = (BACKEND / "chatbot" / "templates" / "chatbot" / "chatbase.html").read_text(encoding="utf-8")
+
+    def test_the_chat_runs_no_bootstrap_script(self):
+        scripts = "".join(path.read_text(encoding="utf-8") for path in (BACKEND / "chatbot" / "static" / "js").glob("*.js"))
+        self.assertIn("window.KaziOverlay = ", scripts)
+        self.assertNotRegex(self.page + scripts, r"bootstrap\.(?:bundle|Modal|Dropdown)|data-bs-(?!theme)|\.bs\.(?:modal|dropdown)")
+
+    def test_every_button_that_opens_something_names_what_is_there(self):
+        for attribute, target in (("data-dialog", "<dialog class"), ("popovertarget", ' popover>'), ("data-fold", " hidden>")):
+            names = set(re.findall(rf'{attribute}="(\w+)"', self.page))
+            self.assertTrue(names, attribute)
+            for name in names:
+                tag = re.search(rf'<\w+ [^>]*\bid="{name}"[^>]*>', self.page)
+                self.assertTrue(tag and target in tag[0], f'{attribute}="{name}": {tag and tag[0]}')
+
+    def test_every_dialog_has_a_name_and_a_way_out(self):
+        dialogs = re.findall(r'<dialog class="[^"]*" id="(\w+)" aria-labelledby="(\w+)-title">\s*\{% include "kit/dialog_head.html" with id="(\w+)"', self.page)
+        self.assertEqual(len(dialogs), self.page.count("<dialog"))
+        self.assertEqual([d for d in dialogs if len(set(d)) != 1], [])
+        head = render_to_string("kit/dialog_head.html", {"id": "x", "title": "Usage <now>"})
+        self.assertInHTML('<h2 class="dialog-title" id="x-title">Usage &lt;now&gt;</h2>', head)
+        self.assertRegex(head, r'<button type="button" class="icon-btn" data-close aria-label="Close">')
+
     def test_the_chat_loads_the_parts_after_the_older_sheets_and_before_its_own(self):
-        source = (BACKEND / "chatbot" / "templates" / "chatbot" / "chatbase.html").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"\{% static 'css/([\w-]+\.css)'", source)[-2:], ["kit.css", "chat.css"])
-        self.assertLess(source.index("driver.css"), source.index("css/kit.css"))
+        self.assertEqual(re.findall(r"\{% static 'css/([\w-]+\.css)'", self.page)[-2:], ["kit.css", "chat.css"])
+        self.assertLess(self.page.index("driver.css"), self.page.index("css/kit.css"))
 
     def test_the_chat_does_not_draw_a_part_again(self):
         again = [s for s in _selectors("chat.css") if (m := re.fullmatch(r"#chatApp \.([\w-]+)(\.is-[\w-]+)?(:hover)?", s)) and m[1] in PARTS]

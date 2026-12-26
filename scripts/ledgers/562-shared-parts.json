@@ -4,7 +4,9 @@
  "suites": [
   "users.test_ui_kit",
   "tests.test_css_tokens",
-  "chatbot.test_room_faces"
+  "chatbot.test_room_faces",
+  "chatbot.test_room_switch",
+  "chatbot.test_text_sinks"
  ],
  "entries": [
   {
@@ -82,6 +84,61 @@
     "file": "chatbot/static/css/kit.css",
     "old": "    color: var(--paper);",
     "new": "    color: #f6f3ec;"
+   }
+  },
+  {
+   "id": "K08",
+   "since": "r1",
+   "rule": "The chat's dialogs and menus run without Bootstrap's script.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_the_chat_runs_no_bootstrap_script",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "data-dialog=\"calendarModal\"",
+    "new": "data-bs-toggle=\"modal\" data-bs-target=\"#calendarModal\""
+   }
+  },
+  {
+   "id": "K09",
+   "since": "r1",
+   "rule": "Every button that opens something names a dialog, menu or list that is on the page.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_every_button_that_opens_something_names_what_is_there",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "data-dialog=\"calendarModal\"",
+    "new": "data-dialog=\"calendar\""
+   }
+  },
+  {
+   "id": "K10",
+   "since": "r1",
+   "rule": "Every dialog has a name and a button that closes it.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_every_dialog_has_a_name_and_a_way_out",
+   "mutation": {
+    "file": "users/templates/kit/dialog_head.html",
+    "old": " data-close",
+    "new": ""
+   }
+  },
+  {
+   "id": "K11",
+   "since": "r1",
+   "rule": "A dialog picked from a menu gives the focus back to the menu's button.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_dialog_gives_the_focus_back_to_a_button_that_is_still_there",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "        if (menu) return home(buttonOf(menu));\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K12",
+   "since": "r1",
+   "rule": "A drawer over the page closes when a dialog opens, since it would keep the dialog out of reach.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_dialog_gives_the_focus_back_to_a_button_that_is_still_there",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "        if (modalDrawer()) modalDrawer().close();",
+    "new": "        "
    }
   }
  ]

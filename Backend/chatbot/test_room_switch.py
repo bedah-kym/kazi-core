@@ -35,16 +35,19 @@ class El {
     removeAttribute(k) { delete this.attrs[k]; }
     querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
     querySelectorAll() { return []; }
-    replaceChildren() {} remove() { this.gone = true; } focus() {} appendChild(el) { return el; } scrollIntoView() {}
+    replaceChildren() {} remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } scrollIntoView() {}
+    contains(el) { return el === this; } closest() { return null; } hidePopover() {} isConnected = true; open = false;
+    showModal() { this.open = true; dialogs.add(this); } close() { this.open = false; dialogs.delete(this); log.closed += 1; }
 }
+const dialogs = new Set(); // the ones on screen, as the browser keeps them
 const document = new El('document');
 const byId = {}, lists = {};
 Object.assign(document, {
     body: new El('body'), documentElement: new El('html'), cookie: '',
     getElementById: (id) => (byId[id] = byId[id] || new El(id)),
-    querySelector: (s) => (/^#[\w-]+$/.test(s) ? document.getElementById(s.slice(1)) : El.prototype.querySelector.call(document, s)),
-    querySelectorAll: (s) => lists[s] || [],
-    createElement: () => new El(), createTextNode: () => new El(),
+    querySelector: (s) => (s === '.menu:popover-open' ? null : s === 'dialog[open]' ? [...dialogs][0] || null : /^#[\w-]+$/.test(s) ? document.getElementById(s.slice(1)) : El.prototype.querySelector.call(document, s)),
+    querySelectorAll: (s) => (s === 'dialog[open]' ? [...dialogs] : lists[s] || []),
+    createElement: () => new El(), createElementNS: () => new El(), createTextNode: () => new El(),
     createTreeWalker: () => ({ nextNode: () => null }),
 });
 const asked = [], timers = [], onWindow = new El(), log = { alerts: [], opened: [], closed: 0, pushed: [], reloads: 0 };
@@ -54,7 +57,7 @@ const sandbox = {
     localStorage: { getItem: () => null, setItem() {} }, history: { pushState: (state, title, url) => { log.pushed.push(url); sandbox.location.pathname = url; } },
     location: { host: 'test', protocol: 'http:', pathname: '', reload: () => { log.reloads += 1; } }, NodeFilter: {},
     CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
-    bootstrap: { Modal: class { show() {} static getInstance() { return { hide() { log.closed += 1; } }; } } }, Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
+    matchMedia: () => ({ matches: input.phone, addEventListener() {} }), Calendly: { initInlineWidget: (o) => log.opened.push(o.url) }, open: (url) => log.opened.push(url),
     fetch: (url, options) => new Promise((resolve, reject) => asked.push({ url, method: (options && options.method) || 'GET', body: options && options.body, resolve, reject })),
     addEventListener: (type, fn) => onWindow.addEventListener(type, fn), ReconnectingWebSocket: class { constructor() { this.readyState = 1; } send() {} },
 };
@@ -120,14 +123,14 @@ class RoomSwitchTests(TestCase):
         self.client.force_login(user)
         self.html = self.client.get(reverse("chatbot:bot-home", args=[self.room.id])).content.decode()
 
-    def _run(self, scenario, boot=(), peer="", extra=()):
+    def _run(self, scenario, boot=(), peer="", extra=(), phone=False):
         """Opens the page in room FIRST, runs the DOMContentLoaded handlers named in `boot`, then the scenario."""
         scripts = re.findall(r"<script\b[^>]*>(.*?)</script\b[^>]*>", self.html, re.I | re.S)
         inline = [s for s in scripts if "handleInviteUser" in s or "model-selector-menu" in s]
         self.assertEqual(len(inline), 2)
         first = f"var roomName = {FIRST}; window.currentRoomId = roomName; window.otherUser = {json.dumps(peer)};"
-        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js", "voice-check.js", *extra)]
-        payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot)}
+        shipped = [(JS / name).read_text(encoding="utf-8") for name in ("overlay.js", "main.js", "calendar.js", "search.js", "context-panel.js", "message-actions.js", "voice-assistant.js", "voice-check.js", *extra)]
+        payload = {"scripts": [inline[0], first, inline[1], *shipped], "scenario": scenario, "boot": list(boot), "phone": phone}
         proc = run_node([self.node, "-e", RUNNER], json.dumps(payload), 60)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
         return json.loads(proc.stdout)
@@ -154,19 +157,30 @@ class RoomSwitchTests(TestCase):
                                 [reverse("chatbot:bot-home", args=[2])], 0])
 
     def test_back_closes_a_dialog_so_it_cannot_act_on_the_next_room(self):
-        seen = self._run("""await page.go('2'); page.lists['.modal.show'] = [new page.El()]; const form = page.run("document.querySelector('.kazi-action-modal')");
-            const upload = page.run('messageActions.uploadModal').classList; upload.add('show');
-            await page.back('901'); return [page.run('currentRoomId'), page.log.closed, form.gone, upload.contains('show')];""", boot=["new MessageActions"])
-        self.assertEqual(seen, ["901", 1, True, False])
+        seen = self._run("""const overlay = page.run('KaziOverlay'), all = [page.id('inviteUserModal'), overlay.make('actionForm', 'Sample').dialog, page.run('messageActions.uploadModal')];
+            await page.go('2'); all.forEach((dialog) => overlay.open(dialog)); const before = all.map((dialog) => dialog.open);
+            await page.back('901'); return [page.run('currentRoomId'), before, all.map((dialog) => dialog.open)];""", boot=["new MessageActions"])
+        self.assertEqual(seen, ["901", [True] * 3, [False] * 3])
 
     def test_back_closes_a_dialog_that_is_still_sliding_in(self):
-        seen = self._run("""const invite = new page.El(), doc = page.run('document'), says = (type) => doc.dispatchEvent({ type: `${type}.bs.modal`, target: invite }), closed = [];
-            await page.go('2'); says('show'); await page.back('901'); closed.push(page.log.closed); says('shown'); closed.push(page.log.closed);
-            says('show'); says('shown'); closed.push(page.log.closed); return closed;""")
-        self.assertEqual(seen, [0, 1, 1])  # not before it is in, then once; opened again, it stays
+        # The browser shows a <dialog> at once and only then moves it, so there is no wait: closed by Back, and opened again it stays.
+        seen = self._run("""const invite = page.id('inviteUserModal'), open = () => page.run('KaziOverlay').open(invite), seen = [];
+            await page.go('2'); open(); const back = page.back('901'); seen.push(invite.open); await back; open(); seen.push(invite.open); return seen;""")
+        self.assertEqual(seen, [False, True])
+
+    def test_a_dialog_gives_the_focus_back_to_a_button_that_is_still_there(self):
+        # The menu it was picked from is gone by then, and so is the drawer a phone shows the chats in.
+        seen = self._run("""const doc = page.run('document'), overlay = page.run('KaziOverlay'), more = new page.El('more'), menu = new page.El('moreMenu'), item = new page.El();
+            menu.closest = (s) => (s === '.menu' ? menu : null); item.closest = menu.closest;
+            const find = doc.querySelector; doc.querySelector = (s) => (s === '[popovertarget="moreMenu"]' ? more : find(s));
+            const back = (from) => { const dialog = new page.El(); overlay.open(dialog, from); dialog.close(); doc.activeElement = doc.body; doc.dispatchEvent({ type: 'close', target: dialog }); return doc.activeElement.id; };
+            const list = new page.El('list'), chats = new page.El('chats'), row = new page.El(); list.contains = (el) => el === row; list.parentElement = null;
+            const fromMenu = back(item); overlay.drawer(list, { button: chats, over: 'small' }).open(); const open = list.classList.contains('open');
+            return [fromMenu, open, back(row), list.classList.contains('open')];""", phone=True)
+        self.assertEqual(seen, ["more", True, "chats", False])
 
     def test_an_upload_window_still_waiting_does_not_open_after_back(self):
-        seen = self._run("""const shown = () => page.run('messageActions.uploadModal').classList.contains('show'), ask = () => page.run('messageActions.openUploadModal()');
+        seen = self._run("""const shown = () => page.run('messageActions.uploadModal').open, ask = () => page.run('messageActions.openUploadModal()');
             await page.go('2'); ask(); await page.back('901'); await page.back('2'); await page.answer('rooms/2/documents/quota', {}, 500); const late = shown();
             ask(); await page.answer('rooms/2/documents/quota', {}, 500); return [late, shown()];""", boot=["new MessageActions"])
         self.assertEqual(seen, [False, True])
@@ -188,12 +202,8 @@ class RoomSwitchTests(TestCase):
             page.run('window').reply = reply;
             page.run(`activeRooms['901'] = { id: '901', turnView: { update() {}, getTurnElement: () => reply }, turnSession: { feed() {}, getState: () => state } };`);
             await page.go('2'); page.run("handleV2Frame({ v: 2, type: 'turn.completed', turn_id: 't1' }, '901')"); await page.go('901');
-            const [, menuId] = html.match(/data-menu-id="([^"]*)"/), [, messageId, roomId] = html.match(/message-actions-btn"[^>]*data-message-id="([^"]*)" data-room-id="([^"]*)"/);
-            const menu = new page.El(), button = new page.El(); Object.assign(button.dataset, { messageId, roomId });
-            button.closest = (s) => (s === '.message-actions-btn' ? button : null);
-            page.run('document').querySelector = (s) => (s === `.message-actions-menu[data-menu-id="${menuId}"]` ? menu : null);
-            page.run('document').dispatchEvent({ type: 'click', target: button, stopPropagation() {} });
-            return [roomId, menuId, menu.classList.contains('show')];""", boot=["new MessageActions"])
+            const [, menu, menuId] = html.match(/ id="([^"]*)" data-menu-id="([^"]*)" popover>/), [, opens, roomId] = html.match(/message-actions-btn" popovertarget="([^"]*)"[^>]*data-room-id="([^"]*)"/);
+            return [roomId, menuId, opens === menu];""", boot=["new MessageActions"])
         self.assertEqual(seen, ["901", "901-91", True])
 
     def _bell(self, steps):

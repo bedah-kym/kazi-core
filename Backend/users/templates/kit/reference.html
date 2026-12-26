@@ -21,6 +21,9 @@
         .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
         .when-dark, [data-theme="dark"] .when-light { display: none; }
         [data-theme="dark"] .when-dark, .when-light { display: inline-flex; }
+        #k-drawer { position: fixed; inset: 0 auto 0 0; z-index: 2; width: min(300px, 80vw); padding: 16px; background: var(--surface); visibility: hidden; }
+        #k-drawer.open { visibility: visible; }
+        #k-backdrop.show { position: fixed; inset: 0; z-index: 1; background: var(--scrim); }
     </style>
 </head>
 <body>
@@ -139,6 +142,56 @@
                 </div>
             </div>
         </section>
+        <section aria-labelledby="k-over">
+            <h2 class="section-label" id="k-over">Over the page</h2>
+            <div class="row">
+                <button type="button" class="pill-btn" data-dialog="k-dialog">Dialog</button>
+                <button type="button" class="pill-btn" data-dialog="k-sheet">Sheet</button>
+                <button type="button" class="pill-btn" id="k-drawer-button">Drawer</button>
+                <button type="button" class="pill-btn" popovertarget="k-menu" aria-expanded="false">Menu</button>
+            </div>
+        </section>
     </main>
+    <div id="k-backdrop"></div>
+    <aside id="k-drawer" aria-label="Chats">
+        <button type="button" class="menu-item" aria-current="true">General</button>
+        <button type="button" class="menu-item">Essay draft</button>
+    </aside>
+    <ul class="menu" id="k-menu" popover>
+        <li class="section-label">Models</li>
+        <li><button type="button" class="menu-item" aria-current="true">Auto<span class="menu-note">smart routing</span></button></li>
+        <li><button type="button" class="menu-item" data-fold="k-more" aria-controls="k-more" aria-expanded="false">{% include "brand/icon.html" with name="sparkles" only %}More models</button>
+            <ul id="k-more" hidden><li><button type="button" class="menu-item">Local model</button></li></ul></li>
+        <li><hr class="menu-divider"></li>
+        <li><button type="button" class="menu-item is-danger" data-dialog="k-dialog">Remove</button></li>
+    </ul>
+    <dialog class="dialog is-wide" id="k-dialog" aria-labelledby="k-dialog-title">
+        {% include "kit/dialog_head.html" with id="k-dialog" title="Invite someone" only %}
+        <div class="dialog-body">
+            <form method="dialog">
+                {% include "kit/field.html" with id="k-invite" label="Email" type="email" placeholder="user@example.com" autofocus=True only %}
+                <div class="dialog-actions">
+                    <button type="submit" class="pill-btn is-primary">Send invite</button>
+                    <button type="button" class="pill-btn" data-close>Cancel</button>
+                </div>
+            </form>
+        </div>
+    </dialog>
+    <dialog class="dialog is-sheet" id="k-sheet" aria-labelledby="k-sheet-title">
+        {% include "kit/dialog_head.html" with id="k-sheet" title="Sources and citations" only %}
+        <div class="dialog-body">
+            <div>
+                <button type="button" class="menu-item">{% include "brand/icon.html" with name="pencil" only %}Edit name</button>
+                <button type="button" class="menu-item">{% include "brand/icon.html" with name="download" only %}Export</button>
+            </div>
+        </div>
+    </dialog>
+    <script>window.KAZI_ICONS_URL = "{% static 'img/icons.svg' %}";</script>
+    <script src="{% static 'js/overlay.js' %}"></script>
+    <script>
+        KaziOverlay.drawer(document.getElementById('k-drawer'), {
+            button: document.getElementById('k-drawer-button'), backdrop: document.getElementById('k-backdrop'), over: 'all',
+        });
+    </script>
 </body>
 </html>

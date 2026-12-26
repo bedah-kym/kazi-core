@@ -33,11 +33,6 @@
     box-sizing: border-box;
 }
 
-#chatApp .dropdown-menu:not(.show),
-.chat-page .modal:not(.show, [style*="display: block"]) {
-    display: none;
-}
-
 #chatApp h2,
 #chatApp h6,
 #chatApp p,
@@ -259,76 +254,9 @@
 }
 
 /* ---------- Menus ---------- */
-#chatApp .dropdown-toggle::after {
-    display: none;
-}
-
-#chatApp .dropdown-menu {
-    min-width: 232px;
-    padding: 6px;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: var(--raised);
-    box-shadow: var(--shadow-float);
-    color: var(--ink);
-    font-size: var(--text-control);
-}
-
-#chatApp .dropdown-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 44px;
-    padding: 0 12px;
-    border-radius: 10px;
-    background: transparent;
-    color: var(--ink);
-}
-
-#chatApp .dropdown-item .icon {
-    width: 18px;
-    height: 18px;
-    color: var(--ink-soft);
-}
-
-#chatApp .dropdown-item:hover,
-#chatApp .dropdown-item:focus {
-    background: var(--fill-1);
-}
-
-#chatApp .dropdown-item.active {
-    background: var(--clay-tint);
-    color: var(--clay-fg-strong);
-    font-weight: 600;
-}
-
-#chatApp .dropdown-item.active .text-muted {
-    color: var(--ink-2) !important; /* Bootstrap's own rule is !important */
-}
-
-#chatApp .dropdown-divider {
-    margin: 6px 0;
-    border-color: var(--line);
-    opacity: 1;
-}
-
-#chatApp .dropdown-header {
-    padding: 8px 12px 4px;
-    color: var(--ink-soft);
-    font-size: var(--text-meta);
-    font-weight: 600;
-}
-
 #chatApp .model-selector-menu {
     max-height: min(420px, 60vh);
     overflow-y: auto;
-}
-
-#chatApp .model-selector-menu .badge {
-    background: var(--fill-1) !important; /* Bootstrap's text-bg-* helpers are !important */
-    color: var(--ink-2) !important;
-    font-size: var(--text-meta);
-    font-weight: 500;
 }
 
 #chatApp .model-option-label {
@@ -351,15 +279,6 @@
 #chatApp .model-avatar-auto {
     background: var(--clay-tint);
     color: var(--clay-fg-strong);
-}
-
-/* The model list inside the More menu opens in place, not as a second popover. */
-#chatApp .dropdown-menu .model-selector-menu.show {
-    position: static !important;
-    border: 0;
-    border-radius: 10px;
-    background: var(--surface);
-    box-shadow: none;
 }
 
 #chatApp .notification-menu {
@@ -406,7 +325,7 @@
     background: var(--clay-tint) !important; /* unread; notifications.js toggles .bg-light */
 }
 
-#chatApp .dropdown-menu .text-muted {
+#chatApp .menu .text-muted {
     color: var(--ink-soft) !important;
 }
 
@@ -1028,57 +947,10 @@
     background: var(--fill-1);
 }
 
-#chatApp .message-actions-menu {
-    position: absolute;
-    top: calc(100% + 4px);
-    right: 0;
-    z-index: 30;
-    display: none;
-    min-width: 200px;
-    padding: 6px;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: var(--raised);
-    box-shadow: var(--shadow-float);
-}
-
-/* Room for the menu, which opens inwards from the bubble's right edge. */
-#chatApp .message-data:not(.text-end) .message:has(.message-actions-btn) {
-    min-width: 224px;
-}
-
-#chatApp .message-actions-menu.show {
-    display: block;
-}
-
-#chatApp .message-actions-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 44px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 10px;
-    background: none;
-    color: var(--ink);
-    font-size: var(--text-control);
-    text-align: left;
-    cursor: pointer;
-}
-
-#chatApp .message-actions-item:hover {
-    background: var(--fill-1);
-}
-
 #chatApp .message-actions-item i {
     width: 18px;
     color: var(--ink-soft);
     text-align: center;
-}
-
-#chatApp .message-actions-item.danger {
-    color: var(--danger-text);
 }
 
 /* Day pill, older messages, loading */
@@ -1932,13 +1804,7 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
 }
 
 /* ---------- Calendar and quota windows ---------- */
-.chat-page .modal-content {
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink);
-}
-
-.chat-page .modal-content :is(.card, .meeting-card) {
+.chat-page .dialog :is(.card, .meeting-card) {
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--raised) !important; /* the markup carries Bootstrap's .bg-light */
@@ -1950,13 +1816,13 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     padding: 12px;
 }
 
-.chat-page .modal-content .alert-success {
+.chat-page .dialog .alert-success {
     border-color: var(--line);
     background: var(--fill-1);
     color: var(--success-text);
 }
 
-.chat-page .modal-content .text-muted {
+.chat-page .dialog .text-muted {
     color: var(--ink-soft) !important;
 }
 
@@ -1967,112 +1833,8 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     transition: right 0.3s, bottom 0.28s, visibility 0s 0.3s; /* hidden once it has slid out */
 }
 
-/* ---------- Quick settings (search.js adds it to the body) ---------- */
-.chat-page .mini-settings-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 2200;
-    display: flex;
-    align-items: flex-end;
-    justify-content: flex-start;
-    padding: 20px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition: opacity 0.18s, visibility 0s 0.18s;
-}
-
-.chat-page .mini-settings-overlay.open {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition: opacity 0.18s;
-}
-
-.chat-page .mini-settings {
-    width: 320px;
-    max-width: 100%;
-    padding: 16px;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: var(--raised);
-    box-shadow: var(--shadow-float);
-    color: var(--ink);
-    font-family: var(--font-sans);
-    font-size: var(--text-control);
-}
-
-.chat-page .mini-settings-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
-}
-
-.chat-page .mini-settings-close {
-    width: 44px;
-    height: 44px;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--ink-2);
-    font-size: var(--text-heading);
-    line-height: 1;
-}
-
-.chat-page .mini-settings-close:hover {
-    background: var(--fill-1);
-}
-
-.chat-page .mini-settings .form-group {
-    margin-bottom: 12px;
-}
-
-.chat-page .mini-settings label {
-    display: block;
-    margin-bottom: 4px;
-}
-
-.chat-page .mini-settings :is(.btn, select) {
-    min-height: 44px;
-    border-color: var(--line-strong);
-    background-color: var(--raised);
-    color: var(--ink);
-    font-size: var(--text-control);
-}
-
-.chat-page .mini-settings .btn {
-    min-width: 88px;
-    border-radius: 12px;
-}
-
-.chat-page .mini-settings .btn:is(.active, :hover) {
-    background: var(--clay-tint);
-    color: var(--clay-fg-strong);
-}
-
-.chat-page .mini-settings .btn-link {
-    border: 0;
-    background: transparent;
-    color: var(--clay-fg);
-}
-
-.chat-page .mini-settings .form-range {
-    width: 100%;
-    accent-color: var(--clay);
-}
-
-.chat-page .mini-settings .form-range::-webkit-slider-thumb {
-    background: var(--clay);
-}
-
-.chat-page .mini-settings .form-range::-moz-range-thumb {
-    background: var(--clay);
-}
-
-.chat-page .mini-font-value {
-    color: var(--ink-soft);
-    font-size: var(--text-secondary);
+#calendlyInline {
+    height: 650px;
 }
 
 /* ---------- Widths ---------- */
@@ -2091,7 +1853,7 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     }
 }
 
-#chatApp .people-backdrop {
+.chat-page .people-backdrop {
     display: none;
 }
 
@@ -2126,7 +1888,7 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
         transition: transform 220ms ease;
     }
 
-    #chatApp .people-backdrop.show {
+    .chat-page .people-backdrop.show {
         position: fixed;
         inset: 0;
         z-index: 1035;

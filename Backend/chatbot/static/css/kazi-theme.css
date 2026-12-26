@@ -118,19 +118,6 @@ a {
     transform: none;
 }
 
-/* ---------- Quota modal ---------- */
-#quotaModal .modal-title i {
-    color: var(--clay-fg);
-}
-
-#quotaModal .modal-content {
-    border: 1px solid var(--line);
-}
-
-#quotaModal .modal-footer small {
-    color: var(--ink-soft);
-}
-
 .kazi-mark {
     display: block;
     flex-shrink: 0;

@@ -1,48 +1,7 @@
 /* Shadcn-inspired Context Panel Styles */
 
 /* Context Panel Layout */
-.context-panel {
-    position: fixed;
-    right: -380px;
-    top: 0;
-    width: 380px;
-    height: 100vh;
-    background: hsl(var(--background));
-    border-left: 1px solid hsl(var(--border));
-    z-index: 9999;
-    transition: right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: -4px 0 24px 0 rgba(0, 0, 0, 0.1);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    pointer-events: none;
-}
-
-.context-panel.open {
-    right: 0;
-    pointer-events: auto;
-}
-
-/* Small screens: make context panel slide up from bottom as a sheet (only on chat page) */
-@media (max-width: 767.98px) {
-    .chat-page .context-panel {
-        right: 0;
-        left: 0;
-        width: 100%;
-        height: 60vh;
-        top: auto;
-        bottom: -100%;
-        border-left: none;
-        border-top: 1px solid hsl(var(--border));
-        box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.2);
-        transition: bottom 0.28s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    .chat-page .context-panel.open {
-        bottom: 0;
-        right: 0;
-    }
-}
+/* Where the panel stands, and its frame: "Details" in chat.css. */
 
 /* Panel Header */
 .context-panel-header {
@@ -59,13 +18,6 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-}
-
-.context-panel-subtitle {
-    font-size: 0.875rem;
-    color: hsl(var(--muted-foreground));
-    margin-top: 0.25rem;
-    margin-bottom: 0;
 }
 
 /* Close Button */
@@ -123,55 +75,13 @@
     color: hsl(var(--foreground));
 }
 
-/* Assistant Controls */
-.assistant-controls-card,
-.assistant-receipts-card {
-    background: hsl(var(--card));
-    border: 1px solid hsl(var(--border));
-    border-radius: var(--radius);
-    padding: 1rem;
-    margin-bottom: 1rem;
-}
-
-.assistant-controls-help,
 .receipts-hint {
     font-size: 0.8rem;
     color: hsl(var(--muted-foreground));
     margin-bottom: 0.75rem;
 }
 
-.mode-toggle-group {
-    display: flex;
-    gap: 0.5rem;
-    margin-bottom: 0.75rem;
-    flex-wrap: wrap;
-}
-
-.mode-pill {
-    border: 1px solid hsl(var(--border));
-    color: hsl(var(--foreground));
-    background: hsl(var(--background));
-    border-radius: 999px;
-    padding: 0.25rem 0.75rem;
-}
-
-.mode-pill.active {
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
-    border-color: hsl(var(--primary));
-}
-
-.assistant-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-}
-
 .receipt-item {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.5rem;
     padding: 0.75rem;
     border: 1px solid hsl(var(--border));
     border-radius: calc(var(--radius) - 2px);
@@ -217,16 +127,6 @@
 .receipt-meta {
     font-size: 0.75rem;
     color: hsl(var(--muted-foreground));
-}
-
-.receipt-pill {
-    font-size: 0.7rem;
-    padding: 0.15rem 0.45rem;
-    border-radius: 999px;
-    background: hsl(var(--secondary));
-    color: hsl(var(--secondary-foreground));
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
 }
 
 .receipts-empty {
@@ -678,10 +578,61 @@
     vertical-align: middle;
 }
 
-/* Responsive */
-@media (max-width: 768px) {
-    .context-panel {
-        width: 100%;
-        right: -100%;
-    }
+/* Activity: one line per action, the rest when it is opened */
+.activity-waiting {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+    font-size: var(--text-control);
+}
+
+.activity-tools {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.receipt-main {
+    display: grid;
+    gap: 2px;
+    min-height: 44px;
+    align-content: center;
+    list-style: none;
+    cursor: pointer;
+}
+
+.receipt-main::-webkit-details-marker {
+    display: none;
+}
+
+.receipt-item:not([open]) .receipt-summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.receipt-summary {
+    overflow-wrap: anywhere;
+}
+
+.receipt-label {
+    margin-top: 8px;
+    color: var(--ink-2);
+    font-size: var(--text-meta);
+    font-weight: 600;
+}
+
+.receipt-text {
+    max-height: 240px;
+    margin: 4px 0 0;
+    padding: 8px 10px;
+    overflow: auto;
+    border-radius: 8px;
+    background: var(--fill-1);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }

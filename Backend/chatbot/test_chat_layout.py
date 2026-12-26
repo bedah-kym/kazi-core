@@ -1,0 +1,277 @@
+"""The chat's layout: columns, sheets, a phone's screens, the keyboard and the length of a line (#567).
+
+What a person sees at each width is checked in a real browser by ``e2e/harness/look.js`` and ``scroll.js``.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from django.test import SimpleTestCase
+
+from chatbot.test_room_switch import RoomSwitchTests as RoomPage
+from chatbot.test_today_page_v2 import _require_node
+from tests.turn_store_node import run_node
+
+STATIC = Path(__file__).resolve().parent / "static"
+
+COLUMN_RUNNER = r"""
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+class El {
+    constructor(id) { Object.assign(this, { id, children: [], inert: false, tabIndex: -1, attrs: {}, names: new Set(), on: {}, dataset: {}, style: {} });
+        this.classList = { add: (n) => this.names.add(n), remove: (n) => this.names.delete(n), contains: (n) => this.names.has(n) }; }
+    put(...kids) { kids.forEach((kid) => { kid.parentElement = this; this.children.push(kid); }); return this; }
+    contains(el) { return el === this || this.children.some((kid) => kid.contains(el)); }
+    querySelector(s) { return s === '.context-panel-close' ? ids.x : null; }
+    querySelectorAll() { return this.children.filter((el) => el.tabIndex === 0); }
+    getClientRects() { return [1]; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(type, fn) { (this.on[type] = this.on[type] || []).push(fn); }
+    click() { (this.on.click || []).forEach((fn) => fn({ target: this })); }
+    focus() { document.activeElement = this; }
+    matches(s) { return s.split(', ').includes(this.tag); }
+}
+const ids = {};
+['chatApp', 'chat', 'contextPanel', 'contextPanelToggle', 'contextBackdrop', 'x', 'composer', 'contacts', 'contextPanelContent'].forEach((id) => { ids[id] = new El(id); });
+ids.x.tabIndex = ids.composer.tabIndex = ids.contextPanelToggle.tabIndex = 0;
+ids.contacts.tag = ids.composer.tag = 'input';
+ids.contextPanel.put(ids.x, ids.contacts);
+ids.chat.put(ids.contextPanelToggle, ids.composer);
+const body = new El('body').put(ids.chatApp.put(ids.chat, ids.contextPanel), ids.contextBackdrop);
+ids.chatApp.dataset.detailsKey = 'kazi_details_7';
+let ready = null;
+global.document = { body, activeElement: body, getElementById: (id) => ids[id] || null, querySelector: () => null, querySelectorAll: () => [],
+    addEventListener: (type, fn) => { if (type === 'DOMContentLoaded') ready = fn; } };
+global.getComputedStyle = () => ({ visibility: 'visible' });
+let tick = null;
+global.setInterval = (fn) => { tick = fn; return 0; };
+const store = Object.assign({}, input.store), saved = [];
+global.localStorage = { getItem: (k) => { if (input.blocked) throw new Error('blocked'); return k in store ? store[k] : null; },
+    setItem: (k, v) => { if (input.blocked) throw new Error('blocked'); if (k.startsWith('kazi_details')) saved.push(v); store[k] = v; } };
+let width = input.width;
+const lists = [];
+const media = (query) => {
+    const [, side, px] = query.match(/(min|max)-width: ([\d.]+)px/);
+    const is = () => (side === 'min' ? width >= Number(px) : width <= Number(px));
+    const list = { get matches() { return is(); }, was: is(), is, fns: [], addEventListener: (type, fn) => list.fns.push(fn) };
+    lists.push(list);
+    return list;
+};
+const resize = (to) => { width = to; lists.filter((list) => list.is() !== list.was).forEach((list) => { list.was = list.is(); list.fns.forEach((fn) => fn(list)); }); };
+global.window = { matchMedia: media, addEventListener() {}, localStorage };
+new Function(input.early)();
+const early = ids.contextPanel.names.has('open');
+new Function(`${input.script}; ContextPanel.prototype.loadContext = function () { window.loads = (window.loads || 0) + 1; }; ContextPanel.prototype._setupInputListeners = () => {}; window.ContextPanel = ContextPanel;`)();
+window.currentRoomId = '901';
+ready();
+const isOpen = () => ids.contextPanel.names.has('open');
+Promise.resolve(new Function('ids', 'resize', 'isOpen', 'saved', 'early', 'tick', input.scenario)(ids, resize, isOpen, saved, early, tick))
+    .then((seen) => process.stdout.write(JSON.stringify(seen)));
+"""
+
+
+def _css(name):
+    return re.sub(r"/\*.*?\*/", "", (STATIC / "css" / name).read_text(encoding="utf-8"), flags=re.S)
+
+
+def _block(css, media):
+    """What is inside `@media <media> { ... }`, every such block together."""
+    return "\n".join(re.findall(rf"@media {re.escape(media)} \{{\n(.*?)\n\}}", css, re.S))
+
+
+def _rule(css, selector):
+    found = re.findall(rf"(?m)^\s*{re.escape(selector)} \{{([^}}]*)\}}", css)
+    return re.sub(r"\s+", " ", " ".join(found)).strip()
+
+
+class DetailsColumnTests(SimpleTestCase):
+    """The details are a column from 1360px, which stays as the person left it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.node = _require_node()
+        super().setUpClass()
+
+    def _run(self, scenario, width=1440, store=None, blocked=False):
+        template = (STATIC.parent / "templates" / "chatbot" / "chatbase.html").read_text(encoding="utf-8")
+        early = re.search(r"</section>\s*<script>(.*?)</script>", template, re.S)[1]
+        script = "\n".join((STATIC / "js" / name).read_text(encoding="utf-8") for name in ("overlay.js", "context-panel.js"))
+        proc = run_node([self.node, "-e", COLUMN_RUNNER], json.dumps(
+            {"early": early, "script": script, "scenario": scenario, "width": width, "store": store or {}, "blocked": blocked}), 60)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
+        return json.loads(proc.stdout)
+
+    LEFT_OPEN = {"kazi_details_7": "open"}
+
+    def test_it_starts_closed_and_the_persons_click_is_remembered(self):
+        seen = self._run("""const start = [early, isOpen()]; ids.contextPanelToggle.click(); const opened = isOpen(); ids.x.click();
+            return { start, opened, closed: !isOpen(), saved };""")
+        self.assertEqual(seen, {"start": [False, False], "opened": True, "closed": True, "saved": ["open", "closed"]})
+
+    def test_left_open_it_is_there_before_the_first_paint_and_takes_no_focus(self):
+        seen = self._run("""return { early, open: isOpen(), focus: document.activeElement.id, expanded: ids.contextPanelToggle.attrs['aria-expanded'],
+            shut: ids.chat.inert, role: ids.contextPanel.attrs.role || null, saved, loads: window.loads };""", store=self.LEFT_OPEN)
+        self.assertEqual(seen, {"early": True, "open": True, "focus": "body", "expanded": "true", "shut": False, "role": None, "saved": [], "loads": 1})
+
+    def test_it_is_remembered_for_one_person_only(self):
+        seen = self._run("return [early, isOpen()];", store={"kazi_details_8": "open"})
+        self.assertEqual(seen, [False, False])
+
+    def test_going_narrow_and_wide_again_brings_it_back(self):
+        seen = self._run("""ids.composer.focus(); resize(1300); const narrow = isOpen(); resize(1440);
+            return { narrow, wide: isOpen(), saved, focus: document.activeElement.id };""", store=self.LEFT_OPEN)
+        self.assertEqual(seen, {"narrow": False, "wide": True, "saved": [], "focus": "composer"})
+
+    def test_a_sheet_does_not_change_what_was_left(self):
+        for store, wide in ((self.LEFT_OPEN, True), ({}, False)):
+            with self.subTest(wide=wide):
+                seen = self._run("""const start = [early, isOpen()]; ids.contextPanelToggle.click(); const sheet = [isOpen(), ids.chat.inert, document.activeElement.id];
+                    ids.x.click(); const closed = [isOpen(), ids.chat.inert]; ids.contextPanelToggle.click(); resize(1440); return { start, sheet, closed, wide: isOpen(), shut: ids.chat.inert, saved };""",
+                                 width=1359, store=store)
+                self.assertEqual(seen, {"start": [False, False], "sheet": [True, True, "x"], "closed": [False, False], "wide": wide, "shut": False, "saved": []})
+
+    def test_blocked_storage_means_closed_and_the_button_still_works(self):
+        seen = self._run("const start = [early, isOpen()]; ids.contextPanelToggle.click(); return [start, isOpen()];", blocked=True)
+        self.assertEqual(seen, [[False, False], True])
+
+    def test_it_is_not_drawn_again_while_someone_types_in_it_or_nobody_looks(self):
+        seen = self._run("""const loads = () => { const before = window.loads; tick(); return window.loads - before; }; const idle = loads();
+            ids.contacts.focus(); const typing = loads(); ids.composer.focus(); const elsewhere = loads(); document.hidden = true; return { idle, typing, elsewhere, hidden: loads() };""",
+                         store=self.LEFT_OPEN)
+        self.assertEqual(seen, {"idle": 1, "typing": 0, "elsewhere": 1, "hidden": 0})
+
+    def test_a_half_written_note_survives_a_narrow_window(self):
+        seen = self._run("""window.contextPanel.isAddingNote = true; resize(1300); resize(1440); const before = window.loads; tick();
+            return [isOpen(), window.contextPanel.isAddingNote, window.loads - before];""", store=self.LEFT_OPEN)
+        self.assertEqual(seen, [True, True, 0])
+
+    def test_a_failed_refresh_leaves_a_form_alone(self):
+        seen = self._run("""const box = ids.contextPanelContent, panel = window.contextPanel;
+            const after = (note, contact) => { box.innerHTML = 'the form'; panel.isAddingNote = note; panel.isAddingContact = contact; panel.renderError(); return box.innerHTML; };
+            return [after(true, false), after(false, true), after(false, false).includes('Try Again')];""")
+        self.assertEqual(seen, ["the form", "the form", True])
+
+    def test_activity_that_arrives_after_a_switch_is_not_shown_in_the_next_room(self):
+        seen = self._run("""const panel = window.contextPanel; let drawn = 0, answer; panel.renderActivity = () => { drawn += 1; };
+            global.fetch = () => new Promise((done) => { answer = () => done({ ok: true, json: async () => ({ actions: [{ id: 1 }] }) }); });
+            const ask = async (leave) => { const wait = panel.loadActivity(); if (leave) panel.updateRoom('902'); answer(); await wait; return [drawn, panel.activity && panel.activity.actions.length]; };
+            return (async () => [await ask(false), await ask(true)])();""")
+        self.assertEqual(seen, [[1, 1], [1, None]])
+
+    def test_the_chosen_tab_is_remembered_and_an_unknown_one_is_not_used(self):
+        for stored, tab in (("notes", "notes"), ("memory", "activity"), (None, "activity")):
+            with self.subTest(stored=stored):
+                store = {"kazi_panel_tab": stored} if stored else {}
+                self.assertEqual(self._run("return window.contextPanel.tab;", store=store), tab)
+        self.assertEqual(self._run("window.contextPanel.renderContext = () => {}; window.contextPanel.showTab('context'); "
+                                   "return localStorage.getItem('kazi_panel_tab');"), "context")
+        self.assertEqual(self._run("return window.contextPanel.tab;", blocked=True), "activity")
+
+    def test_an_action_that_ends_refreshes_the_open_activity_of_its_own_room(self):
+        seen = self._run("""const panel = window.contextPanel; let asked = 0; panel.loadActivity = () => { asked += 1; };
+            global.setTimeout = (fn) => { fn(); return 0; }; const after = (room) => { panel.activityChanged(room); return asked; };
+            const closed = after('901'); ids.contextPanelToggle.click(); asked = 0; return { closed, own: after('901'), other: after('902') };""")
+        self.assertEqual(seen, {"closed": 0, "own": 1, "other": 1})
+
+    def test_the_column_and_the_sheet_change_over_at_the_same_width(self):
+        css = _css("chat.css")
+        self.assertIn("position: absolute;", _rule(css, "#chatApp .context-panel"))
+        wide = _block(css, "(min-width: 1360px)")
+        self.assertRegex(_rule(wide, "#chatApp .context-panel"), "position: static; width: 332px;")
+        self.assertEqual(_rule(wide, "#chatApp .context-panel:not(.open)"), "display: none;")
+        self.assertIn("'(max-width: 1359.98px)'", (STATIC / "js" / "context-panel.js").read_text(encoding="utf-8"))
+
+    def test_a_closed_sheet_takes_no_focus(self):
+        self.assertIn("visibility: hidden;", _rule(_css("chat.css"), "#chatApp .context-panel:not(.open)"))
+
+    def test_one_sheet_describes_the_frame(self):
+        frame = re.compile(r"(?m)^\s*([^{}\n]*\.context-panel(?:\.open|:not\(\.open\))?) \{")
+        for name in ("context-panel.css", "kazi-theme.css", "chatbase.css"):
+            with self.subTest(name):
+                self.assertEqual(frame.findall(_css(name)), [])
+        self.assertGreaterEqual(len(frame.findall(_css("chat.css"))), 5)
+
+
+class ChatFrameTests(RoomPage):
+    """The page as it is served, and its sheets."""
+
+    def test_the_details_are_inside_the_frame(self):
+        frame = self.html.index('<div id="chatApp"')
+        panel = self.html.index('id="contextPanel"')
+        self.assertRegex(self.html[frame:frame + 200], r'data-details-key="kazi_details_\d+"')
+        between = self.html[frame:panel]
+        self.assertEqual(len(re.findall(r"<div\b", between)) - between.count("</div>"), 1)
+
+    def test_a_phone_goes_back_to_its_list_of_chats(self):
+        button = re.search(r'<button class="icon-btn only-phone" id="menuToggle".*?</button>', self.html, re.S)[0]
+        self.assertIn('aria-label="Back to chats"', button)
+        self.assertIn("#arrow-left", button)
+        phone = _rule(_block(_css("chat.css"), "(max-width: 767.98px)"), "#chatApp .people-list")
+        self.assertRegex(phone, r"inset: 0 0 var\(--app-tabbar-height\);")
+        self.assertNotIn("width:", phone)
+
+    def test_the_chat_reaches_the_edges_and_clears_them(self):
+        self.assertRegex(self.html, r'<meta name="viewport" content="[^"]*viewport-fit=cover, interactive-widget=resizes-content">')
+        tokens = _css("tokens.css")
+        for name, side in (("sidebar-width", "left"), ("rail-width", "left"), ("tabbar-height", "bottom")):
+            with self.subTest(name):
+                self.assertRegex(tokens, rf"--app-{name}: calc\(\d+px \+ env\(safe-area-inset-{side}, 0px\)\);")
+
+    def test_the_height_follows_what_can_be_seen(self):
+        css = _css("chat.css")
+        self.assertRegex(_rule(css, "#chatApp"), r"top: var\(--view-top, 0\);")
+        self.assertIn("overflow: clip;", _rule(css, "#chatApp"))  # not `hidden`, which a script can still scroll
+        self.assertRegex(_rule(css, "#chatApp"), r"height: calc\(var\(--view-height, 100dvh\) - env\(safe-area-inset-top, 0px\)\);")
+        for name in ("chat.css", "context-panel.css"):
+            with self.subTest(name):
+                self.assertEqual(re.findall(r"\b\d+vh\b", _css(name)), [])
+
+    def test_the_list_and_the_conversation_are_one_wall(self):
+        css = _css("chat.css")
+        for box in ("people-list", "chat-container"):
+            with self.subTest(box):
+                self.assertRegex(_rule(css, f"#chatApp .{box}"), r"background: var\(--brick\)[^;]*, var\(--paper\);")
+
+    def test_a_line_of_text_has_a_limit_and_a_table_does_not_keep_to_it(self):
+        css = _css("chat.css")
+        self.assertRegex(_rule(css, "#chatApp .message"), r"max-width: min\(var\(--line-length\) \+ 34px, 100%\);")
+        self.assertEqual(_rule(css, "#chatApp .message:where(:has(table, pre))"), "max-width: min(max(640px, var(--line-length) + 34px), 100%);")
+        self.assertEqual(_rule(css, "#chatApp .message :is(p, ul, ol, blockquote)"), "max-width: var(--line-length);")
+        self.assertRegex(_rule(css, "#chatApp .my-message"), r"^max-width: min\(440px, 86%\);")
+
+    VIEW = """const root = {}, html = page.run('document.documentElement'); html.clientHeight = 844;
+        html.style = { setProperty: (k, v) => { root[k] = v; }, removeProperty: (k) => { delete root[k]; } };
+        const see = (height, scale = 1, offsetTop = 0) => { page.run('window').visualViewport = { height, scale, offsetTop }; page.run('fitChatToView()'); return { ...root }; };
+    """
+
+    def test_a_keyboard_over_the_page_leaves_the_chat_what_can_be_seen(self):
+        seen = self._run(self.VIEW + "return [see(844), see(508), see(508, 1, 120), see(390), see(844)];")
+        self.assertEqual(seen, [{}, {"--view-height": "508px", "--view-top": "0px"}, {"--view-height": "508px", "--view-top": "120px"},
+                                {"--view-height": "390px", "--view-top": "0px"}, {}])
+
+    def test_two_fingers_are_not_a_keyboard(self):
+        seen = self._run(self.VIEW + "return [see(422, 2, 200), see(254, 2, 200)];")
+        self.assertEqual(seen, [{}, {"--view-height": "508px", "--view-top": "0px"}])
+
+    SIZE = """const box = page.id('chat-rooms-container'); Object.assign(box, { scrollHeight: 2000, clientHeight: 700, scrollTop: 1300 });
+        page.run("window.ResizeObserver = class { constructor(fn) { window.resized = fn; } observe(el) { window.watched = el.id; } }; getChatScrollContainer()._kaziScrollTracking = false; bindChatScrollTracking();");
+    """
+
+    def test_a_new_size_keeps_the_newest_message_and_leaves_a_reader_alone(self):
+        seen = self._run(self.SIZE + """const at = (following) => { page.run(`chatScroll.setFollowing(${following})`); box.scrollTop = 900; page.run('resized()'); return box.scrollTop; };
+            return [page.run('watched'), at(true), at(false)];""")
+        self.assertEqual(seen, ["chat-rooms-container", 2000, 900])
+
+    def test_a_growing_message_box_keeps_the_newest_message_and_leaves_a_reader_alone(self):
+        seen = self._run(self.SIZE + """page.id('chat-message-input').scrollHeight = 90;
+            const type = (following) => { page.run(`chatScroll.setFollowing(${following})`); box.scrollTop = 900; page.run("document.querySelector('#chat-message-input')").dispatchEvent({ type: 'input' }); return box.scrollTop; };
+            return [type(true), type(false)];""")
+        self.assertEqual(seen, [2000, 900])
+
+
+# Only its page and its runner are wanted here: the checks it holds run in their own module.
+for _name in [name for name in dir(RoomPage) if name.startswith("test_")]:
+    setattr(ChatFrameTests, _name, None)
+del RoomPage

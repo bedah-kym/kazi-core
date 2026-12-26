@@ -1367,6 +1367,19 @@ class TextSinkNodeTests(SimpleTestCase):
         self.assertIn("&lt;img", result["html"])
         self.assertIn("note-type-&lt;img", result["html"])
 
+    def test_context_panel_says_how_an_action_ended_and_how_long_it_took(self):
+        source = _extract_methods(
+            CONTEXT_PANEL_JS.read_text(encoding="utf-8"),
+            ["renderReceipts", "formatTimestamp", "escapeHtml"],
+        )
+        html = _run_node_case(self.node, {
+            "mode": "context", "source": source, "method": "renderReceipts",
+            "args": [[{"id": 7, "summary": "run command: npm test", "status": "error", "outcome": "Failed, exit code 7",
+                       "duration_ms": 1200, "by_helper": True, "created_at": "2026-01-01T00:00:00Z"}]],
+        })["html"]
+        self.assertIn("Failed, exit code 7 \u00b7 1s \u00b7 by a helper \u00b7 ", html)
+        self.assertIn("receipt-error", html)
+
     def test_context_panel_renders_receipt_status_escaped(self):
         source = _extract_methods(
             CONTEXT_PANEL_JS.read_text(encoding="utf-8"),
@@ -1999,8 +2012,11 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "this.renderNotes(notes)"): (
         "note content, type and priority are escaped by this.escapeHtml"
     ),
-    ("static/js/context-panel.js", "this.renderReceipts(receipts)"): (
-        "receipt summary and status are escaped by this.escapeHtml"
+    ("static/js/context-panel.js", "this.renderReceipts([])"): (
+        "the empty text, a constant"
+    ),
+    ("static/js/context-panel.js", "this.renderReceipts([action])"): (
+        "action summary, outcome and status are escaped by this.escapeHtml"
     ),
     ("static/js/dashboard.js", "ICONS[item.kind]"): (
         "class name comes from the fixed ICONS map in this file, with a constant fallback"
@@ -2092,9 +2108,6 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "r.id"): (
         "room id, a server integer"
     ),
-    ("static/js/context-panel.js", "reversible"): (
-        "one of two constants"
-    ),
     ("static/js/context-panel.js", "section.icon"): (
         "from the fixed section definitions in this file"
     ),
@@ -2107,20 +2120,11 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "this._renderContactList(contacts)"): (
         "contact names and details are escaped by this.escapeHtml; ids are server integers"
     ),
-    ("static/js/context-panel.js", "this._renderEagerSection(section.id)"): (
-        "fixed controls markup, no outside text"
-    ),
     ("static/js/context-panel.js", "this.contextData.contacts.length"): (
-        "a number"
-    ),
-    ("static/js/context-panel.js", "this.contextData.recent_notes.length"): (
         "a number"
     ),
     ("static/js/context-panel.js", "this.getNoteIcon(note.type)"): (
         "constant icon markup from a fixed map"
-    ),
-    ("static/js/context-panel.js", "timeLabel"): (
-        "browser-formatted date from formatTimestamp, or a constant"
     ),
     ("static/js/main.js", "formattedTime"): (
         "clock string from Date.toLocaleTimeString"

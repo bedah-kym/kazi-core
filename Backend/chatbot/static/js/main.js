@@ -176,6 +176,10 @@ function bindChatScrollTracking() {
             stopChatFollowingForUpwardInput(event.target || scroller);
         }
     }, { passive: true });
+    // A keyboard, a growing message box or a new column changes its size and not where the reader wants to be.
+    if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => { if (chatFollowing) scrollChatToBottom(); }).observe(scroller);
+    }
     scroller.addEventListener('keydown', handleChatKeydown);
     document.addEventListener('keydown', handleChatKeydown, { passive: true });
 }
@@ -186,6 +190,28 @@ function scrollChatToBottom(roomId) {
     const scroller = getChatScrollContainer();
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
     if (scroller) chatLastScrollTop = scroller.scrollTop;
+}
+
+// An iPhone lays its keyboard over the page and only reports what is left to see: the chat takes that.
+// Two fingers make the same number smaller, by the scale it reports, so that is taken out.
+function fitChatToView() {
+    const view = window.visualViewport;
+    const page = document.documentElement;
+    const seen = Math.round(view.height * view.scale);
+    const covered = page.clientHeight - seen > 1;
+    document.getElementById('chatApp').classList.toggle('keyboard-open', covered);
+    if (covered) {
+        page.style.setProperty('--view-height', `${seen}px`);
+        page.style.setProperty('--view-top', `${view.scale > 1.01 ? 0 : view.offsetTop}px`);
+    } else {
+        page.style.removeProperty('--view-height');
+        page.style.removeProperty('--view-top');
+    }
+}
+
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', fitChatToView);
+    window.visualViewport.addEventListener('scroll', fitChatToView);
 }
 
 function followChatAfterSend() {
@@ -521,11 +547,23 @@ function handleMessagesFrame(data, roomId, wasNear) {
             chatRestoreScrollTop = scroller.scrollTop;
         }
     } else {
+        // Newest first: the first one of a turn from Kazi is what its live row shows.
+        const newestOfTurn = {};
+        data.messages.forEach((msg) => {
+            if (msg && msg.turn_id && isKaziName(msg.member) && !newestOfTurn[msg.turn_id]) {
+                newestOfTurn[msg.turn_id] = msg.id;
+            }
+        });
         for (let i = data.messages.length - 1; i >= 0; i--) {
             const msg = data.messages[i];
             if (msg && msg.turn_id && room && room.turnState) {
                 const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
-                if (turn && turn.paused && !turn.ended) {
+                if (turn && isKaziName(msg.member) && room.turnView &&
+                    !document.getElementById(`message-${msg.id}`) &&
+                    String(turn.final_message_id) !== String(msg.id) &&
+                    room.turnView.bindEarlierRow(msg.turn_id, msg.id)) continue;
+                if (turn && turn.paused && !turn.ended && newestOfTurn[msg.turn_id] === msg.id &&
+                    (!room.turnView || room.turnView.shows(msg.turn_id, turn))) {
                     if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);
                     continue;
                 } else if (turn && turn.resync_state && turn.ended) {
@@ -533,10 +571,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
                     if (room.turnView) room.turnView.removeTurn(msg.turn_id);
                 } else if (turn && turn.ended &&
                     (turn.final_text === null || turn.final_text === undefined)) {
-                    const namesFinal = turn.final_message_id === null ||
-                        turn.final_message_id === undefined ||
-                        String(turn.final_message_id) === String(msg.id);
-                    if (namesFinal) {
+                    if (isSavedReplyOf(room, turn, msg, newestOfTurn)) {
                         room.turnState = room.turnSession.applySavedText(
                             msg.turn_id, msg.content,
                         );
@@ -549,7 +584,10 @@ function handleMessagesFrame(data, roomId, wasNear) {
             if (!existed && msg && msg.id && room && room.turnView &&
                 msg.turn_id && room.turnState) {
                 const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
-                if (turn && turn.ended && turn.final_text !== null &&
+                const isFinal = turn && (turn.final_message_id === null ||
+                    turn.final_message_id === undefined ||
+                    String(turn.final_message_id) === String(msg.id));
+                if (turn && turn.ended && isFinal && turn.final_text !== null &&
                     turn.final_text !== undefined) {
                     const live = room.turnView.getTurnElement(msg.turn_id);
                     const saved = document.getElementById(`message-${msg.id}`);
@@ -562,6 +600,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
             }
         }
         if (room && room.turnView) room.turnView.update();
+        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {});
         const isFirstLoad = !room || !room.messagesLoaded;
         if (isFirstLoad || wasNear) scrollToLastMessage(roomId);
     }
@@ -587,6 +626,43 @@ function isKaziName(name) {
     return String(name || '').toLowerCase() === 'kazi';
 }
 
+// Whether a fetched message is the reply of a turn that ended, and not its request or an earlier question.
+function isSavedReplyOf(room, turn, msg, newestOfTurn) {
+    if (turn.final_message_id !== null && turn.final_message_id !== undefined) {
+        return String(turn.final_message_id) === String(msg.id);
+    }
+    if (newestOfTurn[msg.turn_id] !== msg.id) return false;
+    if (!room.turnView) return true;
+    const drawn = document.getElementById(`message-${msg.id}`);
+    if (drawn && drawn !== room.turnView.getTurnElement(msg.turn_id)) return false;
+    return !room.turnView.isSplit(msg.turn_id) ||
+        window.KaziTurnView.fitsSavedText(room.turnView.stretch(msg.turn_id, turn), msg.content);
+}
+
+// A fetch can bring messages that belong above rows already here: the order is the one a reload shows.
+function putInOrder(list, turns) {
+    if (!list) return;
+    const idOf = (row) => {
+        const saved = /^message-(\d+)$/.exec(row.id || '');
+        if (saved) return Number(saved[1]);
+        // A live row without an id yet stands right below the message it answers.
+        const turn = row.dataset && turns[row.dataset.turnId];
+        return turn && turn.request_message_id ? Number(turn.request_message_id) + 0.5 : 0;
+    };
+    const passed = [];
+    Array.from(list.childNodes).forEach((row) => {
+        const id = idOf(row);
+        if (!id) return;
+        const next = passed.find((other) => idOf(other) > id);
+        if (!next) {
+            passed.push(row);
+            return;
+        }
+        list.insertBefore(row, next);
+        passed.splice(passed.indexOf(next), 0, row);
+    });
+}
+
 function handleMessageCreated(data, roomId, wasNear) {
     if (!data || !data.message) return;
     const owned = data.message.member === (window.usernameGlobal || username);
@@ -606,8 +682,17 @@ function handleMessageCreated(data, roomId, wasNear) {
 function handleV2SavedMessage(data, roomId, wasNear) {
     const message = data && data.message;
     if (!message) return;
-    if (message.turn_continues === true) return;
     const room = activeRooms[roomId];
+    if (message.turn_continues === true) {
+        // "Autopilot armed" comes only as this message, between the answer and the rest of the turn.
+        // A turn that is running shows its own notices.
+        const live = (room && room.turnState && room.turnState.turns) || {};
+        if (!Object.keys(live).some((id) => !live[id].paused && !live[id].ended)) {
+            createMessage(message, roomId);
+            if (wasNear) scrollChatToBottom(roomId);
+        }
+        return;
+    }
     if (!room || !room.turnSession || !window.KaziTurnView) {
         createMessage(message, roomId);
         if (wasNear) scrollChatToBottom(roomId);
@@ -615,19 +700,24 @@ function handleV2SavedMessage(data, roomId, wasNear) {
     }
     const state = room.turnSession.getState();
     const turns = state.turns || {};
-    const turnId = window.KaziTurnView.matchSavedTurn(state, message);
+    const turnId = window.KaziTurnView.matchSavedTurn(
+        state, message, room.turnView && room.turnView.stretch,
+    );
     if (!turnId) {
-        const paused = Object.keys(turns).find(function (id) {
-            return turns[id] && turns[id].paused && !turns[id].ended;
-        });
-        if (paused) {
-            if (room.turnView) room.turnView.setSavedId(paused, message.id);
+        const waiting = Object.keys(turns).filter((id) => turns[id].paused && !turns[id].ended);
+        const asked = waiting.find((id) => room.turnView &&
+            window.KaziTurnView.fitsSavedText(room.turnView.stretch(id, turns[id]), message.content));
+        if (asked) {
+            room.turnView.setSavedId(asked, message.id);
             return;
         }
-        const running = Object.keys(turns).some(function (id) {
-            return turns[id] && !turns[id].ended && turns[id].started;
-        });
-        if (running) return;
+        // A reply that runs beside a waiting question brings its own id when it ends.
+        if (Object.keys(turns).some((id) => !turns[id].paused && !turns[id].ended && turns[id].started)) return;
+        const unnamed = waiting.find((id) => !room.turnView || !room.turnView.hasSavedId(id));
+        if (unnamed) {
+            if (room.turnView) room.turnView.setSavedId(unnamed, message.id);
+            return;
+        }
     }
     if (turnId && turns[turnId]) {
         room.turnState = room.turnSession.applySavedText(turnId, message.content);
@@ -724,6 +814,10 @@ function handleV2Frame(data, roomId) {
         }
     }
     if (room.turnView) room.turnView.update();
+    if (['tool.result', 'approval.requested', 'approval.resolved'].includes(type) || data.final_message_id !== undefined) {
+        // Until its own script has run, window.contextPanel is the element of that id.
+        if (typeof window.contextPanel?.activityChanged === 'function') window.contextPanel.activityChanged(roomId);
+    }
     if (typeof type === 'string' && type.indexOf('turn.') === 0 &&
         (type === 'turn.completed' || type === 'turn.failed' ||
          type === 'turn.cancelled' || type === 'turn.superseded' ||
@@ -958,7 +1052,7 @@ window.addEventListener('popstate', function (event) {
     switchRoom(event, roomId, name.textContent, true);
 });
 
-// On a phone the list of chats is a drawer, with the tab bar under it
+// On a phone the list of chats is a screen of its own, with the tab bar under it
 window.addEventListener('load', function () {
     const PHONE = '(max-width: 767.98px)';
     const button = document.getElementById('menuToggle');
@@ -966,7 +1060,6 @@ window.addEventListener('load', function () {
     if (!button || !list) return;
     const drawer = window.KaziOverlay.drawer(list, {
         button,
-        backdrop: document.getElementById('peopleBackdrop'),
         beside: document.getElementById('appNav'),
         over: PHONE,
         onOpen: () => document.body.classList.add('people-open'),
@@ -1548,6 +1641,7 @@ if (chatInput) {
     const autoGrowInput = () => {
         chatInput.style.height = 'auto';
         chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + 'px';
+        if (chatFollowing) scrollChatToBottom(); // measuring the box moved the messages for a moment
     };
 
     chatInput.addEventListener('input', function () {

@@ -1,0 +1,112 @@
+"""The Activity tab's data: what Kazi did, for the person who asked, told truthfully."""
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase
+
+from chatbot.models import Chatroom, Member
+from orchestration.models import ActionReceipt, Turn, TurnToolCall
+from orchestration.tool_calls import encrypt_body, record_tool_calls
+
+
+class ActivityTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        users = get_user_model().objects
+        self.user = users.create_user(username="activity-one", password="pw")  # nosec B106 (fake)
+        self.other = users.create_user(username="activity-two", password="pw")  # nosec B106 (fake)
+        self.room = Chatroom.objects.get(participants__User=self.user)
+        self.turn = Turn.objects.create(room=self.room, user=self.user, state="completed")
+        self.client.force_login(self.user)
+        self.url = f"/chatbot/api/rooms/{self.room.id}/activity/"
+
+    def _call(self, name="run_command", given=None, result=None, shown="", receipt=None, turn=None, **more):
+        receipt_id = None
+        if receipt is not None:
+            receipt_id = ActionReceipt.objects.create(
+                user=self.user, room=self.room, action=name, result=receipt, status="success").id
+        record = {"call_id": "c", "name": name, "input": given or {"command": "ls"},
+                  "result": result or {"status": "success"}, "shown": shown, "receipt_id": receipt_id, **more}
+        return record_tool_calls((turn or self.turn).id, self.room, [record])[0]
+
+    def _lines(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        return [(a["summary"], a["status"], a["outcome"]) for a in response.json()["actions"]]
+
+    def test_a_failed_command_says_so_whatever_it_printed(self):
+        self._call(given={"command": "sh -c 'exit 7'"}, receipt={"exit_code": 7, "duration_ms": 1200},
+                   shown='{"exit_code": 0, "status": "success"}')
+        self.assertEqual(self._lines(), [("run command: sh -c 'exit 7'", "error", "Failed, exit code 7")])
+        self.assertEqual(self.client.get(self.url).json()["actions"][0]["duration_ms"], 1200)
+
+    def test_only_a_recorded_zero_is_done(self):
+        self._call(receipt={"exit_code": 0})
+        self._call(shown='{"exit_code": 0}')
+        self.assertEqual([line[1:] for line in self._lines()],
+                         [("pending", "Ran, result not recorded"), ("success", "Done")])
+
+    def test_what_did_not_run_says_so(self):
+        for status in ("denied", "declined", "expired", "superseded", "budget_skipped", "skipped"):
+            self._call(result={"status": status}, not_run=True)
+        self._call(result={"status": "success", "outcome_unknown": True})
+        lines = self._lines()
+        self.assertEqual(lines[0][1:], ("pending", "Outcome unknown"))
+        self.assertEqual(len(lines), 7)
+        for _summary, look, outcome in lines[1:]:
+            self.assertEqual(look, "cancelled")
+            self.assertRegex(outcome.lower(), "did not run")
+
+    def test_another_member_sees_only_their_own_and_an_outsider_nothing(self):
+        row = self._call(receipt={"exit_code": 0})
+        self.client.force_login(self.other)
+        for url in (self.url, f"{self.url}{row.id}/"):
+            response = self.client.get(url)
+            self.assertEqual((response.status_code, "actions" in response.json()), (403, False))
+        self.room.participants.add(Member.objects.get(User=self.other))
+        self.assertEqual(self._lines(), [])
+        self.assertEqual(self.client.get(f"{self.url}{row.id}/").status_code, 404)
+
+    def test_an_error_gives_no_data(self):
+        self._call(receipt={"exit_code": 0})
+        with mock.patch("chatbot.activity_api._room_for", side_effect=RuntimeError("down")):
+            response = self.client.get(self.url)
+        self.assertEqual((response.status_code, list(response.json())), (500, ["error"]))
+
+    def test_secrets_are_removed_from_the_line_the_input_and_the_output(self):
+        secret = "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456"  # nosec B105 (fake)
+        row = self._call(given={"command": f"curl -H '{secret}' x"}, shown=f"sent {secret}", receipt={"exit_code": 0})
+        # Saved without the redaction that recording does today, as an older row may be.
+        row = TurnToolCall.objects.create(
+            turn=self.turn, seq=row.seq + 1, call_id="old", name=row.name, status="ok", iteration=1,
+            provenance="main", receipt=row.receipt, shown_enc=encrypt_body(
+                self.room, f"sent {secret}", turn_id=self.turn.id, seq=row.seq + 1),
+            input_enc=encrypt_body(
+                self.room, {"command": f"curl -H '{secret}' x"}, turn_id=self.turn.id, seq=row.seq + 1))
+        body = self.client.get(f"{self.url}{row.id}/").json()
+        self.assertIn("sent", body["output"])
+        self.assertIn("curl", body["input"])
+        for text in (self._lines()[0][0], body["input"], body["output"]):
+            self.assertNotIn("abcdefghijklmnopqrstuvwxyz123456", text)
+
+    def test_the_list_and_each_text_are_bounded_and_say_so(self):
+        row = self._call(shown="x" * 60000, receipt={"exit_code": 0})
+        body = self.client.get(f"{self.url}{row.id}/").json()
+        self.assertLessEqual(len(body["output"]), 4000)
+        self.assertTrue(body["cut"])
+        many = self._call(given={f"field{n}": "y" * 500 for n in range(40)}, receipt={"exit_code": 0})
+        self.assertFalse(many.truncated)
+        body = self.client.get(f"{self.url}{many.id}/").json()
+        self.assertLessEqual(len(body["input"]), 4000)
+        self.assertTrue(body["cut"])
+        for _ in range(50):
+            self._call()
+        data = self.client.get(self.url).json()
+        self.assertEqual((len(data["actions"]), data["more"]), (50, True))
+
+    def test_a_waiting_approval_is_told(self):
+        self.assertFalse(self.client.get(self.url).json()["waiting"])
+        Turn.objects.create(room=self.room, user=self.user, state="paused", pause_kind="approval")
+        self.assertTrue(self.client.get(self.url).json()["waiting"])

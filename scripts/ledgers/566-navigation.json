@@ -373,7 +373,7 @@
    "test": "users.test_app_nav.OneNavigationTests.test_the_chat_list_stands_on_the_conversations_wall",
    "mutation": {
     "file": "chatbot/static/css/chat.css",
-    "old": "background: var(--brick) right top border-box, var(--surface);",
+    "old": "background: var(--brick) right top border-box, var(--paper);",
     "new": "background: var(--surface);"
    }
   },

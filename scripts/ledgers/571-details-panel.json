@@ -1,0 +1,167 @@
+{
+  "pr": 571,
+  "branch": "fe/f48-details-panel",
+  "suites": [
+    "chatbot.test_activity",
+    "chatbot.test_chat_layout",
+    "chatbot.test_room_switch",
+    "chatbot.test_text_sinks",
+    "users.test_ui_kit"
+  ],
+  "entries": [
+    {
+      "id": "D01",
+      "since": "r1",
+      "rule": "A command that exits with an error is shown as failed, with its exit code.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_failed_command_says_so_whatever_it_printed",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "        if code != 0:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "D02",
+      "since": "r1",
+      "rule": "A command is done only when its receipt holds exit code 0; what it printed does not count.",
+      "test": "chatbot.test_activity.ActivityTests.test_only_a_recorded_zero_is_done",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "            return \"pending\", \"Ran, result not recorded\"",
+        "new": "            return \"success\", \"Done\""
+      }
+    },
+    {
+      "id": "D03",
+      "since": "r1",
+      "rule": "An action that did not run says so.",
+      "test": "chatbot.test_activity.ActivityTests.test_what_did_not_run_says_so",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "    if row.status != \"ok\":",
+        "new": "    if row.status == \"error\":"
+      }
+    },
+    {
+      "id": "D04",
+      "since": "r1",
+      "rule": "A person sees only actions of their own turns.",
+      "test": "chatbot.test_activity.ActivityTests.test_another_member_sees_only_their_own_and_an_outsider_nothing",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "turn__room_id=room_id, turn__user=user)",
+        "new": "turn__room_id=room_id)"
+      }
+    },
+    {
+      "id": "D05",
+      "since": "r1",
+      "rule": "Someone outside the room gets nothing.",
+      "test": "chatbot.test_activity.ActivityTests.test_another_member_sees_only_their_own_and_an_outsider_nothing",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "Chatroom.objects.filter(id=room_id, participants__User=user)",
+        "new": "Chatroom.objects.filter(id=room_id)"
+      }
+    },
+    {
+      "id": "D06",
+      "since": "r1",
+      "rule": "Secrets are removed from the one-line summary.",
+      "test": "chatbot.test_activity.ActivityTests.test_secrets_are_removed_from_the_line_the_input_and_the_output",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "\" \".join(redact_sensitive_text(value[key]).split())",
+        "new": "\" \".join(value[key].split())"
+      }
+    },
+    {
+      "id": "D07",
+      "since": "r1",
+      "rule": "Secrets are removed from what went in and what came out.",
+      "test": "chatbot.test_activity.ActivityTests.test_secrets_are_removed_from_the_line_the_input_and_the_output",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "shorten_for_record(redact_sensitive_text(text), MAX_BODY)",
+        "new": "shorten_for_record(text, MAX_BODY)"
+      }
+    },
+    {
+      "id": "D08",
+      "since": "r1",
+      "rule": "The list holds at most 50 actions and says when there are more.",
+      "test": "chatbot.test_activity.ActivityTests.test_the_list_and_each_text_are_bounded_and_say_so",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "        rows = rows[:MAX_ACTIONS]\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "D09",
+      "since": "r1",
+      "rule": "A text that was shortened says so.",
+      "test": "chatbot.test_activity.ActivityTests.test_the_list_and_each_text_are_bounded_and_say_so",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "            body[\"cut\"] = body[\"cut\"] or cut",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "D10",
+      "since": "r1",
+      "rule": "Activity says when Kazi waits for an answer.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_waiting_approval_is_told",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "\"waiting\": waiting}",
+        "new": "\"waiting\": False}"
+      }
+    },
+    {
+      "id": "D11",
+      "since": "r1",
+      "rule": "Activity that arrives after a room switch is not shown in the next room.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_activity_that_arrives_after_a_switch_is_not_shown_in_the_next_room",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        if (gen !== this._requestGeneration) return; // another room by now\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "D12",
+      "since": "r1",
+      "rule": "An action that ends refreshes the open Activity of its own room only.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_action_that_ends_refreshes_the_open_activity_of_its_own_room",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        if (String(roomId) !== String(this.roomId)) return;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "D13",
+      "since": "r1",
+      "rule": "Each action's line says how it ended.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_context_panel_says_how_an_action_ended_and_how_long_it_took",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "[receipt.outcome || status, took,",
+        "new": "[status, took,"
+      }
+    },
+    {
+      "id": "D14",
+      "since": "r1",
+      "rule": "The chosen tab is remembered.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_chosen_tab_is_remembered_and_an_unknown_one_is_not_used",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        try { localStorage.setItem('kazi_panel_tab', name); }",
+        "new": "        try { void 0; }"
+      }
+    }
+  ]
+}

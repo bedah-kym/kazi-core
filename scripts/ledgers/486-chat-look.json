@@ -38,7 +38,7 @@
       "test": "tests.test_chat_look.ChatLookTests.test_every_icon_a_template_names_is_in_the_sprite",
       "mutation": {
         "file": "chatbot/templates/chatbot/chatbase.html",
-        "old": "{% include \"brand/icon.html\" with name=\"menu\" only %}",
+        "old": "{% include \"brand/icon.html\" with name=\"arrow-left\" only %}",
         "new": "{% include \"brand/icon.html\" with name=\"hamburger\" only %}"
       }
     },
@@ -71,8 +71,8 @@
       "test": "tests.test_chat_look.ChatLookTests.test_chat_sheet_only_reaches_the_chat_page",
       "mutation": {
         "file": "chatbot/static/css/chat.css",
-        "old": "#chatApp .rooms-title {",
-        "new": ".rooms-title {"
+        "old": "\n#chatApp .rooms-title {",
+        "new": "\n.rooms-title {"
       }
     },
     {

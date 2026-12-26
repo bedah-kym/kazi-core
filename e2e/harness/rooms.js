@@ -106,7 +106,7 @@ check('export: the link exports the room on screen', async (browser) => {
     const page = await open(browser, AI);
     for (const room of [TEAM, DIRECT, AI]) {
         await go(page, room);
-        const href = await page.evaluate(() => [...document.querySelectorAll('.chat-header a.dropdown-item')]
+        const href = await page.evaluate(() => [...document.querySelectorAll('.chat-header a.menu-item')]
             .find((a) => /Export chat/.test(a.textContent)).getAttribute('href'));
         assert.strictEqual(href, `/chatbot/rooms/${room}/export/`);
         assert.strictEqual((await page.request.get(base + href)).status(), 200);
@@ -217,9 +217,11 @@ check('model: the picker shows and saves the model of the room on screen', async
     await go(page, TEAM);
     await labelIs(page, 'Model Two');
     await page.click('.chat-tools > .model-selector > button');
-    assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('.chat-tools > .model-selector .model-option.active')]
+    assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('.chat-tools > .model-selector .model-option[aria-current="true"]')]
         .map((el) => el.dataset.model)), ['deepseek/two']);
     await page.click('.chat-tools > .model-selector [data-model="openai/one"]');
+    await page.waitForSelector('#modelMenu', { state: 'hidden', timeout: 3000 });
+    await page.waitForFunction(() => document.activeElement.matches('[popovertarget="modelMenu"]'), null, { timeout: 3000 });
     await labelIs(page, 'Model One');
     assert.deepStrictEqual(page.posts, [[TEAM, 'openai/one']]);
     await go(page, DIRECT);

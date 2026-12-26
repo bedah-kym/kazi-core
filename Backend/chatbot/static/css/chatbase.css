@@ -171,7 +171,6 @@ body.chat-page {
     background: transparent;
 }
 
-/* Top-left modal placement for Calendly */
 @keyframes spin {
     to {
         transform: rotate(360deg);

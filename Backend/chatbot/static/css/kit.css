@@ -541,6 +541,12 @@
     overflow-y: auto;
 }
 
+@supports not selector(:popover-open) {
+    .menu {
+        display: none; /* a browser too old to open it must not draw it over the page */
+    }
+}
+
 .menu ul {
     margin: 0;
     padding: 0;

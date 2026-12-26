@@ -14,7 +14,7 @@ const SMALLEST = { width: 320, height: 640 };
 const WIDE_AT_SMALLEST = ['wallet']; // its chart, #506: the page is on a protected path
 const STILL = '*, *::before, *::after { transition: none !important; animation: none !important; }';
 // Shows what a click would show: dialogs, menus, panels, badges, the steps of a form.
-const HIDDEN = ['.modal', '.dropdown-menu', '.dialog', '.menu', '#moreModels', '.wizard-step', '#chatApp .search-panel', '#searchNavigation',
+const HIDDEN = ['.modal', '.dialog', '.menu', '#moreModels', '.wizard-step', '#chatApp .search-panel', '#searchNavigation',
     '.message-actions-menu', '#chatApp .kazi-quick-prompts', '#voice-recording-overlay', '#calendarConnected',
     '#navUnreadNotifications', '#topbarUnreadBadge'];
 const OPENED = `${HIDDEN.join(', ')} {

@@ -16,7 +16,7 @@
     const all = (selector) => Array.from(document.querySelectorAll(selector));
     const inside = (el, selector) => (el && el.closest ? el.closest(selector) : null);
     const buttonOf = (menu) => document.querySelector(`[popovertarget="${menu.id}"]`);
-    const openMenu = () => document.querySelector('.menu:popover-open');
+    const openMenu = () => (document.body.showPopover ? document.querySelector('.menu:popover-open') : null); // an old browser cannot read that name
     const modalDrawer = () => drawers.find((drawer) => drawer.modal);
 
     function stops(box) {
@@ -43,6 +43,11 @@
 
     function close(dialog) {
         if (dialog && dialog.open) dialog.close();
+    }
+
+    // Is anything over the page, so that a key belongs to it?
+    function covers() {
+        return Boolean(openMenu() || document.querySelector('dialog[open]') || modalDrawer());
     }
 
     function closeAll() {
@@ -156,13 +161,14 @@
         const below = window.innerHeight - at.bottom - GAP - EDGE;
         const above = at.top - GAP - EDGE;
         menu.style.maxHeight = '';
+        const cap = parseFloat(getComputedStyle(menu).maxHeight) || Infinity;
         const box = menu.getBoundingClientRect();
         const up = box.height > below && above > below;
         const left = at.left + box.width + EDGE <= wide ? at.left : at.right - box.width;
         menu.style.left = `${Math.max(EDGE, Math.min(left, wide - box.width - EDGE))}px`;
         menu.style.top = up ? 'auto' : `${at.bottom + GAP}px`;
         menu.style.bottom = up ? `${window.innerHeight - at.top + GAP}px` : 'auto';
-        menu.style.maxHeight = `${up ? above : below}px`;
+        menu.style.maxHeight = `${Math.min(cap, up ? above : below)}px`;
     }
 
     function fold(button, show) {
@@ -207,13 +213,15 @@
 
     document.addEventListener('click', (event) => {
         if (pressed && event.target === pressed && onBackdrop(event)) { close(pressed); return; }
-        const folds = inside(event.target, '[data-fold]');
+        const path = event.composedPath(); // a click may have redrawn the list it was in, so its button has no parents left
+        const on = (selector) => path.find((el) => el.matches && el.matches(selector));
+        const folds = on('[data-fold]');
         if (folds) { fold(folds, folds.getAttribute('aria-expanded') !== 'true'); return; }
-        const opens = inside(event.target, '[data-dialog]');
-        const menu = inside(event.target, '.menu a, .menu button') && inside(event.target, '.menu');
-        if (menu && menu.hidePopover) menu.hidePopover();
+        const opens = on('[data-dialog]');
+        const menu = on('.menu');
+        if (menu && on('a, button') && menu.hidePopover) menu.hidePopover();
         if (opens) open(byId(opens.dataset.dialog), opens);
-        else if (inside(event.target, '[data-close]')) close(inside(event.target, 'dialog'));
+        else if (on('[data-close]')) close(on('dialog'));
     });
 
     document.addEventListener('close', ({ target: dialog }) => {
@@ -228,7 +236,11 @@
         const menu = openMenu();
         const dialog = all('dialog[open]').pop();
         const panel = modalDrawer();
-        if (event.key === 'Escape' && !menu && !dialog && panel) { panel.close(); return; } // the browser closes the others
+        if (event.key === 'Escape' && !menu && !dialog && panel) { // the browser closes the others
+            event.preventDefault(); // used: a recording under it must not take the same key as Cancel
+            panel.close();
+            return;
+        }
         const box = menu || dialog || (panel && panel.box);
         if (!box) return;
         const reach = stops(box);
@@ -243,5 +255,5 @@
         reach[next].focus();
     });
 
-    window.KaziOverlay = { open, close, closeAll, make, drawer };
+    window.KaziOverlay = { open, close, closeAll, covers, make, drawer };
 })();

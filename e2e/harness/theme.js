@@ -193,7 +193,7 @@ async function main() {
                 assertTheme(seen, theme);
                 assert.strictEqual(seen.saved, theme);
                 assert.deepStrictEqual(await page.evaluate(() => [
-                    document.querySelector('.theme-btn.active').textContent.toLowerCase(),
+                    document.querySelector('.theme-btn[aria-pressed="true"]').textContent.toLowerCase(),
                     document.querySelector('em-emoji-picker').getAttribute('theme'),
                 ]), [theme, theme]);
             }

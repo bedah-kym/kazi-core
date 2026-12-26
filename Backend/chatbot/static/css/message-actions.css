@@ -135,8 +135,9 @@
 /* Success/Error Messages */
 .action-toast {
     position: fixed;
-    bottom: 20px;
-    right: 20px;
+    inset: auto 20px 20px auto;
+    margin: 0;
+    border: 0;
     background: var(--raised);
     border-radius: 8px;
     padding: 12px 20px;

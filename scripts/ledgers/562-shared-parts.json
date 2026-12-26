@@ -140,6 +140,39 @@
     "old": "        if (modalDrawer()) modalDrawer().close();",
     "new": "        "
    }
+  },
+  {
+   "id": "K13",
+   "since": "r1",
+   "rule": "Picking something in a menu closes it, though the pick redraws the list.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_pick_closes_the_menu_though_the_list_was_drawn_again",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "path.find((el) => el.matches && el.matches(selector))",
+    "new": "inside(event.target, selector)"
+   }
+  },
+  {
+   "id": "K14",
+   "since": "r1",
+   "rule": "Escape that closes the list of chats leaves a recording alone.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_escape_that_closes_what_is_over_the_page_leaves_the_recording",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "            event.preventDefault(); // used: a recording under it must not take the same key as Cancel\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K15",
+   "since": "r1",
+   "rule": "A key pressed while a dialog is open does nothing to a recording.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_escape_that_closes_what_is_over_the_page_leaves_the_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": " || window.KaziOverlay.covers()",
+    "new": ""
+   }
   }
  ]
 }

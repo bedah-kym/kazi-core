@@ -454,6 +454,12 @@ for (const [kind, [button, box]] of Object.entries(OVER)) {
             await page.keyboard.press('Enter');
             await still(page, box);
             assert.strictEqual(await onScreenWhole(page, box), true);
+            if (kind === 'menu') {
+                assert.deepStrictEqual(await page.evaluate(([b, m]) => {
+                    const [at, menu] = [b, m].map((s) => document.querySelector(s).getBoundingClientRect());
+                    return [Math.round(menu.top - at.bottom), menu.left <= at.left + 1 && menu.right >= at.right - 1];
+                }, [button, box]), [4, true], 'the menu is not at its button');
+            }
             const at = () => page.evaluate((b) => (document.querySelector(b).contains(document.activeElement) ? document.activeElement.outerHTML.slice(0, 90) : 'outside'), box);
             await page.waitForFunction((b) => document.querySelector(b).contains(document.activeElement), box);
             const start = await at();

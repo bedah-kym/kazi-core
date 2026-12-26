@@ -483,7 +483,9 @@ class MessageActions {
         toast.appendChild(icon);
         toast.appendChild(messageEl);
 
-        (document.querySelector('dialog[open]') || document.body).appendChild(toast); // an open dialog covers the page
+        toast.popover = 'manual'; // over an open dialog, and still there once that closes
+        document.body.appendChild(toast);
+        toast.showPopover?.();
 
         setTimeout(() => {
             toast.remove();

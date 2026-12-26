@@ -29,14 +29,14 @@ class El {
         this.classList = { add: (...n) => n.forEach((x) => names.add(x)), remove: (...n) => n.forEach((x) => names.delete(x)), contains: (n) => names.has(n),
             toggle: (n, want) => { if (want === undefined ? !names.has(n) : want) names.add(n); else names.delete(n); } }; }
     addEventListener(type, fn) { (this.on[type] = this.on[type] || []).push(fn); }
-    dispatchEvent(event) { event.target = event.target || this; event.preventDefault = event.preventDefault || (() => {}); (this.on[event.type] || []).forEach((fn) => fn(event)); }
+    dispatchEvent(event) { event.target = event.target || this; event.preventDefault = event.preventDefault || (() => {}); event.composedPath = event.composedPath || (() => [event.target]); (this.on[event.type] || []).forEach((fn) => fn(event)); }
     setAttribute(k, v) { this.attrs[k] = String(v); }
     getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
     removeAttribute(k) { delete this.attrs[k]; }
     querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
     querySelectorAll() { return []; }
     replaceChildren() {} remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } scrollIntoView() {}
-    contains(el) { return el === this; } closest() { return null; } hidePopover() {} open = false;
+    contains(el) { return el === this; } closest() { return null; } matches() { return false; } hidePopover() {} showPopover() {} open = false;
     showModal() { this.open = true; dialogs.add(this); } close() { this.open = false; dialogs.delete(this); log.closed += 1; }
 }
 const dialogs = new Set(); // the ones on screen, as the browser keeps them
@@ -178,6 +178,14 @@ class RoomSwitchTests(TestCase):
             const fromMenu = back(item); overlay.drawer(list, { button: chats, over: 'small' }).open(); const open = list.classList.contains('open');
             return [fromMenu, open, back(row), list.classList.contains('open')];""", phone=True)
         self.assertEqual(seen, ["more", True, "chats", False])
+
+    def test_a_pick_closes_the_menu_though_the_list_was_drawn_again(self):
+        # Picking a model redraws the list first: the button that was clicked is then outside the page.
+        seen = self._run("""let shut = 0; const menu = new page.El('modelMenu'), picked = new page.El();
+            menu.matches = (s) => s === '.menu'; menu.hidePopover = () => { shut += 1; }; picked.matches = (s) => s.split(', ').includes('button');
+            const click = (...path) => page.run('document').dispatchEvent({ type: 'click', target: path[0], composedPath: () => path });
+            click(menu); const beside = shut; click(picked, menu); return [beside, shut];""")
+        self.assertEqual(seen, [0, 1])
 
     def test_an_upload_window_still_waiting_does_not_open_after_back(self):
         seen = self._run("""const shown = () => page.run('messageActions.uploadModal').open, ask = () => page.run('messageActions.openUploadModal()');
@@ -365,7 +373,7 @@ class RoomSwitchTests(TestCase):
             return [page.run('frames').map(([id, f]) => [id, String(f.chatid), f.message, f.reply_to]), page.run('replyToMessageId')];""")
         self.assertEqual(seen, [[["901", "901", "the file", 77]], 88])
 
-    def _record(self, steps):
+    def _record(self, steps, phone=False):
         """[socket's room, room named in the frame] of each voice note sent, then whatever the steps note down.
 
         The recorder is a browser's: it hands over the audio only after stop() has returned."""
@@ -385,7 +393,7 @@ class RoomSwitchTests(TestCase):
             const stop = () => press('voice-record-btn'), cancel = () => press('cancel-recording');
             const label = () => ['.recording-room', '.recording-state'].map((part) => page.id('voice-recording-overlay').querySelector(part).textContent).filter(Boolean).join('. ');
             const online = (id, yes) => page.run(`activeRooms['${id}'].socket.readyState = ${yes ? 1 : 3};`);
-            %s return [page.run('frames'), ...page.run('notes')];""" % steps, boot=["new VoiceAssistant", "new VoiceCheck"])
+            %s return [page.run('frames'), ...page.run('notes')];""" % steps, boot=["new VoiceAssistant", "new VoiceCheck"], phone=phone)
 
     def test_a_cancelled_voice_note_is_never_sent(self):
         self.assertEqual(self._record("await record(); await cancel();"), [[]])
@@ -534,6 +542,14 @@ class RoomSwitchTests(TestCase):
                 await page.settle(); page.run('notes').push(page.run('voiceAssistant.isRecording'));
             }"""
         self.assertEqual(self._record(steps), [[], *[True] * 6])
+
+    def test_escape_that_closes_what_is_over_the_page_leaves_the_recording(self):
+        steps = """await record(); const doc = page.run('document'), overlay = page.run('KaziOverlay'), list = new page.El('list'); list.parentElement = doc.body; doc.body.children = [list];
+            const drawer = overlay.drawer(list, { button: new page.El('chats'), over: 'small' }), dialog = new page.El();
+            const escape = async () => { doc.dispatchEvent({ type: 'keydown', key: 'Escape', target: new page.El(), preventDefault() { this.defaultPrevented = true; } }); await page.settle(); };
+            const look = () => page.run('notes').push([drawer.isOpen, page.run('voiceAssistant.isRecording')]);
+            drawer.open(); look(); await escape(); look(); overlay.open(dialog); await escape(); look(); dialog.close(); await escape(); look();"""
+        self.assertEqual(self._record(steps, phone=True), [[], [True, True], [False, True], [False, True], [False, False]])
 
     def test_escape_on_a_button_of_the_search_panel_leaves_the_recording(self):
         steps = """await record();

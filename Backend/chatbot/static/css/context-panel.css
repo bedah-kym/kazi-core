@@ -42,7 +42,7 @@
 .context-panel-content {
     flex: 1;
     overflow-y: auto;
-    padding: 1rem;
+    padding: 12px 20px 16px;
 }
 
 /* Context Summary Card */
@@ -551,7 +551,7 @@
 }
 
 .activity-day:first-child {
-    margin-top: 0;
+    margin-top: 4px;
 }
 
 .activity-group {
@@ -580,7 +580,10 @@
 }
 
 .activity-group > summary > i {
+    align-self: start;
     margin-top: 5px;
+    line-height: 1;
+    text-align: center;
     color: var(--ink-soft);
     font-size: 0.625rem;
     transition: transform 0.15s ease;
@@ -669,6 +672,8 @@
 }
 
 .receipt-mark {
+    grid-column: 3;
+    grid-row: 1;
     color: var(--ink-soft);
     font-size: var(--text-meta);
     text-align: center;
@@ -682,6 +687,12 @@
 .receipt-error .receipt-main .receipt-meta,
 .receipt-main.receipt-error .receipt-meta {
     color: var(--danger-text);
+}
+
+/* The line below says it too. */
+.receipt-item:not(.receipt-success) .receipt-took,
+.receipt-item[open] .receipt-took {
+    display: none;
 }
 
 /* The tick says it on screen; a screen reader still reads the words. */
@@ -701,13 +712,13 @@
 
 .receipt-item[open] {
     margin: 4px 0 8px;
-    padding: 0 10px 10px;
+    padding: 4px 10px 10px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--raised);
 }
 
-.receipt-item[open] .receipt-summary {
+.receipt-item[open]:not(.is-command) .receipt-summary {
     white-space: normal;
     overflow-wrap: anywhere;
 }
@@ -741,8 +752,16 @@
     overflow-wrap: anywhere;
 }
 
+/* What ran and what it said are one terminal. */
 .is-command .receipt-label:first-child + .receipt-text {
+    padding-bottom: 0;
+    border-radius: 8px 8px 0 0;
     color: var(--code-dim);
+}
+
+.is-command .receipt-label:nth-of-type(2) + .receipt-text {
+    margin-top: 0;
+    border-radius: 0 0 8px 8px;
 }
 
 .is-command .receipt-label:first-child + .receipt-text::before {

@@ -75,6 +75,14 @@ class ChatUsesTheKitTests(SimpleTestCase):
         self.assertInHTML('<h2 class="dialog-title" id="x-title">Usage &lt;now&gt;</h2>', head)
         self.assertRegex(head, r'<button type="button" class="icon-btn" data-close aria-label="Close">')
 
+    def test_every_drawer_has_a_name(self):
+        # Over the page a drawer is a dialog, and a screen reader says its name.
+        scripts = "".join(path.read_text(encoding="utf-8") for path in (BACKEND / "chatbot" / "static" / "js").glob("*.js"))
+        self.assertEqual(scripts.count("KaziOverlay.drawer("), 2)
+        self.assertRegex(self.page, r'<aside class="people-list" aria-label="Chats">')
+        self.assertRegex(self.page, r'<section class="context-panel" id="contextPanel" aria-labelledby="contextPanel-title">')
+        self.assertRegex(self.page, r'<h2 class="context-panel-title" id="contextPanel-title">[^"]*<i class="fas fa-brain"></i>\s*AI Memory\s*</h2>')
+
     def test_the_chat_loads_the_parts_after_the_older_sheets_and_before_its_own(self):
         self.assertEqual(re.findall(r"\{% static 'css/([\w-]+\.css)'", self.page)[-2:], ["kit.css", "chat.css"])
         self.assertLess(self.page.index("driver.css"), self.page.index("css/kit.css"))

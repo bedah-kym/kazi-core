@@ -22,7 +22,7 @@ let surfaces = input.stylesLate ? {light: '', dark: ''} : colours;
 global.getComputedStyle = () => ({getPropertyValue: (name) => (name === '--surface' ? surfaces[attrs['data-theme']] : '')});
 const picker = {setAttribute: (k, v) => { picker[k] = v; }};
 const choice = (theme) => ({
-    getAttribute: () => theme, classList: {toggle: (name, yes) => { choices[theme] = yes; }},
+    getAttribute: () => theme, classList: {toggle() {}}, setAttribute: (name, value) => { if (name === 'aria-pressed') choices[theme] = value === 'true'; },
 });
 const choices = {};
 const media = {matches: input.systemDark, addEventListener: (type, fn) => { on.system = fn; }};
@@ -87,6 +87,12 @@ class ThemeScriptTests(unittest.TestCase):
         self._run("toggle")
         self.assertEqual(self.out["picker"], "dark")
         self.assertEqual(self.out["choices"], {"light": False, "dark": True})
+
+    def test_quick_settings_left_open_follow_a_theme_changed_from_elsewhere(self):
+        self._run("systemDark")
+        self.assertEqual(self.out["choices"], {"light": False, "dark": True})
+        self._run("otherTabLight", system_dark=True)
+        self.assertEqual(self.out["choices"], {"light": True, "dark": False})
 
     def test_bootstrap_and_the_browsers_bar_follow_the_theme(self):
         self._run()

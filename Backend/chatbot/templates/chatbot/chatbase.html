@@ -396,11 +396,11 @@
     </div>
 
     <!-- Context Panel (Shadcn-inspired) -->
-    <div class="context-panel" id="contextPanel">
+    <section class="context-panel" id="contextPanel" aria-labelledby="contextPanel-title">
         <div class="context-panel-header">
             <div class="d-flex justify-content-between align-items-start w-100">
                 <div>
-                    <h2 class="context-panel-title">
+                    <h2 class="context-panel-title" id="contextPanel-title">
                         <i class="fas fa-brain"></i>
                         AI Memory
                     </h2>
@@ -420,7 +420,7 @@
                 <p style="margin-top: 0.75rem;">Loading context...</p>
             </div>
         </div>
-    </div>
+    </section>
 
     <div class="people-backdrop" id="contextBackdrop"></div>
 
@@ -443,7 +443,7 @@
             <form action="{% url 'chatbot:create_room' %}" method="POST">
                 {% csrf_token %}
                 <button type="submit" class="menu-item" name="room_type" value="general">
-                    {% include "brand/icon.html" with name="sparkles" only %}
+                    {% include "brand/kazi_mark.html" with size=18 gate='var(--clay-fg)' only %}
                     <span>General room<span class="menu-note">Chat with Kazi</span></span></button>
                 <button type="submit" class="menu-item" name="room_type" value="private">
                     {% include "brand/icon.html" with name="lock" only %}
@@ -703,7 +703,12 @@
                 });
 
                 document.querySelectorAll('.model-selector-menu').forEach(function (menu) {
+                    var had = menu.contains(document.activeElement) ? document.activeElement.getAttribute('data-model') : null;
                     menu.innerHTML = html;
+                    if (had === null) return;
+                    var options = Array.from(menu.querySelectorAll('.model-option'));
+                    var same = options.find(function (option) { return option.getAttribute('data-model') === had; }) || options[0];
+                    same.focus({ preventScroll: true });
                 });
             }
 

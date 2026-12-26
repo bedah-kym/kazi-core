@@ -10,6 +10,7 @@
     const EDGE = 8;
     const openers = new WeakMap(); // dialog -> what gets the focus back
     const drawers = [];
+    let shown = []; // the dialogs that were opened, the top one last: the order on the page says nothing about that
     let pressed = null; // the dialog whose backdrop the pointer went down on
 
     const byId = (id) => document.getElementById(id);
@@ -38,6 +39,7 @@
         openers.set(dialog, home(from || document.activeElement));
         if (modalDrawer()) modalDrawer().close(); // it would keep the dialog out of reach
         dialog.showModal();
+        shown = shown.filter((other) => other.open).concat(dialog);
         dialog.dispatchEvent(new CustomEvent('kazi:open'));
     }
 
@@ -234,7 +236,7 @@
     document.addEventListener('keydown', (event) => {
         if (event.defaultPrevented || event.isComposing) return;
         const menu = openMenu();
-        const dialog = all('dialog[open]').pop();
+        const dialog = shown.filter((one) => one.open).pop();
         const panel = modalDrawer();
         if (event.key === 'Escape' && !menu && !dialog && panel) { // the browser closes the others
             event.preventDefault(); // used: a recording under it must not take the same key as Cancel

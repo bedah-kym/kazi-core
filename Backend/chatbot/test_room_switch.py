@@ -187,6 +187,22 @@ class RoomSwitchTests(TestCase):
             click(menu); const beside = shut; click(picked, menu); return [beside, shut];""")
         self.assertEqual(seen, [0, 1])
 
+    def test_tab_stays_in_the_dialog_on_top_though_another_comes_later_on_the_page(self):
+        # The booking window can open over Usage when its answer comes late; on the page Usage is the last one.
+        seen = self._run("""const doc = page.run('document'), overlay = page.run('KaziOverlay'); page.run('window').getComputedStyle = () => ({ visibility: 'visible' });
+            const box = (id) => { const dialog = new page.El(id), stop = new page.El(`${id}-stop`); Object.assign(stop, { tabIndex: 0, getClientRects: () => [1] }); dialog.querySelectorAll = () => [stop]; return dialog; };
+            const booking = box('booking'), usage = box('usage'); doc.querySelectorAll = (s) => (s === 'dialog[open]' ? [booking, usage].filter((d) => d.open) : []);
+            const tab = () => { doc.activeElement = doc.body; doc.dispatchEvent({ type: 'keydown', key: 'Tab' }); return doc.activeElement.id; };
+            overlay.open(usage); const alone = tab(); overlay.open(booking); const both = tab(); booking.close(); return [alone, both, tab()];""")
+        self.assertEqual(seen, ["usage-stop", "booking-stop", "usage-stop"])
+
+    def test_the_models_arriving_leave_the_focus_on_the_same_option(self):
+        seen = self._models("""const doc = page.run('document'), list = page.lists['.model-selector-menu'][0], option = (id, model) => { const el = new page.El(id); el.setAttribute('data-model', model); return el; };
+            const old = option('old', 'openai/one'); list.contains = (el) => el === old; list.querySelectorAll = () => [option('auto', ''), option('two', 'deepseek/two'), option('one', 'openai/one')];
+            const after = async (room, el) => { if (room !== 901) await page.go(String(room)); doc.activeElement = el; await page.answer(`rooms/${room}/model`, says(null)); return doc.activeElement.id; };
+            const same = await after(901, old), outside = await after(2, new page.El('message')); old.setAttribute('data-model', 'gone/three'); return [same, outside, await after(3, old)];""")
+        self.assertEqual(seen, ["one", "message", "auto"])
+
     def test_an_upload_window_still_waiting_does_not_open_after_back(self):
         seen = self._run("""const shown = () => page.run('messageActions.uploadModal').open, ask = () => page.run('messageActions.openUploadModal()');
             await page.go('2'); ask(); await page.back('901'); await page.back('2'); await page.answer('rooms/2/documents/quota', {}, 500); const late = shown();

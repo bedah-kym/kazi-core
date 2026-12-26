@@ -6,7 +6,10 @@
   "tests.test_css_tokens",
   "chatbot.test_room_faces",
   "chatbot.test_room_switch",
-  "chatbot.test_text_sinks"
+  "chatbot.test_text_sinks",
+  "chatbot.test_branding",
+  "tests.test_theme_js",
+  "users.test_login_renewal"
  ],
  "entries": [
   {
@@ -172,6 +175,61 @@
     "file": "chatbot/static/js/voice-assistant.js",
     "old": " || window.KaziOverlay.covers()",
     "new": ""
+   }
+  },
+  {
+   "id": "K16",
+   "since": "r2",
+   "rule": "With two dialogs open, Tab stays in the one opened last.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_tab_stays_in_the_dialog_on_top_though_another_comes_later_on_the_page",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "shown.filter((one) => one.open).pop()",
+    "new": "all('dialog[open]').pop()"
+   }
+  },
+  {
+   "id": "K17",
+   "since": "r2",
+   "rule": "A model list that is drawn again keeps the focus on the same option.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_models_arriving_leave_the_focus_on_the_same_option",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "                    same.focus({ preventScroll: true });\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K18",
+   "since": "r2",
+   "rule": "A drawer over the page has a name.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_every_drawer_has_a_name",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": " aria-labelledby=\"contextPanel-title\"",
+    "new": ""
+   }
+  },
+  {
+   "id": "K19",
+   "since": "r2",
+   "rule": "The theme buttons in open quick settings follow a theme changed from elsewhere.",
+   "test": "tests.test_theme_js.ThemeScriptTests.test_quick_settings_left_open_follow_a_theme_changed_from_elsewhere",
+   "mutation": {
+    "file": "chatbot/static/js/theme.js",
+    "old": "            button.setAttribute('aria-pressed', String(button.getAttribute('data-theme-choice') === get()));\n",
+    "new": "            button.classList.toggle('active', button.getAttribute('data-theme-choice') === get());\n"
+   }
+  },
+  {
+   "id": "K20",
+   "since": "r2",
+   "rule": "The New chat dialog shows the Kazi mark.",
+   "test": "chatbot.test_branding.BrandingTests.test_chat_page_uses_kazi_brand",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "{% include \"brand/kazi_mark.html\" with size=18 gate='var(--clay-fg)' only %}",
+    "new": "{% include \"brand/icon.html\" with name=\"sparkles\" only %}"
    }
   }
  ]

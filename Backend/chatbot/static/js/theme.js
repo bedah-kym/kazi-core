@@ -44,7 +44,7 @@
         var picker = document.querySelector('em-emoji-picker');
         if (picker) picker.setAttribute('theme', get());
         document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(function (button) {
-            button.classList.toggle('active', button.getAttribute('data-theme-choice') === get());
+            button.setAttribute('aria-pressed', String(button.getAttribute('data-theme-choice') === get()));
         });
     }
 

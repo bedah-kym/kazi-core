@@ -211,6 +211,31 @@ check('history: older messages asked for while the connection is away come once 
     assert.deepStrictEqual([errors, asked], [[], [oldest]]);
 });
 
+check('model: the list arriving while the menu is open keeps the focus in it', async (browser) => {
+    const page = await open(browser, AI);
+    await labelIs(page, 'Model One');
+    const release = page.hold(`model-${TEAM}`);
+    await go(page, TEAM);
+    await page.click('[popovertarget="modelMenu"]');
+    await page.keyboard.press('ArrowDown');
+    const at = () => page.evaluate(() => (document.activeElement.closest('#modelMenu') ? document.activeElement.dataset.model : 'outside'));
+    const before = await at();
+    await late(page, release, `/rooms/${TEAM}/model/`);
+    await labelIs(page, 'Model Two');
+    assert.deepStrictEqual([before !== 'outside', await at()], [true, before]);
+});
+
+check('dialogs: Tab stays in the one on top, whatever their order on the page', async (browser) => {
+    const page = await open(browser, AI);
+    await page.evaluate(() => ['quotaModal', 'createRoomModal'].forEach((id) => KaziOverlay.open(document.getElementById(id))));
+    const seen = [];
+    for (let i = 0; i < 4; i += 1) {
+        await page.keyboard.press('Tab');
+        seen.push(await page.evaluate(() => document.activeElement.closest('dialog')?.id + ' ' + document.activeElement.textContent.trim().slice(0, 7)));
+    }
+    assert.deepStrictEqual(seen, ['createRoomModal General', 'createRoomModal Private', 'createRoomModal', 'createRoomModal General'].map((s) => (s.includes(' ') ? s : `${s} `)));
+});
+
 check('model: the picker shows and saves the model of the room on screen', async (browser) => {
     const page = await open(browser, AI);
     await labelIs(page, 'Model One');

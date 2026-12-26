@@ -147,7 +147,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_messages_fetched_after_the_reply_go_above_it",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {});\n",
+        "old": "        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {}, newestOfTurn);\n",
         "new": ""
       }
     },

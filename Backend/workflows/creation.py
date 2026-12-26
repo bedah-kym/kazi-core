@@ -13,7 +13,7 @@ from asgiref.sync import sync_to_async
 from celery.schedules import ParseException, crontab
 from django.db import transaction
 
-from .activity_executors import why_it_never_runs
+from .activity_executors import why_it_cannot_run
 from .models import UserWorkflow, WorkflowTrigger
 from .runtime import get_step_id, own_step_names
 from .temporal_integration import create_schedule_for_trigger, delete_trigger_schedule
@@ -115,12 +115,12 @@ def _normalize_triggers(definition: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [_classify_trigger(raw) for raw in raw_triggers]
 
 
-def _refuse_steps_that_never_run(steps: List[Dict[str, Any]]) -> None:
+def _refuse_steps_that_cannot_run(steps: List[Dict[str, Any]]) -> None:
     """Such a step fails at every scheduled run, so say it while the workflow is being made."""
     for index, step in enumerate(steps):
-        reason = why_it_never_runs(step)
+        reason = why_it_cannot_run(step)
         if reason:
-            raise WorkflowCreationError(f"Step '{get_step_id(step, index)}' can never run: {reason}")
+            raise WorkflowCreationError(f"Step '{get_step_id(step, index)}' cannot be saved: {reason}")
 
 
 async def create_workflow_with_triggers(
@@ -141,7 +141,7 @@ async def create_workflow_with_triggers(
         definition = own_step_names(definition or {})
     except ValueError as exc:
         raise WorkflowCreationError(str(exc)) from exc
-    _refuse_steps_that_never_run(definition["steps"])
+    _refuse_steps_that_cannot_run(definition["steps"])
     triggers = _normalize_triggers(definition)
 
     def _create_rows():

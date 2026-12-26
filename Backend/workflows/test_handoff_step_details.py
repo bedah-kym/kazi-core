@@ -30,6 +30,14 @@ RUN_KNOWS = ("trigger", "workflow", "user_id", "room_id", "execution_id", "prefe
 DAILY = {"trigger_type": "schedule", "schedule": "0 9 * * *", "timezone": "Africa/Nairobi"}
 
 
+def set_up_here(case, *actions):
+    """The install has these tools, whatever keys the test machine has."""
+    connector = MagicMock(execute=AsyncMock(return_value={"status": "success"}))
+    tools = patch.dict(discover_connectors(), dict.fromkeys(actions, connector))
+    tools.start()
+    case.addCleanup(tools.stop)
+
+
 class HandoffCase(TransactionTestCase):
     def setUp(self):
         caches["default"].clear()
@@ -38,9 +46,7 @@ class HandoffCase(TransactionTestCase):
         member, _ = Member.objects.get_or_create(User=self.user)
         self.room = Chatroom.objects.create()
         self.room.participants.add(member)
-        email = patch.dict(discover_connectors(), {"send_email": MagicMock()})  # as on an install with a mail key
-        email.start()
-        self.addCleanup(email.stop)
+        set_up_here(self, "send_email", "get_weather")
 
     def _handoff(self, *steps, **extra):
         """What the chat model is told, for the steps it wrote as the JSON text the tool asks for."""

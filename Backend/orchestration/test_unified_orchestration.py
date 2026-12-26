@@ -7,6 +7,7 @@ from django.test import SimpleTestCase, TestCase
 
 from chatbot.models import Chatroom, Member
 from workflows.models import UserWorkflow, WorkflowTrigger
+from workflows.test_handoff_step_details import set_up_here
 
 User = get_user_model()
 
@@ -74,6 +75,7 @@ class ScheduledHandoffTests(TestCase):
     """A scheduled handoff registers a real trigger and reports the stored row."""
 
     def setUp(self):
+        set_up_here(self, "get_weather")
         self.user = User.objects.create_user(
             username="handoff-owner", email="example@example.com",
             password="fake-token",  # nosec B106 — test fixture — fake credential
@@ -84,7 +86,7 @@ class ScheduledHandoffTests(TestCase):
         payload = {
             "description": "Morning weather check",
             "steps": [
-                {"id": "s1", "service": "weather", "action": "get_weather", "params": {}},
+                {"id": "s1", "service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}},
             ],
             "trigger_type": "schedule",
             "schedule": "0 9 * * *",
@@ -221,6 +223,7 @@ class HandoffResumeTests(TestCase):
     """Confirming a paused handoff runs the creator; declining runs nothing."""
 
     def setUp(self):
+        set_up_here(self, "get_weather")
         self.user = User.objects.create_user(
             username="handoff-resume", email="example@example.com",
             password="fake-token",  # nosec B106 — test fixture — fake credential
@@ -234,7 +237,7 @@ class HandoffResumeTests(TestCase):
             "input": {
                 "description": "Morning weather check",
                 "steps": [
-                    {"id": "s1", "service": "weather", "action": "get_weather", "params": {}},
+                    {"id": "s1", "service": "weather", "action": "get_weather", "params": {"city": "Nairobi"}},
                 ],
                 "trigger_type": "schedule",
                 "schedule": "0 9 * * *",

@@ -18,6 +18,11 @@ NOW = {}
 
 @override_settings(TEMPORAL_DISABLED=True, PAYMENTS_ENABLED=False)
 class RefusedStepsCase(HandoffCase):
+    def setUp(self):
+        reset_registry()  # which tools are set up is read once per process
+        self.addCleanup(reset_registry)
+        super().setUp()
+
     def _refused(self, reason, *steps, when=(NOW, DAILY)):
         for extra in when:
             with self.subTest(steps=steps, extra=extra):
@@ -34,14 +39,14 @@ class ScheduledStepsTests(RefusedStepsCase):
 
     def test_a_service_that_does_not_fit_the_action(self):
         self._never(
-            "Step 'create_itinerary' can never run: "
+            "Step 'create_itinerary' cannot be saved: "
             "Action 'create_itinerary' is not valid for service 'itinerary'.",
             {"service": "itinerary", "action": "create_itinerary", "params": TRIP})
 
     def test_a_tool_of_the_chat_that_cannot_be_a_step(self):
         for action in ("create_note", "save_contact", "load_skill", "delegate_task", "web_search", "no_such_tool"):
             self._never(
-                f"Step 'odd' can never run: Action '{action}' is not available as a workflow step.",
+                f"Step 'odd' cannot be saved: Action '{action}' is not available as a workflow step.",
                 {"id": "odd", "action": action, "params": {"title": "x"}})
 
     def test_a_telegram_action(self):
@@ -50,24 +55,24 @@ class ScheduledStepsTests(RefusedStepsCase):
             {"action": "send_telegram_message", "params": {"chat_id": "1", "text": "hi"}})
 
     def test_a_step_without_an_action(self):
-        self._never("Step 'look' can never run: it has no 'action'.", {"id": "look", "params": {}})
+        self._never("Step 'look' cannot be saved: it has no 'action'.", {"id": "look", "params": {}})
 
     def test_an_action_that_is_not_set_up_here(self):
         self._never(
-            "Step 'check_balance' can never run: Action 'check_balance' is not set up on this install.",
+            "Step 'check_balance' cannot be saved: Action 'check_balance' is not set up on this install.",
             {"action": "check_balance", "params": {}})
 
     def test_a_required_detail_that_is_missing_or_empty(self):
         for params in ({}, {"city": ""}, {"city": None}):
             self._never(
-                "Step 'get_weather' can never run: its 'params' need city.",
+                "Step 'get_weather' cannot be saved: its 'params' need city.",
                 {"action": "get_weather", "params": params})
         self._never("its 'params' need city.", {"action": "get_weather"})
         self._never("its 'params' need subject, text.", {"action": "send_email", "params": {"to": NOTE["to"]}})
 
     def test_a_good_step_before_it_does_not_hide_it(self):
         self._never(
-            "Step 'note' can never run: Action 'create_note' is not available as a workflow step.",
+            "Step 'note' cannot be saved: Action 'create_note' is not available as a workflow step.",
             WEATHER, {"id": "note", "action": "create_note", "params": {"title": "x"}})
 
     def test_steps_that_can_run_are_saved_and_scheduled(self):
@@ -170,7 +175,7 @@ class BuilderTests(RefusedStepsCase):
         said = async_to_sync(workflow_agent.handle_workflow_message)(self.user.id, self.room.id, "approve")
 
         self.assertEqual(
-            said, "Step 'check_balance' can never run: Action 'check_balance' is not set up on this install.")
+            said, "Step 'check_balance' cannot be saved: Action 'check_balance' is not set up on this install.")
         self.assertFalse(UserWorkflow.objects.exists())
         draft.refresh_from_db()
         self.assertEqual(draft.status, "awaiting_confirmation")

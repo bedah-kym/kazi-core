@@ -216,8 +216,8 @@ def _wrong_service(action: str, service: str, action_def: Dict[str, Any]) -> str
     return ""
 
 
-def why_it_never_runs(step: Dict[str, Any]) -> str:
-    """The reason this step would fail at every run on this install, or "". Told before a workflow is saved."""
+def why_it_cannot_run(step: Dict[str, Any]) -> str:
+    """Why this step cannot work on this install as it is written, or "". Told before a workflow is saved."""
     from orchestration.connector_registry import discover_connectors
 
     connectors = discover_connectors()  # first: loading them also completes the action catalog

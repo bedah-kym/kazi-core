@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from workflows.models import UserWorkflow, WorkflowTrigger
+from workflows.test_handoff_step_details import set_up_here
 
 User = get_user_model()
 
@@ -30,6 +31,7 @@ def _definition(**trigger_overrides):
 
 class CreateWorkflowWithTriggersTests(TestCase):
     def setUp(self):
+        set_up_here(self, "get_weather")
         self.user = User.objects.create_user(
             username="wf-owner", email="example@example.com",
             password="fake-token",  # nosec B106 — test fixture — fake credential

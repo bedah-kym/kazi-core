@@ -81,8 +81,8 @@
    "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_good_step_before_it_does_not_hide_it",
    "mutation": {
     "file": "workflows/creation.py",
-    "old": "    _refuse_steps_that_never_run(definition[\"steps\"])",
-    "new": "    _refuse_steps_that_never_run(definition[\"steps\"][:1])"
+    "old": "    _refuse_steps_that_cannot_run(definition[\"steps\"])",
+    "new": "    _refuse_steps_that_cannot_run(definition[\"steps\"][:1])"
    }
   },
   {
@@ -213,7 +213,7 @@
    "test": "workflows.test_steps_that_never_run.BuilderTests.test_a_draft_whose_step_is_no_longer_set_up_is_not_created_on_approve",
    "mutation": {
     "file": "workflows/creation.py",
-    "old": "    _refuse_steps_that_never_run(definition[\"steps\"])\n",
+    "old": "    _refuse_steps_that_cannot_run(definition[\"steps\"])\n",
     "new": ""
    }
   }

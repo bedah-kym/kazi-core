@@ -818,7 +818,7 @@ class ContextPanel {
 
     renderError() {
         const contentEl = document.getElementById('contextPanelContent');
-        if (!contentEl) return;
+        if (!contentEl || this.isAddingNote || this.isAddingContact) return; // a form keeps what is typed in it
         contentEl.innerHTML = `
             <div class="notes-empty">
                 <i class="fas fa-exclamation-triangle"></i>

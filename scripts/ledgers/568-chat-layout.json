@@ -352,6 +352,17 @@
         "old": "                this.toggle.classList.remove('active');\n",
         "new": "                this.toggle.classList.remove('active');\n                this.isAddingNote = false;\n"
       }
+    },
+    {
+      "id": "C32",
+      "since": "r3",
+      "rule": "A refresh that fails does not take a note or contact that is being written.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_failed_refresh_leaves_a_form_alone",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        if (!contentEl || this.isAddingNote || this.isAddingContact) return; // a form",
+        "new": "        if (!contentEl) return; // a form"
+      }
     }
   ]
 }

@@ -243,7 +243,8 @@ def why_it_cannot_run(step: Dict[str, Any]) -> str:
     if not action_def:
         return ""
     params = step.get("params") or {}
-    missing = [name for name in get_required_params(action) if params.get(name) in (None, "")]
+    missing = [name for name in get_required_params(action)
+               if params.get(name) is None or not str(params[name]).strip()]
     return _wrong_service(action, str(step.get("service") or "").lower(), action_def) or (
         f"its 'params' need {', '.join(missing)}." if missing else "")
 
@@ -313,7 +314,7 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
         registry = discover_connectors()
         registry_connector = registry.get(action)
         if registry_connector is not None:
-            params.setdefault("action", action)
+            params["action"] = action
             return await registry_connector.execute(params, context)
         return {"status": "error", "error": f"Unsupported workflow action: {action}"}
 
@@ -412,5 +413,5 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
     if connector is None:
         return await _record_and_return({"status": "error", "error": f"Unsupported workflow action: {action}"})
 
-    params.setdefault('action', action)
+    params["action"] = action  # the one the step names, whatever its details say
     return await _record_and_return(await connector.execute(params, context))

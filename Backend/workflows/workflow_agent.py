@@ -159,15 +159,16 @@ async def handle_workflow_message(user_id: int, room_id: Optional[int], message:
     workflow_definition = parsed.get('workflow_definition')
 
     if workflow_definition:
+        kept = "\n\nYour earlier draft has not changed: 'approve' creates that one." if draft else ""
         if not isinstance(workflow_definition, dict):
-            return f"{assistant_message}\n\nValidation issue: workflow_definition must be an object"
+            return f"{assistant_message}\n\nValidation issue: workflow_definition must be an object{kept}"
         valid, error = validate_workflow_definition(workflow_definition)
         if not valid:
-            return f"{assistant_message}\n\nValidation issue: {error}"
+            return f"{assistant_message}\n\nValidation issue: {error}{kept}"
         try:
             refuse_steps_that_cannot_run(workflow_definition["steps"])  # told before the person approves
         except WorkflowCreationError as exc:
-            return f"{assistant_message}\n\nValidation issue: {exc}"
+            return f"{assistant_message}\n\nValidation issue: {exc}{kept}"
 
         await _save_draft(user_id, room_id, normalize_routine(workflow_definition))
         summary = _format_summary(workflow_definition)

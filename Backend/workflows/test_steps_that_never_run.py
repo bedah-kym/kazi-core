@@ -82,7 +82,7 @@ class ScheduledStepsTests(RefusedStepsCase):
                 self.assertEqual(self._handoff(speak, **DAILY)["status"], "success")
 
     def test_a_required_detail_that_is_missing_or_empty(self):
-        for params in ({}, {"city": ""}, {"city": None}):
+        for params in ({}, {"city": ""}, {"city": " \n"}, {"city": None}):
             self._never(
                 "Step 'get_weather' cannot be saved: its 'params' need city.",
                 {"action": "get_weather", "params": params})
@@ -189,6 +189,15 @@ class EveryNewWorkflowTests(RefusedStepsCase):
 
 
 class SavedWorkflowTests(RefusedStepsCase):
+    def test_a_step_runs_the_action_it_names_whatever_its_details_say(self):
+        for action in ("get_weather", "echo"):  # one from the catalog, one that only the registry has
+            tool = MagicMock(execute=AsyncMock(return_value={"status": "success"}))
+            with self.subTest(action=action), patch(
+                    "orchestration.connector_registry.discover_connectors", return_value={action: tool}):
+                async_to_sync(execute_workflow_step)(
+                    {"action": action, "params": {"city": "Nairobi", "action": "other"}}, {"user_id": self.user.id})
+                self.assertEqual(tool.execute.await_args.args[0]["action"], action)
+
     def test_a_saved_step_that_uses_a_name_no_step_has_still_runs_with_nothing_there(self):
         weather = MagicMock(execute=AsyncMock(return_value={"status": "success"}))
         with patch("orchestration.connector_registry.discover_connectors", return_value={"get_weather": weather}):
@@ -231,6 +240,18 @@ class BuilderTests(RefusedStepsCase):
             "Here it is.\n\nValidation issue: Step 'tell' cannot be saved: "
             "Action 'send_telegram_message' is not available as a workflow step."))
         self.assertFalse(WorkflowDraft.objects.exists())
+
+    def test_a_refused_change_says_that_the_earlier_draft_is_still_the_one_to_approve(self):
+        kept = "Your earlier draft has not changed: 'approve' creates that one."
+        good = {"service": "weather", **WEATHER, "id": "a"}
+        telegram = {"id": "tell", "service": "telegram", "action": "send_telegram_message",
+                    "params": {"chat_id": "1", "message": "hi"}}
+        self.assertNotIn(kept, self._drafted(telegram))
+        self._drafted(good)
+        for refused in ({**good, "condition": "b.status == 'success'"}, telegram):
+            with self.subTest(refused=refused):
+                self.assertIn(kept, self._drafted(refused))
+                self.assertEqual(WorkflowDraft.objects.get().definition["steps"], [good])
 
     def test_a_draft_that_can_run_is_offered_for_approval(self):
         said = self._drafted({"service": "weather", **WEATHER, "id": "a"})

@@ -70,7 +70,7 @@
    "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_required_detail_that_is_missing_or_empty",
    "mutation": {
     "file": "workflows/activity_executors.py",
-    "old": "params.get(name) in (None, \"\")]",
+    "old": "params.get(name) is None or not str(params[name]).strip()]",
     "new": "name not in params]"
    }
   },
@@ -303,6 +303,50 @@
     "file": "workflows/runtime.py",
     "old": "        if name in _RUN_NAMES or not isinstance(result, dict):\n",
     "new": "        if name in _RUN_NAMES:\n"
+   }
+  },
+  {
+   "id": "N28",
+   "since": "r2",
+   "rule": "A required detail that is only spaces counts as missing.",
+   "test": "workflows.test_steps_that_never_run.ScheduledStepsTests.test_a_required_detail_that_is_missing_or_empty",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "not str(params[name]).strip()]",
+    "new": "not str(params[name])]"
+   }
+  },
+  {
+   "id": "N29",
+   "since": "r2",
+   "rule": "A step runs the action it names, whatever its details say.",
+   "test": "workflows.test_steps_that_never_run.SavedWorkflowTests.test_a_step_runs_the_action_it_names_whatever_its_details_say",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "    params[\"action\"] = action  #",
+    "new": "    params.setdefault(\"action\", action)  #"
+   }
+  },
+  {
+   "id": "N30",
+   "since": "r2",
+   "rule": "A step with a tool that only the registry has runs the action it names, whatever its details say.",
+   "test": "workflows.test_steps_that_never_run.SavedWorkflowTests.test_a_step_runs_the_action_it_names_whatever_its_details_say",
+   "mutation": {
+    "file": "workflows/activity_executors.py",
+    "old": "            params[\"action\"] = action\n",
+    "new": "            params.setdefault(\"action\", action)\n"
+   }
+  },
+  {
+   "id": "N31",
+   "since": "r2",
+   "rule": "A refused change says that the earlier draft is still the one an approval creates.",
+   "test": "workflows.test_steps_that_never_run.BuilderTests.test_a_refused_change_says_that_the_earlier_draft_is_still_the_one_to_approve",
+   "mutation": {
+    "file": "workflows/workflow_agent.py",
+    "old": " creates that one.\" if draft else \"\"",
+    "new": " creates that one.\" if False else \"\""
    }
   }
  ]

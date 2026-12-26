@@ -129,9 +129,10 @@ A param value can reference a prior step's output:
 ```
 
 The runtime resolves the template just before this step runs. Nothing
-reorders steps for you: a reference to a step that was skipped or that
-failed resolves to nothing (to empty text inside a longer text). List
-the step in `depends_on` so the run stops with an error instead.
+reorders steps for you: a reference to a step that was skipped, or to
+something a failed step did not give back, resolves to nothing (to empty
+text inside a longer text). List the step in `depends_on` so the run
+stops with an error instead.
 
 ## What is refused before a workflow is saved
 

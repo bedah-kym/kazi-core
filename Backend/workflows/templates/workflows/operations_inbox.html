@@ -7,7 +7,7 @@
 {% block meta_description %}Operations inbox - approvals and runs that need your attention.{% endblock %}
 
 {% block breadcrumb %}
-<a href="{% url 'users:dashboard' %}">Dashboard</a><span class="crumb-sep">&#8250;</span><a href="{% url 'workflows:workflows_list' %}">Automations</a><span class="crumb-sep">&#8250;</span><span class="crumb-current">Inbox</span>
+<a href="{% url 'users:dashboard' %}">Dashboard</a><span class="crumb-sep">&#8250;</span><span class="crumb-current">Inbox</span>
 {% endblock %}
 
 {% block head %}
@@ -15,6 +15,7 @@
 {% endblock %}
 
 {% block content %}
+{% include "notifications/inbox_tabs.html" with here="approvals" %}
 <div class="app-header">
     <div>
         <div class="app-eyebrow">Operations</div>
@@ -51,7 +52,7 @@
             <h2 class="inbox-section-title" id="approvals-title">
                 <i class="fas fa-user-check me-1"></i> Pending approvals
             </h2>
-            <span class="count-badge">{{ approvals|length }}</span>
+            <span class="section-count">{{ approvals|length }}</span>
         </div>
         <div class="app-card">
             {% for approval in approvals %}
@@ -112,7 +113,7 @@
             <h2 class="inbox-section-title" id="attention-title">
                 <i class="fas fa-triangle-exclamation me-1"></i> Runs needing attention
             </h2>
-            <span class="count-badge">{{ attention_executions|length }}</span>
+            <span class="section-count">{{ attention_executions|length }}</span>
         </div>
         <div class="app-card">
             {% for execution in attention_executions %}
@@ -161,7 +162,7 @@
             <h2 class="inbox-section-title" id="deferred-title">
                 <i class="fas fa-hourglass-half me-1"></i> Deferred runs
             </h2>
-            <span class="count-badge">{{ deferred_runs|length }}</span>
+            <span class="section-count">{{ deferred_runs|length }}</span>
         </div>
         <div class="app-card">
             {% for deferred in deferred_runs %}
@@ -194,7 +195,7 @@
             <h2 class="inbox-section-title" id="suggestions-title">
                 <i class="fas fa-wand-magic-sparkles me-1"></i> Suggestions
             </h2>
-            <span class="count-badge">{{ suggestions|length }}</span>
+            <span class="section-count">{{ suggestions|length }}</span>
         </div>
         <div class="app-card">
             {% for suggestion in suggestions %}
@@ -246,7 +247,7 @@
             <h2 class="inbox-section-title" id="grants-title">
                 <i class="fas fa-shield-halved me-1"></i> Active standing grants
             </h2>
-            <span class="count-badge">{{ grants|length }}</span>
+            <span class="section-count">{{ grants|length }}</span>
         </div>
         <div class="app-card">
             {% for grant in grants %}
@@ -273,7 +274,7 @@
             <h2 class="inbox-section-title" id="shell-autonomy-title">
                 <i class="fas fa-robot me-1"></i> Shell autonomy
             </h2>
-            {% if shell_rooms %}<span class="count-badge">{{ shell_rooms|length }}</span>{% endif %}
+            {% if shell_rooms %}<span class="section-count">{{ shell_rooms|length }}</span>{% endif %}
         </div>
         <div class="app-card">
             <p class="app-meta" style="margin: 0 0 12px;">
@@ -331,7 +332,7 @@
             <h2 class="inbox-section-title" id="shell-hosts-title">
                 <i class="fas fa-globe me-1"></i> Shell host approvals
             </h2>
-            {% if shell_host_grants %}<span class="count-badge">{{ shell_host_grants|length }}</span>{% endif %}
+            {% if shell_host_grants %}<span class="section-count">{{ shell_host_grants|length }}</span>{% endif %}
         </div>
         <div class="app-card">
             <p class="app-meta" style="margin: 0 0 12px;">

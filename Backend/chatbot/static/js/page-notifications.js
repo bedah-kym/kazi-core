@@ -50,11 +50,13 @@
                     if (dot) dot.remove();
                     btn.remove();
                     post('/notifications/api/' + id + '/read/')
+                        .then(window.KaziNav.refresh)
                         .catch(function () { showToast('Could not update - try again'); });
                 } else if (btn.dataset.action === 'dismiss') {
                     decrementUnread(item);
                     item.remove();
                     post('/notifications/api/' + id + '/dismiss/')
+                        .then(window.KaziNav.refresh)
                         .catch(function () { showToast('Could not update - try again'); });
                     if (!list.querySelector('.notif-item')) {
                         window.location.reload();
@@ -77,6 +79,7 @@
                             });
                         }
                         if (unreadCountEl) unreadCountEl.textContent = '0';
+                        window.KaziNav.refresh();
                         showToast('All notifications marked as read');
                     })
                     .catch(function () { showToast('Could not update - try again'); });

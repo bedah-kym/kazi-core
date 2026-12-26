@@ -1,0 +1,387 @@
+/* ============================================================
+   THE NAVIGATION, one markup for the chat and every app page
+   (users/app_nav.html).
+   ------------------------------------------------------------
+   Widths: a sidebar from 1200px, a rail of icons from 768px, and
+   below that a bar at the bottom whose More button opens a sheet.
+   Drawn to the mock-ups ChatGroups and DashboardDesktop, ChatTablet,
+   DashboardPhone and ChatsListPhone.
+   ============================================================ */
+
+.app-nav,
+.app-nav * {
+    box-sizing: border-box;
+}
+
+.app-nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 1030;
+    display: flex;
+    flex-direction: column;
+    width: var(--app-sidebar-width);
+    border-right: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.3;
+}
+
+:is(.app-page, .chat-page) {
+    padding-left: var(--app-sidebar-width);
+}
+
+.app-nav a {
+    text-decoration: none;
+}
+
+.app-nav form {
+    margin: 0;
+}
+
+.app-nav .when-dark,
+[data-theme="dark"] .app-nav .when-light {
+    display: none;
+}
+
+.app-nav .when-light,
+[data-theme="dark"] .app-nav .when-dark {
+    display: contents;
+}
+
+.app-nav :is(.nav-brand, .nav-item, .nav-user):focus-visible {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: -2px; /* the list scrolls, and would cut a ring outside it */
+}
+
+/* ---------- Brand and person ---------- */
+.nav-brand {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 18px 14px;
+    color: var(--ink);
+}
+
+.nav-brand-mark {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: var(--clay);
+    box-shadow: var(--shadow-clay);
+    color: #fff;
+}
+
+.nav-words {
+    display: grid;
+    min-width: 0;
+}
+
+.nav-words > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nav-brand-name {
+    font-size: var(--text-title);
+    font-weight: 700;
+}
+
+.nav-user-name {
+    font-size: var(--text-control);
+    font-weight: 600;
+}
+
+.nav-sub {
+    color: var(--ink-soft);
+    font-size: var(--text-meta);
+}
+
+.nav-foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding: 10px 8px 10px 12px;
+    border-top: 1px solid var(--line);
+}
+
+.nav-user {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 44px;
+    border-radius: 10px;
+    color: var(--ink);
+}
+
+.nav-user .avatar {
+    width: 36px;
+    height: 36px;
+}
+
+/* ---------- Items ---------- */
+.nav-items {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    padding: 6px 10px;
+    overflow-y: auto;
+}
+
+.nav-item {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink-2);
+    font: 500 var(--text-body)/1.3 var(--font-sans);
+    cursor: pointer;
+}
+
+.nav-item:hover {
+    background: var(--fill-1);
+    color: var(--ink);
+}
+
+.nav-item[aria-current] {
+    background: var(--clay);
+    color: #fff;
+    font-weight: 600;
+}
+
+.nav-icon {
+    display: flex;
+}
+
+.nav-icon .icon {
+    width: 18px;
+    height: 18px;
+}
+
+.nav-short,
+.nav-more {
+    display: none;
+}
+
+.app-nav .count-badge {
+    margin-left: auto;
+}
+
+.nav-item[aria-current] .count-badge {
+    background: var(--clay-strong); /* white would glare on a dark page */
+}
+
+/* ---------- The More sheet ---------- */
+.dialog-body.nav-sheet {
+    gap: 2px;
+}
+
+.nav-sheet .menu-divider {
+    width: 100%;
+}
+
+/* ---------- Beside the chat list, whose own row has the theme and the way out ---------- */
+@media (min-width: 768px) {
+    .chat-page .nav-foot > :not(.nav-user) {
+        display: none;
+    }
+}
+
+/* ---------- Rail ---------- */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+    :is(.app-page, .chat-page) {
+        padding-left: var(--app-rail-width);
+    }
+
+    .app-nav {
+        align-items: center;
+        width: var(--app-rail-width);
+    }
+
+    .nav-brand {
+        justify-content: center;
+        width: 48px;
+        padding: 14px 0 10px;
+    }
+
+    .nav-brand-mark {
+        width: 40px;
+        height: 40px;
+    }
+
+    .nav-items {
+        gap: 6px;
+        padding: 6px 0;
+        scrollbar-width: none;
+    }
+
+    .nav-item {
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        padding: 0;
+        border-radius: 12px;
+    }
+
+    .nav-icon .icon {
+        width: 22px;
+        height: 22px;
+    }
+
+    /* The words stay for a screen reader. */
+    .nav-label,
+    .nav-words {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .nav-item .count-badge {
+        position: absolute;
+        top: 3px;
+        right: 3px;
+    }
+
+    .nav-foot {
+        flex-direction: column-reverse;
+        padding: 8px 0 12px;
+    }
+
+    .nav-user {
+        position: relative;
+        flex: none;
+        justify-content: center;
+        width: 44px;
+    }
+
+    .nav-user .avatar {
+        width: 40px;
+        height: 40px;
+    }
+}
+
+/* ---------- A phone's tab bar ---------- */
+@media (max-width: 767.98px) {
+    :is(.app-page, .chat-page) {
+        padding-left: 0;
+    }
+
+    .app-page {
+        padding-bottom: var(--app-tabbar-height);
+    }
+
+    .app-page :is(.app-toast, .toast-stack) {
+        bottom: calc(var(--app-tabbar-height) + 12px);
+    }
+
+    .app-nav {
+        inset: auto 0 0;
+        z-index: 1045; /* over the chat list and its backdrop, under a dialog of Bootstrap's */
+        width: auto;
+        height: var(--app-tabbar-height);
+        border-top: 1px solid var(--line);
+        border-right: 0;
+        background: var(--bar);
+        backdrop-filter: blur(12px);
+    }
+
+    /* In a conversation the composer has the bottom edge; the bar comes with the list of chats. */
+    .chat-page:not(.people-open) .app-nav {
+        display: none;
+    }
+
+    .nav-brand,
+    .nav-foot,
+    .nav-item.is-more,
+    .nav-label.has-short {
+        display: none;
+    }
+
+    .nav-short,
+    .nav-item.nav-more {
+        display: flex;
+    }
+
+    .nav-items {
+        flex-direction: row;
+        gap: 0;
+        padding: 6px 8px 10px;
+        overflow: visible;
+    }
+
+    .nav-item {
+        flex: 1 1 0;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+        min-width: 0;
+        height: 52px;
+        padding: 0;
+        font-size: var(--text-meta);
+    }
+
+    .nav-item:hover,
+    .nav-item[aria-current] {
+        background: transparent;
+    }
+
+    .nav-item[aria-current] {
+        color: var(--clay-fg-strong);
+    }
+
+    .nav-icon {
+        align-items: center;
+        justify-content: center;
+        width: 56px;
+        height: 30px;
+        border-radius: 999px;
+    }
+
+    .nav-item[aria-current] .nav-icon {
+        background: var(--clay-tint);
+    }
+
+    .nav-icon .icon {
+        width: 22px;
+        height: 22px;
+    }
+
+    .nav-item .count-badge,
+    .nav-item[aria-current] .count-badge {
+        position: absolute;
+        top: 0;
+        left: calc(50% + 6px);
+        margin: 0;
+        background: var(--clay);
+        color: #fff;
+    }
+}
+
+/* ---------- The two halves of the Inbox ---------- */
+.inbox-tabs {
+    margin-bottom: 20px;
+}
+
+/* The guided tour measures what it points at at once. */
+.driver-active #chatApp .people-list {
+    transition: none;
+}

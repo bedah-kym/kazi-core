@@ -1,0 +1,1 @@
+{# key, count; nav.js keeps it up to date #}<span class="count-badge{% if not count %} is-hidden{% endif %}" data-count="{{ key }}">{% if count > 99 %}99+{% else %}{{ count|default:0 }}{% endif %}</span>

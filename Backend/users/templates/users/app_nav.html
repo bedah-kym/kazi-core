@@ -1,0 +1,79 @@
+{# The one navigation, on the chat and on every app page. nav.css lays it out: sidebar, rail or a phone's tab bar. #}
+{# In the page: unread_rooms, pending_reminders #}
+{% load notification_tags %}
+{% inbox_counts as inbox %}
+<nav class="app-nav" id="appNav" aria-label="Primary">
+    <a class="nav-brand" href="{% url 'users:dashboard' %}" title="Kazi">
+        <span class="nav-brand-mark">{% include "brand/kazi_mark.html" with size=20 only %}</span>
+        <span class="nav-words">
+            <span class="nav-brand-name">Kazi</span>
+            <span class="nav-sub">{{ workspace.name|default:"Workspace" }}</span>
+        </span>
+    </a>
+
+    <div class="nav-items">
+        {% for section in nav_sections %}
+        {% for item in section.links %}
+        <a class="nav-item is-{{ section.key }}" data-nav="{{ item.key }}" title="{{ item.label }}"
+            href="{% if item.key == 'inbox' and inbox.approvals %}{% url 'workflows:operations_inbox' %}{% else %}{{ item.url }}{% endif %}"{% if item.key == 'inbox' %}
+            data-approvals="{% url 'workflows:operations_inbox' %}" data-alerts="{{ item.url }}"{% endif %}{% if item.active %} aria-current="page"{% endif %}>
+            <span class="nav-icon">{% include "brand/icon.html" with name=item.icon only %}</span>
+            <span class="nav-label{% if item.short %} has-short{% endif %}">{{ item.label }}</span>
+            {% if item.short %}<span class="nav-short">{{ item.short }}</span>{% endif %}
+            {% if item.key == 'chats' %}{% include "users/nav_count.html" with key="chats" count=unread_rooms only %}{% endif %}
+            {% if item.key == 'inbox' %}{% include "users/nav_count.html" with key="inbox" count=inbox.total only %}{% endif %}
+            {% if item.key == 'reminders' %}{% include "users/nav_count.html" with key="reminders" count=pending_reminders only %}{% endif %}
+        </a>
+        {% endfor %}
+        {% if section.key == 'more' %}
+        <button class="nav-item nav-more" type="button" data-dialog="navMore" aria-haspopup="dialog"{% if section.active %} aria-current="true"{% endif %}>
+            <span class="nav-icon">{% include "brand/icon.html" with name="menu" only %}</span>
+            <span class="nav-label">More</span>
+        </button>
+        {% endif %}
+        {% endfor %}
+    </div>
+
+    <div class="nav-foot">
+        <a class="nav-user" href="{% url 'users:settings' %}" title="Profile and settings">
+            {% with user_name=user.get_full_name|default:user.username %}
+            {% if user.profile.avatar %}{% include "kit/avatar.html" with image=user.profile.get_avatar_url only %}{% else %}{% include "kit/avatar.html" with initials=user_name|slice:":1"|upper only %}{% endif %}
+            <span class="nav-words">
+                <span class="nav-user-name">{{ user_name }}</span>
+                <span class="nav-sub">{% if workspace %}{{ workspace.get_plan_display|default:workspace.plan|title }}{% endif %}</span>
+            </span>
+            {% endwith %}
+        </a>
+        <button class="icon-btn" type="button" data-theme-toggle title="Theme" aria-label="Toggle dark mode">
+            <span class="when-light">{% include "brand/icon.html" with name="moon" only %}</span>
+            <span class="when-dark">{% include "brand/icon.html" with name="sun" only %}</span>
+        </button>
+        <form method="post" action="{% url 'users:logout' %}">
+            {% csrf_token %}
+            <button class="icon-btn" type="submit" title="Sign out" aria-label="Sign out">
+                {% include "brand/icon.html" with name="log-out" only %}
+            </button>
+        </form>
+    </div>
+
+    <dialog class="dialog is-sheet" id="navMore" aria-labelledby="navMore-title">
+        {% include "kit/dialog_head.html" with id="navMore" title="More" only %}
+        <div class="dialog-body nav-sheet">
+            {% for section in nav_sections %}{% if section.key == 'more' %}{% for item in section.links %}
+            <a class="menu-item" href="{{ item.url }}"{% if item.active %} aria-current="true"{% endif %}>
+                {% include "brand/icon.html" with name=item.icon only %}{{ item.label }}
+                {% if item.key == 'reminders' %}{% include "users/nav_count.html" with key="reminders" count=pending_reminders only %}{% endif %}
+            </a>
+            {% endfor %}{% endif %}{% endfor %}
+            <hr class="menu-divider">
+            <button class="menu-item" type="button" data-theme-toggle>
+                <span class="when-light">{% include "brand/icon.html" with name="moon" only %}Dark theme</span>
+                <span class="when-dark">{% include "brand/icon.html" with name="sun" only %}Light theme</span>
+            </button>
+            <form method="post" action="{% url 'users:logout' %}">
+                {% csrf_token %}
+                <button class="menu-item" type="submit">{% include "brand/icon.html" with name="log-out" only %}Sign out</button>
+            </form>
+        </div>
+    </dialog>
+</nav>

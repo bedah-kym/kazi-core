@@ -57,6 +57,7 @@
         if (mobileUnread) mobileUnread.textContent = unread;
         if (mobileReminders) mobileReminders.textContent = reminders;
         lastTotal = total;
+        window.KaziNav?.show({ chats: unread, reminders });
     };
 
     const updateUnifiedBadge = (count) => {
@@ -232,11 +233,13 @@
 
                     if (data.type === 'init') {
                         updateUnifiedBadge(data.unread_count);
+                        window.KaziNav?.refresh(); // news may have come before the connection was open
                     } else if (data.type === 'notification') {
                         // New notification arrived
                         unreadNotifCount++;
                         updateUnifiedBadge(unreadNotifCount);
                         playSound();
+                        window.KaziNav?.refresh(); // an approval and its alert are one
 
                         // Prepend to dropdown if open
                         if (notificationList) {
@@ -259,6 +262,7 @@
                             unreadNotifCount = 0;
                             updateUnifiedBadge(0);
                         }
+                        window.KaziNav?.refresh(); // what was read may be the alert of an approval that still waits
                     }
                 } catch {
                     // Ignore parse errors
@@ -370,6 +374,7 @@
                 lastReminders = reminders;
                 lastUnreadNotifications = unreadNotifications;
                 updateCounts(unread, reminders);
+                if (heard === alertsHeard) window.KaziNav?.show({ inbox: payload.inbox, approvals: payload.inbox_approvals });
                 updateUnifiedBadge(unreadNotifications);
             })
             .catch(() => {});

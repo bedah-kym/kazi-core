@@ -31,11 +31,16 @@ def shell_context(request):
             items.append({
                 "key": item["key"],
                 "label": item["label"],
+                "short": item.get("short", ""),
                 "icon": item["icon"],
-                "url": url,
+                "url": url + item.get("hash", ""),
                 "active": item["key"] == active,
             })
-        sections.append({"label": section["label"], "items": items})
+        sections.append({
+            "key": section["key"],
+            "links": items,
+            "active": any(item["active"] for item in items),
+        })
 
     return {
         "workspace": workspace,

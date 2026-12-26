@@ -1,0 +1,5 @@
+{# The two halves of the Inbox. here: approvals or alerts #}{% load notification_tags %}{% inbox_counts as inbox %}
+<nav class="tabs inbox-tabs" aria-label="Inbox">
+    <a class="tab" href="{% url 'workflows:operations_inbox' %}"{% if here == 'approvals' %} aria-current="page"{% endif %}>Needs you {% include "users/nav_count.html" with key="approvals" count=inbox.approvals only %}</a>
+    <a class="tab" href="{% url 'notifications:notification-center' %}"{% if here == 'alerts' %} aria-current="page"{% endif %}>Notifications {% include "users/nav_count.html" with key="alerts" count=inbox.alerts only %}</a>
+</nav>

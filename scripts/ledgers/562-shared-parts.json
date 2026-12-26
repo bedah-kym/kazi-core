@@ -140,7 +140,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_dialog_gives_the_focus_back_to_a_button_that_is_still_there",
    "mutation": {
     "file": "chatbot/static/js/overlay.js",
-    "old": "        if (modalDrawer()) modalDrawer().close();",
+    "old": "        if (modalDrawer() && !modalDrawer().has(dialog)) modalDrawer().close();",
     "new": "        "
    }
   },

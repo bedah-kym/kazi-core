@@ -28,7 +28,7 @@ REQUIRED_PAGES = {
 }
 # Same value in both themes. Any other token needs a dark value of its own.
 THEME_NEUTRAL_TOKENS = {
-    "app-sidebar-width", "app-topbar-height", "bubble-own-text", "chat-font-size",
+    "app-rail-width", "app-sidebar-width", "app-tabbar-height", "app-topbar-height", "bubble-own-text", "chat-font-size",
     "clay", "clay-glow", "clay-on-clay", "clay-rgb", "clay-strong", "code-fg", "danger-fill",
     "font-mono", "font-sans", "radius",
     "text-body", "text-control", "text-eyebrow", "text-heading", "text-hero", "text-meta",

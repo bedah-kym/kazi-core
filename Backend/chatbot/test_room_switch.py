@@ -86,6 +86,7 @@ const page = {
     },
     // The browser's Back or Forward: the address changes first, then the page is told.
     back: async (id, state = null) => { sandbox.location.pathname = `/chatbot/home/${id}/`; onWindow.dispatchEvent({ type: 'popstate', state }); await settle(); },
+    load: () => onWindow.dispatchEvent({ type: 'load' }),
     model: () => labels[0].textContent,
     pick: (id) => { const option = new El(); option.setAttribute('data-model', id); menus[0].dispatchEvent({ type: 'click', target: { closest: () => option } }); },
     meeting: () => page.id('profileScheduleBtn').style.display !== 'none',
@@ -260,6 +261,39 @@ class RoomSwitchTests(TestCase):
             await page.go('2'); await page.answer('rooms/901/read', {}); hears({ type: 'notification', id: 1, title: 'New' });
             await counts(2, 1); return [bell(), alerts(), Number(page.id('notificationTotalBadge').textContent)];""")
         self.assertEqual(seen, [1, 4, 5])
+
+    def test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read(self):
+        seen = self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts), refresh: () => { again += 1; } }; let again = 0;
+            page.run('notificationCenter.refresh()'); await page.answer('exclude_room_id=', { unread_rooms: 2, pending_reminders: 1, unread_notifications: 0, inbox: 4, inbox_approvals: 3 });
+            const at = [{ ...nav }, again];
+            hears({ type: 'notification', id: 1, title: 'New' }); at.push(again);
+            hears({ type: 'ack', action: 'mark_read', unread_count: 0 }); return [...at, again];""")
+        self.assertEqual(seen, [{"chats": 2, "reminders": 1, "inbox": 4, "approvals": 3}, 0, 1, 2])
+
+    def _inbox(self, steps):
+        return self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts), refresh: () => { again += 1; } }; let again = 0;
+            const inbox = (n) => page.answer('exclude_room_id=', { unread_rooms: 0, pending_reminders: 0, unread_notifications: 0, inbox: n }); """ + steps)
+
+    def test_an_answer_that_missed_an_alert_does_not_set_the_inbox(self):
+        self.assertEqual(self._inbox("""page.run('notificationCenter.refresh()'); hears({ type: 'notification', id: 1, title: 'New' }); nav.inbox = 4;
+            await inbox(3); return [again, nav.inbox, open().length];"""), [1, 4, 0])
+
+    def test_the_inbox_counts_again_each_time_the_connection_opens(self):
+        self.assertEqual(self._inbox("""hears({ type: 'init', unread_count: 0 }); const first = again;
+            hears({ type: 'init', unread_count: 1 }); return [first, again];"""), [1, 2])
+
+    def _chats(self, before=""):
+        return self._run("""const place = page.run('location'), cleared = []; Object.assign(place, { hash: '#chats', search: '' }); page.run('history').replaceState = (state, title, url) => cleared.push(url);
+            place.pathname = '/chatbot/home/901/'; const list = page.run("document.querySelector('.people-list')"), body = page.run('document.body'); list.parentElement = body; body.children = [list]; %s page.load(); return [page.run("document.querySelector('.people-list')").classList.contains('open'), cleared];""" % before, phone=True)
+
+    def test_chats_in_a_phones_bar_opens_the_list_and_not_under_the_tour(self):
+        self.assertEqual(self._chats(), [True, ["/chatbot/home/901/"]])
+        self.assertEqual(self._chats("page.run('document.body').classList.add('driver-active');"), [False, ["/chatbot/home/901/"]])
+
+    def test_chats_on_the_chat_page_does_not_leave_the_conversation(self):
+        seen = self._run("""page.load(); const kept = []; const item = page.run("document.querySelector('[data-nav=\\"chats\\"]')");
+            for (const ctrlKey of [false, true]) { let stopped = false; item.dispatchEvent({ type: 'click', ctrlKey, preventDefault() { stopped = true; } }); kept.push(stopped); } return kept;""")
+        self.assertEqual(seen, [True, False])
 
     def test_a_count_shows_alerts_that_were_read_in_another_tab(self):
         seen = self._bell("""page.run('socket').readyState = 1; page.run('socket').onmessage({ data: JSON.stringify({ type: 'init', unread_count: 3 }) });

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **One navigation on the chat and every page**: a sidebar, a rail of icons on a tablet, and a bar at the bottom on a phone. Inbox is now one item for approvals and notifications, and an approval counts once. The bell in the top bar of the pages and the links to them in the chat's More menu are gone. The guided tour now points at things you can see, on a phone too. The list of chats stands on the same wall as the conversation (#565).
 - **A reminder more than 4 hours late is marked missed instead of sent late**, and your next daily digest lists it once. Ask for it again if you still want it. `REMINDER_MISSED_WINDOW_HOURS` changes the 4 hours. Run `migrate` after this update. Old reminders that were still waiting become missed at the first check (#223, thanks to Anshieee).
 - **Payments are off by default.** The IntaSend link does not work yet (#535), so the wallet, invoices and payment tools are hidden until it is redone. Nothing saved is removed, and the IntaSend callback stays open. For development, set `PAYMENTS_ENABLED=true`. A saved workflow with a payment step now fails at that step and names it. A repeating invoice due while payments are off is not made later.
 - Files, pictures and voice notes sent in a chat open on installs without cloud storage; with debug off they gave 404. Only people in the room can open them, and an uploaded page or SVG is a download (#489).

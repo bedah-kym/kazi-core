@@ -63,4 +63,5 @@ class RoomFaceTests(TestCase):
         response, row = self.face(self.owner, self.person("zed-smith"))
         self.assertContains(response, '<h6 role="heading" aria-level="1">zed-smith</h6>', html=True)
         self.assertEqual(row["initials"], "ZS")
-        self.assertContains(response, 'aria-current="page"', count=1)
+        chat = response.content.decode().split('id="chatApp"')[1]  # the navigation before it marks Chats
+        self.assertEqual(chat.count('aria-current="page"'), 1)

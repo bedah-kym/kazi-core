@@ -38,6 +38,8 @@ class BrandingTests(TestCase):
         self.assert_branded(response)
         self.assertContains(response, static("img/kazi-avatar.svg"))
         self.assertNotContains(response, "robohash.org")
+        dialog = response.content.decode().split('id="createRoomModal"')[1].split("</dialog>")[0]
+        self.assertIn('class="kazi-mark"', dialog)  # the navigation has one too
 
     @override_settings(STATIC_URL="/cdn/")
     def test_ai_room_avatar_follows_static_url(self):

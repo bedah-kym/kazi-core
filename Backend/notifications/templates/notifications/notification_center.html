@@ -7,7 +7,7 @@
 {% block meta_description %}Your Kazi notification center - alerts, approvals and activity in one inbox.{% endblock %}
 
 {% block breadcrumb %}
-<a href="{% url 'users:dashboard' %}">Dashboard</a><span class="crumb-sep">&#8250;</span><span class="crumb-current">Notifications</span>
+<a href="{% url 'users:dashboard' %}">Dashboard</a><span class="crumb-sep">&#8250;</span><span class="crumb-current">Inbox</span>
 {% endblock %}
 
 {% block head %}
@@ -15,6 +15,7 @@
 {% endblock %}
 
 {% block content %}
+{% include "notifications/inbox_tabs.html" with here="alerts" %}
 <div class="app-header">
     <div>
         <div class="app-eyebrow">Workspace</div>

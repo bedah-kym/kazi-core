@@ -564,6 +564,151 @@ for (const [width, list] of Object.entries(CHAT_OPENS)) {
     });
 }
 
+// ---------- The navigation: one markup, laid out for the width ----------
+const DASHBOARD = '/accounts/dashboard/';
+const navOf = (page) => page.evaluate(() => {
+    const nav = document.getElementById('appNav');
+    const box = nav.getBoundingClientRect();
+    const shown = (el) => el.getClientRects().length > 0;
+    return {
+        at: [box.left, box.width, Math.round(innerHeight - box.bottom), box.height === innerHeight],
+        items: [...nav.querySelectorAll('.nav-item')].filter(shown).map((el) => el.innerText.replace(/[\d+\s]+$/, '').trim()),
+        shadow: getComputedStyle(nav).boxShadow,
+        body: parseFloat(getComputedStyle(document.body).paddingLeft),
+        sideways: document.documentElement.scrollWidth > innerWidth,
+    };
+});
+const ALL = ['Dashboard', 'Chats', 'Automations', 'Inbox', 'Reminders', 'Travel', 'Settings']; // the wallet waits for PAYMENTS_ENABLED
+for (const [width, side] of [[1440, 232], [820, 72]]) {
+    check(`navigation, ${width}px: the chat and the dashboard have the same one down the left side`, async (browser) => {
+        for (const path of [DASHBOARD, TEAM]) {
+            const seen = await navOf(await open(browser, path, { width, height: 900 }));
+            assert.deepStrictEqual({ ...seen, items: seen.items.filter((name) => name !== 'Wallet') },
+                { at: [0, side, 0, true], items: ALL, shadow: 'none', body: side, sideways: false }, path);
+        }
+    });
+}
+
+check('chat list: it stands on the same wall as the conversation, in both themes', async (browser) => {
+    for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [820, 'light']]) {
+        const page = await open(browser, TEAM, { width, height: 900 });
+        const [list, chat] = await page.evaluate((name) => {
+            document.documentElement.dataset.theme = name;
+            return ['.people-list', '.chat-container'].map((s) => {
+                const el = document.querySelector(s), style = getComputedStyle(el), box = el.getBoundingClientRect();
+                return { wall: style.backgroundImage, from: style.backgroundPosition.split(', ')[1], origin: style.backgroundOrigin.split(', ')[1], left: box.left, right: box.right, top: box.top };
+            });
+        }, theme);
+        assert.match(list.wall, /brick-wall/);
+        assert.strictEqual(list.wall, chat.wall);
+        // The bricks run on: the list counts them from the edge where the conversation's begin.
+        assert.deepStrictEqual([list.from, list.origin, list.right, list.top], ['100% 0%', 'border-box', chat.left, chat.top]);
+        assert.strictEqual(chat.from, '0% 0%');
+    }
+});
+
+check('navigation, phone: the dashboard has a bar at the bottom, and nothing of a side menu', async (browser) => {
+    const page = await open(browser, DASHBOARD, { width: 390, height: 844 });
+    assert.deepStrictEqual(await navOf(page), { at: [0, 390, 0, false], items: ['Home', 'Chats', 'Automations', 'Inbox', 'More'], shadow: 'none', body: 0, sideways: false });
+    assert.ok(await page.evaluate(() => { // in one go: the dashboard grows when its numbers come
+        window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+        return document.querySelector('.app-main').lastElementChild.getBoundingClientRect().bottom <= document.getElementById('appNav').getBoundingClientRect().top;
+    }), 'the bar covers the end of the page');
+    await page.click('.nav-more');
+    await still(page, '#navMore');
+    assert.strictEqual(await onScreenWhole(page, '#navMore'), true);
+    await page.keyboard.press('Escape');
+    await hasFocus(page, '.nav-more');
+    await page.click('[data-nav="chats"]');
+    await page.waitForURL(/\/chatbot\/home\/\d+\/$/);
+    await still(page, '.people-list');
+});
+
+check('navigation, phone: the bar comes with the list of chats, and the row of icons stays whole above it', async (browser) => {
+    const page = await open(browser, TEAM, { width: 390, height: 844 });
+    assert.strictEqual(await page.isVisible('#appNav'), false);
+    await page.click('#menuToggle');
+    await page.waitForFunction(() => document.querySelector('.people-list').getBoundingClientRect().left === 0);
+    assert.deepStrictEqual((await navOf(page)).items, ['Home', 'Chats', 'Automations', 'Inbox', 'More']);
+    assert.deepStrictEqual(await page.evaluate(() => {
+        const row = document.querySelector('.listbottom');
+        const bar = document.getElementById('appNav').getBoundingClientRect().top;
+        return [row.getBoundingClientRect().bottom <= bar, [...row.querySelectorAll('button')].filter((b) => b.getClientRects().length).map((b) => b.title)];
+    }), [true, ['My calendar', 'Quick settings', 'Guided tour', 'Usage quotas', 'Theme', 'Log out']]);
+    const met = new Set();
+    for (let i = 0; i < 40; i += 1) {
+        await page.keyboard.press('Tab');
+        met.add(await page.evaluate(() => (document.activeElement.closest('.app-nav') ? 'bar' : document.activeElement.closest('.people-list') ? 'list' : 'elsewhere')));
+    }
+    assert.deepStrictEqual([...met].sort(), ['bar', 'list']);
+    await page.click('.nav-more');
+    await still(page, '#navMore');
+    await page.keyboard.press('Escape');
+    await hasFocus(page, '.nav-more');
+    assert.strictEqual(await page.isVisible('.people-list'), true);
+    await page.click('.nav-more'); // turned on its side and back, the page can still be used
+    await still(page, '#navMore');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForFunction(() => !document.body.classList.contains('people-open'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click('#menuToggle', { timeout: 3000 });
+    await still(page, '.people-list');
+    await page.keyboard.press('Escape');
+    await hasFocus(page, '#menuToggle');
+    assert.strictEqual(await page.isVisible('#appNav'), false);
+});
+
+// The tour's cut-out has stopped: the same shape for ten frames.
+const glided = (page) => page.evaluate(() => { window.glide = { at: '', still: 0 }; }).then(() => page.waitForFunction(() => {
+    const at = document.querySelector('.driver-overlay path')?.getAttribute('d') || '';
+    window.glide = { at, still: at === window.glide.at ? window.glide.still + 1 : 0 };
+    return window.glide.still >= 10;
+}));
+
+check('tour: a phone that is turned keeps its step, on what can be seen there', async (browser) => {
+    const page = await open(browser, TEAM, { width: 390, height: 844 });
+    await page.click('#menuToggle');
+    await page.click('#startTour');
+    const on = (step, target) => page.waitForFunction(([n, s]) => document.querySelector('.driver-popover-progress-text')?.textContent.startsWith(`${n} of`)
+        && document.querySelector('.driver-active-element')?.matches(s) && document.querySelector('.driver-active-element').getClientRects().length > 0, [step, target]);
+    for (let step = 1; step < 5; step += 1) {
+        await page.waitForFunction((n) => document.querySelector('.driver-popover-progress-text')?.textContent.startsWith(`${n} of`), step);
+        await glided(page);
+        await page.click('.driver-popover-next-btn');
+    }
+    await on(5, '.nav-more');
+    await page.setViewportSize({ width: 844, height: 844 });
+    await on(5, '[data-nav="reminders"]');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await on(5, '.nav-more');
+});
+
+for (const width of [390, 820, 1440]) {
+    check(`tour, ${width}px: every step points at something a person can see`, async (browser) => {
+        const page = await open(browser, TEAM, { width, height: 844 });
+        await page.addStyleTag({ content: '.driver-active * { pointer-events: auto !important; }' }); // or elementsFromPoint cannot see them
+        if (width < 768) await page.click('#menuToggle');
+        await page.click('#startTour');
+        const steps = [];
+        for (let step = 1; step <= 10; step += 1) {
+            await page.waitForFunction((n) => document.querySelector('.driver-popover-progress-text')?.textContent.startsWith(`${n} of`)
+                && document.querySelector('.driver-popover').style.display !== 'none', step);
+            await glided(page);
+            steps.push(await page.evaluate(() => {
+                const at = document.querySelector('.driver-active-element');
+                if (at.id === 'driver-dummy-element') return 'middle';
+                const r = at.getBoundingClientRect();
+                const top = document.elementsFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 40)).find((el) => !el.closest('.driver-overlay, .driver-popover'));
+                return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1 && at.contains(top) ? 'seen' : `hidden: ${at.id || at.className}`;
+            }));
+            await page.click('.driver-popover-next-btn');
+        }
+        assert.deepStrictEqual(steps, ['middle', ...Array(8).fill('seen'), 'middle']);
+        await page.waitForFunction(() => !document.querySelector('.driver-popover'));
+        if (width < 768) assert.strictEqual(await page.isVisible('.people-list'), false);
+    });
+}
+
 (async () => {
     const browser = await launchBrowser();
     let failed = 0;

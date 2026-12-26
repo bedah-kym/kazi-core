@@ -8,6 +8,7 @@ from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from .inbox import inbox_counts
 from .models import Notification
 
 
@@ -125,6 +126,7 @@ def notification_counts(request):
     unread_notifications = Notification.objects.filter(
         user=request.user, is_read=False, is_dismissed=False
     ).count()
+    inbox = inbox_counts(request.user)
 
     return JsonResponse(
         {
@@ -137,6 +139,9 @@ def notification_counts(request):
             ).count(),
             # New unified count
             "unread_notifications": unread_notifications,
+            "inbox": inbox["total"],
+            "inbox_alerts": inbox["alerts"],
+            "inbox_approvals": inbox["approvals"],
         }
     )
 

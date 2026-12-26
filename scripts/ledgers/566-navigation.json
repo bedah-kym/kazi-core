@@ -1,0 +1,425 @@
+{
+ "pr": 566,
+ "branch": "fe/f30-navigation",
+ "suites": [
+  "users.test_app_nav",
+  "users.tests",
+  "users.test_ui_kit",
+  "users.test_payments_off",
+  "chatbot.test_branding",
+  "chatbot.test_room_switch",
+  "tests.test_css_tokens",
+  "tests.test_theme_js",
+  "chatbot.test_client_access_close",
+  "chatbot.test_room_faces"
+ ],
+ "entries": [
+  {
+   "id": "N01",
+   "since": "r1",
+   "rule": "The chat and the app pages have the same navigation markup.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_chat_and_the_dashboard_have_the_same_markup",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "    {% include \"users/app_nav.html\" %}\n",
+    "new": "    {% include \"users/app_nav.html\" with workspace=None %}\n"
+   }
+  },
+  {
+   "id": "N02",
+   "since": "r1",
+   "rule": "The Operations inbox marks Inbox, not Automations.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_item_of_the_page_is_marked",
+   "mutation": {
+    "file": "users/nav.py",
+    "old": "    if namespace == \"workflows\" and match.url_name == \"operations_inbox\":",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "N03",
+   "since": "r1",
+   "rule": "On a phone, More is marked when the page is one of those in it.",
+   "test": "users.test_app_nav.OneNavigationTests.test_more_is_marked_for_a_page_that_is_in_it",
+   "mutation": {
+    "file": "users/templates/users/app_nav.html",
+    "old": "{% if section.active %} aria-current=\"true\"{% endif %}",
+    "new": ""
+   }
+  },
+  {
+   "id": "N04",
+   "since": "r1",
+   "rule": "Every item the tab bar leaves out is in the More sheet.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_sheet_holds_what_the_bar_leaves_out",
+   "mutation": {
+    "file": "users/templates/users/app_nav.html",
+    "old": "{% if section.key == 'more' %}{% for item in section.links %}",
+    "new": "{% if section.key == 'more' %}{% for item in section.links|slice:\":1\" %}"
+   }
+  },
+  {
+   "id": "N05",
+   "since": "r1",
+   "rule": "With payments off the wallet is in neither the navigation nor the sheet.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_wallet_follows_the_payments_switch_in_both_places",
+   "mutation": {
+    "file": "users/context_processors.py",
+    "old": "            if item.get(\"payments\") and not settings.PAYMENTS_ENABLED:",
+    "new": "            if False:"
+   }
+  },
+  {
+   "id": "N06",
+   "since": "r1",
+   "rule": "The icon row under the chat list keeps its six buttons in their order.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_icon_row_under_the_chats_is_as_it_was",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "title=\"Usage quotas\"",
+    "new": "title=\"Usage\""
+   }
+  },
+  {
+   "id": "N07",
+   "since": "r1",
+   "rule": "The theme button's id is on the chat page once.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_theme_button_has_one_id_on_the_chat",
+   "mutation": {
+    "file": "users/templates/users/app_nav.html",
+    "old": "<button class=\"icon-btn\" type=\"button\" data-theme-toggle",
+    "new": "<button id=\"darkModeToggle\" class=\"icon-btn\" type=\"button\" data-theme-toggle"
+   }
+  },
+  {
+   "id": "N08",
+   "since": "r1",
+   "rule": "An approval and the alert it sent count once in the Inbox.",
+   "test": "users.test_app_nav.InboxTests.test_an_approval_and_its_alert_count_once",
+   "mutation": {
+    "file": "notifications/inbox.py",
+    "old": ".exclude(event_type=\"workflow.approval\")",
+    "new": ""
+   }
+  },
+  {
+   "id": "N09",
+   "since": "r1",
+   "rule": "The Inbox counts only the user's own approvals.",
+   "test": "users.test_app_nav.InboxTests.test_what_is_read_dismissed_decided_or_someone_elses_is_not_counted",
+   "mutation": {
+    "file": "notifications/inbox.py",
+    "old": "filter(workflow__user=user, status=\"pending\")",
+    "new": "filter(status=\"pending\")"
+   }
+  },
+  {
+   "id": "N10",
+   "since": "r1",
+   "rule": "The Inbox counts only the user's own open alerts.",
+   "test": "users.test_app_nav.InboxTests.test_what_is_read_dismissed_decided_or_someone_elses_is_not_counted",
+   "mutation": {
+    "file": "notifications/inbox.py",
+    "old": "        user=user, is_read=False, is_dismissed=False\n",
+    "new": "        is_read=False, is_dismissed=False\n"
+   }
+  },
+  {
+   "id": "N11",
+   "since": "r1",
+   "rule": "Inbox opens the approvals when one waits.",
+   "test": "users.test_app_nav.InboxTests.test_the_item_opens_the_half_that_waits",
+   "mutation": {
+    "file": "users/templates/users/app_nav.html",
+    "old": "{% if item.key == 'inbox' and inbox.approvals %}",
+    "new": "{% if False %}"
+   }
+  },
+  {
+   "id": "N12",
+   "since": "r1",
+   "rule": "The approvals and the notifications link to each other with their counts.",
+   "test": "users.test_app_nav.InboxTests.test_each_half_leads_to_the_other_and_says_how_much_waits_there",
+   "mutation": {
+    "file": "workflows/templates/workflows/operations_inbox.html",
+    "old": "{% include \"notifications/inbox_tabs.html\" with here=\"approvals\" %}\n",
+    "new": "{% include \"notifications/inbox_tabs.html\" with here=\"alerts\" %}\n"
+   }
+  },
+  {
+   "id": "N13",
+   "since": "r1",
+   "rule": "A count of nothing is hidden, and one over 99 reads 99+.",
+   "test": "users.test_app_nav.NavScriptTests.test_a_count_shows_goes_and_stops_at_99",
+   "mutation": {
+    "file": "chatbot/static/js/nav.js",
+    "old": "!(count > 0)",
+    "new": "false"
+   }
+  },
+  {
+   "id": "N14",
+   "since": "r1",
+   "rule": "The tab bar stays in reach, by touch and by Tab, next to the open chat list.",
+   "test": "users.test_app_nav.NavScriptTests.test_the_bar_stays_in_reach_next_to_the_open_list",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": " && other !== beside",
+    "new": ""
+   }
+  },
+  {
+   "id": "N15",
+   "since": "r1",
+   "rule": "Tab goes from the chat list to the tab bar and round again.",
+   "test": "users.test_app_nav.NavScriptTests.test_the_bar_stays_in_reach_next_to_the_open_list",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "            else if (!box && panel.beside) next",
+    "new": "            else if (false) next"
+   }
+  },
+  {
+   "id": "N16",
+   "since": "r1",
+   "rule": "The tour opens the chat list without shutting off the page or moving the focus.",
+   "test": "users.test_app_nav.NavScriptTests.test_the_tour_opens_the_list_and_leaves_the_page_and_the_focus_alone",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "small.matches && !plain",
+    "new": "small.matches"
+   }
+  },
+  {
+   "id": "N17",
+   "since": "r1",
+   "rule": "On a phone the tour opens the chat list for the steps in it and shuts it for the rest.",
+   "test": "users.test_app_nav.NavScriptTests.test_on_a_phone_the_tour_opens_the_list_for_what_is_in_it_and_shuts_it_for_the_rest",
+   "mutation": {
+    "file": "chatbot/static/js/onboarding.js",
+    "old": "        onHighlightStarted: showPlace,\n",
+    "new": "        onHighlightStarted() {},\n"
+   }
+  },
+  {
+   "id": "N18",
+   "since": "r1",
+   "rule": "On a phone the tour points at More for what is in More.",
+   "test": "users.test_app_nav.NavScriptTests.test_on_a_phone_the_tour_opens_the_list_for_what_is_in_it_and_shuts_it_for_the_rest",
+   "mutation": {
+    "file": "chatbot/static/js/onboarding.js",
+    "old": "(phone.matches ? '.nav-more' : `[data-nav=\"${key}\"]`)",
+    "new": "`[data-nav=\"${key}\"]`"
+   }
+  },
+  {
+   "id": "N19",
+   "since": "r1",
+   "rule": "An alert counts the Inbox again at once.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read",
+   "mutation": {
+    "file": "chatbot/static/js/notifications.js",
+    "old": "                        window.KaziNav?.refresh(); // an approval and its alert are one\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "N20",
+   "since": "r1",
+   "rule": "Chats shows how many rooms are unread, a new account's first room included.",
+   "test": "users.test_app_nav.InboxTests.test_the_other_counts_are_in_the_navigation_too",
+   "mutation": {
+    "file": "users/templates/users/app_nav.html",
+    "old": "with key=\"chats\" count=unread_rooms only",
+    "new": "with key=\"chats\" only"
+   }
+  },
+  {
+   "id": "N21",
+   "since": "r3",
+   "rule": "What is read or dismissed on the Notifications page leaves the counts at once.",
+   "test": "users.test_app_nav.NavScriptTests.test_reading_or_dismissing_an_alert_counts_again",
+   "mutation": {
+    "file": "chatbot/static/js/page-notifications.js",
+    "old": "                    post('/notifications/api/' + id + '/dismiss/')\n                        .then(window.KaziNav.refresh)\n",
+    "new": "                    post('/notifications/api/' + id + '/dismiss/')\n"
+   }
+  },
+  {
+   "id": "N22",
+   "since": "r3",
+   "rule": "The dashboard's live numbers reach the navigation.",
+   "test": "users.test_app_nav.NavScriptTests.test_the_dashboard_keeps_the_counts_up_to_date",
+   "mutation": {
+    "file": "chatbot/static/js/dashboard.js",
+    "old": ", inbox: stats.inbox",
+    "new": ""
+   }
+  },
+  {
+   "id": "N23",
+   "since": "r3",
+   "rule": "More opens over the open chat list and leaves it open.",
+   "test": "users.test_app_nav.NavScriptTests.test_more_opens_over_the_list_and_goes_when_the_list_does",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "modalDrawer() && !modalDrawer().has(dialog)",
+    "new": "modalDrawer()"
+   }
+  },
+  {
+   "id": "N24",
+   "since": "r3",
+   "rule": "More shuts with the chat list, so a hidden sheet never keeps the page shut off.",
+   "test": "users.test_app_nav.NavScriptTests.test_more_opens_over_the_list_and_goes_when_the_list_does",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "                if (beside) beside.querySelectorAll('dialog[open]').forEach(close);",
+    "new": ""
+   }
+  },
+  {
+   "id": "N25",
+   "since": "r3",
+   "rule": "Chats in the tab bar opens the list of chats on a phone.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_chats_in_a_phones_bar_opens_the_list_and_not_under_the_tour",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (window.location.hash === '#chats') {",
+    "new": "    if (false) {"
+   }
+  },
+  {
+   "id": "N26",
+   "since": "r3",
+   "rule": "The list does not open over the guided tour.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_chats_in_a_phones_bar_opens_the_list_and_not_under_the_tour",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": " && !document.body.classList.contains('driver-active')",
+    "new": ""
+   }
+  },
+  {
+   "id": "N27",
+   "since": "r3",
+   "rule": "Chats on the chat page does not leave the conversation.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_chats_on_the_chat_page_does_not_leave_the_conversation",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (!e.ctrlKey && !e.metaKey && !e.shiftKey) e.preventDefault();",
+    "new": ""
+   }
+  },
+  {
+   "id": "N28",
+   "since": "r3",
+   "rule": "The theme button in the navigation switches the theme.",
+   "test": "tests.test_theme_js.ThemeScriptTests.test_the_button_in_the_navigation_switches_it_too",
+   "mutation": {
+    "file": "chatbot/static/js/theme.js",
+    "old": " || event.target.closest('[data-theme-toggle]')",
+    "new": ""
+   }
+  },
+  {
+   "id": "N29",
+   "since": "r3",
+   "rule": "Reading an alert counts the Inbox again.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read",
+   "mutation": {
+    "file": "chatbot/static/js/notifications.js",
+    "old": "window.KaziNav?.refresh(); // what was read",
+    "new": "// what was read"
+   }
+  },
+  {
+   "id": "N30",
+   "since": "r3",
+   "rule": "A count from before an alert does not set the Inbox.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_answer_that_missed_an_alert_does_not_set_the_inbox",
+   "mutation": {
+    "file": "chatbot/static/js/notifications.js",
+    "old": "if (heard === alertsHeard) window.KaziNav?.show(",
+    "new": "window.KaziNav?.show("
+   }
+  },
+  {
+   "id": "N31",
+   "since": "r3",
+   "rule": "The Inbox counts again each time the connection opens.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_inbox_counts_again_each_time_the_connection_opens",
+   "mutation": {
+    "file": "chatbot/static/js/notifications.js",
+    "old": "                        window.KaziNav?.refresh(); // news may have come before the connection was open\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "N32",
+   "since": "r3",
+   "rule": "A late count does not replace a newer one.",
+   "test": "users.test_app_nav.NavScriptTests.test_a_late_answer_does_not_replace_a_newer_one",
+   "mutation": {
+    "file": "chatbot/static/js/nav.js",
+    "old": "if (!now || mine !== asked) return;",
+    "new": "if (!now) return;"
+   }
+  },
+  {
+   "id": "N33",
+   "since": "r5",
+   "rule": "The chat list stands on the same wall as the conversation.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_chat_list_stands_on_the_conversations_wall",
+   "mutation": {
+    "file": "chatbot/static/css/chat.css",
+    "old": "background: var(--brick) right top border-box, var(--surface);",
+    "new": "background: var(--surface);"
+   }
+  },
+  {
+   "id": "N34",
+   "since": "r5",
+   "rule": "The file picker stays hidden when Bootstrap does not load, so Send stays on the screen.",
+   "test": "users.test_app_nav.OneNavigationTests.test_the_file_picker_is_hidden_without_bootstrap",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "id=\"fileInput\" hidden ",
+    "new": "id=\"fileInput\" class=\"d-none\" "
+   }
+  },
+  {
+   "id": "N35",
+   "since": "r7",
+   "rule": "Inbox opens the approvals as soon as one waits, without a reload.",
+   "test": "users.test_app_nav.NavScriptTests.test_the_link_follows_what_waits_and_stays_when_the_answer_does_not_say",
+   "mutation": {
+    "file": "chatbot/static/js/nav.js",
+    "old": "counts.approvals > 0 ? link.dataset.approvals : link.dataset.alerts",
+    "new": "link.dataset.alerts"
+   }
+  },
+  {
+   "id": "N36",
+   "since": "r7",
+   "rule": "A phone that is turned during the tour gets the same step, pointing at what is there.",
+   "test": "users.test_app_nav.NavScriptTests.test_a_phone_that_is_turned_gets_the_same_step_in_the_other_navigation",
+   "mutation": {
+    "file": "chatbot/static/js/onboarding.js",
+    "old": "        setTimeout(() => start(at));",
+    "new": "        setTimeout(() => start());"
+   }
+  },
+  {
+   "id": "N37",
+   "since": "r7",
+   "rule": "The counts say how many approvals wait.",
+   "test": "users.test_app_nav.InboxTests.test_an_approval_and_its_alert_count_once",
+   "mutation": {
+    "file": "notifications/views.py",
+    "old": "\"inbox_approvals\": inbox[\"approvals\"]",
+    "new": "\"inbox_approvals\": 0"
+   }
+  }
+ ]
+}

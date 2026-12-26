@@ -91,11 +91,15 @@
         }
     </style>
     <!-- The shared parts, then the chat screen. Last, so nothing above can restyle them. -->
+    <link href="{% static 'css/nav.css' %}" rel="stylesheet">
     <link href="{% static 'css/kit.css' %}" rel="stylesheet">
     <link href="{% static 'css/chat.css' %}" rel="stylesheet">
 </head>
 
 <body class="chat-page{% if is_ai_room %} ai-only-room{% endif %}">
+    {% unread_rooms_count room_id as unread_rooms %}
+    {% pending_reminders_count as pending_reminders %}
+    {% include "users/app_nav.html" %}
     <div id="chatApp" class="chat-app">
         <div class="people-backdrop" id="peopleBackdrop"></div>
 
@@ -165,8 +169,6 @@
         </aside>
 
         <main class="chat-container">
-            {% unread_rooms_count room_id as unread_rooms %}
-            {% pending_reminders_count as pending_reminders %}
             <header class="chat-header">
                 <button class="icon-btn only-phone" id="menuToggle" type="button" title="Chats" aria-label="Chats" aria-expanded="false">
                     {% include "brand/icon.html" with name="menu" only %}
@@ -253,15 +255,6 @@
                             </li>
                             <li><a class="menu-item" id="exportChatLink" href="{% url 'chatbot:export-chat' room_id %}">
                                     {% include "brand/icon.html" with name="download" only %}Export chat</a></li>
-                            <li><hr class="menu-divider"></li>
-                            <li><a class="menu-item" href="{% url 'users:dashboard' %}">
-                                    {% include "brand/icon.html" with name="house" only %}Dashboard</a></li>
-                            {% if payments_enabled %}<li><a class="menu-item" href="{% url 'payments:wallet_dashboard' %}">
-                                    {% include "brand/icon.html" with name="wallet" only %}Wallet</a></li>{% endif %}
-                            <li><a class="menu-item" href="/workflows/">
-                                    {% include "brand/icon.html" with name="workflow" only %}Automations</a></li>
-                            <li><a class="menu-item" href="{% url 'users:settings' %}">
-                                    {% include "brand/icon.html" with name="settings" only %}Settings</a></li>
                         </ul>
                     </div>
                 </div>
@@ -355,7 +348,7 @@
                     <button class="icon-btn" id="upload" type="button" title="Attach a file" aria-label="Attach a file">
                         {% include "brand/icon.html" with name="paperclip" only %}
                     </button>
-                    <input type="file" id="fileInput" class="d-none" accept="image/*, .pdf, .doc, .docx, .txt">
+                    <input type="file" id="fileInput" hidden accept="image/*, .pdf, .doc, .docx, .txt">
                     <textarea id="chat-message-input" rows="1" spellcheck="true" aria-label="Message"
                         placeholder="{% if is_ai_room %}Message Kazi{% else %}Message or @kazi{% endif %}"></textarea>
                     <div id="voice-recording-overlay" class="recording-overlay" role="group" aria-label="Recording" aria-describedby="recording-goes-to" style="display: none;">
@@ -784,6 +777,7 @@
     </script>
 
     <script src="{% static 'js/overlay.js'%}"></script>
+    <script src="{% static 'js/nav.js'%}"></script>
     <script src="{% static 'js/message-format.js'%}"></script>
     <script src="{% static 'js/kazi-render.js'%}"></script>
     <script src="{% static 'js/activity.js'%}"></script>

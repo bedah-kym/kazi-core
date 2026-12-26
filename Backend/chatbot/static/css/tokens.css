@@ -102,7 +102,9 @@
         Helvetica, Arial, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo,
         Consolas, monospace;
-    --app-sidebar-width: 260px;
+    --app-sidebar-width: 232px;
+    --app-rail-width: 72px;
+    --app-tabbar-height: 69px;
     --app-topbar-height: 60px;
     --chat-font-size: 14px;
 

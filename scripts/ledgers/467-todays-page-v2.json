@@ -89,7 +89,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_stopped_reply_keeps_what_was_shown_and_its_stop_notice",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "                renderNotices(content, turn, renderText);",
+        "old": "            renderNotices(content, stretch, renderText);",
         "new": "                void 0;"
       }
     },
@@ -320,7 +320,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_fetched_paused_reply_binds_to_the_live_row_and_is_not_drawn_twice",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "                if (turn && turn.paused && !turn.ended) {\n                    if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);\n                    continue;\n                } else if (turn && turn.resync_state && turn.ended) {",
+        "old": "                if (turn && turn.paused && !turn.ended && newestOfTurn[msg.turn_id] === msg.id &&\n                    (!room.turnView || room.turnView.shows(msg.turn_id, turn))) {\n                    if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);\n                    continue;\n                } else if (turn && turn.resync_state && turn.ended) {",
         "new": "                if (turn && turn.resync_state && turn.ended) {"
       }
     },

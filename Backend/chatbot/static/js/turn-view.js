@@ -107,6 +107,7 @@
         var timeline = folds.box;
         if (!timeline) {
             timeline = folds.box = make('details', 'kazi-tool-timeline');
+            timeline.open = false;
             timeline.appendChild(make('summary', 'kazi-steps-line'));
             timeline.appendChild(make('div'));
         }

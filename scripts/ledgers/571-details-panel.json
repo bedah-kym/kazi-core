@@ -71,8 +71,8 @@
       "test": "chatbot.test_activity.ActivityTests.test_secrets_are_removed_from_the_line_the_input_and_the_output",
       "mutation": {
         "file": "chatbot/activity_api.py",
-        "old": "\" \".join(redact_sensitive_text(value[key]).split())",
-        "new": "\" \".join(value[key].split())"
+        "old": "\" \".join(redact_sensitive_text(text).split())",
+        "new": "\" \".join(text.split())"
       }
     },
     {
@@ -249,6 +249,83 @@
         "file": "chatbot/activity_api.py",
         "old": "return line if len(line) <= 120 else line[:119] + \"\u2026\"",
         "new": "return line[:120]"
+      }
+    },
+    {
+      "id": "D23",
+      "since": "r3",
+      "rule": "A request is named by the first words of the person who asked.",
+      "test": "chatbot.test_activity.ActivityTests.test_each_action_names_the_request_it_belongs_to_in_the_persons_first_words",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "member__User=user).order_by(\"id\")",
+        "new": "member__isnull=False).order_by(\"id\")"
+      }
+    },
+    {
+      "id": "D24",
+      "since": "r3",
+      "rule": "A request that cannot be read shows no error text.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_request_that_cannot_be_read_gives_no_text",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "\"\" if text == DECRYPT_FAILED else ",
+        "new": ""
+      }
+    },
+    {
+      "id": "D25",
+      "since": "r3",
+      "rule": "The mark of a result cut for the model is not shown.",
+      "test": "chatbot.test_activity.ActivityTests.test_the_mark_of_a_result_cut_for_the_model_is_not_shown",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "    words = re.sub(r'\\.\\.\\.\"\\}$', \"\u2026\", words)",
+        "new": "    words = re.sub(r'\\.\\.\\.\"\\}$X', \"\u2026\", words)"
+      }
+    },
+    {
+      "id": "D26",
+      "since": "r3",
+      "rule": "Only the same action with the same ending is drawn as a repeat, and never one whose text was cut.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_actions_are_grouped_by_request_with_steps_in_order_and_repeats_together",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "!step.summary.endsWith('\u2026') && ",
+        "new": ""
+      }
+    },
+    {
+      "id": "D27",
+      "since": "r3",
+      "rule": "A folded request says how many steps failed.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_folded_request_says_what_failed_and_never_all_done_beside_it",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "step.outcome.startsWith('Failed') ? 'failed' : 'stopped'",
+        "new": "'unclear'"
+      }
+    },
+    {
+      "id": "D28",
+      "since": "r3",
+      "rule": "A request whose older steps are not listed never claims a whole count or that all is done.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_request_whose_older_steps_are_not_listed_does_not_claim_a_whole_count",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "Boolean(data.more) && index",
+        "new": "false && index"
+      }
+    },
+    {
+      "id": "D29",
+      "since": "r3",
+      "rule": "A request the person folded stays folded, and one being read stays open.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_only_the_newest_request_is_open_unless_the_person_chose_or_reads_inside",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        if (key in this.folds) return this.folds[key];\n",
+        "new": ""
       }
     }
   ]

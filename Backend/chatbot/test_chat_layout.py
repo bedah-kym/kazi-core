@@ -194,6 +194,41 @@ class DetailsColumnTests(SimpleTestCase):
                 box.innerHTML.includes('Try Again'), box.innerHTML.includes('No notes')];""")
         self.assertEqual(seen, [True, False, True, False])
 
+    GROUPS = """const panel = window.contextPanel; let id = 100;
+        const step = (turn, summary, status = 'success', outcome = 'Done') => ({ id: id--, turn, summary, status, outcome, by_helper: false, created_at: '2026-12-26T09:00:00Z' });
+        const FAILED = ['error', 'Failed, exit code 7'], NO = ['cancelled', 'You said no, did not run'];
+        const groups = (actions, more = false) => panel.groupActions({ actions, more, asked: { a: 'Clean up' } });
+        """
+
+    def test_actions_are_grouped_by_request_with_steps_in_order_and_repeats_together(self):
+        seen = self._run(self.GROUPS + """return groups([step('b', 'z'), step('a', 'three'), step('b', 'y'), step('a', 'mv'), step('a', 'mv'),
+                step('a', 'mv', ...FAILED), step('a', 'cut…'), step('a', 'cut…')])
+            .map((group) => [group.key, group.asked, group.runs.map((run) => [run[0].summary, run.length])]);""")
+        self.assertEqual(seen, [["b", "An earlier request", [["y", 1], ["z", 1]]],
+                                ["a", "Clean up", [["cut…", 1], ["cut…", 1], ["mv", 1], ["mv", 2], ["three", 1]]]])
+
+    def test_a_folded_request_says_what_failed_and_never_all_done_beside_it(self):
+        seen = self._run(self.GROUPS + """return [
+            [step('a', 'x'), step('a', 'y')], [step('a', 'x')], [step('a', 'x'), step('a', 'y', ...FAILED), step('a', 'z', ...NO)],
+            [step('a', 'y', ...NO)], [step('a', 'y', 'error', 'Stopped by the safety rules')], [step('a', 'x'), step('a', 'y', 'cancelled', 'Undone')],
+            [step('a', 'x'), step('a', 'y', 'pending', 'Outcome unknown')],
+        ].map((actions) => { const [group] = groups(actions); return [group.count, group.bad, group.rest]; });""")
+        self.assertEqual(seen, [
+            ["2 steps", "", "all done"], ["1 step", "", "done"], ["3 steps", "1 failed", "1 did not run"],
+            ["1 step", "", "You said no, did not run"], ["1 step", "1 stopped", ""], ["2 steps", "", "1 undone"],
+            ["2 steps", "", "1 unclear"]])
+
+    def test_a_request_whose_older_steps_are_not_listed_does_not_claim_a_whole_count(self):
+        seen = self._run(self.GROUPS + """return groups([step('b', 'x'), step('a', 'y')], true).map((group) => [group.count, group.rest]);""")
+        self.assertEqual(seen, [["1 step", "done"], ["1+ steps", ""]])
+
+    def test_only_the_newest_request_is_open_unless_the_person_chose_or_reads_inside(self):
+        seen = self._run("""const panel = window.contextPanel, open = (newest) => panel.isUnfolded('turn:a', [{ id: 5 }], newest);
+            const seen = [open(true), open(false)]; panel.openActions.add('5'); seen.push(open(false));
+            panel.folds['turn:a'] = false; seen.push(open(true)); panel.folds['turn:a'] = true; panel.openActions.clear(); seen.push(open(false));
+            panel.updateRoom('902'); seen.push(open(false)); return seen;""")
+        self.assertEqual(seen, [True, False, True, False, True, False])
+
     def test_the_chosen_tab_is_remembered_and_an_unknown_one_is_not_used(self):
         for stored, tab in (("notes", "notes"), ("memory", "activity"), (None, "activity")):
             with self.subTest(stored=stored):

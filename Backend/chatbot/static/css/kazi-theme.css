@@ -184,7 +184,6 @@ a {
 .context-summary-card,
 .note-card,
 .note-form-card,
-.receipt-item,
 .contact-add-form {
     border-radius: 10px;
     border: 1px solid hsl(var(--border));

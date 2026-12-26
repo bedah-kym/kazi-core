@@ -8,7 +8,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from chatbot.models import Chatroom
+from chatbot.history import DECRYPT_FAILED, decrypt_stored
+from chatbot.models import Chatroom, Message
 from orchestration.action_catalog import resolve_action_alias
 from orchestration.action_receipts import mark_undone
 from orchestration.models import Turn, TurnToolCall
@@ -58,14 +59,28 @@ def _duration_ms(row):
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _one_line(text):
+    line = " ".join(redact_sensitive_text(text).split())  # redact, then cut
+    return line if len(line) <= 120 else line[:119] + "…"
+
+
+def _asked(user, room, turn_ids):
+    """What the person wrote to start each turn. A later "yes" belongs to the same turn, so the first message counts."""
+    asked = {}
+    for message in Message.objects.filter(turn_id__in=turn_ids, member__User=user).order_by("id"):
+        if str(message.turn_id) not in asked:
+            text, _ = decrypt_stored(room, message)
+            asked[str(message.turn_id)] = "" if text == DECRYPT_FAILED else _one_line(str(text or ""))
+    return asked
+
+
 def _target(value):
     """The one value that says what the action was about."""
     if not isinstance(value, dict):
         return ""
     for key in ("command", "path", "url", "query", "to", "title", "content", "task", "name", "location"):
         if isinstance(value.get(key), str) and value[key].strip():
-            line = " ".join(redact_sensitive_text(value[key]).split())  # redact, then cut
-            return line if len(line) <= 120 else line[:119] + "…"
+            return _one_line(value[key])
     return ""
 
 
@@ -83,6 +98,7 @@ def _cut_command_output(shown):
     head, found, words = shown.partition('"stdout": "')
     if not found:
         return shown
+    words = re.sub(r'\.\.\."\}$', "…", words)  # the mark left when it was cut for the model
     message = re.search(r'"message": "((?:[^"\\]|\\.)*)"', head)
     words = re.sub(r'", "exit_code": .*$', "", words, flags=re.S).replace('", "stderr": "', "\n")
     escapes = {"n": "\n", "t": "\t", "r": "", '"': '"', "\\": "\\", "/": "/"}
@@ -142,6 +158,7 @@ def list_activity(request, room_id):
             verb = row.name.replace("_", " ")
             actions.append({
                 "id": row.id,
+                "turn": str(row.turn_id),
                 "summary": f"{verb}: {target}" if target else verb,
                 "status": look,
                 "outcome": outcome,
@@ -153,7 +170,8 @@ def list_activity(request, room_id):
         waiting = Turn.objects.filter(
             room_id=room_id, user=request.user, state="paused", pause_kind="approval",
         ).exists()
-        return Response({"actions": actions, "more": more, "waiting": waiting})
+        asked = _asked(request.user, room, {row.turn_id for row in rows})
+        return Response({"actions": actions, "asked": asked, "more": more, "waiting": waiting})
     except Exception:
         return _failed()
 

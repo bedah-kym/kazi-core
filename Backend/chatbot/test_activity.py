@@ -4,9 +4,12 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
-from chatbot.models import Chatroom, Member
+from chatbot.models import Chatroom, Member, Message
 from orchestration.models import ActionReceipt, Turn, TurnToolCall
 from orchestration.tool_calls import encrypt_body, record_tool_calls
 
@@ -136,6 +139,50 @@ class ActivityTests(TestCase):
             self._call()
         data = self.client.get(self.url).json()
         self.assertEqual((len(data["actions"]), data["more"]), (50, True))
+
+    def _say(self, text, turn, user=None):
+        member, _ = Member.objects.get_or_create(User=user or self.user)
+        return Message.objects.create(member=member, content=text, timestamp=timezone.now(), turn=turn)
+
+    def test_each_action_names_the_request_it_belongs_to_in_the_persons_first_words(self):
+        later = Turn.objects.create(room=self.room, user=self.user, state="completed")
+        self._say("Kazi wrote this", self.turn, self.other)
+        self._say("Clean up  the\nproject folder password=hunter2", self.turn)
+        self._say("yes", self.turn)
+        self._say("w" * 200, later)
+        self._call()
+        self._call(turn=later)
+        data = self.client.get(self.url).json()
+        self.assertEqual([action["turn"] for action in data["actions"]], [str(later.id), str(self.turn.id)])
+        self.assertEqual(data["asked"][str(later.id)], "w" * 119 + "…")
+        self.assertTrue(data["asked"][str(self.turn.id)].startswith("Clean up the project folder "))
+        self.assertNotIn("hunter2", json.dumps(data))
+
+    def test_a_request_that_cannot_be_read_gives_no_text(self):
+        self._say(json.dumps({"data": "AAAA", "nonce": "AAAA"}), self.turn)
+        self._call()
+        self.assertEqual(self.client.get(self.url).json()["asked"], {str(self.turn.id): ""})
+
+    def test_the_words_asked_do_not_cost_a_query_each(self):
+        def queries():
+            with CaptureQueriesContext(connection) as seen:
+                self.assertEqual(self.client.get(self.url).status_code, 200)
+            return len(seen)
+        self._say("one", self.turn)
+        self._call()
+        before = queries()
+        for number in range(4):
+            turn = Turn.objects.create(room=self.room, user=self.user, state="completed")
+            self._say(f"more {number}", turn)
+            self._call(turn=turn)
+        self.assertEqual(queries(), before)
+
+    def test_the_mark_of_a_result_cut_for_the_model_is_not_shown(self):
+        text = json.dumps({"status": "success", "message": "Command exited with code 7.",
+                           "data": {"stdout": "x" * 9000, "stderr": "bad", "exit_code": 7}})[:8000] + '..."}'
+        row = self._call(receipt={"exit_code": 7}, shown=text)
+        output = self.client.get(f"{self.url}{row.id}/").json()["output"]
+        self.assertEqual(output[-3:], "xx…")
 
     def test_a_waiting_approval_is_told(self):
         self.assertFalse(self.client.get(self.url).json()["waiting"])

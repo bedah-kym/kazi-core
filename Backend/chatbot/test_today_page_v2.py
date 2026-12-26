@@ -1975,16 +1975,20 @@ function runMainExtraCases() {
         cases.armedMissed = s.rows();
 
         // a reconnect just after a second question was asked, before it is saved
-        s = story();
-        s.ask(); s.human(3, 'Answered');
-        s.turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
-        s.turn('turn.resumed', { request_message_id: 3 });
-        s.turn('notice', { kind: 'info', text: 'Something else' });
-        s.turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a2' });
-        s.fetch(...asked, yes);
+        const askedAgain = () => {
+            s = story();
+            s.ask(); s.human(3, 'Answered');
+            s.turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
+            s.turn('turn.resumed', { request_message_id: 3 });
+            s.turn('notice', { kind: 'info', text: 'Something else' });
+            s.turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a2' });
+        };
+        askedAgain(); s.fetch(...asked, yes);
         cases.secondAsked = s.rows();
         s.saved(5, 'Something else'); s.fetch(...asked, yes, [5, 'kazi', 'Something else', 't-1']);
         cases.secondSaved = s.rows();
+        askedAgain(); s.fetch(...asked, yes, [4, 'bob', 'Other reply']);
+        cases.secondAskedAfterAnother = s.rows();
 
         // the approved work failed with nothing saved
         s = story();
@@ -2694,6 +2698,8 @@ class TodayPageNodeTests(SimpleTestCase):
     def test_a_question_just_asked_stays_below_the_last_answer_after_a_reconnect(self):
         self.assertEqual(self._pauses("secondAsked"), self.ASKED + [["", "Something else"]])
         self.assertEqual(self._pauses("secondSaved"), self.ASKED + [["message-5", "Something else"]])
+        self.assertEqual(self._pauses("secondAskedAfterAnother"),
+                         self.ASKED + [["message-4", "Other reply"], ["", "Something else"]])
 
     def test_a_reply_that_failed_keeps_its_place_after_a_reconnect(self):
         before, after = self._pauses("failedKept")

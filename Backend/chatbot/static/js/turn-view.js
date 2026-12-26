@@ -143,7 +143,7 @@
         if (!turn || !turn.approvals) return false;
         return Object.keys(turn.approvals).some(function (id) {
             var entry = turn.approvals[id];
-            var prompt = entry && entry.card && entry.card.prompt_text;
+            var prompt = entry && entry.open && entry.card && entry.card.prompt_text;
             return typeof prompt === 'string' && prompt &&
                 (text === prompt || text.indexOf(prompt) === 0);
         });
@@ -223,6 +223,88 @@
         var savedIds = {};
         var hidden = {};
         var drawnFinals = {};
+        // A turn that goes on after a pause goes on in a new row, below the answer to it.
+        var pausedTurns = {};
+        var drawnUpTo = {};
+        var earlierRows = {};
+
+        // The turn without what its earlier rows already show.
+        function currentStretch(turnId, turn) {
+            var from = drawnUpTo[turnId];
+            if (!from) return turn;
+            var stretch = Object.assign({}, turn);
+            stretch.part_order = turn.part_order.slice(from.parts);
+            stretch.notices = turn.notices.slice(from.notices);
+            stretch.tools = {};
+            Object.keys(turn.tools).slice(from.tools).forEach(function (id) {
+                stretch.tools[id] = turn.tools[id];
+            });
+            return stretch;
+        }
+
+        function somethingBelow(li) {
+            var rows = li.parentNode ? Array.prototype.slice.call(li.parentNode.childNodes) : [];
+            return rows.slice(rows.indexOf(li) + 1).some(function (row) {
+                return String(row.id || '').indexOf('message-') === 0 ||
+                    String(row.className || '').indexOf('turn-item') !== -1;
+            });
+        }
+
+        function splitAfterPause(turnId, turn) {
+            if (turn.paused) {
+                pausedTurns[turnId] = true;
+                return;
+            }
+            if (!owns(pausedTurns, turnId)) return;
+            delete pausedTurns[turnId];
+            var ownReply = turn.final_message_id !== null && turn.final_message_id !== undefined &&
+                owns(savedIds, turnId) && String(savedIds[turnId]) !== String(turn.final_message_id);
+            if (turn.ended && !ownReply) return;
+            var li = elements[turnId];
+            if (li && !somethingBelow(li)) return;
+            if (li) {
+                if (owns(savedIds, turnId)) li.id = 'message-' + savedIds[turnId];
+                li.classList.remove('ai-stream-container');
+                var content = li.querySelector('.turn-content');
+                content.textContent = '';
+                drawStretch(content, currentStretch(turnId, turn));
+                (earlierRows[turnId] = earlierRows[turnId] || []).push(li);
+            }
+            delete elements[turnId];
+            delete savedIds[turnId];
+            delete drawnFinals[turnId];
+            drawnUpTo[turnId] = {
+                parts: turn.part_order.length,
+                notices: turn.notices.length,
+                tools: Object.keys(turn.tools).length
+            };
+        }
+
+        function drawStretch(content, stretch) {
+            renderTools(content, stretch);
+            renderParts(content, stretch, renderText);
+            renderNotices(content, stretch, renderText);
+            renderApprovals(content, stretch, renderText);
+        }
+
+        // Gives a saved message to the earlier row that shows it. False when there is none.
+        function bindEarlierRow(turnId, messageId) {
+            return (earlierRows[turnId] || []).some(function (li) {
+                if (li.id) return false;
+                li.id = 'message-' + messageId;
+                return true;
+            });
+        }
+
+        function forgetTurn(turnId) {
+            (earlierRows[turnId] || []).forEach(function (li) {
+                if (li.parentNode) li.parentNode.removeChild(li);
+            });
+            delete earlierRows[turnId];
+            delete pausedTurns[turnId];
+            delete drawnUpTo[turnId];
+            removeTurn(turnId);
+        }
 
         function badge() {
             var wrap = make('div', 'kazi-badge');
@@ -290,7 +372,9 @@
             delete hidden[turnId];
         }
 
-        function renderTurn(turnId, turn) {
+        function renderTurn(turnId, whole) {
+            splitAfterPause(turnId, whole);
+            var turn = currentStretch(turnId, whole);
             if (hidden[turnId] || !isRenderable(turn)) {
                 removeTurn(turnId);
                 return;
@@ -321,10 +405,7 @@
                 }
                 content.appendChild(answer);
             } else {
-                renderTools(content, turn);
-                renderParts(content, turn, renderText);
-                renderNotices(content, turn, renderText);
-                renderApprovals(content, turn, renderText);
+                drawStretch(content, turn);
             }
             if (isCutOff(turn)) {
                 content.appendChild(make('div', 'turn-cutoff', 'Reply cut off.'));
@@ -336,7 +417,7 @@
             var state = getState() || {};
             var turns = state.turns || {};
             Object.keys(elements).forEach(function (turnId) {
-                if (!owns(turns, turnId)) removeTurn(turnId);
+                if (!owns(turns, turnId)) forgetTurn(turnId);
             });
             Object.keys(turns).forEach(function (turnId) {
                 renderTurn(turnId, turns[turnId]);
@@ -350,12 +431,14 @@
             elements = {};
             savedIds = {};
             hidden = {};
+            earlierRows = {}; // Their messages are drawn again from the saved ones; drawnUpTo stays.
         }
 
         return {
             update: update,
             clear: clear,
-            removeTurn: removeTurn,
+            removeTurn: forgetTurn,
+            bindEarlierRow: bindEarlierRow,
             hideTurns: hideTurns,
             unhideTurn: unhideTurn,
             getTurnElement: function (turnId) { return elements[turnId] || null; },

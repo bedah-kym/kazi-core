@@ -547,11 +547,22 @@ function handleMessagesFrame(data, roomId, wasNear) {
             chatRestoreScrollTop = scroller.scrollTop;
         }
     } else {
+        // Newest first: the first one of a turn from Kazi is what its live row shows.
+        const newestOfTurn = {};
+        data.messages.forEach((msg) => {
+            if (msg && msg.turn_id && isKaziName(msg.member) && !newestOfTurn[msg.turn_id]) {
+                newestOfTurn[msg.turn_id] = msg.id;
+            }
+        });
         for (let i = data.messages.length - 1; i >= 0; i--) {
             const msg = data.messages[i];
             if (msg && msg.turn_id && room && room.turnState) {
                 const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
-                if (turn && turn.paused && !turn.ended) {
+                if (turn && isKaziName(msg.member) && room.turnView &&
+                    !document.getElementById(`message-${msg.id}`) &&
+                    String(turn.final_message_id) !== String(msg.id) &&
+                    room.turnView.bindEarlierRow(msg.turn_id, msg.id)) continue;
+                if (turn && turn.paused && !turn.ended && newestOfTurn[msg.turn_id] === msg.id) {
                     if (room.turnView) room.turnView.setSavedId(msg.turn_id, msg.id);
                     continue;
                 } else if (turn && turn.resync_state && turn.ended) {
@@ -575,7 +586,10 @@ function handleMessagesFrame(data, roomId, wasNear) {
             if (!existed && msg && msg.id && room && room.turnView &&
                 msg.turn_id && room.turnState) {
                 const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
-                if (turn && turn.ended && turn.final_text !== null &&
+                const isFinal = turn && (turn.final_message_id === null ||
+                    turn.final_message_id === undefined ||
+                    String(turn.final_message_id) === String(msg.id));
+                if (turn && turn.ended && isFinal && turn.final_text !== null &&
                     turn.final_text !== undefined) {
                     const live = room.turnView.getTurnElement(msg.turn_id);
                     const saved = document.getElementById(`message-${msg.id}`);
@@ -632,8 +646,16 @@ function handleMessageCreated(data, roomId, wasNear) {
 function handleV2SavedMessage(data, roomId, wasNear) {
     const message = data && data.message;
     if (!message) return;
-    if (message.turn_continues === true) return;
     const room = activeRooms[roomId];
+    if (message.turn_continues === true) {
+        // "Autopilot armed" comes only as this message, between the answer and the rest of the turn.
+        const live = (room && room.turnState && room.turnState.turns) || {};
+        if (Object.keys(live).some((id) => live[id].paused && !live[id].ended)) {
+            createMessage(message, roomId);
+            if (wasNear) scrollChatToBottom(roomId);
+        }
+        return;
+    }
     if (!room || !room.turnSession || !window.KaziTurnView) {
         createMessage(message, roomId);
         if (wasNear) scrollChatToBottom(roomId);

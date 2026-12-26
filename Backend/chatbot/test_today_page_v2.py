@@ -1704,6 +1704,73 @@ function runMainExtraCases() {
         };
     }
 
+    // after an answered pause the rest of the turn is drawn below the answer (#473)
+    {
+        const p = bootMain();
+        const say = (id, member, content, extra) => Object.assign({ id, member, content,
+            turn_id: null, parent_id: null, timestamp: '2026-12-21T10:00:00Z' }, extra);
+        const saved = (message) => p.emit({ v: 2, type: 'ai_message_saved', command: 'ai_message_saved', message });
+        const human = (id, content) => p.emit({ v: 2, type: 'message.created', message: say(id, 'alice', content) });
+        let seq = 0;
+        const turn = (type, extra) => p.emit(Object.assign({ v: 2, type, turn_id: 't-split', seq: seq++ }, extra));
+        const ask = (approval, prompt, id) => {
+            turn('notice', { kind: 'info', text: prompt });
+            turn('approval.requested', { approval_id: approval, owner: 'alice', prompt_text: prompt,
+                calls: [], effects: null, tier: 'bounded', expires_at: null });
+            turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: approval });
+            saved(say(id, 'kazi', prompt));
+        };
+        const goOn = (approval, id) => {
+            turn('approval.resolved', { approval_id: approval, decision: 'approved', by: 'alice' });
+            turn('turn.resumed', { request_message_id: id });
+        };
+        const words = ['Please run', 'Question one', 'Autopilot', 'Armed notice', 'Question two', 'Yes', 'All done'];
+        const order = () => p.list.querySelectorAll('.message').map((el) =>
+            words.filter((word) => el.textContent.indexOf(word) !== -1).join('+'));
+        human(1, 'Please run');
+        turn('turn.started', { request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        ask('a1', 'Question one', 2);
+        human(3, 'Autopilot');
+        saved(say(4, 'kazi', 'Armed notice', { turn_continues: true }));
+        goOn('a1', 3);
+        ask('a2', 'Question two', 5);
+        human(6, 'Yes');
+        goOn('a2', 6);
+        turn('part.started', { part_id: 'p0', channel: 'answer' });
+        turn('text.delta', { part_id: 'p0', text: 'All done' });
+        const during = order();
+        const history = { v: 2, type: 'messages', has_more: false, oldest_id: 1, messages: [
+            say(6, 'alice', 'Yes'), say(5, 'kazi', 'Question two', { turn_id: 't-split' }),
+            say(4, 'kazi', 'Armed notice'), say(3, 'alice', 'Autopilot'),
+            say(2, 'kazi', 'Question one', { turn_id: 't-split' }),
+            say(1, 'alice', 'Please run', { turn_id: 't-split' })] };
+        p.emit(history);
+        const reconnected = order();
+        turn('turn.completed', { final_message_id: 7, final_text: 'All done', end_reason: 'finished' });
+        saved(say(7, 'kazi', 'All done'));
+        const ended = order();
+        p.emit(Object.assign({}, history, { messages:
+            [say(7, 'kazi', 'All done', { turn_id: 't-split' })].concat(history.messages) }));
+        out.answeredPause = { during, reconnected, ended, refetched: order(),
+            ids: p.list.querySelectorAll('.message').map((el) => el.parentNode.id) };
+    }
+
+    // the page fetched afresh while a second question waits: nothing earlier is left out
+    {
+        const p = bootMain();
+        const row = (id, member, content) => ({ id, member, content, turn_id: 't-again',
+            parent_id: null, timestamp: '2026-12-21T10:00:00Z' });
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-again', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'notice', turn_id: 't-again', seq: 1, kind: 'info', text: 'Second question' });
+        p.emit({ v: 2, type: 'turn.paused', turn_id: 't-again', seq: 2,
+            pause_kind: 'approval', expires_at: null, approval_id: 'b2' });
+        p.emit({ v: 2, type: 'messages', has_more: false, oldest_id: 1, messages: [
+            row(3, 'kazi', 'Second question'), row(2, 'kazi', 'First question'), row(1, 'alice', 'Please run')] });
+        out.pausedAgainFetch = ['message-1', 'message-2', 'message-3'].map((id) =>
+            p.list.querySelectorAll('#' + id).length);
+    }
+
     // non-turn v2 pass-through frames keep working
     {
         const p = bootMain();
@@ -2280,6 +2347,18 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertNotIn("Arm notice", result["turnText"])
         self.assertNotIn("Premature saved", result["turnText"])
         self.assertEqual(result["messages"], 1)
+
+    def test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload(self):
+        result = self._scroll()["extra"]["answeredPause"]
+        order = ["Please run", "Question one", "Autopilot", "Armed notice", "Question two", "Yes", "All done"]
+        self.assertEqual(result["during"], order)
+        self.assertEqual(result["reconnected"], order)
+        self.assertEqual(result["ended"], order)
+        self.assertEqual(result["refetched"], order)
+        self.assertEqual(result["ids"], ["message-%d" % n for n in range(1, 8)])
+
+    def test_a_fetch_during_a_second_question_leaves_out_nothing_before_it(self):
+        self.assertEqual(self._scroll()["extra"]["pausedAgainFetch"], [1, 1, 1])
 
     def test_non_turn_v2_commands_keep_working(self):
         result = self._scroll()["extra"]["nonTurn"]

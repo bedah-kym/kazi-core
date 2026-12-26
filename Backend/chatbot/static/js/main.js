@@ -600,7 +600,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
             }
         }
         if (room && room.turnView) room.turnView.update();
-        putInOrder(messagesList);
+        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {});
         const isFirstLoad = !room || !room.messagesLoaded;
         if (isFirstLoad || wasNear) scrollToLastMessage(roomId);
     }
@@ -628,7 +628,6 @@ function isKaziName(name) {
 
 // Whether a fetched message is the reply of a turn that ended, and not its request or an earlier question.
 function isSavedReplyOf(room, turn, msg, newestOfTurn) {
-    if (!isKaziName(msg.member)) return false;
     if (turn.final_message_id !== null && turn.final_message_id !== undefined) {
         return String(turn.final_message_id) === String(msg.id);
     }
@@ -641,9 +640,15 @@ function isSavedReplyOf(room, turn, msg, newestOfTurn) {
 }
 
 // A fetch can bring messages that belong above rows already here: the order is the one a reload shows.
-function putInOrder(list) {
+function putInOrder(list, turns) {
     if (!list) return;
-    const idOf = (row) => Number((/^message-(\d+)$/.exec(row.id || '') || [])[1] || 0);
+    const idOf = (row) => {
+        const saved = /^message-(\d+)$/.exec(row.id || '');
+        if (saved) return Number(saved[1]);
+        // A live row without an id yet stands right below the message it answers.
+        const turn = row.dataset && turns[row.dataset.turnId];
+        return turn && turn.request_message_id ? Number(turn.request_message_id) + 0.5 : 0;
+    };
     const passed = [];
     Array.from(list.childNodes).forEach((row) => {
         const id = idOf(row);

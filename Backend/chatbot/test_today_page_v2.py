@@ -1901,6 +1901,11 @@ function runMainExtraCases() {
         s.human(1, 'Please run'); s.start('t-1', 1); s.end('turn.failed', null); s.fetch(asked[0]);
         cases.failedRefetched = s.rows().map((row) => row[1]);
 
+        // a turn that another device started: its request comes only with the fetch
+        s = story();
+        s.start('t-1', 1); s.end('turn.failed', null); s.fetch(asked[0]);
+        cases.requestFetched = s.rows().map((row) => row[1]);
+
         s = story();
         s.ask();
         s.raw({ v: 2, type: 'turn.resync', turn_id: 't-1', state: 'paused', final_message_id: null });
@@ -2549,6 +2554,7 @@ class TodayPageNodeTests(SimpleTestCase):
 
     def test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn(self):
         self.assertEqual(self._pauses("failedRefetched"), ["Please run", "Kazi could not finish this."])
+        self.assertEqual(self._pauses("requestFetched"), ["Please run", "Kazi could not finish this."])
         self.assertEqual(
             self._pauses("stoppedSilently"), ["Please run", "The question", "Answered", "Stopped."])
 

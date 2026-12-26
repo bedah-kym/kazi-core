@@ -147,7 +147,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_messages_fetched_after_the_reply_go_above_it",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        putInOrder(messagesList);\n",
+        "old": "        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {});\n",
         "new": ""
       }
     },
@@ -180,8 +180,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "    if (!isKaziName(msg.member)) return false;\n    if (turn.final",
-        "new": "    if (turn.final"
+        "old": "            if (msg && msg.turn_id && isKaziName(msg.member) && !newestOfTurn[msg.turn_id]) {",
+        "new": "            if (msg && msg.turn_id && !newestOfTurn[msg.turn_id]) {"
       }
     },
     {
@@ -226,6 +226,17 @@
         "file": "chatbot/static/js/main.js",
         "old": "        if (Object.keys(turns).some((id) => !turns[id].paused && !turns[id].ended && turns[id].started)) return;\n        const unnamed = waiting.find((id) => !room.turnView || !room.turnView.hasSavedId(id));",
         "new": "        const unnamed = waiting[0];"
+      }
+    },
+    {
+      "id": "T21",
+      "since": "r2",
+      "rule": "A live row without a saved id stands below the message it answers, also when that message comes later.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        return turn && turn.request_message_id ? Number(turn.request_message_id) + 0.5 : 0;",
+        "new": "        return 0;"
       }
     }
   ]

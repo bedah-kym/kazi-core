@@ -1,0 +1,133 @@
+{
+  "pr": 569,
+  "branch": "fe/f41-turn-renderer",
+  "suites": [
+    "chatbot.test_today_page_v2",
+    "chatbot.test_turn_store_js",
+    "chatbot.test_render_paths",
+    "chatbot.test_text_sinks"
+  ],
+  "entries": [
+    {
+      "id": "T01",
+      "since": "r1",
+      "rule": "After an answered pause the rest of the turn is drawn in a new row below the answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            splitAfterPause(turnId, whole);\n",
+        "new": "            void 0;\n"
+      }
+    },
+    {
+      "id": "T02",
+      "since": "r1",
+      "rule": "The new row shows only what came after the pause, not the question again.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (!from) return turn;",
+        "new": "            return turn;"
+      }
+    },
+    {
+      "id": "T03",
+      "since": "r1",
+      "rule": "The question stays readable once its approval is settled.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "var prompt = entry && entry.open && entry.card",
+        "new": "var prompt = entry && entry.card"
+      }
+    },
+    {
+      "id": "T04",
+      "since": "r1",
+      "rule": "A notice saved while a turn waits is shown at once, below the answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        if (Object.keys(live).some((id) => live[id].paused && !live[id].ended)) {",
+        "new": "        if (false) {"
+      }
+    },
+    {
+      "id": "T05",
+      "since": "r1",
+      "rule": "A finished reply never moves into the place of an earlier question of its turn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "                if (turn && turn.ended && isFinal && turn.final_text !== null &&",
+        "new": "                if (turn && turn.ended && turn.final_text !== null &&"
+      }
+    },
+    {
+      "id": "T06",
+      "since": "r1",
+      "rule": "While a question waits, only the newest message of its turn belongs to the live row; the rest are drawn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_during_a_second_question_leaves_out_nothing_before_it",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "                if (turn && turn.paused && !turn.ended && newestOfTurn[msg.turn_id] === msg.id) {",
+        "new": "                if (turn && turn.paused && !turn.ended) {"
+      }
+    },
+    {
+      "id": "T07",
+      "since": "r1",
+      "rule": "Steps are folded into one line until the reader opens them.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_steps_fold_into_one_line_and_stay_open_once_opened",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "        timeline.open = folds.open === true;",
+        "new": "        timeline.open = true;"
+      }
+    },
+    {
+      "id": "T08",
+      "since": "r1",
+      "rule": "Steps the reader opened stay open when the next step arrives.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_steps_fold_into_one_line_and_stay_open_once_opened",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "function () { folds.open = timeline.open; }",
+        "new": "function () {}"
+      }
+    },
+    {
+      "id": "T09",
+      "since": "r1",
+      "rule": "The folded line names the step that is running.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_steps_fold_into_one_line_and_stay_open_once_opened",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "line.appendChild(make('span', 'kazi-steps-text', running.length",
+        "new": "line.appendChild(make('span', 'kazi-steps-text', false"
+      }
+    },
+    {
+      "id": "T10",
+      "since": "r1",
+      "rule": "A turn that ends with nothing to show says how it ended.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_turn_that_ends_with_nothing_to_show_says_how_it_ended",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                content.appendChild(make('div', 'turn-ending', ENDINGS[turn.terminal.type]));",
+        "new": "                void 0;"
+      }
+    },
+    {
+      "id": "T11",
+      "since": "r1",
+      "rule": "Only a reply that has text can be called cut off.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_turn_that_ends_with_nothing_to_show_says_how_it_ended",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "if (isCutOff(turn) && content.childNodes.length) {",
+        "new": "if (isCutOff(turn)) {"
+      }
+    }
+  ]
+}

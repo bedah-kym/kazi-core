@@ -656,7 +656,8 @@ for (const [width, list, from] of [[320, 0, 'below'], [390, 0, 'below'], [820, 2
         if (list) {
             assert.strictEqual((await boxOf(page, '.people-list')).width, list);
             const [row, last] = [await boxOf(page, '.listbottom'), await boxOf(page, '.listbottom form button')];
-            assert.ok(last.right <= row.right, `the row of icons goes ${last.right - row.right}px past its end`);
+            const chats = await boxOf(page, '.people-list');
+            assert.ok(last.right <= Math.min(row.right, chats.right) && last.width === 44, `the last icon is ${last.width}px wide and ends ${last.right - chats.right}px past the list`);
         }
         await page.click('#contextPanelToggle');
         await still(page, '#contextPanel');

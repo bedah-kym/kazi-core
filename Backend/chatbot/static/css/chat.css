@@ -1922,10 +1922,10 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     }
 }
 
-/* Six buttons side by side in the narrower list. */
+/* Six buttons of 44px need the narrower list's whole width, its line included. */
 @media (min-width: 768px) and (max-width: 1199.98px) {
-    #chatApp .listbottom .icon-btn {
-        width: 41px;
+    #chatApp .listbottom {
+        margin: 0 -13px 0 -12px;
     }
 }
 

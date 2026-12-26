@@ -190,10 +190,6 @@ a {
     border: 1px solid hsl(var(--border));
 }
 
-.receipt-pill {
-    font-size: 0.62rem;
-}
-
 .contact-item,
 .linked-room-item {
     padding: 0.55rem 0.25rem;

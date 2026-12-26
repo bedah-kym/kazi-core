@@ -160,6 +160,40 @@ class DetailsColumnTests(SimpleTestCase):
             return (async () => [await ask(false), await ask(true)])();""")
         self.assertEqual(seen, [[1, 1], [1, None]])
 
+    def test_an_older_list_does_not_replace_a_newer_one(self):
+        seen = self._run("""const panel = window.contextPanel; const answers = []; panel.renderActivity = () => {};
+            global.fetch = () => new Promise((done) => answers.push((id) => done({ ok: true, json: async () => ({ actions: [{ id }] }) })));
+            return (async () => { const first = panel.loadActivity(), second = panel.loadActivity();
+                answers[1](2); await second; answers[0](1); await first; return panel.activity.actions[0].id; })();""")
+        self.assertEqual(seen, 2)
+
+    OPENED = """const panel = window.contextPanel; let answer; const lines = [];
+        const body = { input: '<b>in</b>', output: null, cut: true, receipt_id: 3 };
+        global.fetch = () => new Promise((done) => { answer = () => done({ ok: true, json: async () => body }); });
+        document.createElement = (tag) => ({ tag });
+        const box = { appendChild: (el) => lines.push(el), set textContent(text) { lines.length = 0; } };
+        const row = { open: true, dataset: { actionId: '7' }, querySelector: () => box };
+        ids.contextPanel.querySelector = (s) => (s === '[data-action-id="7"]' ? row : null);
+        """
+
+    def test_an_opened_action_is_drawn_as_text(self):
+        seen = self._run(self.OPENED + """return (async () => { const wait = panel.actionToggled(row); answer(); await wait;
+            return lines.map((el) => [el.textContent, 'innerHTML' in el]); })();""")
+        self.assertIn(["<b>in</b>", False], seen)
+        self.assertEqual([line for line in seen if line[1]], [])
+
+    def test_an_opened_action_that_arrives_after_a_switch_is_dropped(self):
+        seen = self._run(self.OPENED + """return (async () => { const wait = panel.actionToggled(row); panel.roomId = '902';
+            answer(); await wait; return Object.keys(panel.actionBodies); })();""")
+        self.assertEqual(seen, [])
+
+    def test_a_tab_whose_data_is_missing_does_not_say_there_is_none(self):
+        seen = self._run("""const panel = window.contextPanel, box = ids.contextPanelContent; panel.tab = 'notes'; panel.contextData = null;
+            panel.renderContext(); const waiting = box.innerHTML; panel.contextFailed = true; panel.renderContext();
+            return [waiting.includes('spinner'), waiting.includes('No notes'),
+                box.innerHTML.includes('Try Again'), box.innerHTML.includes('No notes')];""")
+        self.assertEqual(seen, [True, False, True, False])
+
     def test_the_chosen_tab_is_remembered_and_an_unknown_one_is_not_used(self):
         for stored, tab in (("notes", "notes"), ("memory", "activity"), (None, "activity")):
             with self.subTest(stored=stored):

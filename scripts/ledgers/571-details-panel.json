@@ -170,8 +170,85 @@
       "test": "chatbot.test_activity.ActivityTests.test_an_opened_command_shows_its_own_words_and_not_the_wrapper",
       "mutation": {
         "file": "chatbot/activity_api.py",
-        "old": "    if name != \"run_command\" or not",
+        "old": "    if not _is_command(name) or not",
         "new": "    if True or not"
+      }
+    },
+    {
+      "id": "D16",
+      "since": "r2",
+      "rule": "A failed command whose long output was cut never opens as a success.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_failed_command_with_long_output_never_opens_as_a_success",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "return _cut_command_output(shown) if _is_command(name) else shown",
+        "new": "return shown"
+      }
+    },
+    {
+      "id": "D17",
+      "since": "r2",
+      "rule": "A failed command called by another name is not shown as done.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_failed_command_called_by_another_name_is_not_done",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "resolve_action_alias(name) == \"run_command\"",
+        "new": "name == \"run_command\""
+      }
+    },
+    {
+      "id": "D18",
+      "since": "r2",
+      "rule": "An older list never replaces a newer one.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_older_list_does_not_replace_a_newer_one",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        if (call !== this._activityCall) return; // a newer list was asked for\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "D19",
+      "since": "r2",
+      "rule": "What went in and what came out are drawn as text.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_opened_action_is_drawn_as_text",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "            el.textContent = text;",
+        "new": "            el.innerHTML = text;"
+      }
+    },
+    {
+      "id": "D20",
+      "since": "r2",
+      "rule": "An opened action that arrives after a room switch is dropped.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_opened_action_that_arrives_after_a_switch_is_dropped",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        if (roomId !== this.roomId) return;\n        if (body) this.actionBodies",
+        "new": "        if (body) this.actionBodies"
+      }
+    },
+    {
+      "id": "D21",
+      "since": "r2",
+      "rule": "A tab whose data is missing says that, not that there is nothing.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_tab_whose_data_is_missing_does_not_say_there_is_none",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        if (!this.contextData) { // not here",
+        "new": "        if (false) { // not here"
+      }
+    },
+    {
+      "id": "D22",
+      "since": "r2",
+      "rule": "A summary that was cut says so.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_long_summary_says_that_it_was_cut",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "return line if len(line) <= 120 else line[:119] + \"\u2026\"",
+        "new": "return line[:120]"
       }
     }
   ]

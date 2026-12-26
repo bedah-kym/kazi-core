@@ -149,6 +149,7 @@ class ContextPanel {
             if (error.name === 'AbortError') return; // expected on room switch
             console.error('Context load error:', error);
             if (gen !== this._requestGeneration) return;
+            this.contextFailed = true;
             if (this.tab === 'activity') this.renderContext(); // it has its own request
             else this.renderError();
         }
@@ -165,6 +166,11 @@ class ContextPanel {
         if (this.tab === 'activity') {
             this.renderActivity();
             this.loadActivity();
+            return;
+        }
+        if (!this.contextData) { // not here yet, or it failed: never "No notes yet"
+            if (this.contextFailed) this.renderError();
+            else contentEl.innerHTML = '<div class="context-loading"><div class="spinner"></div></div>';
             return;
         }
         if (this.tab === 'notes') {
@@ -486,6 +492,7 @@ class ContextPanel {
 
     async loadActivity() {
         const gen = this._requestGeneration;
+        const call = this._activityCall = (this._activityCall || 0) + 1;
         let next;
         try {
             const response = await fetch(`/chatbot/api/rooms/${this.roomId}/activity/`, {
@@ -499,6 +506,7 @@ class ContextPanel {
             next = this.activity || { failed: true };
         }
         if (gen !== this._requestGeneration) return; // another room by now
+        if (call !== this._activityCall) return; // a newer list was asked for
         const same = JSON.stringify(next) === JSON.stringify(this.activity);
         this.activity = next;
         if (!same) this.renderActivity();
@@ -1154,6 +1162,7 @@ class ContextPanel {
 
         // Full state reset
         this.contextData = null;
+        this.contextFailed = false;
         this.activity = null;
         this.openActions.clear();
         this.actionBodies = {};

@@ -53,6 +53,25 @@ class ActivityTests(TestCase):
         body = self.client.get(f"{self.url}{row.id}/").json()
         self.assertEqual((body["input"], body["output"]), ("query: chairs\nlimit: 3", "cut {in the mid"))
 
+    def test_a_failed_command_with_long_output_never_opens_as_a_success(self):
+        shown = {"status": "success", "message": "Command exited with code 7.",
+                 "data": {"stdout": 'first "line"\n' + "x" * 6000, "stderr": "the last words", "exit_code": 7, "duration_ms": 1}}
+        row = self._call(receipt={"exit_code": 7}, shown=json.dumps(shown))
+        self.assertTrue(row.truncated)
+        body = self.client.get(f"{self.url}{row.id}/").json()
+        self.assertTrue(body["cut"])
+        self.assertTrue(body["output"].startswith('Command exited with code 7.\nfirst "line"\nxxx'), body["output"][:80])
+        self.assertTrue(body["output"].endswith("x\nthe last words"), body["output"][-80:])
+        self.assertNotIn("success", body["output"])
+
+    def test_a_failed_command_called_by_another_name_is_not_done(self):
+        self._call(name="run_shell", receipt={"exit_code": 7})
+        self.assertEqual(self._lines(), [("run shell: ls", "error", "Failed, exit code 7")])
+
+    def test_a_long_summary_says_that_it_was_cut(self):
+        self._call(given={"command": "a" * 119 + " b"})
+        self.assertEqual(self._lines()[0][0], "run command: " + "a" * 119 + "…")
+
     def test_only_a_recorded_zero_is_done(self):
         self._call(receipt={"exit_code": 0})
         self._call(shown='{"exit_code": 0}')
@@ -81,10 +100,11 @@ class ActivityTests(TestCase):
         self.assertEqual(self.client.get(f"{self.url}{row.id}/").status_code, 404)
 
     def test_an_error_gives_no_data(self):
-        self._call(receipt={"exit_code": 0})
-        with mock.patch("chatbot.activity_api._room_for", side_effect=RuntimeError("down")):
-            response = self.client.get(self.url)
-        self.assertEqual((response.status_code, list(response.json())), (500, ["error"]))
+        row = self._call(receipt={"exit_code": 0})
+        for url in (self.url, f"{self.url}{row.id}/"):
+            with self.subTest(url), mock.patch("chatbot.activity_api._room_for", side_effect=RuntimeError("down")):
+                response = self.client.get(url)
+                self.assertEqual((response.status_code, list(response.json())), (500, ["error"]))
 
     def test_secrets_are_removed_from_the_line_the_input_and_the_output(self):
         secret = "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456"  # nosec B105 (fake)

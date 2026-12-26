@@ -1,6 +1,7 @@
 """What Kazi did for one person in one room, for the Activity tab of the details panel."""
 import json
 import logging
+import re
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -8,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from chatbot.models import Chatroom
+from orchestration.action_catalog import resolve_action_alias
 from orchestration.action_receipts import mark_undone
 from orchestration.models import Turn, TurnToolCall
 from orchestration.security_policy import redact_sensitive_text
@@ -32,12 +34,16 @@ _OUTCOMES = {
 }
 
 
+def _is_command(name):
+    return resolve_action_alias(name) == "run_command"  # the record keeps the name the model used
+
+
 def _outcome(row):
     if row.status != "ok":
         return _OUTCOMES.get(row.status, ("pending", "Outcome unknown"))
     if row.receipt is not None and getattr(row.receipt, "undone", False):
         return "cancelled", "Undone"
-    if row.name == "run_command":
+    if _is_command(row.name):
         # From the receipt's own field: what the command printed could claim any code.
         code = ((row.receipt.result if row.receipt else None) or {}).get("exit_code")
         if not isinstance(code, int) or isinstance(code, bool):
@@ -58,7 +64,8 @@ def _target(value):
         return ""
     for key in ("command", "path", "url", "query", "to", "title", "content", "task", "name", "location"):
         if isinstance(value.get(key), str) and value[key].strip():
-            return " ".join(redact_sensitive_text(value[key]).split())[:120]  # redact, then cut
+            line = " ".join(redact_sensitive_text(value[key]).split())  # redact, then cut
+            return line if len(line) <= 120 else line[:119] + "…"
     return ""
 
 
@@ -71,14 +78,26 @@ def _lines(value):
     return "\n".join(f"{key}: {text}" for key, text in texts.items())
 
 
+def _cut_command_output(shown):
+    """The words inside a command's result that was cut, and so is no longer JSON."""
+    head, found, words = shown.partition('"stdout": "')
+    if not found:
+        return shown
+    message = re.search(r'"message": "((?:[^"\\]|\\.)*)"', head)
+    words = re.sub(r'", "exit_code": .*$', "", words, flags=re.S).replace('", "stderr": "', "\n")
+    escapes = {"n": "\n", "t": "\t", "r": "", '"': '"', "\\": "\\", "/": "/"}
+    words = re.sub(r"\\(.)", lambda found: escapes.get(found[1], found[0]), words)
+    return f"{message[1]}\n{words}" if message else words
+
+
 def _output_text(name, shown):
     """What the tool gave back, for a person: a command's own words, not the wrapper around them."""
     try:
         result = json.loads(shown)
-    except ValueError:
-        return shown  # plain text, or cut in the middle
+    except ValueError:  # plain text, or cut in the middle
+        return _cut_command_output(shown) if _is_command(name) else shown
     data = result.get("data") if isinstance(result, dict) else None
-    if name != "run_command" or not isinstance(data, dict) or "exit_code" not in data:
+    if not _is_command(name) or not isinstance(data, dict) or "exit_code" not in data:
         return json.dumps(result, indent=2, ensure_ascii=False)
     parts = [str(result.get("message") or ""), str(data.get("stdout") or ""), str(data.get("stderr") or "")]
     return "\n".join(part.rstrip("\n") for part in parts if part)

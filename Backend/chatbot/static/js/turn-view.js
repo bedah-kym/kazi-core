@@ -493,7 +493,9 @@
             Array.prototype.slice.call(content.childNodes).forEach(function (node) {
                 if (node !== steps) content.removeChild(node);
             });
-            if (hasFinal) {
+            if (hasFinal && !normalizeText(turn.final_text)) {
+                // Nothing to draw: the ending below says so.
+            } else if (hasFinal) {
                 var answer = make('div', 'turn-answer');
                 renderText(answer, turn.final_text);
                 if (host.KaziRender && typeof host.KaziRender.decorateCode === 'function') {

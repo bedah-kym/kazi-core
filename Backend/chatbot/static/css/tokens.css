@@ -108,6 +108,7 @@
     --app-tabbar-height: calc(69px + env(safe-area-inset-bottom, 0px));
     --app-topbar-height: 60px;
     --chat-font-size: 14px;
+    --line-length: 33em; /* about 65 characters, at the size of the text it is used on */
 
     /* Type scale: the only sizes new styles may use. rem, so the
        reader's own browser text size still counts. */

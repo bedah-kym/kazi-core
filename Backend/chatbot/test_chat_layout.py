@@ -191,10 +191,10 @@ class ChatFrameTests(RoomPage):
 
     def test_a_line_of_text_has_a_limit_and_a_table_does_not_keep_to_it(self):
         css = _css("chat.css")
-        self.assertRegex(_rule(css, "#chatApp .message"), r"--line-length: 33em; --bubble: calc\(var\(--line-length\) \+ 34px\);.*max-width: min\(var\(--bubble\), 100%\);")
-        self.assertEqual(_rule(css, "#chatApp .message:where(:has(table, pre))"), "--bubble: max(640px, var(--line-length) + 34px);")
+        self.assertRegex(_rule(css, "#chatApp .message"), r"max-width: min\(var\(--line-length\) \+ 34px, 100%\);")
+        self.assertEqual(_rule(css, "#chatApp .message:where(:has(table, pre))"), "max-width: min(max(640px, var(--line-length) + 34px), 100%);")
         self.assertEqual(_rule(css, "#chatApp .message :is(p, ul, ol, blockquote)"), "max-width: var(--line-length);")
-        self.assertRegex(_rule(css, "#chatApp .my-message"), r"--bubble: 440px; max-width: min\(var\(--bubble\), 86%\);")
+        self.assertRegex(_rule(css, "#chatApp .my-message"), r"^max-width: min\(440px, 86%\);")
 
     VIEW = """const root = {}, html = page.run('document.documentElement'); html.clientHeight = 844;
         html.style = { setProperty: (k, v) => { root[k] = v; }, removeProperty: (k) => { delete root[k]; } };

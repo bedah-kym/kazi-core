@@ -730,8 +730,8 @@ async function caseKeyboardAndGrowingBox(browser, args, seed, check) {
     const { context, page, errors } = await openRoom(browser, args, seed);
     const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
     const seen = (height) => page.evaluate((h) => {
-        Object.defineProperty(window, 'visualViewport', { configurable: true, value: { height: h, scale: 1, offsetTop: 0 } });
-        fitChatToView();
+        Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: h });
+        window.visualViewport.dispatchEvent(new Event('resize'));
     }, height).then(frames).then(() => page.evaluate(() => {
         const el = document.getElementById('chat-rooms-container');
         return { top: el.scrollTop, distance: el.scrollHeight - el.scrollTop - el.clientHeight,

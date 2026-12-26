@@ -72,7 +72,7 @@
                 return part && part.text;
             });
         }
-        if (turn.ended || turn.terminal) return true;
+        if (turn.ended || turn.terminal) return Boolean(turn.started);
         if (turn.resync_state) return false;
         return Boolean(turn.started || turn.paused);
     }
@@ -343,7 +343,9 @@
                     if (!turn.approvals[id].open) stretch.approvals[id] = turn.approvals[id];
                 });
                 drawStretch(content, stretch, folds[turnId] || {});
-                (earlierRows[turnId] = earlierRows[turnId] || []).push(li);
+                // After a resync the question is drawn from its saved message, and this part is empty.
+                if (content.childNodes.length) (earlierRows[turnId] = earlierRows[turnId] || []).push(li);
+                else if (li.parentNode) li.parentNode.removeChild(li);
             }
             delete elements[turnId];
             delete savedIds[turnId];
@@ -555,6 +557,18 @@
         return String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
     }
 
+    // A notice can come before the text it stands with, and the turn does not say which was first.
+    function holdsNoticeAndText(turn, content) {
+        var texts = (turn.part_order || []).map(function (id) { return (turn.parts && turn.parts[id]) || {}; })
+            .filter(function (part) { return part.channel !== 'narration'; })
+            .map(function (part) { return normalizeText(part.text); }).filter(Boolean);
+        var notices = (turn.notices || []).map(function (notice) {
+            return normalizeText(notice && notice.text);
+        }).filter(Boolean);
+        return texts.length > 0 && notices.length > 0 && content.indexOf(notices[0]) === 0 &&
+            texts.concat(notices).every(function (piece) { return content.indexOf(piece) !== -1; });
+    }
+
     // Whether a saved text is what this stretch of a turn shows, or starts with it.
     function fitsSavedText(turn, text) {
         var content = normalizeText(text);
@@ -574,7 +588,7 @@
         });
         return [visibleAll, visibleAnswer].map(normalizeText).some(function (seen) {
             return Boolean(seen) && content.indexOf(seen) === 0;
-        });
+        }) || holdsNoticeAndText(turn, content);
     }
 
     // `stretchOf` (the view's) leaves out what earlier rows of the turn already show.

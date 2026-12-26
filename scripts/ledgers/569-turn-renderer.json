@@ -48,7 +48,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_after_an_answered_pause_the_live_order_is_the_order_after_a_reload",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        if (!Object.keys(live).some((id) => !live[id].paused && !live[id].ended)) {",
+        "old": "        if (open.some((id) => live[id].paused) || !open.some((id) => live[id].started)) {",
         "new": "        if (false) {"
       }
     },
@@ -237,6 +237,61 @@
         "file": "chatbot/static/js/main.js",
         "old": "        return turn && turn.request_message_id ? Number(turn.request_message_id) + 0.5 : 0;",
         "new": "        return 0;"
+      }
+    },
+    {
+      "id": "T22",
+      "since": "r3",
+      "rule": "A part that shows nothing leaves no empty bubble behind.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_no_after_a_resync_is_answered_once_also_when_the_room_opens_again",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                if (content.childNodes.length) (earlierRows",
+        "new": "                if (true) (earlierRows"
+      }
+    },
+    {
+      "id": "T23",
+      "since": "r3",
+      "rule": "After a resync, a reply drawn from its saved message is not drawn again by its turn.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_no_after_a_resync_is_answered_once_also_when_the_room_opens_again",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "                        room.turnView.hideTurns([msg.turn_id]);",
+        "new": "                        void 0;"
+      }
+    },
+    {
+      "id": "T24",
+      "since": "r3",
+      "rule": "A page that did not see a turn start draws no ending of its own for it.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_page_opened_while_a_question_waits_shows_one_answer_to_a_no",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "return Boolean(turn.started);\n        if (turn.resync_state)",
+        "new": "return true;\n        if (turn.resync_state)"
+      }
+    },
+    {
+      "id": "T25",
+      "since": "r3",
+      "rule": "A stopped reply whose notice came before its text is drawn once.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reply_stopped_after_a_notice_is_drawn_once",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": ") || holdsNoticeAndText(turn, content);",
+        "new": ");"
+      }
+    },
+    {
+      "id": "T26",
+      "since": "r3",
+      "rule": "The autopilot notice shows while a question waits, also when another turn runs.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_autopilot_notice_shows_while_another_turn_runs",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "open.some((id) => live[id].paused) || ",
+        "new": ""
       }
     }
   ]

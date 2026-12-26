@@ -1960,7 +1960,7 @@ function runMainExtraCases() {
         cases.openedWhileWaiting = s.rows();
 
         // a reconnect while the approved work runs: the notice came first, live or only with the fetch
-        const armed = [4, 'kazi', 'Armed', 't-1'];
+        const armed = [4, 'kazi', 'Armed']; // saved without a turn, as the server does
         s = story();
         s.ask(); s.human(3, 'Answered'); s.saved(4, 'Armed', { turn_continues: true }); s.goOn('The rest');
         s.fetch(...asked, yes, armed);

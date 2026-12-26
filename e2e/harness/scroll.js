@@ -48,6 +48,7 @@ async function openRoom(browser, args, seed) {
     if (typeof context.routeWebSocket === 'function') {
         await context.routeWebSocket((url) => new URL(url).host !== base.host, (ws) => ws.close());
     }
+    await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (err) => errors.push(String(err.message).split('\n')[0]));
@@ -725,6 +726,74 @@ async function caseWheelUpStopsFollowing(browser, args, seed, check, gap) {
     }
 }
 
+// The test browser has no keyboard of its own: the page is told what an iPhone tells it, that less can be seen.
+async function caseKeyboardAndGrowingBox(browser, args, seed, check) {
+    const { context, page, errors } = await openRoom(browser, args, seed);
+    const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+    const seen = (height, offset = 0) => page.evaluate(([h, top]) => {
+        Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: h });
+        Object.defineProperty(window.visualViewport, 'offsetTop', { configurable: true, value: top });
+        window.visualViewport.dispatchEvent(new Event('resize'));
+    }, [height, offset]).then(frames).then(() => page.evaluate(() => {
+        const el = document.getElementById('chat-rooms-container');
+        return { top: el.scrollTop, distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+            composer: Math.round(document.querySelector('#chatApp .input-group').getBoundingClientRect().bottom), chat: document.getElementById('chatApp').getBoundingClientRect().bottom };
+    }));
+    try {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.evaluate(() => { window.chatScroll.setFollowing(true); window.chatScroll.scrollToBottom(); });
+        await frames();
+        const open = await seen(500);
+        await check('scroll: with a keyboard open the message box and the newest message are in view', () => {
+            assert.strictEqual(open.chat, 500);
+            assert.ok(open.composer <= 500 && open.composer > 440, `the message box ends at ${open.composer}`);
+            assert.ok(open.distance <= 2, `${open.distance}px from the newest message`);
+        });
+        const panned = await seen(500, 120);
+        await check('scroll: the chat follows a page that the keyboard has moved', () => {
+            assert.strictEqual(panned.chat, 620);
+        });
+        const shut = await seen(844);
+        await check('scroll: with the keyboard gone the chat has its full height again', () => {
+            assert.strictEqual(shut.chat, 844);
+            assert.ok(shut.distance <= 2, `${shut.distance}px from the newest message`);
+        });
+        await page.focus('#chat-message-input');
+        for (const step of ['Line\nLine\nLine\nLine', '!', '!']) await page.keyboard.insertText(step).then(frames);
+        const typed = await page.evaluate(() => {
+            const el = document.getElementById('chat-rooms-container');
+            return { distance: el.scrollHeight - el.scrollTop - el.clientHeight, box: document.getElementById('chat-message-input').offsetHeight };
+        });
+        await check('scroll: a message box that grows keeps the newest message in view, key after key', () => {
+            assert.ok(typed.box > 90, `the message box is ${typed.box}px high`);
+            assert.ok(typed.distance <= 2, `${typed.distance}px from the newest message`);
+        });
+        await page.setViewportSize({ width: 1440, height: 844 });
+        for (const turn of ['open', 'shut']) {
+            await page.evaluate(() => document.getElementById('contextPanelToggle').click());
+            const at = await seen(844);
+            await check(`scroll: the newest message stays in view when the details ${turn}`, () => {
+                assert.ok(at.distance <= 2, `${at.distance}px from the newest message`);
+            });
+        }
+        await page.mouse.move(700, 400);
+        await page.mouse.wheel(0, -900);
+        await frames();
+        const reader = await seen(844);
+        const readerOpen = await seen(500);
+        const readerShut = await seen(844);
+        await check('scroll: a keyboard does not move someone who reads further up', () => {
+            assert.ok(reader.distance > 500, `the reader is only ${reader.distance}px up`);
+            assert.deepStrictEqual([readerOpen.top, readerShut.top], [reader.top, reader.top]);
+        });
+        await check('scroll: a keyboard throws no page error', () => {
+            assert.deepStrictEqual(errors.filter((e) => !/bootstrap is not defined/.test(e)), []);
+        });
+    } finally {
+        await context.close();
+    }
+}
+
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     const seed = JSON.parse(fs.readFileSync(args.seed, 'utf8'));
@@ -742,6 +811,7 @@ async function main() {
         await caseOpensAtNewest(browser, args, seed, check);
         await caseOlderKeepsPlace(browser, args, seed, check);
         await caseFollowAndStay(browser, args, seed, check);
+        await caseKeyboardAndGrowingBox(browser, args, seed, check);
         await caseObserverFollows(browser, args, seed, check);
         await caseOpensAtNewestWithoutSweep(browser, args, seed, check);
         await caseShortRoomWheelKeepsFollowing(browser, args, seed, check);

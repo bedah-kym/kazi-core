@@ -176,6 +176,10 @@ function bindChatScrollTracking() {
             stopChatFollowingForUpwardInput(event.target || scroller);
         }
     }, { passive: true });
+    // A keyboard, a growing message box or a new column changes its size and not where the reader wants to be.
+    if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => { if (chatFollowing) scrollChatToBottom(); }).observe(scroller);
+    }
     scroller.addEventListener('keydown', handleChatKeydown);
     document.addEventListener('keydown', handleChatKeydown, { passive: true });
 }
@@ -186,6 +190,28 @@ function scrollChatToBottom(roomId) {
     const scroller = getChatScrollContainer();
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
     if (scroller) chatLastScrollTop = scroller.scrollTop;
+}
+
+// An iPhone lays its keyboard over the page and only reports what is left to see: the chat takes that.
+// Two fingers make the same number smaller, by the scale it reports, so that is taken out.
+function fitChatToView() {
+    const view = window.visualViewport;
+    const page = document.documentElement;
+    const seen = Math.round(view.height * view.scale);
+    const covered = page.clientHeight - seen > 1;
+    document.getElementById('chatApp').classList.toggle('keyboard-open', covered);
+    if (covered) {
+        page.style.setProperty('--view-height', `${seen}px`);
+        page.style.setProperty('--view-top', `${view.scale > 1.01 ? 0 : view.offsetTop}px`);
+    } else {
+        page.style.removeProperty('--view-height');
+        page.style.removeProperty('--view-top');
+    }
+}
+
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', fitChatToView);
+    window.visualViewport.addEventListener('scroll', fitChatToView);
 }
 
 function followChatAfterSend() {
@@ -958,7 +984,7 @@ window.addEventListener('popstate', function (event) {
     switchRoom(event, roomId, name.textContent, true);
 });
 
-// On a phone the list of chats is a drawer, with the tab bar under it
+// On a phone the list of chats is a screen of its own, with the tab bar under it
 window.addEventListener('load', function () {
     const PHONE = '(max-width: 767.98px)';
     const button = document.getElementById('menuToggle');
@@ -966,7 +992,6 @@ window.addEventListener('load', function () {
     if (!button || !list) return;
     const drawer = window.KaziOverlay.drawer(list, {
         button,
-        backdrop: document.getElementById('peopleBackdrop'),
         beside: document.getElementById('appNav'),
         over: PHONE,
         onOpen: () => document.body.classList.add('people-open'),
@@ -1548,6 +1573,7 @@ if (chatInput) {
     const autoGrowInput = () => {
         chatInput.style.height = 'auto';
         chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + 'px';
+        if (chatFollowing) scrollChatToBottom(); // measuring the box moved the messages for a moment
     };
 
     chatInput.addEventListener('input', function () {

@@ -147,8 +147,8 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_invite_button_is_in_the_page_whatever_room_it_opened_in",
       "mutation": {
         "file": "chatbot/templates/chatbot/chatbase.html",
-        "old": "<button class=\"dropdown-item invite-user-action\" type=\"button\" data-bs-toggle=\"modal\"\n                                    data-bs-target=\"#inviteUserModal\">",
-        "new": "<button{% if is_ai_room %} hidden{% endif %} class=\"dropdown-item{% if not is_ai_room %} invite-user-action{% endif %}\" type=\"button\" data-bs-toggle=\"modal\"\n                                    data-bs-target=\"#inviteUserModal\">"
+        "old": "<button class=\"menu-item invite-user-action\" type=\"button\" data-dialog=\"inviteUserModal\">",
+        "new": "<button{% if is_ai_room %} hidden{% endif %} class=\"menu-item{% if not is_ai_room %} invite-user-action{% endif %}\" type=\"button\" data-dialog=\"inviteUserModal\">"
       }
     },
     {
@@ -257,8 +257,8 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_invite_answer_stays_out_of_another_rooms_form",
       "mutation": {
         "file": "chatbot/templates/chatbot/chatbase.html",
-        "old": "                        if (roomLeft()) return;\n                        var modal",
-        "new": "                        var modal"
+        "old": "                        if (roomLeft()) return;\n                        window.KaziOverlay.close(",
+        "new": "                        window.KaziOverlay.close("
       }
     },
     {

@@ -1,0 +1,753 @@
+/* ============================================================
+   SHARED PARTS: one look for each, on every new screen.
+   ------------------------------------------------------------
+   Drawn to docs/proposals/2026-11-frontend-redesign (DESIGN-SPEC
+   section 7 and the mock-ups). A page places a part; it does not
+   restyle it. Load it after Bootstrap and the older sheets, and
+   before the page's own. Every part is shown, in every state, on
+   /accounts/ui-kit/ (development only).
+   ============================================================ */
+
+/* What Bootstrap does for the older pages. */
+:is(.icon-btn, .pill-btn, .text-btn, .count-badge, .state-pill, .avatar, .search-field, .chip, .tab, .segment, .panel-card,
+    .menu, .menu-item, .dialog, .dialog-head, .dialog-body) {
+    box-sizing: border-box;
+    font-family: inherit;
+}
+
+:is(.icon-btn, .pill-btn, .text-btn, .chip, .tab, .segment, .menu-item):focus-visible {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: 2px;
+}
+
+:is(.icon-btn, .pill-btn, .text-btn, .chip, .tab, .segment):disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+/* Drawn smaller than a finger: the touch target is still 44px. */
+:is(.icon-btn.is-small, .pill-btn.is-small, .chip, .segment)::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 44px;
+    transform: translateY(-50%);
+}
+
+.icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+/* ---------- Buttons ---------- */
+.icon-btn {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-2);
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease;
+}
+
+.icon-btn:hover,
+.icon-btn[aria-expanded="true"] {
+    background: var(--fill-1);
+    color: var(--ink);
+}
+
+.icon-btn.is-tinted,
+.icon-btn.active,
+.icon-btn[aria-pressed="true"] {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.icon-btn.is-primary {
+    background: var(--clay);
+    color: #fff;
+    box-shadow: var(--shadow-clay);
+}
+
+.icon-btn.is-primary:hover {
+    background: var(--clay-strong);
+}
+
+.icon-btn.is-up .icon {
+    transform: rotate(180deg);
+}
+
+.icon-btn.is-small {
+    width: 36px;
+    height: 36px;
+}
+
+.icon-btn.is-small::after {
+    inset: 50% auto auto 50%;
+    width: 44px;
+    transform: translate(-50%, -50%);
+}
+
+.icon-btn.is-small .icon {
+    width: 18px;
+    height: 18px;
+}
+
+.pill-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-control);
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.pill-btn:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+}
+
+.pill-btn .icon {
+    width: 16px;
+    height: 16px;
+    color: var(--ink-soft);
+}
+
+.pill-btn.is-primary {
+    border-color: transparent;
+    background: var(--clay);
+    color: #fff;
+    font-weight: 600;
+}
+
+.pill-btn.is-primary:hover {
+    background: var(--clay-strong);
+}
+
+.pill-btn.is-tinted {
+    border-color: transparent;
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.pill-btn.is-plain {
+    border-color: transparent;
+    background: transparent;
+}
+
+.pill-btn.is-plain:hover,
+.pill-btn.is-plain[aria-expanded="true"] {
+    background: var(--fill-1);
+}
+
+.pill-btn:is(.is-primary, .is-tinted) .icon {
+    color: inherit;
+}
+
+.pill-btn.is-small {
+    position: relative;
+    min-height: 36px;
+    padding: 0 14px;
+}
+
+.text-btn {
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--clay-fg);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.text-btn:hover {
+    text-decoration: underline;
+}
+
+/* ---------- Counts and states ---------- */
+.count-badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--clay);
+    color: #fff;
+    font-size: var(--text-meta);
+    font-weight: 600;
+}
+
+.icon-btn .count-badge {
+    position: absolute;
+    top: 2px;
+    right: 0;
+}
+
+.count-badge.is-hidden {
+    display: none;
+}
+
+/* Always holds a word: colour alone says nothing. */
+.state-pill {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--fill-1);
+    color: var(--ink-2);
+    font-size: var(--text-meta);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.state-pill.is-needed {
+    background: var(--clay);
+    color: #fff;
+}
+
+.state-pill.is-waiting {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.state-pill.is-done {
+    background: var(--success-soft);
+    color: var(--success-text);
+}
+
+.state-pill.is-failed {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+/* ---------- Avatars: people are circles, assistants are rounded squares ---------- */
+.avatar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--fill-2);
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.avatar.is-assistant {
+    border-radius: 10px;
+    background: var(--clay);
+    color: #fff;
+}
+
+.avatar.is-small {
+    width: 28px;
+    height: 28px;
+    font-size: var(--text-meta);
+}
+
+.avatar.is-assistant.is-small {
+    border-radius: 8px;
+}
+
+/* ---------- Fields ---------- */
+.search-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    margin: 0;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink-soft);
+}
+
+.search-field:focus-within {
+    border-color: var(--clay-fg);
+    box-shadow: 0 0 0 1px var(--clay-fg);
+}
+
+.search-field .icon {
+    width: 16px;
+    height: 16px;
+}
+
+.search-field input {
+    flex: 1;
+    font-family: inherit;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-title);
+}
+
+/* The clear button in the browser's own blue; Escape and the close button do the job. */
+.search-field input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.field {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+}
+
+.field label {
+    font-size: var(--text-control);
+    font-weight: 600;
+}
+
+.field :is(input, select, textarea) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-title); /* 16px: iPhones zoom into anything smaller */
+    line-height: 1.4;
+}
+
+.field :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: -1px; /* over the edge, not around it */
+}
+
+.field input[type="range"] {
+    padding: 0;
+    border: 0;
+    background: none;
+    accent-color: var(--clay-fg); /* on a dark page a dark accent makes the browser draw a white track */
+}
+
+.field [aria-invalid="true"] {
+    border-color: var(--danger-hex);
+}
+
+:is(.field, .search-field) ::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
+.field-hint,
+.field-error {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+}
+
+.field-error {
+    color: var(--danger-text);
+}
+
+/* ---------- Choosing: chips, tabs, segments ---------- */
+.chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 44px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-secondary);
+    cursor: pointer;
+}
+
+.chip.is-unset {
+    border-color: var(--line-strong);
+    border-style: dashed;
+    background: transparent;
+    color: var(--ink-2);
+}
+
+.chip[aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 600;
+}
+
+.tabs {
+    display: flex;
+    gap: 20px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+}
+
+.tab {
+    flex: none;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.tab:focus-visible {
+    outline-offset: -2px; /* the row scrolls, and would cut a ring outside it */
+}
+
+.tab[aria-selected="true"] {
+    border-bottom-color: var(--clay-fg);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.segmented {
+    display: flex;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--fill-1);
+}
+
+.segment {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.segment[aria-pressed="true"] {
+    background: var(--raised);
+    box-shadow: var(--shadow-card);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+/* No shadow lifts it in the dark, and a light fill would glare: an edge says which one is on. */
+[data-theme="dark"] :is(.chip, .segment)[aria-pressed="true"] {
+    background: var(--fill-2);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--ink);
+}
+
+[data-theme="dark"] .chip[aria-pressed="true"] {
+    border-color: transparent;
+}
+
+/* ---------- Boxes ---------- */
+.panel-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--raised);
+    overflow-wrap: anywhere;
+}
+
+.section-label {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-eyebrow);
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.empty-state {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 32px 16px;
+    color: var(--ink-soft);
+    text-align: center;
+}
+
+.empty-state p {
+    margin: 0;
+}
+
+.skeleton {
+    display: block;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--fill-2);
+    animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-breathe {
+    50% {
+        opacity: 0.5;
+    }
+}
+
+/* ---------- Over the page (overlay.js opens and places them) ---------- */
+.menu {
+    position: fixed;
+    inset: auto;
+    min-width: 232px;
+    max-width: calc(100vw - 16px);
+    margin: 0;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    font-size: var(--text-control);
+    list-style: none; /* a marker would give an empty row its own height */
+    overflow-y: auto;
+}
+
+@supports not selector(:popover-open) {
+    .menu {
+        display: none; /* a browser too old to open it must not draw it over the page */
+    }
+}
+
+.menu ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.menu-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-control);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.menu-item:hover {
+    background: var(--fill-1);
+    color: var(--ink);
+}
+
+.menu-item:focus-visible {
+    outline-offset: -2px; /* the menu scrolls, and would cut a ring outside it */
+}
+
+.menu-item .icon {
+    width: 18px;
+    height: 18px;
+    color: var(--ink-soft);
+}
+
+.menu-item[aria-current="true"] {
+    background: var(--clay-tint);
+    font-weight: 600;
+}
+
+.menu-note {
+    margin-left: auto;
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+    font-weight: 400;
+}
+
+.menu-item > span > .menu-note {
+    display: block; /* a second line, not the far end of the row */
+}
+
+.menu-item[aria-current="true"] .menu-note {
+    color: var(--ink-2);
+}
+
+.menu-item.is-danger {
+    color: var(--danger-text);
+}
+
+.menu-divider {
+    height: 0;
+    margin: 6px 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+    opacity: 1;
+}
+
+.menu .section-label {
+    padding: 10px 12px 6px;
+}
+
+.dialog {
+    width: min(480px, calc(100vw - 32px));
+    max-width: none;
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--shadow-dialog);
+    color: var(--ink);
+    font: 400 var(--text-body)/1.5 var(--font-sans);
+    overflow: hidden;
+}
+
+.dialog[open] {
+    display: flex;
+    flex-direction: column;
+    animation: overlay-in 160ms ease;
+}
+
+.dialog::backdrop {
+    background: var(--scrim);
+}
+
+.dialog.is-wide {
+    width: min(1100px, calc(100vw - 32px));
+}
+
+.dialog-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 12px 4px 20px;
+}
+
+.dialog-title {
+    margin: 0;
+    font-size: var(--text-title);
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.dialog-body {
+    display: grid;
+    flex: 1;
+    align-content: start;
+    gap: 16px;
+    min-height: 0;
+    padding: 8px 20px 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.dialog-body form {
+    display: grid;
+    gap: 16px;
+    margin: 0;
+}
+
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.dialog-actions .pill-btn {
+    flex: 1 1 140px;
+    justify-content: center;
+}
+
+html:has(dialog[open]) {
+    overflow: hidden;
+}
+
+@keyframes overlay-in {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+}
+
+/* On a phone a sheet comes up from the bottom edge, where the thumb is. */
+@media (max-width: 767.98px) {
+    .dialog.is-sheet {
+        width: 100vw;
+        max-height: calc(100dvh - 40px);
+        margin: auto 0 0;
+        border-width: 1px 0 0;
+        border-radius: 20px 20px 0 0;
+        box-shadow: var(--shadow-sheet);
+    }
+
+    .dialog.is-sheet::before {
+        content: "";
+        flex: none;
+        align-self: center;
+        width: 40px;
+        height: 4px;
+        margin-top: 8px;
+        border-radius: 999px;
+        background: var(--line-strong);
+    }
+
+    .dialog.is-sheet .dialog-body {
+        padding-bottom: max(20px, env(safe-area-inset-bottom));
+    }
+
+    .dialog.is-sheet .menu-item {
+        min-height: 52px;
+        border-radius: 12px;
+        font-size: var(--text-title);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton,
+    .dialog[open] {
+        animation: none;
+    }
+}

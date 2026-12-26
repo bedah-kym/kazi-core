@@ -4,7 +4,6 @@ class ContextPanel {
         this.panel = document.getElementById('contextPanel');
         this.toggle = document.getElementById('contextPanelToggle');
         this.closeBtn = this.panel?.querySelector('.context-panel-close');
-        this.isOpen = false;
         this.roomId = window.currentRoomId || null;
         this.isAddingNote = false;
         this.isAddingContact = false;
@@ -35,7 +34,22 @@ class ContextPanel {
     init() {
         if (!this.panel || !this.toggle) return;
 
-        this.toggle.addEventListener('click', () => this.togglePanel());
+        this.drawer = window.KaziOverlay.drawer(this.panel, {
+            button: this.toggle,
+            backdrop: document.getElementById('contextBackdrop'),
+            over: '(max-width: 767.98px)',
+            onOpen: () => {
+                this.toggle.classList.add('active');
+                if (this.panel.dataset.loaded !== 'true') {
+                    this.loadContext();
+                }
+            },
+            onClose: () => {
+                this.toggle.classList.remove('active');
+                this.isAddingNote = false;
+                this.isAddingContact = false;
+            },
+        });
 
         if (this.closeBtn) {
             this.closeBtn.addEventListener('click', () => this.closePanel());
@@ -65,30 +79,12 @@ class ContextPanel {
     // Panel open/close
     // ----------------------------------------------------------------
 
-    togglePanel() {
-        if (this.isOpen) {
-            this.closePanel();
-        } else {
-            this.openPanel();
-        }
-    }
-
-    openPanel() {
-        this.isOpen = true;
-        this.panel.classList.add('open');
-        this.toggle.classList.add('active');
-
-        if (this.panel.dataset.loaded !== 'true') {
-            this.loadContext();
-        }
+    get isOpen() {
+        return Boolean(this.drawer && this.drawer.isOpen);
     }
 
     closePanel() {
-        this.isOpen = false;
-        this.panel.classList.remove('open');
-        this.toggle.classList.remove('active');
-        this.isAddingNote = false;
-        this.isAddingContact = false;
+        this.drawer.close();
     }
 
     // ----------------------------------------------------------------

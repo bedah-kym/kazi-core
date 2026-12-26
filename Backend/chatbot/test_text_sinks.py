@@ -665,7 +665,7 @@ function makeSandbox(doc, extra) {
         },
         location: { href: 'http://localhost/', origin: 'http://localhost' },
         navigator: { userAgent: '' },
-        bootstrap: { Modal: { getInstance() { return null; } } },
+        KaziOverlay: { close() {} },
         WebSocket: { OPEN: 1, CLOSED: 3, CONNECTING: 0, CLOSING: 2 },
         MutationObserver: function () { this.observe = function () {}; },
         alert() {},

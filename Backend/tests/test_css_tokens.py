@@ -313,7 +313,7 @@ class CssThemeColourTests(SimpleTestCase):
 
     def test_these_stylesheets_take_every_colour_from_the_tokens(self):
         """The rest join as they are rebuilt. Only white on a filled colour and the black veil over a photo stay raw."""
-        names = ["ai-assistant", "bootstrap-theme", "message-actions", *sorted(path.stem for path in CSS_DIR.glob("page*.css"))]
+        names = ["ai-assistant", "bootstrap-theme", "kit", "message-actions", *sorted(path.stem for path in CSS_DIR.glob("page*.css"))]
         self.assertGreaterEqual(len(names), 10)
         raw = {}
         for name in names:

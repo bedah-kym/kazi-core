@@ -47,7 +47,7 @@ class VoiceAssistant {
 
     // Ctrl+M starts; while recording, Enter sends and Escape cancels. A focused button keeps its own Enter.
     onKey(event) {
-        if (event.repeat || event.isComposing || event.defaultPrevented || event.target.closest('.modal, [role="dialog"], [role="menu"]')) return;
+        if (event.repeat || event.isComposing || event.defaultPrevented || event.target.closest('.modal, [role="dialog"], [role="menu"]') || window.KaziOverlay.covers()) return;
         const starts = event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'm';
         if (!this.isRecording) {
             if (!starts) return;

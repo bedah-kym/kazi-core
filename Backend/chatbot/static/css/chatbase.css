@@ -171,23 +171,6 @@ body.chat-page {
     background: transparent;
 }
 
-/* Top-left modal placement for Calendly */
-.modal-top-left {
-    position: absolute;
-    left: 20px;
-    top: 20px;
-    margin: 0;
-}
-
-.modal-top-left .modal-content {
-    width: 720px;
-    max-width: calc(100vw - 40px);
-}
-
-.modal-top-left .modal-body {
-    height: 600px;
-}
-
 @keyframes spin {
     to {
         transform: rotate(360deg);

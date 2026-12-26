@@ -942,19 +942,9 @@ function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     initRoom(roomId);
 }
 
-// Bootstrap cannot hide a dialog that is still sliding in, so one that Back no longer wants is hidden once it is in.
-const dialogsOpening = new Map(); // dialog -> still wanted
-document.addEventListener('show.bs.modal', (event) => dialogsOpening.set(event.target, true));
-document.addEventListener('shown.bs.modal', (event) => {
-    if (dialogsOpening.get(event.target) === false) bootstrap.Modal.getInstance(event.target)?.hide();
-    dialogsOpening.delete(event.target);
-});
-
 // Every dialog acts on the room on screen, so none may stay open while Back changes it.
 function closeDialogs() {
-    dialogsOpening.forEach((wanted, el) => dialogsOpening.set(el, false));
-    document.querySelectorAll('.modal.show').forEach((el) => bootstrap.Modal.getInstance(el)?.hide());
-    document.querySelector('.kazi-action-modal')?.remove();
+    window.KaziOverlay.closeAll();
     window.messageActions?.closeUploadModal();
 }
 
@@ -968,36 +958,20 @@ window.addEventListener('popstate', function (event) {
     switchRoom(event, roomId, name.textContent, true);
 });
 
-// Hamburger menu toggle
-(function () {
-    let menuOpen = false;
-
-    window.addEventListener('load', function () {
-        const menuToggle = document.getElementById('menuToggle');
-        const peopleList = document.querySelector('.people-list');
-        if (!menuToggle || !peopleList) return;
-
-        function setMenu(open) {
-            menuOpen = open;
-            document.body.classList.toggle('people-open', open);
-            peopleList.classList.toggle('open', open);
-            document.getElementById('peopleBackdrop')?.classList.toggle('show', open);
-            menuToggle.setAttribute('aria-expanded', String(open));
-        }
-
-        menuToggle.addEventListener('click', () => setMenu(!menuOpen));
-        document.body.addEventListener('click', (e) => {
-            const outside = !peopleList.contains(e.target) && !menuToggle.contains(e.target);
-            if (menuOpen && (outside || e.target.closest('.room-row'))) setMenu(false);
-        });
-        document.addEventListener('keydown', (e) => {
-            if (menuOpen && e.key === 'Escape') {
-                setMenu(false);
-                menuToggle.focus();
-            }
-        });
+// On a phone the list of chats is a drawer
+window.addEventListener('load', function () {
+    const button = document.getElementById('menuToggle');
+    const list = document.querySelector('.people-list');
+    if (!button || !list) return;
+    const drawer = window.KaziOverlay.drawer(list, {
+        button,
+        backdrop: document.getElementById('peopleBackdrop'),
+        over: '(max-width: 767.98px)',
+        onOpen: () => document.body.classList.add('people-open'),
+        onClose: () => document.body.classList.remove('people-open'),
     });
-})();
+    list.addEventListener('click', (e) => { if (e.target.closest('.room-row')) drawer.close(); });
+});
 
 // FIX: createMessage now accepts roomId parameter and prepend flag
 function createMessage(data, roomId, prepend = false) {

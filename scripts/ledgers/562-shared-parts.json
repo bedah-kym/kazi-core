@@ -1,0 +1,236 @@
+{
+ "pr": 562,
+ "branch": "fe/f20-f21-shared-parts",
+ "suites": [
+  "users.test_ui_kit",
+  "tests.test_css_tokens",
+  "chatbot.test_room_faces",
+  "chatbot.test_room_switch",
+  "chatbot.test_text_sinks",
+  "chatbot.test_branding",
+  "tests.test_theme_js",
+  "users.test_login_renewal"
+ ],
+ "entries": [
+  {
+   "id": "K01",
+   "since": "r1",
+   "rule": "The page of shared parts exists in development only.",
+   "test": "users.test_ui_kit.ReferencePageTests.test_it_is_not_there_outside_development",
+   "mutation": {
+    "file": "users/views.py",
+    "old": "    if not settings.DEBUG:",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "K02",
+   "since": "r1",
+   "rule": "Every part and every state in kit.css is shown on the page the browser checks measure.",
+   "test": "users.test_ui_kit.ReferencePageTests.test_it_shows_every_part_in_every_state",
+   "mutation": {
+    "file": "users/templates/kit/reference.html",
+    "old": "                <span class=\"state-pill is-failed\">Failed</span>\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K03",
+   "since": "r1",
+   "rule": "A field's error and hint are both read out with the input.",
+   "test": "users.test_ui_kit.IncludeTests.test_a_field_ties_its_label_hint_and_error_to_the_input",
+   "mutation": {
+    "file": "users/templates/kit/field.html",
+    "old": "{% if hint and error %} {% endif %}",
+    "new": ""
+   }
+  },
+  {
+   "id": "K04",
+   "since": "r1",
+   "rule": "A field with no hint and no error points at nothing.",
+   "test": "users.test_ui_kit.IncludeTests.test_a_field_with_nothing_to_say_points_at_nothing",
+   "mutation": {
+    "file": "users/templates/kit/field.html",
+    "old": "{% if hint or error %} aria-describedby",
+    "new": "{% if id %} aria-describedby"
+   }
+  },
+  {
+   "id": "K05",
+   "since": "r1",
+   "rule": "The chat loads the shared parts after the older sheets and before its own.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_the_chat_loads_the_parts_after_the_older_sheets_and_before_its_own",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "    <link href=\"{% static 'css/kit.css' %}\" rel=\"stylesheet\">\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K06",
+   "since": "r1",
+   "rule": "The chat's own sheet does not draw a shared part again.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_the_chat_does_not_draw_a_part_again",
+   "mutation": {
+    "file": "chatbot/static/css/chat.css",
+    "old": "#chatApp .status-dot {",
+    "new": "#chatApp .avatar {\n    width: 44px;\n}\n\n#chatApp .status-dot {"
+   }
+  },
+  {
+   "id": "K07",
+   "since": "r1",
+   "rule": "The shared parts take every colour from the tokens, so dark mode follows.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_these_stylesheets_take_every_colour_from_the_tokens",
+   "mutation": {
+    "file": "chatbot/static/css/kit.css",
+    "old": "    color: var(--paper);",
+    "new": "    color: #f6f3ec;"
+   }
+  },
+  {
+   "id": "K08",
+   "since": "r1",
+   "rule": "The chat's dialogs and menus run without Bootstrap's script.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_the_chat_runs_no_bootstrap_script",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "data-dialog=\"calendarModal\"",
+    "new": "data-bs-toggle=\"modal\" data-bs-target=\"#calendarModal\""
+   }
+  },
+  {
+   "id": "K09",
+   "since": "r1",
+   "rule": "Every button that opens something names a dialog, menu or list that is on the page.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_every_button_that_opens_something_names_what_is_there",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "data-dialog=\"calendarModal\"",
+    "new": "data-dialog=\"calendar\""
+   }
+  },
+  {
+   "id": "K10",
+   "since": "r1",
+   "rule": "Every dialog has a name and a button that closes it.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_every_dialog_has_a_name_and_a_way_out",
+   "mutation": {
+    "file": "users/templates/kit/dialog_head.html",
+    "old": " data-close",
+    "new": ""
+   }
+  },
+  {
+   "id": "K11",
+   "since": "r1",
+   "rule": "A dialog picked from a menu gives the focus back to the menu's button.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_dialog_gives_the_focus_back_to_a_button_that_is_still_there",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "        if (menu) return home(buttonOf(menu));\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K12",
+   "since": "r1",
+   "rule": "A drawer over the page closes when a dialog opens, since it would keep the dialog out of reach.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_dialog_gives_the_focus_back_to_a_button_that_is_still_there",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "        if (modalDrawer()) modalDrawer().close();",
+    "new": "        "
+   }
+  },
+  {
+   "id": "K13",
+   "since": "r1",
+   "rule": "Picking something in a menu closes it, though the pick redraws the list.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_pick_closes_the_menu_though_the_list_was_drawn_again",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "path.find((el) => el.matches && el.matches(selector))",
+    "new": "inside(event.target, selector)"
+   }
+  },
+  {
+   "id": "K14",
+   "since": "r1",
+   "rule": "Escape that closes the list of chats leaves a recording alone.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_escape_that_closes_what_is_over_the_page_leaves_the_recording",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "            event.preventDefault(); // used: a recording under it must not take the same key as Cancel\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K15",
+   "since": "r1",
+   "rule": "A key pressed while a dialog is open does nothing to a recording.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_escape_that_closes_what_is_over_the_page_leaves_the_recording",
+   "mutation": {
+    "file": "chatbot/static/js/voice-assistant.js",
+    "old": " || window.KaziOverlay.covers()",
+    "new": ""
+   }
+  },
+  {
+   "id": "K16",
+   "since": "r2",
+   "rule": "With two dialogs open, Tab stays in the one opened last.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_tab_stays_in_the_dialog_on_top_though_another_comes_later_on_the_page",
+   "mutation": {
+    "file": "chatbot/static/js/overlay.js",
+    "old": "shown.filter((one) => one.open).pop()",
+    "new": "all('dialog[open]').pop()"
+   }
+  },
+  {
+   "id": "K17",
+   "since": "r2",
+   "rule": "A model list that is drawn again keeps the focus on the same option.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_models_arriving_leave_the_focus_on_the_same_option",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "                    same.focus({ preventScroll: true });\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K18",
+   "since": "r2",
+   "rule": "A drawer over the page has a name.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_every_drawer_has_a_name",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": " aria-labelledby=\"contextPanel-title\"",
+    "new": ""
+   }
+  },
+  {
+   "id": "K19",
+   "since": "r2",
+   "rule": "The theme buttons in open quick settings follow a theme changed from elsewhere.",
+   "test": "tests.test_theme_js.ThemeScriptTests.test_quick_settings_left_open_follow_a_theme_changed_from_elsewhere",
+   "mutation": {
+    "file": "chatbot/static/js/theme.js",
+    "old": "            button.setAttribute('aria-pressed', String(button.getAttribute('data-theme-choice') === get()));\n",
+    "new": "            button.classList.toggle('active', button.getAttribute('data-theme-choice') === get());\n"
+   }
+  },
+  {
+   "id": "K20",
+   "since": "r2",
+   "rule": "The New chat dialog shows the Kazi mark.",
+   "test": "chatbot.test_branding.BrandingTests.test_chat_page_uses_kazi_brand",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "{% include \"brand/kazi_mark.html\" with size=18 gate='var(--clay-fg)' only %}",
+    "new": "{% include \"brand/icon.html\" with name=\"sparkles\" only %}"
+   }
+  }
+ ]
+}

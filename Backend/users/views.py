@@ -1,10 +1,11 @@
+from django.conf import settings
 from django.contrib.auth.views import LoginView
 from django.contrib import messages
 from django.core.cache import cache
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.sessions.models import Session
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from datetime import timedelta
@@ -68,6 +69,13 @@ def active(request):
 def landing_page(request):
     """Render the enterprise landing page"""
     return render(request, 'users/landing.html')
+
+
+def ui_kit(request):
+    """Every shared part in every state. The browser checks measure it."""
+    if not settings.DEBUG:
+        raise Http404
+    return render(request, 'kit/reference.html')
 
 
 def trial_apply(request):

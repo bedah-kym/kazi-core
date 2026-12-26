@@ -149,10 +149,11 @@ const step = async (minutes, name) => { now += minutes * MIN; if (name) on[name]
 AN_HOUR = [[0, None], [0.4, "keydown"], [0.2, "keydown"], [6, None], [0, "keydown"], [0, "wheel"],
            [6, "pointerdown"], [6, "wheel"]]
 # Full pages that are not part of using the app; the rest must report activity.
+# reference.html shows the shared parts to developers, and is not there in production (#562).
 # base_page.html is the frame of the sign-in pages (#501); the set-up page uses it too, and is looked at by name.
 PUBLIC_PAGES = {
     "base_page.html", "chat_export.html", "how-it-works.html", "landing.html", "login.html", "logout.html", "playbooks.html",
-    "pricing.html", "register.html", "trial_apply.html", "trust.html", "updates.html", "why-kazi.html",
+    "pricing.html", "reference.html", "register.html", "trial_apply.html", "trust.html", "updates.html", "why-kazi.html",
     "workflows-library.html",
 }
 

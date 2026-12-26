@@ -5,20 +5,12 @@
 
 class MessageActions {
     constructor() {
-        this.activeDropdown = null;
         this.uploadModal = null;
         this.currentQuota = null;
         this.init();
     }
 
     init() {
-        // Close dropdown when clicking outside
-        document.addEventListener('click', (e) => {
-            if (this.activeDropdown && !e.target.closest('.message-actions-dropdown')) {
-                this.closeDropdown();
-            }
-        });
-
         // Create upload modal
         this.createUploadModal();
 
@@ -29,13 +21,6 @@ class MessageActions {
         // Using delegation avoids attaching listeners per-message and prevents
         // issues where only the first message's listeners worked.
         document.addEventListener('click', (e) => {
-            const btn = e.target.closest('.message-actions-btn');
-            if (btn) {
-                e.stopPropagation();
-                this.toggleDropdown(btn);
-                return;
-            }
-
             const item = e.target.closest('.message-actions-item');
             if (item) {
                 e.stopPropagation();
@@ -76,25 +61,25 @@ class MessageActions {
         const dropdown = document.createElement('div');
         dropdown.className = 'message-actions-dropdown';
         dropdown.innerHTML = `
-            <button class="message-actions-btn" aria-label="Message actions" data-message-id="${messageId}" data-room-id="${roomId}">
+            <button type="button" class="message-actions-btn" popovertarget="actions-menu-${menuId}" aria-expanded="false" aria-label="Message actions" data-message-id="${messageId}" data-room-id="${roomId}">
                 <i class="fas fa-ellipsis-v"></i>
             </button>
-            <div class="message-actions-menu" id="actions-menu-${menuId}" data-menu-id="${menuId}">
-                <button class="message-actions-item" data-action="pin" data-message-id="${messageId}" data-room-id="${roomId}">
+            <div class="menu message-actions-menu" id="actions-menu-${menuId}" data-menu-id="${menuId}" popover>
+                <button type="button" class="menu-item message-actions-item" data-action="pin" data-message-id="${messageId}" data-room-id="${roomId}">
                     <i class="fas fa-thumbtack"></i>
                     Pin to Notes
                 </button>
-                <button class="message-actions-item" data-action="reply" data-message-id="${messageId}" data-room-id="${roomId}">
+                <button type="button" class="menu-item message-actions-item" data-action="reply" data-message-id="${messageId}" data-room-id="${roomId}">
                     <i class="fas fa-reply"></i>
                     Reply
                 </button>
                 ${isFailed ? `
-                <button class="message-actions-item danger" data-action="retry" data-message-id="${messageId}" data-room-id="${roomId}">
+                <button type="button" class="menu-item is-danger message-actions-item" data-action="retry" data-message-id="${messageId}" data-room-id="${roomId}">
                     <i class="fas fa-redo"></i>
                     Retry
                 </button>
                 ` : ''}
-                <button class="message-actions-item" data-action="upload" data-room-id="${roomId}">
+                <button type="button" class="menu-item message-actions-item" data-action="upload" data-room-id="${roomId}">
                     <i class="fas fa-upload"></i>
                     Upload Document
                 </button>
@@ -119,32 +104,11 @@ class MessageActions {
         messageElement.appendChild(dropdown);
     }
 
-
-    toggleDropdown(btn) {
-        const menu = document.querySelector(`.message-actions-menu[data-menu-id="${btn.dataset.roomId}-${btn.dataset.messageId}"]`);
-        if (!menu) return;
-
-        if (this.activeDropdown && this.activeDropdown !== menu) {
-            this.closeDropdown();
-        }
-
-        menu.classList.toggle('show');
-        this.activeDropdown = menu.classList.contains('show') ? menu : null;
-    }
-
-    closeDropdown() {
-        if (this.activeDropdown) {
-            this.activeDropdown.classList.remove('show');
-            this.activeDropdown = null;
-        }
-    }
-
     /**
      * Pin message to notes
      */
     async pinMessage(messageId, messageContent) {
         if (!window.currentRoomId) return;
-        this.closeDropdown();
 
         try {
             const response = await fetch(`/chatbot/api/rooms/${window.currentRoomId}/messages/${messageId}/pin/`, {
@@ -182,7 +146,6 @@ class MessageActions {
     async replyToMessage(messageId, messageContent) {
         const roomId = window.currentRoomId;
         if (!roomId) return;
-        this.closeDropdown();
 
         try {
             const response = await fetch(`/chatbot/api/rooms/${roomId}/messages/${messageId}/reply/`, {
@@ -221,7 +184,6 @@ class MessageActions {
      */
     async retryMessage(messageId) {
         if (!window.currentRoomId) return;
-        this.closeDropdown();
 
         try {
             const response = await fetch(`/chatbot/api/rooms/${window.currentRoomId}/messages/${messageId}/retry/`, {
@@ -250,18 +212,8 @@ class MessageActions {
      * Create upload modal
      */
     createUploadModal() {
-        const modal = document.createElement('div');
-        modal.className = 'upload-modal';
-        modal.id = 'uploadModal';
-        modal.innerHTML = `
-            <div class="upload-modal-content">
-                <div class="upload-modal-header">
-                    <h3 class="upload-modal-title">Upload Document</h3>
-                    <button class="upload-modal-close" onclick="window.messageActions.closeUploadModal()">
-                        <i class="fas fa-times"></i>
-                    </button>
-                </div>
-                
+        const { dialog, body } = window.KaziOverlay.make('uploadModal', 'Upload a document', 'is-sheet upload-modal');
+        body.innerHTML = `
                 <div class="upload-quota-info">
                     <span class="upload-quota-label">Uploads remaining:</span>
                     <span class="upload-quota-count" id="quotaCount">Loading...</span>
@@ -271,20 +223,22 @@ class MessageActions {
                     <strong>Supported files:</strong> PDFs (max 10MB) and Images (max 5MB)
                 </div>
                 
-                <div class="upload-dropzone" id="uploadDropzone">
+                <button type="button" class="upload-dropzone" id="uploadDropzone">
                     <i class="fas fa-cloud-upload-alt"></i>
-                    <div class="upload-dropzone-text">Click to upload or drag and drop</div>
-                    <div class="upload-dropzone-hint">PDF, JPG, PNG, GIF, WebP</div>
-                </div>
+                    <span class="upload-dropzone-text">Click to upload or drag and drop</span>
+                    <span class="upload-dropzone-hint">PDF, JPG, PNG, GIF, WebP</span>
+                </button>
                 
                 <input type="file" id="fileUploadInput" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp" style="display: none;">
                 
                 <div class="upload-preview" id="uploadPreview" style="display: none;"></div>
-            </div>
         `;
 
-        document.body.appendChild(modal);
-        this.uploadModal = modal;
+        this.uploadModal = dialog;
+        dialog.addEventListener('close', () => {
+            document.getElementById('uploadPreview').style.display = 'none';
+            document.getElementById('fileUploadInput').value = '';
+        });
 
         // Setup dropzone
         const dropzone = document.getElementById('uploadDropzone');
@@ -315,25 +269,17 @@ class MessageActions {
                 this.handleFileSelect(e.dataTransfer.files[0]);
             }
         });
-
-        // Close on background click
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) {
-                this.closeUploadModal();
-            }
-        });
     }
 
     /**
      * Open upload modal
      */
     async openUploadModal() {
-        this.closeDropdown();
         const opening = {};
         this.uploadOpening = opening;
         await this.fetchQuota();
         if (this.uploadOpening !== opening) return; // closed while waiting, perhaps in another room
-        this.uploadModal.classList.add('show');
+        window.KaziOverlay.open(this.uploadModal);
     }
 
     /**
@@ -341,9 +287,7 @@ class MessageActions {
      */
     closeUploadModal() {
         this.uploadOpening = null;
-        this.uploadModal.classList.remove('show');
-        document.getElementById('uploadPreview').style.display = 'none';
-        document.getElementById('fileUploadInput').value = '';
+        window.KaziOverlay.close(this.uploadModal);
     }
 
     /**
@@ -539,7 +483,9 @@ class MessageActions {
         toast.appendChild(icon);
         toast.appendChild(messageEl);
 
+        toast.popover = 'manual'; // over an open dialog, and still there once that closes
         document.body.appendChild(toast);
+        toast.showPopover?.();
 
         setTimeout(() => {
             toast.remove();

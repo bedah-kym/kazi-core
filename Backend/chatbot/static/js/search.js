@@ -372,9 +372,10 @@
         try {
             const settings = loadMiniSettings();
             applyMiniSettings(settings);
-            const overlay = createMiniPanel();
-            wireMiniPanel(overlay, settings);
-            hookGearButton(overlay);
+            const dialog = createMiniPanel();
+            wireMiniPanel(dialog, settings);
+            const gear = document.getElementById('openSettings');
+            if (gear) gear.addEventListener('click', () => window.KaziOverlay.open(dialog, gear));
         } catch (e) {
             console.warn('Mini settings failed to initialize', e);
         }
@@ -412,68 +413,44 @@
     }
 
     function createMiniPanel() {
-        const overlay = document.createElement('div');
-        overlay.className = 'mini-settings-overlay';
-        overlay.innerHTML = `
-            <div class="mini-settings" role="dialog" aria-label="Quick settings">
-                <div class="mini-settings-header">
-                    <strong>Quick settings</strong>
-                    <button class="mini-settings-close" aria-label="Close">&times;</button>
-                </div>
-                <div class="mini-settings-body">
-                    <div class="form-group">
-                        <label>Theme</label>
-                        <div>
-                            <button type="button" class="btn btn-sm btn-outline-secondary theme-btn" data-theme-choice="light">Light</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary theme-btn" data-theme-choice="dark">Dark</button>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label>Font size</label>
-                        <input type="range" min="12" max="20" value="14" class="form-range mini-font" />
-                        <div class="mini-font-value">14px</div>
-                    </div>
-                    <div class="form-group">
-                        <label>Density</label>
-                        <div>
-                            <select class="form-select form-select-sm mini-density">
-                                <option value="comfortable">Comfortable</option>
-                                <option value="compact">Compact</option>
-                                <option value="spacious">Spacious</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <a href="#" class="btn btn-link" id="open-main-settings">Open full settings</a>
-                    </div>
-                </div>
+        const { dialog, body } = window.KaziOverlay.make('quickSettings', 'Quick settings', 'is-sheet mini-settings');
+        body.innerHTML = `
+            <div class="segmented" role="group" aria-label="Theme">
+                <button type="button" class="segment theme-btn" data-theme-choice="light">Light</button>
+                <button type="button" class="segment theme-btn" data-theme-choice="dark">Dark</button>
             </div>
+            <div class="field">
+                <label for="miniFont">Text size: <span class="mini-font-value"></span></label>
+                <input type="range" id="miniFont" class="mini-font" min="12" max="20">
+            </div>
+            <div class="field">
+                <label for="miniDensity">Spacing</label>
+                <select id="miniDensity" class="mini-density">
+                    <option value="comfortable">Comfortable</option>
+                    <option value="compact">Compact</option>
+                    <option value="spacious">Spacious</option>
+                </select>
+            </div>
+            <a class="pill-btn" href="/accounts/settings/">Open full settings</a>
         `;
-        document.body.appendChild(overlay);
-        return overlay;
+        return dialog;
     }
 
-    function wireMiniPanel(overlay, initial) {
-        const panel = overlay.querySelector('.mini-settings');
-        const closeBtn = overlay.querySelector('.mini-settings-close');
-        const themeBtns = overlay.querySelectorAll('.theme-btn');
-        const fontRange = overlay.querySelector('.mini-font');
-        const fontValue = overlay.querySelector('.mini-font-value');
-        const densitySelect = overlay.querySelector('.mini-density');
-        const openMain = overlay.querySelector('#open-main-settings');
+    function wireMiniPanel(dialog, initial) {
+        const themeBtns = dialog.querySelectorAll('.theme-btn');
+        const fontRange = dialog.querySelector('.mini-font');
+        const fontValue = dialog.querySelector('.mini-font-value');
+        const densitySelect = dialog.querySelector('.mini-density');
+        const showTheme = () => themeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-choice') === window.KaziTheme.get())));
 
-        // apply initial
         fontRange.value = initial.fontSize || 14;
         fontValue.textContent = (initial.fontSize || 14) + 'px';
         densitySelect.value = initial.density || 'comfortable';
-        themeBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-theme-choice') === window.KaziTheme.get()));
-
-        closeBtn.addEventListener('click', () => closeMini(overlay, panel));
-        overlay.addEventListener('click', (e) => { if (e.target === overlay) closeMini(overlay, panel); });
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && overlay.classList.contains('open')) closeMini(overlay, panel); });
+        dialog.addEventListener('kazi:open', showTheme);
 
         themeBtns.forEach(b => b.addEventListener('click', () => {
             window.KaziTheme.set(b.getAttribute('data-theme-choice'));
+            showTheme();
         }));
 
         fontRange.addEventListener('input', (e) => {
@@ -489,38 +466,6 @@
             applyMiniSettings(initial);
             saveMiniSettings(initial);
         });
-
-        openMain.addEventListener('click', (e) => { e.preventDefault(); window.location.href = '/settings/'; });
-    }
-
-    function hookGearButton(overlay) {
-        const gear = document.getElementById('openSettings');
-        if (!gear) return;
-        gear.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const panel = overlay.querySelector('.mini-settings');
-            if (overlay.classList.contains('open')) {
-                closeMini(overlay, panel);
-            } else {
-                openMini(overlay, panel);
-            }
-        });
-    }
-
-
-    function openMini(overlay, panel) {
-        overlay.classList.add('open');
-        panel.classList.add('open');
-        setTimeout(() => {
-            const first = panel.querySelector('button, [href], input, select');
-            if (first) first.focus();
-        }, 120);
-    }
-
-    function closeMini(overlay, panel) {
-        overlay.classList.remove('open');
-        panel.classList.remove('open');
     }
 
     // Export for use in other scripts if needed

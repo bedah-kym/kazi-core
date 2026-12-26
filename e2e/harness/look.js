@@ -1,5 +1,6 @@
 // What a person sees on the chat screen: our own font, sizes from the scale,
 // nothing cut off, readable code, a room list that opens. Run through run.sh.
+// LOOK_ONLY="shared parts" runs the checks whose name holds those words.
 const assert = require('assert');
 const fs = require('fs');
 
@@ -335,7 +336,7 @@ for (const width of [390, 820, 1280]) {
         assert.strictEqual(await size(), '15px');
         if (width < 768) await page.click('#menuToggle');
         await page.click('#openSettings');
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-settings-overlay')).opacity === '1');
+        await still(page, '.mini-settings');
         const box = await page.evaluate(() => {
             const r = document.querySelector('.mini-settings').getBoundingClientRect();
             return [r.left >= 0, r.top >= 0, r.right <= innerWidth, r.bottom <= innerHeight, r.width > 200];
@@ -346,8 +347,8 @@ for (const width of [390, 820, 1280]) {
         assert.strictEqual(await size(), '21px');
         await page.click('.theme-btn[data-theme-choice="dark"]');
         assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-        await page.click('.mini-settings-close');
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.mini-settings-overlay')).visibility === 'hidden');
+        await page.click('.mini-settings [data-close]');
+        await page.waitForSelector('.mini-settings', { state: 'hidden' });
     });
 
     check(`authors, ${width}px: a person called kazi-helper is not shown as Kazi`, async (browser) => {
@@ -375,13 +376,190 @@ for (const width of [390, 820, 1280]) {
             }
             await button.waitFor({ state: 'attached' });
             await button.click({ force: true });
-            const cut = await page.evaluate(() => [...document.querySelectorAll('.message-actions-menu.show')].map((menu) => {
+            await still(page, '.message-actions-menu:popover-open');
+            const cut = await page.evaluate(() => [...document.querySelectorAll('.message-actions-menu:popover-open')].map((menu) => {
                 const r = menu.getBoundingClientRect();
                 const pane = document.querySelector('.chat-history').getBoundingClientRect();
                 return r.left < pane.left || r.right > pane.right;
             }));
             assert.deepStrictEqual(cut, [false], who);
             await page.mouse.click(width / 2, 90);
+        }
+    });
+}
+
+// Runs in the page. What a finger or a keyboard would find wrong with a control.
+const poorControls = () => [...document.querySelectorAll('button, input, select, textarea')].filter((el) => el.getClientRects().length && getComputedStyle(el).visibility === 'visible').flatMap((el) => {
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const name = el.getAttribute('aria-label') || (el.labels && el.labels[0] ? el.labels[0].textContent.trim() : el.textContent.trim());
+    const box = (el.closest('.search-field') || el).getBoundingClientRect();
+    const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+    const mine = (dx, dy) => { const at = document.elementFromPoint(x + dx, y + dy); return Boolean(at) && (el.contains(at) || at.contains(el) && at.matches('label')); };
+    const wrong = [];
+    if (![[0, -21.5], [0, 21.5], [-21.5, 0], [21.5, 0]].every(([dx, dy]) => mine(dx, dy))) wrong.push('smaller than 44px');
+    if (!name) wrong.push('no name');
+    if (!getComputedStyle(el).fontFamily.startsWith('Inter')) wrong.push(`drawn in ${getComputedStyle(el).fontFamily}`);
+    if (!el.disabled) {
+        el.focus();
+        const ring = [el, el.closest('.search-field')].filter(Boolean).map((part) => getComputedStyle(part));
+        if (!ring.some((s) => (s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 1) || s.boxShadow.includes('0px 0px 0px 1px'))) wrong.push('no focus ring');
+    }
+    return wrong.map((what) => `${name || el.outerHTML.slice(0, 60)}: ${what}`);
+});
+
+for (const width of [320, 390, 820, 1440]) {
+    check(`shared parts, ${width}px: big enough to tap, named, a ring on focus, nothing sideways`, async (browser) => {
+        const page = await open(browser, '/accounts/ui-kit/', { width, signedOut: true });
+        await page.keyboard.press('Tab'); // from here on focus is a keyboard's
+        const seen = await page.evaluate(() => [document.querySelectorAll('button, input, select, textarea').length >= 30,
+            document.documentElement.scrollWidth - document.documentElement.clientWidth]);
+        assert.deepStrictEqual([...seen, await page.evaluate(poorControls)], [true, 0, []]);
+    });
+}
+
+check('shared parts: the buttons by the message box are round', async (browser) => {
+    const page = await open(browser, AI);
+    const corners = await page.evaluate(() => ['upload', 'emoji', 'voice-record-btn', 'chat-message-submit'].map((id) => {
+        const s = getComputedStyle(document.getElementById(id));
+        return [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius].join(' ');
+    }));
+    assert.deepStrictEqual(corners, Array(4).fill('50% 50% 50% 50%'));
+});
+
+check('shared parts: people are circles, assistants are rounded squares', async (browser) => {
+    const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
+    const corners = await page.evaluate(() => [...document.querySelectorAll('.avatar')].map((el) => getComputedStyle(el).borderTopLeftRadius));
+    assert.deepStrictEqual(corners, ['50%', '50%', '10px', '50%', '8px']);
+    assert.deepStrictEqual(await page.evaluate(() => { const r = document.querySelector('.count-badge').getBoundingClientRect(); return [r.width, r.height]; }), [20, 20]);
+});
+
+const still = (page, selector) => page.waitForFunction((at) => {
+    const box = document.querySelector(at);
+    return box && box.getClientRects().length && box.style.visibility !== 'hidden' && getComputedStyle(box).visibility === 'visible'
+        && box.getAnimations().every((a) => a.playState === 'finished');
+}, selector, { timeout: 5000 });
+const hasFocus = (page, selector) => page.waitForFunction((at) => document.activeElement.matches(at), selector, { timeout: 3000 });
+const onScreenWhole = (page, selector) => page.evaluate((at) => {
+    const r = document.querySelector(at).getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1;
+}, selector);
+
+const OVER = { dialog: ['[data-dialog="k-dialog"].pill-btn', '#k-dialog'], sheet: ['[data-dialog="k-sheet"]', '#k-sheet'], drawer: ['#k-drawer-button', '#k-drawer'], menu: ['[popovertarget="k-menu"]', '#k-menu'] };
+for (const [kind, [button, box]] of Object.entries(OVER)) {
+    for (const width of [390, 1280]) {
+        check(`overlay, ${kind}, ${width}px: opens, keeps Tab inside, closes on Escape and outside, gives the focus back`, async (browser) => {
+            const page = await open(browser, '/accounts/ui-kit/', { width, height: 700, signedOut: true });
+            const shut = async () => { await page.waitForSelector(box, { state: 'hidden' }); await hasFocus(page, button); };
+            await page.focus(button);
+            await page.keyboard.press('Enter');
+            await still(page, box);
+            assert.strictEqual(await onScreenWhole(page, box), true);
+            const atButton = async () => kind !== 'menu' || assert.deepStrictEqual(await page.evaluate(([b, m]) => {
+                    const [at, menu] = [b, m].map((s) => document.querySelector(s).getBoundingClientRect());
+                    return [Math.round(menu.top > at.top ? menu.top - at.bottom : at.top - menu.bottom), menu.left <= at.left + 1 && menu.right >= at.right - 1];
+                }, [button, box]), [4, true], 'the menu is not at its button');
+            const at = () => page.evaluate((b) => (document.querySelector(b).contains(document.activeElement) ? document.activeElement.outerHTML.slice(0, 90) : 'outside'), box);
+            await page.waitForFunction((b) => document.querySelector(b).contains(document.activeElement), box);
+            const start = await at();
+            const stops = [start];
+            for (let i = 0; i < 12; i += 1) {
+                await page.keyboard.press('Tab');
+                if (await at() === start) break;
+                stops.push(await at());
+            }
+            assert.ok(stops.length > 1 && stops.length < 12 && !stops.includes('outside'), stops.join('\n'));
+            await page.keyboard.press('Shift+Tab');
+            assert.strictEqual(await at(), stops[stops.length - 1]);
+            await page.keyboard.press('Escape');
+            await shut();
+            await page.click(button); // the page stands still now: only opening can have placed the menu
+            await still(page, box);
+            await atButton();
+            await page.mouse.click(width - 4, 4);
+            await shut();
+        });
+    }
+}
+
+check('overlay: Tab goes on into a page that a dialog shows inside itself', async (browser) => {
+    const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
+    await page.evaluate(() => {
+        const frame = document.createElement('iframe');
+        frame.srcdoc = '<button>Pick a time</button>';
+        document.querySelector('#k-sheet .dialog-body').replaceChildren(frame);
+        return new Promise((done) => { frame.onload = done; });
+    });
+    await page.click(OVER.sheet[0]);
+    await still(page, '#k-sheet');
+    await hasFocus(page, '#k-sheet [data-close]');
+    await page.keyboard.press('Tab');
+    await hasFocus(page, 'iframe');
+});
+
+check('overlay: a press that starts in a dialog and ends outside does not close it', async (browser) => {
+    const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
+    await page.click(OVER.dialog[0]);
+    await still(page, '#k-dialog');
+    await page.mouse.move(640, 400);
+    await page.mouse.down();
+    await page.mouse.move(4, 4);
+    await page.mouse.up();
+    assert.strictEqual(await page.evaluate(() => document.getElementById('k-dialog').open), true);
+});
+
+check('overlay: a list folded into a menu opens in place, by keyboard too, and is folded again next time', async (browser) => {
+    const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
+    await page.click(OVER.menu[0]);
+    await still(page, '#k-menu');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#k-more', { state: 'visible' });
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter'); // Remove, which opens a dialog
+    await still(page, '#k-dialog');
+    await page.keyboard.press('Escape');
+    await hasFocus(page, OVER.menu[0]);
+    await page.click(OVER.menu[0]);
+    await still(page, '#k-menu');
+    assert.strictEqual(await page.isVisible('#k-more'), false);
+});
+
+// Everything the chat opens, from where a person opens it. [what, taps on the way, what shows, where the focus ends]
+const CHAT_OPENS = {
+    390: [
+        ['the chats', ['#menuToggle'], '.people-list', '#menuToggle'],
+        ['details', ['#contextPanelToggle'], '#contextPanel', '#contextPanelToggle'],
+        ['new chat', ['#menuToggle', '.rooms-head [data-dialog]'], '#createRoomModal', '#menuToggle'],
+        ['settings', ['#menuToggle', '#openSettings'], '#quickSettings', '#menuToggle'],
+        ['more', ['#moreMenuButton'], '#moreMenu', '#moreMenuButton'],
+        ['notifications', ['#notificationMenuButton'], '#notificationMenu', '#notificationMenuButton'],
+        ['invite', ['#moreMenuButton', '.invite-user-action'], '#inviteUserModal', '#moreMenuButton'],
+    ],
+    1280: [
+        ['model', ['[popovertarget="modelMenu"]'], '#modelMenu', '[popovertarget="modelMenu"]'],
+        ['calendar', ['.btn-calendar'], '#calendarModal', '.btn-calendar'],
+        ['usage', ['[onclick="fetchQuotas()"]'], '#quotaModal', '[onclick="fetchQuotas()"]'],
+        ['settings', ['#openSettings'], '#quickSettings', '#openSettings'],
+        ['more', ['#moreMenuButton'], '#moreMenu', '#moreMenuButton'],
+        ['invite', ['#moreMenuButton', '.invite-user-action'], '#inviteUserModal', '#moreMenuButton'],
+    ],
+};
+for (const [width, list] of Object.entries(CHAT_OPENS)) {
+    check(`overlay, chat, ${width}px: all of it opens on screen with the focus in it, and gives the focus back`, async (browser) => {
+        const page = await open(browser, TEAM, { width: Number(width), height: 740 });
+        for (const [what, taps, box, back] of list) {
+            for (const tap of taps) await page.click(tap);
+            await still(page, box);
+            await page.waitForFunction((b) => document.querySelector(b).contains(document.activeElement), box, { timeout: 3000 }).catch(() => { throw new Error(`${what}: the focus is not in it`); });
+            if (what === 'details') await hasFocus(page, '.context-panel-close').catch(() => { throw new Error('details: the focus is in the part that is drawn again'); });
+            if (what === 'more') {
+                assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('#moreMenu > li')]
+                    .filter((li) => !li.querySelector('.menu-item')?.getClientRects().length).map((li) => li.offsetHeight).filter((h) => h > 13)), [], 'an empty row, or a divider, is taller than it should be');
+            }
+            if (what !== 'details' && what !== 'the chats') assert.strictEqual(await onScreenWhole(page, box), true, what);
+            await page.keyboard.press('Escape');
+            await page.waitForSelector(box, { state: 'hidden', timeout: 3000 }).catch(() => { throw new Error(`${what}: Escape did not close it`); });
+            await hasFocus(page, back).catch(() => { throw new Error(`${what}: the focus did not come back`); });
         }
     });
 }
@@ -402,10 +580,12 @@ for (const width of [390, 820, 1280]) {
         await Promise.all(contexts.map((c) => c.close()));
     };
     // Each check has its own browser context, so two can run side by side.
-    const queue = [...CHECKS];
+    const chosen = CHECKS.filter(([name]) => name.includes(process.env.LOOK_ONLY || ''));
+    if (!chosen.length) throw new Error(`no check is called ${process.env.LOOK_ONLY}`);
+    const queue = [...chosen];
     const lane = async () => { while (queue.length) await run(queue.shift()); };
     await Promise.all([lane(), lane()]);
     await browser.close();
-    console.log(`${CHECKS.length - failed} passed, ${failed} failed`);
+    console.log(`${chosen.length - failed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
 })().catch((err) => { console.error(err); process.exit(1); });

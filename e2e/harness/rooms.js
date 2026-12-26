@@ -106,7 +106,7 @@ check('export: the link exports the room on screen', async (browser) => {
     const page = await open(browser, AI);
     for (const room of [TEAM, DIRECT, AI]) {
         await go(page, room);
-        const href = await page.evaluate(() => [...document.querySelectorAll('.chat-header a.dropdown-item')]
+        const href = await page.evaluate(() => [...document.querySelectorAll('.chat-header a.menu-item')]
             .find((a) => /Export chat/.test(a.textContent)).getAttribute('href'));
         assert.strictEqual(href, `/chatbot/rooms/${room}/export/`);
         assert.strictEqual((await page.request.get(base + href)).status(), 200);
@@ -130,14 +130,13 @@ check('back: Back and Forward show the room in the address', async (browser) => 
         assert.deepStrictEqual([...await shown(), await name()], [...Array(4).fill(String(room)), called]);
     }
     // A dialog would act on the room Back brings up.
-    // `over` is set once the dialog can no longer open by itself: the invite was hidden, the upload window's wait has ended.
+    // `over` is set once the dialog can no longer open by itself: the upload window's wait has ended.
     const dialogs = {
-        invite: `document.getElementById('inviteUserModal').addEventListener('hidden.bs.modal', () => { window.over = true; }, { once: true });
-            bootstrap.Modal.getOrCreateInstance(document.getElementById('inviteUserModal')).show();`,
+        invite: "KaziOverlay.open(document.getElementById('inviteUserModal')); window.over = true;",
         upload: 'window.messageActions.openUploadModal().then(() => { window.over = true; });',
         form: "window.kaziAssistant.openActionForm({ label: 'Sample' }, document.body); window.over = true;",
     };
-    const shows = '.modal.show, .upload-modal.show, .kazi-action-modal';
+    const shows = 'dialog[open]';
     for (const dialog of Object.values(dialogs)) {
         for (const slidIn of [true, false]) {
             await go(page, TEAM);
@@ -149,7 +148,7 @@ check('back: Back and Forward show the room in the address', async (browser) => 
             }
             await page.waitForFunction((id) => window.currentRoomId === String(id), AI, { timeout: 5000 });
             await onScreen(page, AI);
-            await page.waitForFunction((s) => window.over && !document.querySelector(`${s}, .modal-backdrop`), shows, { timeout: 5000 });
+            await page.waitForFunction((s) => window.over && !document.querySelector(s), shows, { timeout: 5000 });
         }
     }
 });
@@ -189,7 +188,7 @@ check('menu: a reply that ended in a hidden room has a menu that opens', async (
     await go(page, AI);
     for (const id of [990002, 990003]) {
         await page.click(`.message-actions-btn[data-message-id="${id}"]`);
-        await page.waitForSelector(`.message-actions-menu.show [data-action="pin"][data-message-id="${id}"]`, { state: 'visible', timeout: 5000 });
+        await page.waitForSelector(`.message-actions-menu:popover-open [data-action="pin"][data-message-id="${id}"]`, { state: 'visible', timeout: 5000 });
         await page.keyboard.press('Escape');
     }
 });
@@ -212,15 +211,43 @@ check('history: older messages asked for while the connection is away come once 
     assert.deepStrictEqual([errors, asked], [[], [oldest]]);
 });
 
+check('model: the list arriving while the menu is open keeps the focus in it', async (browser) => {
+    const page = await open(browser, AI);
+    await labelIs(page, 'Model One');
+    const release = page.hold(`model-${TEAM}`);
+    await go(page, TEAM);
+    await page.click('[popovertarget="modelMenu"]');
+    await page.waitForFunction(() => document.activeElement.closest('#modelMenu'), null, { timeout: 3000 });
+    await page.keyboard.press('ArrowDown');
+    const at = () => page.evaluate(() => (document.activeElement.closest('#modelMenu') ? document.activeElement.dataset.model : 'outside'));
+    const before = await at();
+    await late(page, release, `/rooms/${TEAM}/model/`);
+    await labelIs(page, 'Model Two');
+    assert.deepStrictEqual([before !== 'outside', await at()], [true, before]);
+});
+
+check('dialogs: Tab stays in the one on top, whatever their order on the page', async (browser) => {
+    const page = await open(browser, AI);
+    await page.evaluate(() => ['quotaModal', 'createRoomModal'].forEach((id) => KaziOverlay.open(document.getElementById(id))));
+    const seen = [];
+    for (let i = 0; i < 4; i += 1) {
+        await page.keyboard.press('Tab');
+        seen.push(await page.evaluate(() => document.activeElement.closest('dialog')?.id + ' ' + document.activeElement.textContent.trim().slice(0, 7)));
+    }
+    assert.deepStrictEqual(seen, ['createRoomModal General', 'createRoomModal Private', 'createRoomModal', 'createRoomModal General'].map((s) => (s.includes(' ') ? s : `${s} `)));
+});
+
 check('model: the picker shows and saves the model of the room on screen', async (browser) => {
     const page = await open(browser, AI);
     await labelIs(page, 'Model One');
     await go(page, TEAM);
     await labelIs(page, 'Model Two');
     await page.click('.chat-tools > .model-selector > button');
-    assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('.chat-tools > .model-selector .model-option.active')]
+    assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('.chat-tools > .model-selector .model-option[aria-current="true"]')]
         .map((el) => el.dataset.model)), ['deepseek/two']);
     await page.click('.chat-tools > .model-selector [data-model="openai/one"]');
+    await page.waitForSelector('#modelMenu', { state: 'hidden', timeout: 3000 });
+    await page.waitForFunction(() => document.activeElement.matches('[popovertarget="modelMenu"]'), null, { timeout: 3000 });
     await labelIs(page, 'Model One');
     assert.deepStrictEqual(page.posts, [[TEAM, 'openai/one']]);
     await go(page, DIRECT);

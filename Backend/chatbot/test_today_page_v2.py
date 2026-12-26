@@ -1752,7 +1752,7 @@ function runMainExtraCases() {
         p.emit(Object.assign({}, history, { messages:
             [say(7, 'kazi', 'All done', { turn_id: 't-split' })].concat(history.messages) }));
         out.answeredPause = { during, reconnected, ended, refetched: order(),
-            ids: p.list.querySelectorAll('.message').map((el) => el.parentNode.id) };
+            ids: p.list.childNodes.map((el) => String(el.id || '')).filter((id) => id.indexOf('message-') === 0) };
     }
 
     // the page fetched afresh while a second question waits: nothing earlier is left out

@@ -217,6 +217,7 @@ check('model: the list arriving while the menu is open keeps the focus in it', a
     const release = page.hold(`model-${TEAM}`);
     await go(page, TEAM);
     await page.click('[popovertarget="modelMenu"]');
+    await page.waitForFunction(() => document.activeElement.closest('#modelMenu'), null, { timeout: 3000 });
     await page.keyboard.press('ArrowDown');
     const at = () => page.evaluate(() => (document.activeElement.closest('#modelMenu') ? document.activeElement.dataset.model : 'outside'));
     const before = await at();

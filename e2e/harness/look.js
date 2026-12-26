@@ -208,6 +208,47 @@ check('notice, 320px: a long name in it stays inside the notice', async (browser
     assert.deepStrictEqual(await cutOff(page, '.turn-notices'), WHOLE);
 });
 
+// #473: the live page and a page loaded afterwards show the same messages in the same order.
+check('answered approval: the live order is the order after a reload, and the newest text is last', async (browser) => {
+    const at = new Date().toISOString();
+    const saved = [['demo', 'Look one: please run it'], ['kazi', 'Look two: shall I?'], ['demo', 'Look three: Autopilot'],
+        ['kazi', 'Look four: armed'], ['kazi', 'Look five: all done']]
+        .map(([member, content], i) => ({ id: 990001 + i, member, content, timestamp: at, parent_id: null, turn_id: [0, 1, 4].includes(i) ? 'look-turn' : null }));
+    const rows = (page) => page.evaluate(() => [...document.querySelectorAll('.message')]
+        .map((el) => (el.textContent.match(/Look (one|two|three|four|five)/) || [])[1]).filter(Boolean));
+    const live = await open(browser, AI, { width: 390, height: 844 });
+    await live.evaluate((all) => {
+        let seq = 0;
+        const give = (frame) => handleV2Frame({ v: 2, ...frame }, window.currentRoomId);
+        const turn = (type, more) => give({ type, turn_id: 'look-turn', seq: seq++, ...more });
+        const keep = (message, more) => give({ type: 'ai_message_saved', command: 'ai_message_saved', message: { ...message, ...more } });
+        give({ type: 'message.created', message: all[0] });
+        turn('turn.started', { request_message_id: all[0].id, model: 'm', user: 'demo', persona: null });
+        turn('notice', { kind: 'info', text: all[1].content });
+        turn('approval.requested', { approval_id: 'a1b2c3d4', owner: 'demo', prompt_text: all[1].content, calls: [], effects: null, tier: 'bounded', expires_at: null });
+        turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a1b2c3d4' });
+        keep(all[1]);
+        give({ type: 'message.created', message: all[2] });
+        keep(all[3], { turn_continues: true });
+        turn('approval.resolved', { approval_id: 'a1b2c3d4', decision: 'approved', by: 'demo' });
+        turn('turn.resumed', { request_message_id: all[2].id });
+        turn('tool.started', { call_id: 'c1', name: 'run_command', kind: 'tool', summary: '' });
+    }, saved);
+    const line = await live.evaluate(() => {
+        const box = document.querySelector('.kazi-steps-line').getBoundingClientRect();
+        return { tall: box.height >= 36, inside: box.left >= 0 && box.right <= innerWidth, open: document.querySelector('.kazi-tool-timeline').open };
+    });
+    assert.deepStrictEqual(line, { tall: true, inside: true, open: false });
+    await live.evaluate((last) => {
+        handleV2Frame({ v: 2, type: 'tool.result', turn_id: 'look-turn', seq: 7, call_id: 'c1', status: 'ok', duration_ms: 5 }, window.currentRoomId);
+        handleV2Frame({ v: 2, type: 'turn.completed', turn_id: 'look-turn', seq: 8, final_message_id: last.id, final_text: last.content, end_reason: 'finished' }, window.currentRoomId);
+    }, saved[4]);
+    const reloaded = await open(browser, AI, { width: 390, height: 844 });
+    await reloaded.evaluate((all) => all.forEach((message) => createMessage(message, window.currentRoomId)), saved);
+    assert.deepStrictEqual(await rows(live), ['one', 'two', 'three', 'four', 'five']);
+    assert.deepStrictEqual(await rows(live), await rows(reloaded));
+});
+
 const KINDS = [
     'Text with `code`.\n\n```bash\nkazi export --month 2026-11 --out a-rather-long-file-name-for-a-phone.csv\n```',
     '```output\nwrote 1592 rows\n```\n\n```diff\n- a\n+ b\n```',

@@ -75,7 +75,7 @@
     background: transparent;
     border: none;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: color 0.2s, background 0.2s; /* not visibility: it takes the focus as the panel opens */
     padding: 0.25rem;
     line-height: 1;
 }

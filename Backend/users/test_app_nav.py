@@ -134,8 +134,9 @@ class InboxTests(NavPages):
         self._approval(self.user)
         self._alert(self.user)
         self.assertEqual(self._badge("inbox", self._nav("users:dashboard")), (None, "2"))
-        self.assertEqual(self.client.get(reverse("notifications:notification-counts")).json()["inbox"], 2)
-        self.assertEqual(self.client.get(reverse("botApi:dashboard_overview")).json()["stats"]["inbox"], 2)
+        for counts in (self.client.get(reverse("notifications:notification-counts")).json(),
+                       self.client.get(reverse("botApi:dashboard_overview")).json()["stats"]):
+            self.assertEqual((counts["inbox"], counts["inbox_approvals"]), (2, 1))
 
     def test_what_is_read_dismissed_decided_or_someone_elses_is_not_counted(self):
         other = self._person("nav-other")
@@ -203,8 +204,9 @@ class El {
 const stop = (id) => Object.assign(new El(id), { tabIndex: 0 });
 const badges = Object.entries(input.badges || {}).map(([key, text]) => Object.assign(new El(key), { dataset: { count: key }, textContent: text }));
 const parts = { bar: new El('bar', [stop('home'), stop('more')]), list: new El('list', [stop('search'), stop('room')]), chat: new El('chat', [stop('button')]), notifList: new El('notifList') };
+const inboxLink = Object.assign(new El('inboxLink'), { href: '/alerts', dataset: { approvals: '/approvals', alerts: '/alerts' } });
 const body = new El('body', [parts.bar, new El('app', [parts.list, parts.chat])]);
-global.document = { body, activeElement: body, addEventListener: listen, querySelector: (s) => badges.find((el) => s === `[data-count="${el.id}"]`) || null, querySelectorAll: (s) => (s === '[data-count]' ? badges : []),
+global.document = { body, activeElement: body, addEventListener: listen, querySelector: (s) => (s === '[data-nav="inbox"]' ? inboxLink : null), querySelectorAll: (s) => (s === '[data-count]' ? badges : []),
     getElementById: (id) => (id === 'startTour' ? Object.assign(new El(id), { addEventListener: (type, fn) => { on.tour = [fn]; } }) : id === 'notifList' ? parts.notifList : null) };
 const asked = [];
 global.fetch = (url) => { asked.push(url); return Promise.resolve({ ok: true, json: async () => input.answer }); };
@@ -213,12 +215,13 @@ global.CustomEvent = class {};
 global.getComputedStyle = () => ({ visibility: 'visible' });
 global.localStorage = { getItem: () => 'true', setItem() {} };
 const drives = [];
-global.window = { matchMedia: () => ({ matches: input.phone, addEventListener() {} }), addEventListener: listen,
-    driver: { js: { driver: (options) => ({ drive: () => drives.push(options) }) } } };
+const media = { matches: input.phone, addEventListener: (type, fn) => listen('media', fn) };
+global.window = { matchMedia: () => media, addEventListener: listen,
+    driver: { js: { driver: (options) => ({ drive: (at) => drives.push(Object.assign(options, { at })), isActive: () => true, getActiveIndex: () => 4, destroy: () => options.onDestroyed() }) } } };
 new Function(input.script)();
 const send = (type, event) => (on[type] || []).forEach((fn) => fn(event));
-const settle = () => new Promise((done) => { setTimeout(done, 20); }); // the answers are ready: only promises to run
-Promise.resolve(new Function('parts', 'send', 'badges', 'drives', 'asked', 'settle', input.scenario)(parts, send, badges, drives, asked, settle))
+const settle = () => new Promise((done) => { setImmediate(done); }); // runs once every promise that is ready has
+Promise.resolve(new Function('parts', 'send', 'badges', 'drives', 'asked', 'settle', 'inboxLink', 'media', input.scenario)(parts, send, badges, drives, asked, settle, inboxLink, media))
     .then((seen) => process.stdout.write(JSON.stringify(seen)));
 """
 
@@ -252,9 +255,16 @@ class NavScriptTests(SimpleTestCase):
                 seen = self._run("nav.js page-notifications.js", steps, badges={"inbox": "9", "alerts": "6"}, answer=self.ANSWER)
                 self.assertEqual(seen, [[f"/notifications/api/7/{action}/", "/notifications/api/counts/"], [["3", False], ["0", True]]])
 
-    def test_an_alert_adds_to_the_count_the_page_came_with(self):
-        seen = self._run("nav.js", "window.KaziNav.add('inbox', 1); return badges.map((b) => b.textContent);", badges={"inbox": "12", "chats": "2"})
-        self.assertEqual(seen, ["13", "2"])
+    def test_a_late_answer_does_not_replace_a_newer_one(self):
+        seen = self._run("nav.js", """const answers = []; global.fetch = () => new Promise((done) => { answers.push((inbox) => done({ ok: true, json: async () => ({ inbox }) })); });
+            window.KaziNav.refresh(); window.KaziNav.refresh(); answers[1](0);
+            return settle().then(() => { answers[0](1); return settle(); }).then(() => badges.map((b) => b.textContent));""", badges={"inbox": "2"})
+        self.assertEqual(seen, ["0"])
+
+    def test_the_link_follows_what_waits_and_stays_when_the_answer_does_not_say(self):
+        seen = self._run("nav.js", """return [{ approvals: 1 }, { inbox: 5 }, { approvals: 0 }, { inbox: undefined }].map((counts) => {
+            window.KaziNav.show(counts); return [inboxLink.href, badges[0].textContent]; });""", badges={"inbox": "2"})
+        self.assertEqual(seen, [["/approvals", "2"], ["/approvals", "5"], ["/alerts", "5"], ["/alerts", "5"]])
 
     def test_the_dashboard_keeps_the_counts_up_to_date(self):
         stats = {"unread_rooms": 1, "pending_reminders": 2, "inbox": 3}
@@ -297,6 +307,11 @@ class NavScriptTests(SimpleTestCase):
         self.assertEqual(seen["targets"][3:6], ['[data-nav="dashboard"]', ".nav-more", ".nav-more"])
         self.assertEqual(seen["states"], ["shut"] + ["shut open"] * 5 + ["shut", "shut open", "shut", "shut"])
         self.assertEqual(seen["end"], "shut")
+
+    def test_a_phone_that_is_turned_gets_the_same_step_in_the_other_navigation(self):
+        seen = self._run("onboarding.js", """send('DOMContentLoaded'); send('tour', { preventDefault() {} }); media.matches = false; send('media');
+            return new Promise((done) => { setTimeout(done); }).then(() => drives.map((tour) => [tour.at, tour.steps[4].element]));""", phone=True)
+        self.assertEqual(seen, [[0, ".nav-more"], [4, '[data-nav="reminders"]']])
 
     def test_on_a_wide_screen_the_tour_points_at_the_items_and_moves_nothing(self):
         seen = self._run("onboarding.js", self.TOUR, phone=False)

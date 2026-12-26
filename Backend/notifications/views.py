@@ -141,6 +141,7 @@ def notification_counts(request):
             "unread_notifications": unread_notifications,
             "inbox": inbox["total"],
             "inbox_alerts": inbox["alerts"],
+            "inbox_approvals": inbox["approvals"],
         }
     )
 

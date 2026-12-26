@@ -15,7 +15,8 @@
         {% for section in nav_sections %}
         {% for item in section.links %}
         <a class="nav-item is-{{ section.key }}" data-nav="{{ item.key }}" title="{{ item.label }}"
-            href="{% if item.key == 'inbox' and inbox.approvals %}{% url 'workflows:operations_inbox' %}{% else %}{{ item.url }}{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
+            href="{% if item.key == 'inbox' and inbox.approvals %}{% url 'workflows:operations_inbox' %}{% else %}{{ item.url }}{% endif %}"{% if item.key == 'inbox' %}
+            data-approvals="{% url 'workflows:operations_inbox' %}" data-alerts="{{ item.url }}"{% endif %}{% if item.active %} aria-current="page"{% endif %}>
             <span class="nav-icon">{% include "brand/icon.html" with name=item.icon only %}</span>
             <span class="nav-label{% if item.short %} has-short{% endif %}">{{ item.label }}</span>
             {% if item.short %}<span class="nav-short">{{ item.short }}</span>{% endif %}

@@ -126,19 +126,33 @@ document.addEventListener('DOMContentLoaded', () => {
         ]
     });
 
+    let running = null;
+    const start = (at = 0) => {
+        running = tour();
+        running.drive(at);
+    };
+
+    // A phone that is turned gets the other navigation: the same step again, pointing into that one.
+    phone.addEventListener('change', () => {
+        if (!running || !running.isActive()) return;
+        const at = running.getActiveIndex();
+        running.destroy();
+        setTimeout(() => start(at)); // the list of chats shuts at the same news, so after it
+    });
+
     // Handle "Take Tour" button click
     const startTourBtn = document.getElementById('startTour');
     if (startTourBtn) {
         startTourBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            tour().drive();
+            start();
         });
     }
 
     // Auto-start for first-time users
     if (!localStorage.getItem('kazi_tour_seen')) {
         setTimeout(() => {
-            tour().drive();
+            start();
             localStorage.setItem('kazi_tour_seen', 'true');
         }, 1500);
     }

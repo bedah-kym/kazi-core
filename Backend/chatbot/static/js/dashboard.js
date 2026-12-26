@@ -73,7 +73,7 @@
     }
 
     function renderBadges(stats) {
-        window.KaziNav.show({ chats: stats.unread_rooms, reminders: stats.pending_reminders, inbox: stats.inbox });
+        window.KaziNav.show({ chats: stats.unread_rooms, reminders: stats.pending_reminders, inbox: stats.inbox, approvals: stats.inbox_approvals });
     }
 
     function quotaClass(status) {

@@ -658,6 +658,31 @@ check('navigation, phone: the bar comes with the list of chats, and the row of i
     assert.strictEqual(await page.isVisible('#appNav'), false);
 });
 
+// The tour's cut-out has stopped: the same shape for ten frames.
+const glided = (page) => page.evaluate(() => { window.glide = { at: '', still: 0 }; }).then(() => page.waitForFunction(() => {
+    const at = document.querySelector('.driver-overlay path')?.getAttribute('d') || '';
+    window.glide = { at, still: at === window.glide.at ? window.glide.still + 1 : 0 };
+    return window.glide.still >= 10;
+}));
+
+check('tour: a phone that is turned keeps its step, on what can be seen there', async (browser) => {
+    const page = await open(browser, TEAM, { width: 390, height: 844 });
+    await page.click('#menuToggle');
+    await page.click('#startTour');
+    const on = (step, target) => page.waitForFunction(([n, s]) => document.querySelector('.driver-popover-progress-text')?.textContent.startsWith(`${n} of`)
+        && document.querySelector('.driver-active-element')?.matches(s) && document.querySelector('.driver-active-element').getClientRects().length > 0, [step, target]);
+    for (let step = 1; step < 5; step += 1) {
+        await page.waitForFunction((n) => document.querySelector('.driver-popover-progress-text')?.textContent.startsWith(`${n} of`), step);
+        await glided(page);
+        await page.click('.driver-popover-next-btn');
+    }
+    await on(5, '.nav-more');
+    await page.setViewportSize({ width: 844, height: 844 });
+    await on(5, '[data-nav="reminders"]');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await on(5, '.nav-more');
+});
+
 for (const width of [390, 820, 1440]) {
     check(`tour, ${width}px: every step points at something a person can see`, async (browser) => {
         const page = await open(browser, TEAM, { width, height: 844 });
@@ -668,7 +693,7 @@ for (const width of [390, 820, 1440]) {
         for (let step = 1; step <= 10; step += 1) {
             await page.waitForFunction((n) => document.querySelector('.driver-popover-progress-text')?.textContent.startsWith(`${n} of`)
                 && document.querySelector('.driver-popover').style.display !== 'none', step);
-            await page.waitForTimeout(450); // the library glides for 400 ms and has no event for the end
+            await glided(page);
             steps.push(await page.evaluate(() => {
                 const at = document.querySelector('.driver-active-element');
                 if (at.id === 'driver-dummy-element') return 'middle';

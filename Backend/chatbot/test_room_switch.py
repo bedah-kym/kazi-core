@@ -263,24 +263,24 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [1, 4, 5])
 
     def test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read(self):
-        seen = self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts), add: (key, more) => { nav[key] = (nav[key] || 0) + more; } };
-            const inbox = (n) => page.answer('exclude_room_id=', { unread_rooms: 2, pending_reminders: 1, unread_notifications: 0, inbox: n });
-            page.run('notificationCenter.refresh()'); await inbox(4); const at = [{ ...nav }];
-            hears({ type: 'notification', id: 1, title: 'New' }); at.push(nav.inbox);
-            hears({ type: 'ack', action: 'mark_read', unread_count: 0 }); await inbox(4); return [...at, nav.inbox];""")
-        self.assertEqual(seen, [{"chats": 2, "reminders": 1, "inbox": 4}, 5, 4])
+        seen = self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts), refresh: () => { again += 1; } }; let again = 0;
+            page.run('notificationCenter.refresh()'); await page.answer('exclude_room_id=', { unread_rooms: 2, pending_reminders: 1, unread_notifications: 0, inbox: 4, inbox_approvals: 3 });
+            const at = [{ ...nav }, again];
+            hears({ type: 'notification', id: 1, title: 'New' }); at.push(again);
+            hears({ type: 'ack', action: 'mark_read', unread_count: 0 }); return [...at, again];""")
+        self.assertEqual(seen, [{"chats": 2, "reminders": 1, "inbox": 4, "approvals": 3}, 0, 1, 2])
 
     def _inbox(self, steps):
-        return self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts), add: (key, more) => { nav[key] = (nav[key] || 0) + more; } };
+        return self._bell("""const nav = {}, hears = (frame) => page.run('socket').onmessage({ data: JSON.stringify(frame) }); page.run('window').KaziNav = { show: (counts) => Object.assign(nav, counts), refresh: () => { again += 1; } }; let again = 0;
             const inbox = (n) => page.answer('exclude_room_id=', { unread_rooms: 0, pending_reminders: 0, unread_notifications: 0, inbox: n }); """ + steps)
 
-    def test_an_answer_that_missed_an_alert_is_asked_for_again(self):
-        self.assertEqual(self._inbox("""page.run('notificationCenter.refresh()'); hears({ type: 'notification', id: 1, title: 'New' });
-            await inbox(3); const between = nav.inbox; await inbox(4); return [between, nav.inbox, open().length];"""), [1, 4, 0])
+    def test_an_answer_that_missed_an_alert_does_not_set_the_inbox(self):
+        self.assertEqual(self._inbox("""page.run('notificationCenter.refresh()'); hears({ type: 'notification', id: 1, title: 'New' }); nav.inbox = 4;
+            await inbox(3); return [again, nav.inbox, open().length];"""), [1, 4, 0])
 
-    def test_the_inbox_counts_again_when_the_connection_is_back(self):
-        self.assertEqual(self._inbox("""hears({ type: 'init', unread_count: 0 }); const first = open().length;
-            hears({ type: 'init', unread_count: 1 }); await inbox(6); return [first, nav.inbox];"""), [0, 6])
+    def test_the_inbox_counts_again_each_time_the_connection_opens(self):
+        self.assertEqual(self._inbox("""hears({ type: 'init', unread_count: 0 }); const first = again;
+            hears({ type: 'init', unread_count: 1 }); return [first, again];"""), [1, 2])
 
     def _chats(self, before=""):
         return self._run("""const place = page.run('location'), cleared = []; Object.assign(place, { hash: '#chats', search: '' }); page.run('history').replaceState = (state, title, url) => cleared.push(url);

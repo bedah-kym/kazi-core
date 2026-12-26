@@ -213,7 +213,6 @@
     //  WebSocket connection                                               //
     // ------------------------------------------------------------------ //
 
-    let connected = false;
     const connectNotifSocket = () => {
         try {
             const wsScheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -234,14 +233,13 @@
 
                     if (data.type === 'init') {
                         updateUnifiedBadge(data.unread_count);
-                        if (connected) fetchCounts({ silent: true }); // back after a break: news may have come meanwhile
-                        connected = true;
+                        window.KaziNav?.refresh(); // news may have come before the connection was open
                     } else if (data.type === 'notification') {
                         // New notification arrived
                         unreadNotifCount++;
                         updateUnifiedBadge(unreadNotifCount);
                         playSound();
-                        window.KaziNav?.add('inbox', 1); // an approval and its alert are one
+                        window.KaziNav?.refresh(); // an approval and its alert are one
 
                         // Prepend to dropdown if open
                         if (notificationList) {
@@ -264,7 +262,7 @@
                             unreadNotifCount = 0;
                             updateUnifiedBadge(0);
                         }
-                        fetchCounts({ silent: true }); // what was read may be the alert of an approval that still waits
+                        window.KaziNav?.refresh(); // what was read may be the alert of an approval that still waits
                     }
                 } catch {
                     // Ignore parse errors
@@ -376,10 +374,8 @@
                 lastReminders = reminders;
                 lastUnreadNotifications = unreadNotifications;
                 updateCounts(unread, reminders);
-                const missedOne = heard !== alertsHeard;
-                if (!missedOne) window.KaziNav?.show({ inbox: parseCount(payload.inbox) });
+                if (heard === alertsHeard) window.KaziNav?.show({ inbox: payload.inbox, approvals: payload.inbox_approvals });
                 updateUnifiedBadge(unreadNotifications);
-                if (missedOne) fetchCounts({ silent: true });
             })
             .catch(() => {});
     };

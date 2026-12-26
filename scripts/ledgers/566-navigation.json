@@ -215,11 +215,11 @@
   {
    "id": "N19",
    "since": "r1",
-   "rule": "An alert raises the navigation's Inbox count at once.",
+   "rule": "An alert counts the Inbox again at once.",
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read",
    "mutation": {
     "file": "chatbot/static/js/notifications.js",
-    "old": "window.KaziNav?.add('inbox', 1);",
+    "old": "                        window.KaziNav?.refresh(); // an approval and its alert are one\n",
     "new": ""
    }
   },
@@ -329,41 +329,41 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_navigation_hears_of_an_alert_at_once_and_counts_again_after_one_is_read",
    "mutation": {
     "file": "chatbot/static/js/notifications.js",
-    "old": "fetchCounts({ silent: true }); // what was read",
+    "old": "window.KaziNav?.refresh(); // what was read",
     "new": "// what was read"
    }
   },
   {
    "id": "N30",
    "since": "r3",
-   "rule": "A count that missed an alert is asked for again.",
-   "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_answer_that_missed_an_alert_is_asked_for_again",
+   "rule": "A count from before an alert does not set the Inbox.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_answer_that_missed_an_alert_does_not_set_the_inbox",
    "mutation": {
     "file": "chatbot/static/js/notifications.js",
-    "old": "                if (missedOne) fetchCounts({ silent: true });\n",
-    "new": ""
+    "old": "if (heard === alertsHeard) window.KaziNav?.show(",
+    "new": "window.KaziNav?.show("
    }
   },
   {
    "id": "N31",
    "since": "r3",
-   "rule": "The Inbox counts again when a lost connection is back.",
-   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_inbox_counts_again_when_the_connection_is_back",
+   "rule": "The Inbox counts again each time the connection opens.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_inbox_counts_again_each_time_the_connection_opens",
    "mutation": {
     "file": "chatbot/static/js/notifications.js",
-    "old": "if (connected) fetchCounts({ silent: true });",
+    "old": "                        window.KaziNav?.refresh(); // news may have come before the connection was open\n",
     "new": ""
    }
   },
   {
    "id": "N32",
    "since": "r3",
-   "rule": "An alert adds to the Inbox count the page came with.",
-   "test": "users.test_app_nav.NavScriptTests.test_an_alert_adds_to_the_count_the_page_came_with",
+   "rule": "A late count does not replace a newer one.",
+   "test": "users.test_app_nav.NavScriptTests.test_a_late_answer_does_not_replace_a_newer_one",
    "mutation": {
     "file": "chatbot/static/js/nav.js",
-    "old": "parseInt(badge.textContent, 10) || 0",
-    "new": "0"
+    "old": "if (!now || mine !== asked) return;",
+    "new": "if (!now) return;"
    }
   },
   {
@@ -386,6 +386,39 @@
     "file": "chatbot/templates/chatbot/chatbase.html",
     "old": "id=\"fileInput\" hidden ",
     "new": "id=\"fileInput\" class=\"d-none\" "
+   }
+  },
+  {
+   "id": "N35",
+   "since": "r7",
+   "rule": "Inbox opens the approvals as soon as one waits, without a reload.",
+   "test": "users.test_app_nav.NavScriptTests.test_the_link_follows_what_waits_and_stays_when_the_answer_does_not_say",
+   "mutation": {
+    "file": "chatbot/static/js/nav.js",
+    "old": "counts.approvals > 0 ? link.dataset.approvals : link.dataset.alerts",
+    "new": "link.dataset.alerts"
+   }
+  },
+  {
+   "id": "N36",
+   "since": "r7",
+   "rule": "A phone that is turned during the tour gets the same step, pointing at what is there.",
+   "test": "users.test_app_nav.NavScriptTests.test_a_phone_that_is_turned_gets_the_same_step_in_the_other_navigation",
+   "mutation": {
+    "file": "chatbot/static/js/onboarding.js",
+    "old": "        setTimeout(() => start(at));",
+    "new": "        setTimeout(() => start());"
+   }
+  },
+  {
+   "id": "N37",
+   "since": "r7",
+   "rule": "The counts say how many approvals wait.",
+   "test": "users.test_app_nav.InboxTests.test_an_approval_and_its_alert_count_once",
+   "mutation": {
+    "file": "notifications/views.py",
+    "old": "\"inbox_approvals\": inbox[\"approvals\"]",
+    "new": "\"inbox_approvals\": 0"
    }
   }
  ]

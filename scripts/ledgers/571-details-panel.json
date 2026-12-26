@@ -280,8 +280,8 @@
       "test": "chatbot.test_activity.ActivityTests.test_the_mark_of_a_result_cut_for_the_model_is_not_shown",
       "mutation": {
         "file": "chatbot/activity_api.py",
-        "old": "    words = re.sub(r'\\.\\.\\.\"\\}$', \"\u2026\", words)",
-        "new": "    words = re.sub(r'\\.\\.\\.\"\\}$X', \"\u2026\", words)"
+        "old": "        shown = re.sub(r'\\.\\.\\.\"\\}$', \"\u2026\", shown)",
+        "new": "        shown = re.sub(r'\\.\\.\\.\"\\}$X', \"\u2026\", shown)"
       }
     },
     {
@@ -309,12 +309,12 @@
     {
       "id": "D28",
       "since": "r3",
-      "rule": "A request whose older steps are not listed never claims a whole count or that all is done.",
-      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_request_whose_older_steps_are_not_listed_does_not_claim_a_whole_count",
+      "rule": "A request whose older steps are not listed never says that all is done.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_request_whose_older_steps_are_not_listed_does_not_claim_that_all_is_done",
       "mutation": {
         "file": "chatbot/static/js/context-panel.js",
-        "old": "Boolean(data.more) && index",
-        "new": "false && index"
+        "old": "total > group.steps.length;",
+        "new": "false;"
       }
     },
     {
@@ -335,8 +335,52 @@
       "test": "chatbot.test_activity.ActivityTests.test_the_words_asked_do_not_cost_a_query_each",
       "mutation": {
         "file": "chatbot/activity_api.py",
-        "old": "if str(message.turn_id) not in asked:",
-        "new": "if str(message.turn.pk) not in asked:"
+        "old": "if message.turn_id not in named:",
+        "new": "if message.turn.pk not in named:"
+      }
+    },
+    {
+      "id": "D31",
+      "since": "r4",
+      "rule": "A request says all done only when it has ended well.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_request_is_all_done_only_when_it_has_ended_well",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "if (now) others.push(now);",
+        "new": "if (false) others.push(now);"
+      }
+    },
+    {
+      "id": "D32",
+      "since": "r4",
+      "rule": "A repeat stays the same row when the list loses its oldest steps.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_repeat_keeps_its_name_when_the_list_loses_its_oldest_steps",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "const name = known || ",
+        "new": "const name = "
+      }
+    },
+    {
+      "id": "D33",
+      "since": "r4",
+      "rule": "A request that holds the keyboard is not folded by a new one.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_request_that_holds_the_keyboard_is_not_folded_by_a_new_one",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "        if (el?.open && el.contains(document.activeElement)) return true;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "D34",
+      "since": "r4",
+      "rule": "A request counts all its steps, also those beyond the list.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_request_tells_its_state_and_how_many_steps_it_has_beyond_the_list",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "\"steps\": turn.steps}",
+        "new": "\"steps\": 1}"
       }
     }
   ]

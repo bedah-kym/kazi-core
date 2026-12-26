@@ -738,7 +738,7 @@ const action = (id, summary, extra) => ({ id, summary, status: 'success', outcom
 
 check('details: Activity tells what ran, and a new action leaves the open one alone', async (browser) => {
     const page = await open(browser, TEAM, { width: 1440, height: 900 });
-    const list = { actions: [action(7, 'run command: npm test', { turn: 'a', status: 'error', outcome: 'Failed, exit code 7' })], asked: { a: 'Run <i>my</i> tests', b: 'Find chairs' }, more: false, waiting: false };
+    const list = { actions: [action(7, 'run command: npm test', { turn: 'a', status: 'error', outcome: 'Failed, exit code 7' })], requests: { a: { asked: 'Run <i>my</i> tests', state: 'completed', steps: 1 }, b: { asked: 'Find chairs', state: 'completed', steps: 1 } }, more: false, waiting: false };
     await page.route('**/activity/', (route) => route.fulfill({ json: list }));
     await page.route('**/activity/7/', (route) => route.fulfill({ json: { id: 7, receipt_id: 3, input: 'npm test', output: '<b>bad</b>\n'.repeat(60), cut: true } }));
     await page.click('#contextPanelToggle');
@@ -766,7 +766,7 @@ check('details: a hundred steps are a few lines, and a repeat does not close the
     const page = await open(browser, TEAM, { width: 1440, height: 900 });
     const moves = (from, count) => Array.from({ length: count }, (_, n) => action(from - n, 'run command: mv *.png images/', { turn: 'old' }));
     const list = { actions: [action(90, 'run command: ls', { turn: 'new' }), action(80, 'run command: cat x', { turn: 'old', status: 'error', outcome: 'Failed, exit code 1' }), ...moves(70, 36)],
-        asked: { new: 'List my files', old: 'Clean up the project folder' }, more: false, waiting: false };
+        requests: { new: { asked: 'List my files', state: 'completed', steps: 1 }, old: { asked: 'Clean up the project folder', state: 'completed', steps: 37 } }, more: false, waiting: false };
     await page.route('**/activity/', (route) => route.fulfill({ json: list }));
     await page.route('**/activity/9*/', (route) => route.fulfill({ json: { id: 90, receipt_id: 3, input: 'ls', output: 'a\nb', cut: false } }));
     await page.click('#contextPanelToggle');
@@ -786,8 +786,35 @@ check('details: a hundred steps are a few lines, and a repeat does not close the
     assert.ok(await page.evaluate(() => window.readRow.isConnected && window.readRow.open && window.readRow.checkVisibility()));
     assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('#contextPanel .activity-group')].map((el) => el.open)), [true, true]);
     await page.locator('#contextPanel .activity-group > summary').nth(1).click();
+    list.actions.unshift(action(92, 'run command: pwd', { turn: 'new' }));
     await page.evaluate(() => window.contextPanel.loadActivity());
+    await page.waitForSelector('#contextPanel [data-action-id="92"]', { state: 'attached' });
     assert.strictEqual(await page.evaluate(() => document.querySelectorAll('#contextPanel .activity-group')[1].open), false, 'a refresh opened what the person folded');
+});
+
+check('details: a step being read inside a repeat stays as it is when the list slides and its request moves up', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    const moves = Array.from({ length: 30 }, (_, n) => action(70 - n, 'run command: mv *.png images/', { turn: 'old' }));
+    const list = { actions: [action(90, 'web search: chairs', { turn: 'new' }), ...moves], more: true, waiting: false,
+        requests: { new: { asked: 'Find chairs', state: 'running', steps: 1 }, old: { asked: 'Clean up', state: 'running', steps: 60 } } };
+    await page.route('**/activity/', (route) => route.fulfill({ json: list }));
+    await page.route('**/activity/50/', (route) => route.fulfill({ json: { id: 50, receipt_id: 3, input: 'mv', output: 'line\n'.repeat(80), cut: false } }));
+    await page.click('#contextPanelToggle');
+    await page.waitForSelector('#contextPanel .activity-group');
+    await page.locator('#contextPanel .activity-group > summary').nth(1).click();
+    await page.locator('#contextPanel .is-many > summary').click();
+    assert.match(await page.locator('#contextPanel .is-many > summary').ariaSnapshot(), /30 times/);
+    await page.click('#contextPanel [data-action-id="50"] .receipt-main');
+    const output = page.locator('#contextPanel [data-action-id="50"] .receipt-text').nth(1);
+    await output.evaluate((el) => { el.scrollTop = 300; window.readRow = el.closest('[data-action-id]'); });
+    list.actions.pop();
+    list.actions.unshift(action(91, 'run command: ls', { turn: 'old' }));
+    await page.evaluate(() => window.contextPanel.loadActivity());
+    await page.waitForSelector('#contextPanel [data-action-id="91"]');
+    assert.deepStrictEqual(await page.evaluate(() => [window.readRow.isConnected, window.readRow.checkVisibility(),
+        window.readRow.querySelectorAll('.receipt-text')[1].scrollTop, window.readRow.contains(document.activeElement),
+        [...document.querySelectorAll('#contextPanel .activity-asked')].map((el) => el.textContent)]),
+    [true, true, 300, true, ['Clean up', 'Find chairs']]);
 });
 
 check('details: the tabs work with a mouse and the arrow keys, and a tab does not take a half-written note', async (browser) => {

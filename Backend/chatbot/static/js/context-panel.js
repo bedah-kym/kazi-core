@@ -11,6 +11,7 @@ class ContextPanel {
         this.activity = null;
         this.openActions = new Set();
         this.folds = {}; // what the person folded or unfolded in Activity
+        this.runNames = {};
         this.actionBodies = {};
         this.contextData = null;
         this.contactSearchTimeout = null;
@@ -557,9 +558,11 @@ class ContextPanel {
             groups.get(key).steps.unshift(action);
         });
         const list = [...groups.values()];
-        list.forEach((group, index) => {
-            const partial = Boolean(data.more) && index === list.length - 1; // its older steps are not in the list
-            group.asked = (data.asked || {})[group.key] || 'An earlier request';
+        list.forEach((group) => {
+            const request = (data.requests || {})[group.key] || {};
+            const total = request.steps || group.steps.length;
+            const partial = total > group.steps.length; // its older steps are not in the list
+            group.asked = request.asked || 'An earlier request';
             group.runs = [];
             group.steps.forEach((step) => {
                 const same = ['summary', 'status', 'outcome', 'by_helper'];
@@ -568,8 +571,6 @@ class ContextPanel {
                 if (repeat) run.push(step);
                 else group.runs.push([step]);
             });
-            const total = group.steps.length;
-            const count = `${total}${partial ? '+' : ''} step${total === 1 && !partial ? '' : 's'}`;
             const tally = {};
             group.steps.forEach((step) => {
                 const word = step.status === 'success' ? 'done'
@@ -581,16 +582,21 @@ class ContextPanel {
             group.bad = ['failed', 'stopped'].filter((word) => tally[word]).map((word) => `${tally[word]} ${word}`).join(' · ');
             const others = ['did not run', 'undone', 'unclear'].filter((word) => tally[word]).map((word) => `${tally[word]} ${word}`);
             if (oneEnd && others.length) others.splice(0, others.length, group.steps[0].outcome);
-            if (!group.bad && !others.length && !partial) others.push(total === 1 ? 'done' : 'all done');
-            group.count = count;
+            const now = { queued: 'still working', running: 'still working', committing: 'still working', paused: 'waiting for you' }[request.state];
+            const quiet = !group.bad && !others.length;
+            if (now) others.push(now);
+            else if (quiet && request.state !== 'completed') others.push(request.state === 'cancelled' ? 'then stopped' : 'did not finish');
+            else if (quiet && !partial) others.push(total === 1 ? 'done' : 'all done');
+            group.count = `${total} step${total === 1 ? '' : 's'}`;
             group.rest = others.join(' · ');
         });
         return list;
     }
 
-    // What the person chose wins. Else the newest is open, and so is one with a step they are reading.
-    isUnfolded(key, steps, newest) {
+    // What the person chose wins. Else the newest is open, and so is one they are in or read a step of.
+    isUnfolded(key, steps, newest, el) {
         if (key in this.folds) return this.folds[key];
+        if (el?.open && el.contains(document.activeElement)) return true;
         return newest || steps.some((step) => this.openActions.has(String(step.id)));
     }
 
@@ -603,14 +609,34 @@ class ContextPanel {
         return at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
     }
 
+    // A run keeps its name while any of its steps is listed: the list loses its oldest step with every new one.
+    nameRuns(runs) {
+        const taken = new Set();
+        return runs.map((run) => {
+            const known = run.map((step) => this.runNames[step.id]).find((name) => name && !taken.has(name));
+            const name = known || `run:${run[0].id}`;
+            taken.add(name);
+            run.forEach((step) => { this.runNames[step.id] = name; });
+            return name;
+        });
+    }
+
     // What is there stays there: someone may be reading it. `rows` is [key, html for a new one, fill in].
     placeRows(parent, rows) {
         const keys = new Set(rows.map(([key]) => key));
         [...parent.children].forEach((el) => { if (!keys.has(el.dataset.key)) el.remove(); });
         const old = new Map([...parent.children].map((el) => [el.dataset.key, el]));
+        // Moving a row drops its focus and its scroll: the others move around the one being read.
+        const read = [...old.values()].find((el) => el.contains(document.activeElement))
+            || [...old.values()].find((el) => el.querySelector('.receipt-item[open]'));
         let at = parent.firstElementChild;
         rows.forEach(([key, html, fill]) => {
             let el = old.get(key);
+            while (el && el === read && at !== el) {
+                const next = at.nextElementSibling;
+                parent.appendChild(at);
+                at = next;
+            }
             if (el && el === at) at = at.nextElementSibling;
             else if (el) parent.insertBefore(el, at);
             else {
@@ -652,16 +678,16 @@ class ContextPanel {
                 put(count, group.count);
                 put(bad, group.bad);
                 put(rest, [group.rest, at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' · '));
-                this.placeRows(el.querySelector('.activity-steps'), group.runs.map((run) => this.runRow(run)));
-                el.open = this.isUnfolded(el.dataset.key, group.steps, index === 0);
+                this.placeRows(el.querySelector('.activity-steps'), this.nameRuns(group.runs).map((name, n) => this.runRow(name, group.runs[n])));
+                el.open = this.isUnfolded(el.dataset.key, group.steps, index === 0, el);
             }]);
         });
         this.placeRows(list, rows);
     }
 
     // A step that ran once is a run too, without its own line: it can become a repeat without being drawn again.
-    runRow(run) {
-        return [`run:${run[0].id}`, '<details class="activity-run"><summary></summary><div></div></details>', (el) => {
+    runRow(name, run) {
+        return [name, '<details class="activity-run"><summary></summary><div></div></details>', (el) => {
             const [head, box] = el.children;
             this.placeRows(box, run.map((step) => [`step:${step.id}`, this.renderReceipts([step]), (row) => this.fillStep(row, step)]));
             const many = run.length > 1;
@@ -669,10 +695,13 @@ class ContextPanel {
             const first = box.firstElementChild.querySelector('.receipt-main');
             head.replaceChildren(...(many ? first.cloneNode(true).children : []));
             if (many) {
-                head.querySelector('.receipt-took').textContent = `${run.length} times`;
+                const times = head.querySelector('.receipt-took');
+                times.textContent = `${run.length} times`;
+                times.removeAttribute('aria-hidden');
+                head.querySelector('.receipt-meta').textContent = [run[0].outcome, run[0].by_helper ? 'by a helper' : ''].filter(Boolean).join(' · ');
                 head.className = `receipt-main receipt-${run[0].status}`;
             }
-            el.open = !many || this.isUnfolded(el.dataset.key, run, false);
+            el.open = !many || this.isUnfolded(el.dataset.key, run, false, el);
         }];
     }
 
@@ -1284,6 +1313,7 @@ class ContextPanel {
         this.activity = null;
         this.openActions.clear();
         this.folds = {};
+        this.runNames = {};
         this.actionBodies = {};
         this.sectionLoaded = {};
         this.sectionExpanded = {};

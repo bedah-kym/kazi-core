@@ -3,6 +3,7 @@ import json
 import logging
 import re
 
+from django.db.models import Count
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -64,14 +65,20 @@ def _one_line(text):
     return line if len(line) <= 120 else line[:119] + "…"
 
 
-def _asked(user, room, turn_ids):
-    """What the person wrote to start each turn. A later "yes" belongs to the same turn, so the first message counts."""
-    asked = {}
+def _requests(user, room, turn_ids):
+    """Each turn's state, how many steps it has, and what the person wrote to start it.
+
+    A later "yes" belongs to the same turn, so the first message counts.
+    """
+    turns = Turn.objects.filter(id__in=turn_ids, user=user).annotate(steps=Count("tool_calls"))
+    requests = {str(turn.id): {"asked": "", "state": turn.state, "steps": turn.steps} for turn in turns}
+    named = set()
     for message in Message.objects.filter(turn_id__in=turn_ids, member__User=user).order_by("id"):
-        if str(message.turn_id) not in asked:
+        if message.turn_id not in named:
+            named.add(message.turn_id)
             text, _ = decrypt_stored(room, message)
-            asked[str(message.turn_id)] = "" if text == DECRYPT_FAILED else _one_line(str(text or ""))
-    return asked
+            requests[str(message.turn_id)]["asked"] = "" if text == DECRYPT_FAILED else _one_line(str(text or ""))
+    return requests
 
 
 def _target(value):
@@ -98,7 +105,6 @@ def _cut_command_output(shown):
     head, found, words = shown.partition('"stdout": "')
     if not found:
         return shown
-    words = re.sub(r'\.\.\."\}$', "…", words)  # the mark left when it was cut for the model
     message = re.search(r'"message": "((?:[^"\\]|\\.)*)"', head)
     words = re.sub(r'", "exit_code": .*$', "", words, flags=re.S).replace('", "stderr": "', "\n")
     escapes = {"n": "\n", "t": "\t", "r": "", '"': '"', "\\": "\\", "/": "/"}
@@ -111,6 +117,7 @@ def _output_text(name, shown):
     try:
         result = json.loads(shown)
     except ValueError:  # plain text, or cut in the middle
+        shown = re.sub(r'\.\.\."\}$', "…", shown)  # the mark left when it was cut for the model
         return _cut_command_output(shown) if _is_command(name) else shown
     data = result.get("data") if isinstance(result, dict) else None
     if not _is_command(name) or not isinstance(data, dict) or "exit_code" not in data:
@@ -170,8 +177,8 @@ def list_activity(request, room_id):
         waiting = Turn.objects.filter(
             room_id=room_id, user=request.user, state="paused", pause_kind="approval",
         ).exists()
-        asked = _asked(request.user, room, {row.turn_id for row in rows})
-        return Response({"actions": actions, "asked": asked, "more": more, "waiting": waiting})
+        requests = _requests(request.user, room, {row.turn_id for row in rows})
+        return Response({"actions": actions, "requests": requests, "more": more, "waiting": waiting})
     except Exception:
         return _failed()
 

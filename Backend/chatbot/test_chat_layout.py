@@ -197,7 +197,7 @@ class DetailsColumnTests(SimpleTestCase):
     GROUPS = """const panel = window.contextPanel; let id = 100;
         const step = (turn, summary, status = 'success', outcome = 'Done') => ({ id: id--, turn, summary, status, outcome, by_helper: false, created_at: '2026-12-26T09:00:00Z' });
         const FAILED = ['error', 'Failed, exit code 7'], NO = ['cancelled', 'You said no, did not run'];
-        const groups = (actions, more = false) => panel.groupActions({ actions, more, asked: { a: 'Clean up' } });
+        const groups = (actions, state = 'completed', steps = 0) => panel.groupActions({ actions, requests: { a: { asked: 'Clean up', state, steps }, b: { asked: '', state: 'completed', steps: 0 } } });
         """
 
     def test_actions_are_grouped_by_request_with_steps_in_order_and_repeats_together(self):
@@ -218,9 +218,25 @@ class DetailsColumnTests(SimpleTestCase):
             ["1 step", "", "You said no, did not run"], ["1 step", "1 stopped", ""], ["2 steps", "", "1 undone"],
             ["2 steps", "", "1 unclear"]])
 
-    def test_a_request_whose_older_steps_are_not_listed_does_not_claim_a_whole_count(self):
-        seen = self._run(self.GROUPS + """return groups([step('b', 'x'), step('a', 'y')], true).map((group) => [group.count, group.rest]);""")
-        self.assertEqual(seen, [["1 step", "done"], ["1+ steps", ""]])
+    def test_a_request_whose_older_steps_are_not_listed_does_not_claim_that_all_is_done(self):
+        seen = self._run(self.GROUPS + """return groups([step('a', 'x'), step('b', 'y')], 'completed', 9).map((group) => [group.count, group.rest]);""")
+        self.assertEqual(seen, [["9 steps", ""], ["1 step", "done"]])
+
+    def test_a_request_is_all_done_only_when_it_has_ended_well(self):
+        seen = self._run(self.GROUPS + """const say = (state, ...more) => { const [group] = groups([step('a', 'x', ...more), step('a', 'y')], state); return [group.bad, group.rest]; };
+            return [say('running'), say('paused'), say('failed'), say('expired'), say('cancelled'), say('running', ...FAILED), say('cancelled', ...NO)];""")
+        self.assertEqual(seen, [["", "still working"], ["", "waiting for you"], ["", "did not finish"], ["", "did not finish"],
+                                ["", "then stopped"], ["1 failed", "still working"], ["", "1 did not run"]])
+
+    def test_a_repeat_keeps_its_name_when_the_list_loses_its_oldest_steps(self):
+        seen = self._run("""const panel = window.contextPanel, run = (...ids) => ids.map((id) => ({ id }));
+            return [panel.nameRuns([run(1, 2, 3), run(4)]), panel.nameRuns([run(2, 3, 5), run(4)]), panel.nameRuns([run(3), run(6), run(5)])];""")
+        self.assertEqual(seen, [["run:1", "run:4"], ["run:1", "run:4"], ["run:1", "run:6", "run:5"]])
+
+    def test_a_request_that_holds_the_keyboard_is_not_folded_by_a_new_one(self):
+        seen = self._run("""const el = (open, holds) => ({ open, contains: () => holds });
+            return [[true, true], [true, false], [false, true]].map(([open, holds]) => window.contextPanel.isUnfolded('turn:a', [], false, el(open, holds)));""")
+        self.assertEqual(seen, [True, False, False])
 
     def test_only_the_newest_request_is_open_unless_the_person_chose_or_reads_inside(self):
         seen = self._run("""const panel = window.contextPanel, open = (newest) => panel.isUnfolded('turn:a', [{ id: 5 }], newest);

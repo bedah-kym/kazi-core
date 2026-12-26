@@ -154,14 +154,14 @@ class ActivityTests(TestCase):
         self._call(turn=later)
         data = self.client.get(self.url).json()
         self.assertEqual([action["turn"] for action in data["actions"]], [str(later.id), str(self.turn.id)])
-        self.assertEqual(data["asked"][str(later.id)], "w" * 119 + "…")
-        self.assertTrue(data["asked"][str(self.turn.id)].startswith("Clean up the project folder "))
+        self.assertEqual(data["requests"][str(later.id)]["asked"], "w" * 119 + "…")
+        self.assertTrue(data["requests"][str(self.turn.id)]["asked"].startswith("Clean up the project folder "))
         self.assertNotIn("hunter2", json.dumps(data))
 
     def test_a_request_that_cannot_be_read_gives_no_text(self):
         self._say(json.dumps({"data": "AAAA", "nonce": "AAAA"}), self.turn)
         self._call()
-        self.assertEqual(self.client.get(self.url).json()["asked"], {str(self.turn.id): ""})
+        self.assertEqual(self.client.get(self.url).json()["requests"][str(self.turn.id)]["asked"], "")
 
     def test_the_words_asked_do_not_cost_a_query_each(self):
         def queries():
@@ -184,6 +184,18 @@ class ActivityTests(TestCase):
         row = self._call(receipt={"exit_code": 7}, shown=text)
         output = self.client.get(f"{self.url}{row.id}/").json()["output"]
         self.assertEqual(output[-3:], "xx…")
+        row = self._call(name="web_search", given={"query": "x"}, shown='{"results": ["yy..."}')
+        self.assertEqual(self.client.get(f"{self.url}{row.id}/").json()["output"], '{"results": ["yy…')
+
+    def test_a_request_tells_its_state_and_how_many_steps_it_has_beyond_the_list(self):
+        running = Turn.objects.create(room=self.room, user=self.user, state="running")
+        self._call()
+        self._call()
+        for _ in range(49):
+            self._call(turn=running)
+        found = self.client.get(self.url).json()["requests"]
+        self.assertEqual({key: (one["state"], one["steps"]) for key, one in found.items()},
+                         {str(self.turn.id): ("completed", 2), str(running.id): ("running", 49)})
 
     def test_a_waiting_approval_is_told(self):
         self.assertFalse(self.client.get(self.url).json()["waiting"])

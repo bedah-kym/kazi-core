@@ -719,6 +719,7 @@ for (const [width, list, from] of [[320, 0, 'below'], [390, 0, 'below'], [820, 2
 check('details: a half-written note survives a narrower window and a failed refresh', async (browser) => {
     const page = await open(browser, TEAM, { width: 1440, height: 900 });
     await page.click('#contextPanelToggle');
+    await page.click('#contextPanel [data-tab="notes"]');
     await page.locator('#contextPanel [data-add-note]').first().click();
     await page.fill('#noteContent', 'Ask the hall about chairs');
     await page.setViewportSize({ width: 1300, height: 900 });
@@ -730,6 +731,49 @@ check('details: a half-written note survives a narrower window and a failed refr
     await page.evaluate(() => window.contextPanel.loadContext());
     assert.strictEqual(await page.locator('#noteContent').count(), 1, 'the failed refresh took the form');
     assert.strictEqual(await page.inputValue('#noteContent'), 'Ask the hall about chairs');
+});
+
+const action = (id, summary, extra) => ({ id, summary, status: 'success', outcome: 'Done', duration_ms: null,
+    by_helper: false, reversible: false, created_at: '2026-12-26T09:00:00Z', ...extra });
+
+check('details: Activity tells what ran, and a new action leaves the open one alone', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    const list = { actions: [action(7, 'run command: npm test', { status: 'error', outcome: 'Failed, exit code 7' })], more: false, waiting: false };
+    await page.route('**/activity/', (route) => route.fulfill({ json: list }));
+    await page.route('**/activity/7/', (route) => route.fulfill({ json: { id: 7, receipt_id: 3, input: 'npm test', output: '<b>bad</b>\n'.repeat(60), cut: true } }));
+    await page.click('#contextPanelToggle');
+    await page.waitForSelector('#contextPanel .receipt-error');
+    assert.match(await page.textContent('#contextPanel .receipt-error .receipt-meta'), /^Failed, exit code 7 /);
+    await page.click('#contextPanel .receipt-main');
+    const output = page.locator('#contextPanel .receipt-text').nth(1);
+    assert.match(await output.textContent(), /^<b>bad<\/b>/);
+    await output.evaluate((el) => { el.scrollTop = 200; });
+    list.actions.unshift(action(8, 'web search: chairs'));
+    list.waiting = true;
+    await page.evaluate(() => window.contextPanel.activityChanged(window.currentRoomId));
+    await page.waitForSelector('#contextPanel [data-action-id="8"]');
+    assert.deepStrictEqual(await page.evaluate(() => [
+        [...document.querySelectorAll('#contextPanel [data-action-id]')].map((row) => [row.dataset.actionId, row.open]),
+        document.querySelectorAll('#contextPanel .receipt-text')[1].scrollTop,
+        document.activeElement.closest('[data-action-id]').dataset.actionId,
+        document.querySelector('.activity-waiting').hidden]),
+    [[['8', false], ['7', true]], 200, '7', false]);
+});
+
+check('details: the tabs work with a mouse and the arrow keys, and a tab does not take a half-written note', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    const chosen = () => page.evaluate(() => [...document.querySelectorAll('#contextPanelTabs [aria-selected="true"]')].map((tab) => tab.textContent));
+    await page.click('#contextPanelToggle');
+    assert.deepStrictEqual(await chosen(), ['Activity']);
+    await page.focus('#contextTab-activity');
+    await page.keyboard.press('ArrowLeft');
+    assert.deepStrictEqual([await chosen(), await page.evaluate(() => document.activeElement.id)], [['Context'], 'contextTab-context']);
+    assert.deepStrictEqual(await page.locator('#contextPanel .context-section-label').allTextContents(), ['Summary', 'Contacts', 'Linked rooms']);
+    await page.click('#contextTab-notes');
+    await page.click('#contextPanel [data-add-note]');
+    await page.fill('#noteContent', 'Ask about chairs');
+    await page.click('#contextTab-activity');
+    assert.deepStrictEqual([await chosen(), await page.inputValue('#noteContent')], [['Notes'], 'Ask about chairs']);
 });
 
 check('phone: searching in a chat moves the messages and not the page', async (browser) => {

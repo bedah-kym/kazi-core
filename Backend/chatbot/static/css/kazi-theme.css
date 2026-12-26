@@ -76,17 +76,9 @@ a {
 }
 
 .context-summary-card,
-.assistant-controls-card,
-.assistant-receipts-card,
 .note-card,
 .note-form-card {
     border-radius: 12px;
-}
-
-.mode-pill.active {
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
-    border-color: hsl(var(--primary));
 }
 
 /* ---------- Moon toggle (sidebar footer) ---------- */
@@ -206,63 +198,7 @@ a {
     opacity: 0.7;
 }
 
-.mode-toggle-group {
-    display: flex;
-    gap: 0;
-    width: fit-content;
-    margin-bottom: 0.8rem;
-    border: 1px solid hsl(var(--border));
-    border-radius: 999px;
-    overflow: hidden;
-}
-
-.mode-pill {
-    border: none !important;
-    border-radius: 0 !important;
-    background: transparent;
-    color: hsl(var(--muted-foreground));
-    padding: 5px 15px;
-    font-size: 0.8rem;
-}
-
-.mode-pill + .mode-pill {
-    border-left: 1px solid hsl(var(--border)) !important;
-}
-
-.mode-pill.active {
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
-}
-
-.assistant-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-}
-
-.assistant-action-btn {
-    font-size: 0.78rem;
-    padding: 6px 8px;
-    border-radius: 8px;
-    border: 1px solid hsl(var(--border));
-    background: transparent;
-    color: hsl(var(--foreground));
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    white-space: nowrap;
-}
-
-.assistant-action-btn:hover {
-    background: hsl(var(--accent));
-    border-color: hsl(var(--ring));
-    color: hsl(var(--foreground));
-}
-
 .context-summary-card,
-.assistant-controls-card,
-.assistant-receipts-card,
 .note-card,
 .note-form-card,
 .receipt-item,

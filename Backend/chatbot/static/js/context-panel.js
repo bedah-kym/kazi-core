@@ -511,22 +511,52 @@ class ContextPanel {
             contentEl.innerHTML = '<div class="receipts-empty">Could not load what Kazi did. It tries again by itself.</div>';
             return;
         }
-        const focused = contentEl.contains(document.activeElement)
-            ? document.activeElement.closest('[data-action-id]')?.dataset.actionId : null;
-        contentEl.innerHTML = `
-            ${data.waiting ? '<div class="activity-waiting">Kazi is waiting for your answer in the chat.</div>' : ''}
-            ${data.actions.some((action) => action.reversible)
-                ? '<div class="activity-tools"><button class="text-btn" type="button" data-quick-message="undo">Undo last</button></div>' : ''}
-            <div class="activity-list">${this.renderReceipts(data.actions)}</div>
-            ${data.more ? '<div class="receipts-hint">Only the newest 50 actions are listed.</div>' : ''}
-        `;
-        contentEl.querySelectorAll('[data-action-id]').forEach((row) => {
-            if (this.openActions.has(row.dataset.actionId)) {
-                this.drawAction(row);
-                row.open = true;
+        if (!contentEl.querySelector('.activity-list')) {
+            contentEl.innerHTML = `
+                <div class="activity-waiting" hidden>Kazi is waiting for your answer in the chat.</div>
+                <div class="activity-tools" hidden><button class="text-btn" type="button" data-quick-message="undo">Undo last</button></div>
+                <div class="activity-list"></div>
+                <div class="receipts-hint" hidden>Only the newest 50 actions are listed.</div>
+            `;
+        }
+        contentEl.querySelector('.activity-waiting').hidden = !data.waiting;
+        contentEl.querySelector('.activity-tools').hidden = !data.actions.some((action) => action.reversible);
+        contentEl.querySelector('.receipts-hint').hidden = !data.more;
+        this.placeActions(contentEl.querySelector('.activity-list'), data.actions);
+    }
+
+    // A row that is there stays there: someone may be reading it.
+    placeActions(list, actions) {
+        if (actions.length === 0) {
+            list.innerHTML = this.renderReceipts([]);
+            return;
+        }
+        const old = new Map([...list.querySelectorAll('[data-action-id]')].map((row) => [row.dataset.actionId, row]));
+        let at = list.firstElementChild;
+        actions.forEach((action) => {
+            const box = document.createElement('template');
+            box.innerHTML = this.renderReceipts([action]);
+            const fresh = box.content.firstElementChild;
+            const row = old.get(String(action.id));
+            if (!row) {
+                list.insertBefore(fresh, at);
+                if (this.openActions.has(String(action.id))) fresh.open = true; // its toggle event fills it in
+                return;
             }
-            if (row.dataset.actionId === focused) row.querySelector('summary').focus();
+            row.className = fresh.className;
+            ['.receipt-summary', '.receipt-meta'].forEach((part) => {
+                const text = fresh.querySelector(part).textContent;
+                const shown = row.querySelector(`summary ${part}`);
+                if (shown.textContent !== text) shown.textContent = text;
+            });
+            if (row === at) at = at.nextElementSibling;
+            else list.insertBefore(row, at);
         });
+        while (at) {
+            const gone = at;
+            at = at.nextElementSibling;
+            gone.remove();
+        }
     }
 
     renderReceipts(receipts) {
@@ -898,6 +928,10 @@ class ContextPanel {
     renderError() {
         const contentEl = document.getElementById('contextPanelContent');
         if (!contentEl || this.isAddingNote || this.isAddingContact) return; // a form keeps what is typed in it
+        if (this.tab === 'activity') {
+            this.renderContext(); // it has its own request
+            return;
+        }
         contentEl.innerHTML = `
             <div class="notes-empty">
                 <i class="fas fa-exclamation-triangle"></i>

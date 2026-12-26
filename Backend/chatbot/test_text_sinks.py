@@ -1999,8 +1999,11 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "this.renderNotes(notes)"): (
         "note content, type and priority are escaped by this.escapeHtml"
     ),
-    ("static/js/context-panel.js", "this.renderReceipts(receipts)"): (
-        "receipt summary and status are escaped by this.escapeHtml"
+    ("static/js/context-panel.js", "this.renderReceipts([])"): (
+        "the empty text, a constant"
+    ),
+    ("static/js/context-panel.js", "this.renderReceipts([action])"): (
+        "action summary, outcome and status are escaped by this.escapeHtml"
     ),
     ("static/js/dashboard.js", "ICONS[item.kind]"): (
         "class name comes from the fixed ICONS map in this file, with a constant fallback"
@@ -2092,9 +2095,6 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "r.id"): (
         "room id, a server integer"
     ),
-    ("static/js/context-panel.js", "reversible"): (
-        "one of two constants"
-    ),
     ("static/js/context-panel.js", "section.icon"): (
         "from the fixed section definitions in this file"
     ),
@@ -2107,20 +2107,11 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "this._renderContactList(contacts)"): (
         "contact names and details are escaped by this.escapeHtml; ids are server integers"
     ),
-    ("static/js/context-panel.js", "this._renderEagerSection(section.id)"): (
-        "fixed controls markup, no outside text"
-    ),
     ("static/js/context-panel.js", "this.contextData.contacts.length"): (
-        "a number"
-    ),
-    ("static/js/context-panel.js", "this.contextData.recent_notes.length"): (
         "a number"
     ),
     ("static/js/context-panel.js", "this.getNoteIcon(note.type)"): (
         "constant icon markup from a fixed map"
-    ),
-    ("static/js/context-panel.js", "timeLabel"): (
-        "browser-formatted date from formatTimestamp, or a constant"
     ),
     ("static/js/main.js", "formattedTime"): (
         "clock string from Date.toLocaleTimeString"

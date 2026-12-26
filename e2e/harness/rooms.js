@@ -348,6 +348,7 @@ check('memory panel: opened after a switch, it loads the room on screen', async 
     const asked = page.waitForRequest(new RegExp(`/api/rooms/${TEAM}/context/$`), { timeout: 5000 });
     await page.click('#contextPanelToggle');
     await asked;
+    await page.click('#contextTab-context');
     await page.waitForFunction(() => document.querySelector('#contextPanelContent .context-section'), null, { timeout: 5000 });
 });
 

@@ -147,7 +147,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_messages_fetched_after_the_reply_go_above_it",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {}, newestOfTurn);\n",
+        "old": "        putInOrder(messagesList, (room && room.turnState && room.turnState.turns) || {});\n",
         "new": ""
       }
     },
@@ -235,8 +235,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_fetch_never_puts_other_words_in_the_row_of_an_ended_turn",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        if (!turn || !turn.request_message_id) return 0;\n        return Math",
-        "new": "        return 0;\n        return Math"
+        "old": "Infinity : Number(turn.request_message_id) + 0.5;",
+        "new": "Infinity : 0;"
       }
     },
     {
@@ -297,12 +297,12 @@
     {
       "id": "T27",
       "since": "r4",
-      "rule": "After a reconnect, a reply being written stays below what its turn already saved.",
+      "rule": "After a reconnect, a reply being written stays below everything already saved.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reconnect_keeps_the_autopilot_notice_above_the_work_it_allowed",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "Number(newestOfTurn[row.dataset.turnId]) || 0",
-        "new": "0"
+        "old": "turn.started && !turn.paused && !turn.ended ? Infinity : ",
+        "new": ""
       }
     },
     {

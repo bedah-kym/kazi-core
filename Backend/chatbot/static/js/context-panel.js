@@ -147,7 +147,9 @@ class ContextPanel {
         } catch (error) {
             if (error.name === 'AbortError') return; // expected on room switch
             console.error('Context load error:', error);
-            if (gen === this._requestGeneration) this.renderError();
+            if (gen !== this._requestGeneration) return;
+            if (this.tab === 'activity') this.renderContext(); // it has its own request
+            else this.renderError();
         }
     }
 
@@ -928,10 +930,6 @@ class ContextPanel {
     renderError() {
         const contentEl = document.getElementById('contextPanelContent');
         if (!contentEl || this.isAddingNote || this.isAddingContact) return; // a form keeps what is typed in it
-        if (this.tab === 'activity') {
-            this.renderContext(); // it has its own request
-            return;
-        }
         contentEl.innerHTML = `
             <div class="notes-empty">
                 <i class="fas fa-exclamation-triangle"></i>

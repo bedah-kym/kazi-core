@@ -67,7 +67,8 @@ new Function(`${input.script}; ContextPanel.prototype.loadContext = function () 
 window.currentRoomId = '901';
 ready();
 const isOpen = () => ids.contextPanel.names.has('open');
-process.stdout.write(JSON.stringify(new Function('ids', 'resize', 'isOpen', 'saved', 'early', 'tick', input.scenario)(ids, resize, isOpen, saved, early, tick)));
+Promise.resolve(new Function('ids', 'resize', 'isOpen', 'saved', 'early', 'tick', input.scenario)(ids, resize, isOpen, saved, early, tick))
+    .then((seen) => process.stdout.write(JSON.stringify(seen)));
 """
 
 
@@ -151,6 +152,19 @@ class DetailsColumnTests(SimpleTestCase):
             const after = (note, contact) => { box.innerHTML = 'the form'; panel.isAddingNote = note; panel.isAddingContact = contact; panel.renderError(); return box.innerHTML; };
             return [after(true, false), after(false, true), after(false, false).includes('Try Again')];""")
         self.assertEqual(seen, ["the form", "the form", True])
+
+    def test_activity_that_arrives_after_a_switch_is_not_shown_in_the_next_room(self):
+        seen = self._run("""const panel = window.contextPanel; let drawn = 0, answer; panel.renderActivity = () => { drawn += 1; };
+            global.fetch = () => new Promise((done) => { answer = () => done({ ok: true, json: async () => ({ actions: [{ id: 1 }] }) }); });
+            const ask = async (leave) => { const wait = panel.loadActivity(); if (leave) panel.updateRoom('902'); answer(); await wait; return [drawn, panel.activity && panel.activity.actions.length]; };
+            return (async () => [await ask(false), await ask(true)])();""")
+        self.assertEqual(seen, [[1, 1], [1, None]])
+
+    def test_an_action_that_ends_refreshes_the_open_activity_of_its_own_room(self):
+        seen = self._run("""const panel = window.contextPanel; let asked = 0; panel.loadActivity = () => { asked += 1; };
+            global.setTimeout = (fn) => { fn(); return 0; }; const after = (room) => { panel.activityChanged(room); return asked; };
+            const closed = after('901'); ids.contextPanelToggle.click(); asked = 0; return { closed, own: after('901'), other: after('902') };""")
+        self.assertEqual(seen, {"closed": 0, "own": 1, "other": 1})
 
     def test_the_column_and_the_sheet_change_over_at_the_same_width(self):
         css = _css("chat.css")

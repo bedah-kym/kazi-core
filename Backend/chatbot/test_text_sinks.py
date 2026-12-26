@@ -1367,6 +1367,19 @@ class TextSinkNodeTests(SimpleTestCase):
         self.assertIn("&lt;img", result["html"])
         self.assertIn("note-type-&lt;img", result["html"])
 
+    def test_context_panel_says_how_an_action_ended_and_how_long_it_took(self):
+        source = _extract_methods(
+            CONTEXT_PANEL_JS.read_text(encoding="utf-8"),
+            ["renderReceipts", "formatTimestamp", "escapeHtml"],
+        )
+        html = _run_node_case(self.node, {
+            "mode": "context", "source": source, "method": "renderReceipts",
+            "args": [[{"id": 7, "summary": "run command: npm test", "status": "error", "outcome": "Failed, exit code 7",
+                       "duration_ms": 1200, "by_helper": True, "created_at": "2026-01-01T00:00:00Z"}]],
+        })["html"]
+        self.assertIn("Failed, exit code 7 \u00b7 1s \u00b7 by a helper \u00b7 ", html)
+        self.assertIn("receipt-error", html)
+
     def test_context_panel_renders_receipt_status_escaped(self):
         source = _extract_methods(
             CONTEXT_PANEL_JS.read_text(encoding="utf-8"),

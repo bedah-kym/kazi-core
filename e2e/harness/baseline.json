@@ -44,28 +44,28 @@
         "smallTapTargets": 5,
         "smallInputs": 0,
         "smallText": 0,
-        "externalRequests": 5
+        "externalRequests": 4
       },
       "820": {
         "overflowRight": 0,
         "smallTapTargets": 6,
         "smallInputs": 0,
         "smallText": 0,
-        "externalRequests": 5
+        "externalRequests": 4
       },
       "1280": {
         "overflowRight": 0,
         "smallTapTargets": 5,
         "smallInputs": 0,
         "smallText": 0,
-        "externalRequests": 5
+        "externalRequests": 4
       },
       "1440": {
         "overflowRight": 0,
         "smallTapTargets": 5,
         "smallInputs": 0,
         "smallText": 0,
-        "externalRequests": 5
+        "externalRequests": 4
       }
     },
     "chat-team": {
@@ -74,28 +74,28 @@
         "smallTapTargets": 2,
         "smallInputs": 0,
         "smallText": 0,
-        "externalRequests": 5
+        "externalRequests": 4
       },
       "820": {
         "overflowRight": 0,
         "smallTapTargets": 3,
         "smallInputs": 0,
         "smallText": 0,
-        "externalRequests": 5
+        "externalRequests": 4
       },
       "1280": {
         "overflowRight": 0,
         "smallTapTargets": 2,
         "smallInputs": 0,
         "smallText": 0,
-        "externalRequests": 5
+        "externalRequests": 4
       },
       "1440": {
         "overflowRight": 0,
         "smallTapTargets": 2,
         "smallInputs": 0,
         "smallText": 0,
-        "externalRequests": 5
+        "externalRequests": 4
       }
     },
     "settings": {

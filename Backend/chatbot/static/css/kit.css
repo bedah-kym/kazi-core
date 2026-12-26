@@ -471,8 +471,15 @@
     font-weight: 600;
 }
 
-[data-theme="dark"] .segment[aria-pressed="true"] {
-    background: var(--line-strong); /* no shadow to lift it in the dark */
+/* No shadow lifts it in the dark, and a light fill would glare: an edge says which one is on. */
+[data-theme="dark"] :is(.chip, .segment)[aria-pressed="true"] {
+    background: var(--fill-2);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--ink);
+}
+
+[data-theme="dark"] .chip[aria-pressed="true"] {
+    border-color: transparent;
 }
 
 /* ---------- Boxes ---------- */

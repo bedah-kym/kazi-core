@@ -454,12 +454,10 @@ for (const [kind, [button, box]] of Object.entries(OVER)) {
             await page.keyboard.press('Enter');
             await still(page, box);
             assert.strictEqual(await onScreenWhole(page, box), true);
-            if (kind === 'menu') {
-                assert.deepStrictEqual(await page.evaluate(([b, m]) => {
+            const atButton = async () => kind !== 'menu' || assert.deepStrictEqual(await page.evaluate(([b, m]) => {
                     const [at, menu] = [b, m].map((s) => document.querySelector(s).getBoundingClientRect());
                     return [Math.round(menu.top > at.top ? menu.top - at.bottom : at.top - menu.bottom), menu.left <= at.left + 1 && menu.right >= at.right - 1];
                 }, [button, box]), [4, true], 'the menu is not at its button');
-            }
             const at = () => page.evaluate((b) => (document.querySelector(b).contains(document.activeElement) ? document.activeElement.outerHTML.slice(0, 90) : 'outside'), box);
             await page.waitForFunction((b) => document.querySelector(b).contains(document.activeElement), box);
             const start = await at();
@@ -474,8 +472,9 @@ for (const [kind, [button, box]] of Object.entries(OVER)) {
             assert.strictEqual(await at(), stops[stops.length - 1]);
             await page.keyboard.press('Escape');
             await shut();
-            await page.click(button);
+            await page.click(button); // the page stands still now: only opening can have placed the menu
             await still(page, box);
+            await atButton();
             await page.mouse.click(width - 4, 4);
             await shut();
         });

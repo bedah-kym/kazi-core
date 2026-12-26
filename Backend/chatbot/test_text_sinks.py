@@ -2015,7 +2015,7 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "this.renderReceipts([])"): (
         "the empty text, a constant"
     ),
-    ("static/js/context-panel.js", "this.renderReceipts([action])"): (
+    ("static/js/context-panel.js", "this.renderReceipts([step])"): (
         "action summary, outcome and status are escaped by this.escapeHtml"
     ),
     ("static/js/dashboard.js", "ICONS[item.kind]"): (

@@ -327,6 +327,17 @@
         "old": "        if (key in this.folds) return this.folds[key];\n",
         "new": ""
       }
+    },
+    {
+      "id": "D30",
+      "since": "r3",
+      "rule": "The requests' words do not cost a query each.",
+      "test": "chatbot.test_activity.ActivityTests.test_the_words_asked_do_not_cost_a_query_each",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "if str(message.turn_id) not in asked:",
+        "new": "if str(message.turn.pk) not in asked:"
+      }
     }
   ]
 }

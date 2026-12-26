@@ -170,6 +170,7 @@ class ActivityTests(TestCase):
             return len(seen)
         self._say("one", self.turn)
         self._call()
+        queries()  # the first one also fills the caches
         before = queries()
         for number in range(4):
             turn = Turn.objects.create(room=self.room, user=self.user, state="completed")

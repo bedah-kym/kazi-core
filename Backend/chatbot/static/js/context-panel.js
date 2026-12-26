@@ -615,7 +615,7 @@ class ContextPanel {
             else if (el) parent.insertBefore(el, at);
             else {
                 const box = document.createElement('template');
-                box.innerHTML = html.trim();
+                box.innerHTML = html;
                 el = box.content.firstElementChild;
                 el.dataset.key = key;
                 parent.insertBefore(el, at);
@@ -666,10 +666,11 @@ class ContextPanel {
             this.placeRows(box, run.map((step) => [`step:${step.id}`, this.renderReceipts([step]), (row) => this.fillStep(row, step)]));
             const many = run.length > 1;
             el.classList.toggle('is-many', many);
-            head.innerHTML = many ? box.firstElementChild.querySelector('.receipt-main').innerHTML : '';
+            const first = box.firstElementChild.querySelector('.receipt-main');
+            head.replaceChildren(...(many ? first.cloneNode(true).children : []));
             if (many) {
                 head.querySelector('.receipt-took').textContent = `${run.length} times`;
-                head.className = `receipt-main receipt-${box.firstElementChild.dataset.status}`;
+                head.className = `receipt-main receipt-${run[0].status}`;
             }
             el.open = !many || this.isUnfolded(el.dataset.key, run, false);
         }];
@@ -677,11 +678,11 @@ class ContextPanel {
 
     fillStep(row, step) {
         const box = document.createElement('template');
-        box.innerHTML = this.renderReceipts([step]).trim();
+        box.innerHTML = this.renderReceipts([step]);
         const fresh = box.content.firstElementChild;
         row.className = fresh.className;
         const [now, next] = [row, fresh].map((el) => el.querySelector('.receipt-main'));
-        if (now.innerHTML !== next.innerHTML) now.innerHTML = next.innerHTML;
+        if (!now.isEqualNode(next)) now.replaceChildren(...next.children);
         if (!row.open && this.openActions.has(String(step.id))) row.open = true; // its toggle event fills it in
     }
 
@@ -702,7 +703,7 @@ class ContextPanel {
             const meta = [receipt.outcome || status, took, receipt.by_helper ? 'by a helper' : '', this.formatTimestamp(receipt.created_at)]
                 .filter(Boolean).join(' · ');
             return `
-                <details data-action-id="${this.escapeHtml(receipt.id)}" data-status="${this.escapeHtml(status)}" class="receipt-item receipt-${this.escapeHtml(status)}${command ? ' is-command' : ''}">
+                <details data-action-id="${this.escapeHtml(receipt.id)}" class="receipt-item receipt-${this.escapeHtml(status)}${command ? ' is-command' : ''}">
                     <summary class="receipt-main">
                         <span class="receipt-summary"><span class="receipt-verb">${this.escapeHtml(verb)}</span> <span class="receipt-target">${this.escapeHtml(cut < 0 ? '' : summary.slice(cut + 2))}</span></span>
                         <span class="receipt-took" aria-hidden="true">${this.escapeHtml(took)}</span>

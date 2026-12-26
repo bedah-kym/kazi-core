@@ -55,6 +55,7 @@ urlpatterns = [
     path('how-it-works/', views.how_it_works, name='how_it_works'),
     path('workflows/', views.workflows_library, name='workflows_library'),
     path('updates/', views.updates, name='updates'),
+    path('ui-kit/', views.ui_kit, name='ui_kit'),
 
     # Platform invites
     path('invites/send/', views.send_platform_invite, name='send_platform_invite'),

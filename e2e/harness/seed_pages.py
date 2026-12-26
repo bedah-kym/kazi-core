@@ -148,7 +148,7 @@ PAGES = {
         "export": export, "export-dates": f"{export}?range=custom",
     },
     newcomer: {f"setup-{step}": f"/accounts/onboarding/?step={step}" for step in range(1, 6)},
-    None: {"sign-in": "/accounts/login/", "sign-up": f"/accounts/register/?invite={seed['invite_token']}"},
+    None: {"kit": "/accounts/ui-kit/", "sign-in": "/accounts/login/", "sign-up": f"/accounts/register/?invite={seed['invite_token']}"},
 }
 
 setup_test_environment()  # so a response names the templates it used

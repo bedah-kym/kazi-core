@@ -386,6 +386,40 @@ for (const width of [390, 820, 1280]) {
     });
 }
 
+// Runs in the page. What a finger or a keyboard would find wrong with a control.
+const poorControls = () => [...document.querySelectorAll('button, input, select, textarea')].flatMap((el) => {
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const name = el.getAttribute('aria-label') || (el.labels && el.labels[0] ? el.labels[0].textContent.trim() : el.textContent.trim());
+    const box = (el.closest('.search-field') || el).getBoundingClientRect();
+    const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+    const mine = (dx, dy) => { const at = document.elementFromPoint(x + dx, y + dy); return Boolean(at) && (el.contains(at) || at.contains(el) && at.matches('label')); };
+    const wrong = [];
+    if (![[0, -21.5], [0, 21.5], [-21.5, 0], [21.5, 0]].every(([dx, dy]) => mine(dx, dy))) wrong.push('smaller than 44px');
+    if (!name) wrong.push('no name');
+    if (!el.disabled) {
+        el.focus();
+        const ring = [el, el.closest('.search-field')].filter(Boolean).map((part) => getComputedStyle(part));
+        if (!ring.some((s) => (s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 1) || s.boxShadow.includes('0px 0px 0px 1px'))) wrong.push('no focus ring');
+    }
+    return wrong.map((what) => `${name || el.outerHTML.slice(0, 60)}: ${what}`);
+});
+
+for (const width of [320, 390, 820, 1440]) {
+    check(`shared parts, ${width}px: big enough to tap, named, a ring on focus, nothing sideways`, async (browser) => {
+        const page = await open(browser, '/accounts/ui-kit/', { width, signedOut: true });
+        await page.keyboard.press('Tab'); // from here on focus is a keyboard's
+        const seen = await page.evaluate(() => [document.querySelectorAll('button, input, select, textarea').length >= 30,
+            document.documentElement.scrollWidth - document.documentElement.clientWidth]);
+        assert.deepStrictEqual([...seen, await page.evaluate(poorControls)], [true, 0, []]);
+    });
+}
+
+check('shared parts: people are circles, assistants are rounded squares', async (browser) => {
+    const page = await open(browser, '/accounts/ui-kit/', { signedOut: true });
+    const corners = await page.evaluate(() => [...document.querySelectorAll('.avatar')].map((el) => getComputedStyle(el).borderTopLeftRadius));
+    assert.deepStrictEqual(corners, ['50%', '50%', '10px', '50%', '8px']);
+});
+
 (async () => {
     const browser = await launchBrowser();
     let failed = 0;

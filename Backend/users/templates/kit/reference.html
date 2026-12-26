@@ -1,0 +1,144 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Shared parts · Kazi</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="{% static 'js/theme.js' %}"></script>
+    <link href="{% static 'css/tokens.css' %}" rel="stylesheet">
+    {% include "brand/fonts.html" %}
+    <link href="{% static 'css/kit.css' %}" rel="stylesheet">
+    {% include "brand/head_icons.html" %}
+    <style>
+        body { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; background: var(--paper); color: var(--ink); font: 400 var(--text-body)/1.5 var(--font-sans); }
+        header, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+        header { justify-content: space-between; }
+        h1 { margin: 0; font-size: var(--text-heading); }
+        main { display: grid; gap: 28px; margin-top: 24px; }
+        section { display: grid; gap: 12px; min-width: 0; }
+        .on-surface { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+        .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+        .when-dark, [data-theme="dark"] .when-light { display: none; }
+        [data-theme="dark"] .when-dark, .when-light { display: inline-flex; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Shared parts</h1>
+        <button type="button" class="icon-btn" id="darkModeToggle" aria-label="Toggle dark mode">
+            <span class="when-light">{% include "brand/icon.html" with name="moon" only %}</span>
+            <span class="when-dark">{% include "brand/icon.html" with name="sun" only %}</span>
+        </button>
+    </header>
+    <main>
+        <section aria-labelledby="k-buttons">
+            <h2 class="section-label" id="k-buttons">Buttons</h2>
+            <div class="row">
+                <button type="button" class="pill-btn is-primary">Approve and send</button>
+                <button type="button" class="pill-btn">Edit draft</button>
+                <button type="button" class="pill-btn is-plain">Reject</button>
+                <button type="button" class="pill-btn is-tinted">{% include "brand/icon.html" with name="plus" only %} New chat</button>
+                <button type="button" class="text-btn">Mark all read</button>
+            </div>
+            <div class="row">
+                <button type="button" class="pill-btn is-primary" disabled>Sending</button>
+                <button type="button" class="pill-btn" disabled>Not now</button>
+                <button type="button" class="pill-btn is-plain is-small" aria-expanded="true">Auto model {% include "brand/icon.html" with name="chevron-down" only %}</button>
+                <button type="button" class="pill-btn is-small">Summarise</button>
+            </div>
+        </section>
+        <section aria-labelledby="k-icon-buttons">
+            <h2 class="section-label" id="k-icon-buttons">Icon buttons</h2>
+            <div class="row">
+                <button type="button" class="icon-btn" aria-label="Attach a file">{% include "brand/icon.html" with name="paperclip" only %}</button>
+                <button type="button" class="icon-btn is-tinted" aria-label="New chat">{% include "brand/icon.html" with name="plus" only %}</button>
+                <button type="button" class="icon-btn is-primary" aria-label="Send message">{% include "brand/icon.html" with name="send" only %}</button>
+                <button type="button" class="icon-btn active" aria-label="Search is open">{% include "brand/icon.html" with name="search" only %}</button>
+                <button type="button" class="icon-btn" aria-label="Notifications, 3 new">{% include "brand/icon.html" with name="bell" only %}<span class="count-badge">3</span></button>
+                <button type="button" class="icon-btn" aria-label="Voice note" disabled>{% include "brand/icon.html" with name="mic" only %}</button>
+                <button type="button" class="icon-btn is-small" aria-label="Edit">{% include "brand/icon.html" with name="pencil" only %}</button>
+                <button type="button" class="icon-btn is-small" aria-label="Hide details" aria-pressed="true">{% include "brand/icon.html" with name="panel-right" only %}</button>
+                <button type="button" class="icon-btn is-up" aria-label="Previous match">{% include "brand/icon.html" with name="chevron-down" only %}</button>
+            </div>
+        </section>
+        <section aria-labelledby="k-states">
+            <h2 class="section-label" id="k-states">Counts and states</h2>
+            <div class="row on-surface">
+                <span class="count-badge">2</span>
+                <span class="count-badge">99+</span>
+                <span class="count-badge is-hidden">0</span>
+                <span class="state-pill is-needed">Needs you</span>
+                <span class="state-pill is-waiting">Working</span>
+                <span class="state-pill is-done">Done</span>
+                <span class="state-pill is-failed">Failed</span>
+                <span class="state-pill">Idle</span>
+            </div>
+        </section>
+        <section aria-labelledby="k-avatars">
+            <h2 class="section-label" id="k-avatars">Avatars</h2>
+            <div class="row on-surface">
+                {% include "kit/avatar.html" with initials="AM" only %}
+                {% static 'img/kazi-avatar.svg' as picture %}{% include "kit/avatar.html" with image=picture only %}
+                {% include "kit/avatar.html" with initials="W" extra="is-assistant" only %}
+                {% include "kit/avatar.html" with initials="B" extra="is-small" only %}
+                {% include "kit/avatar.html" with initials="An" extra="is-assistant is-small" only %}
+            </div>
+        </section>
+        <section aria-labelledby="k-fields">
+            <h2 class="section-label" id="k-fields">Fields</h2>
+            <label class="search-field">
+                {% include "brand/icon.html" with name="search" only %}
+                <input type="search" placeholder="Search chats" aria-label="Search chats">
+            </label>
+            <div class="cards on-surface">
+                {% include "kit/field.html" with id="k-name" label="Name" placeholder="Essay draft" hint="People in the room see it." only %}
+                {% include "kit/field.html" with id="k-email" label="Email" type="email" value="amina@" error="This address is not complete." hint="We send one invite." only %}
+                {% include "kit/field.html" with id="k-note" label="Note" rows=3 value="Amina prefers email over WhatsApp." only %}
+                <div class="field">
+                    <label for="k-model">Model</label>
+                    <select id="k-model"><option>Auto</option><option>Local model</option></select>
+                </div>
+            </div>
+        </section>
+        <section aria-labelledby="k-choices">
+            <h2 class="section-label" id="k-choices">Choosing</h2>
+            <div class="row" role="group" aria-label="Filter">
+                <button type="button" class="chip" aria-pressed="true">All</button>
+                <button type="button" class="chip" aria-pressed="false">Files</button>
+                <button type="button" class="chip is-unset">from: anyone</button>
+            </div>
+            <div class="on-surface">
+                <div class="tabs" role="tablist" aria-label="Details">
+                    <button type="button" class="tab" role="tab" aria-selected="true">Activity</button>
+                    <button type="button" class="tab" role="tab" aria-selected="false">Notes</button>
+                    <button type="button" class="tab" role="tab" aria-selected="false">Memory</button>
+                </div>
+            </div>
+            <div class="segmented" role="group" aria-label="Assistant mode">
+                <button type="button" class="segment" aria-pressed="true">Ask first</button>
+                <button type="button" class="segment" aria-pressed="false">Autopilot</button>
+            </div>
+        </section>
+        <section aria-labelledby="k-boxes">
+            <h2 class="section-label" id="k-boxes">Boxes</h2>
+            <div class="cards">
+                <div class="panel-card">
+                    <h3 class="section-label">Summary</h3>
+                    <span>Following up with Amina on an unpaid invoice.</span>
+                </div>
+                <div class="panel-card" aria-busy="true" aria-label="Loading">
+                    <span class="skeleton"></span>
+                    <span class="skeleton"></span>
+                </div>
+                <div class="panel-card">
+                    <div class="empty-state">
+                        <p>No chats yet</p>
+                        <button type="button" class="pill-btn is-primary">Start a chat</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

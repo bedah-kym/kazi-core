@@ -1,0 +1,506 @@
+/* ============================================================
+   SHARED PARTS: one look for each, on every new screen.
+   ------------------------------------------------------------
+   Drawn to docs/proposals/2026-11-frontend-redesign (DESIGN-SPEC
+   section 7 and the mock-ups). A page places a part; it does not
+   restyle it. Load it after Bootstrap and the older sheets, and
+   before the page's own. Every part is shown, in every state, on
+   /accounts/ui-kit/ (development only).
+   ============================================================ */
+
+:is(.icon-btn, .pill-btn, .text-btn, .chip, .tab, .segment):focus-visible {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: 2px;
+}
+
+:is(.icon-btn, .pill-btn, .text-btn, .chip, .tab, .segment):disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+/* Drawn smaller than a finger: the touch target is still 44px. */
+:is(.icon-btn.is-small, .pill-btn.is-small, .chip, .segment)::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 44px;
+    transform: translateY(-50%);
+}
+
+.icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+/* ---------- Buttons ---------- */
+.icon-btn {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-2);
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease;
+}
+
+.icon-btn:hover,
+.icon-btn[aria-expanded="true"] {
+    background: var(--fill-1);
+    color: var(--ink);
+}
+
+.icon-btn.is-tinted,
+.icon-btn.active,
+.icon-btn[aria-pressed="true"] {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.icon-btn.is-primary {
+    background: var(--clay);
+    color: #fff;
+    box-shadow: var(--shadow-clay);
+}
+
+.icon-btn.is-primary:hover {
+    background: var(--clay-strong);
+}
+
+.icon-btn.is-up .icon {
+    transform: rotate(180deg);
+}
+
+.icon-btn.is-small {
+    width: 36px;
+    height: 36px;
+}
+
+.icon-btn.is-small::after {
+    inset: 50% auto auto 50%;
+    width: 44px;
+    transform: translate(-50%, -50%);
+}
+
+.icon-btn.is-small .icon {
+    width: 18px;
+    height: 18px;
+}
+
+.pill-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.pill-btn:hover {
+    border-color: var(--line-strong);
+}
+
+.pill-btn .icon {
+    width: 16px;
+    height: 16px;
+    color: var(--ink-soft);
+}
+
+.pill-btn.is-primary {
+    border-color: transparent;
+    background: var(--clay);
+    color: #fff;
+    font-weight: 600;
+}
+
+.pill-btn.is-primary:hover {
+    background: var(--clay-strong);
+}
+
+.pill-btn.is-tinted {
+    border-color: transparent;
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.pill-btn.is-plain {
+    border-color: transparent;
+    background: transparent;
+}
+
+.pill-btn.is-plain:hover,
+.pill-btn.is-plain[aria-expanded="true"] {
+    background: var(--fill-1);
+}
+
+.pill-btn:is(.is-primary, .is-tinted) .icon {
+    color: inherit;
+}
+
+.pill-btn.is-small {
+    min-height: 36px;
+    padding: 0 14px;
+}
+
+.text-btn {
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--clay-fg);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.text-btn:hover {
+    text-decoration: underline;
+}
+
+/* ---------- Counts and states ---------- */
+.count-badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--clay);
+    color: #fff;
+    font-size: var(--text-meta);
+    font-weight: 600;
+}
+
+.icon-btn .count-badge {
+    position: absolute;
+    top: 2px;
+    right: 0;
+}
+
+.count-badge.is-hidden {
+    display: none;
+}
+
+/* Always holds a word: colour alone says nothing. */
+.state-pill {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--fill-1);
+    color: var(--ink-2);
+    font-size: var(--text-meta);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.state-pill.is-needed {
+    background: var(--clay);
+    color: #fff;
+}
+
+.state-pill.is-waiting {
+    background: var(--clay-tint);
+    color: var(--clay-fg-strong);
+}
+
+.state-pill.is-done {
+    background: var(--success-soft);
+    color: var(--success-text);
+}
+
+.state-pill.is-failed {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+/* ---------- Avatars: people are circles, assistants are rounded squares ---------- */
+.avatar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--fill-2);
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.avatar.is-assistant {
+    border-radius: 10px;
+    background: var(--clay);
+    color: #fff;
+}
+
+.avatar.is-small {
+    width: 28px;
+    height: 28px;
+    font-size: var(--text-meta);
+}
+
+.avatar.is-assistant.is-small {
+    border-radius: 8px;
+}
+
+/* ---------- Fields ---------- */
+.search-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    margin: 0;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink-soft);
+}
+
+.search-field:focus-within {
+    border-color: var(--clay-fg);
+    box-shadow: 0 0 0 1px var(--clay-fg);
+}
+
+.search-field .icon {
+    width: 16px;
+    height: 16px;
+}
+
+.search-field input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-title);
+}
+
+/* The clear button in the browser's own blue; Escape and the close button do the job. */
+.search-field input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.field label {
+    font-size: var(--text-control);
+    font-weight: 600;
+}
+
+.field :is(input, select, textarea) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-title); /* 16px: iPhones zoom into anything smaller */
+    line-height: 1.4;
+}
+
+.field :is(input, select, textarea):focus-visible {
+    border-color: var(--clay-fg);
+    outline: 1px solid var(--clay-fg);
+    outline-offset: 0;
+}
+
+.field [aria-invalid="true"] {
+    border-color: var(--danger-hex);
+}
+
+:is(.field, .search-field) ::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
+.field-hint,
+.field-error {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+}
+
+.field-error {
+    color: var(--danger-text);
+}
+
+/* ---------- Choosing: chips, tabs, segments ---------- */
+.chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-secondary);
+    cursor: pointer;
+}
+
+.chip.is-unset {
+    border-color: var(--line-strong);
+    border-style: dashed;
+    background: transparent;
+    color: var(--ink-2);
+}
+
+.chip[aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 600;
+}
+
+.tabs {
+    display: flex;
+    gap: 20px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+}
+
+.tab {
+    flex: none;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.tab:focus-visible {
+    outline-offset: -2px; /* the row scrolls, and would cut a ring outside it */
+}
+
+.tab[aria-selected="true"] {
+    border-bottom-color: var(--clay-fg);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.segmented {
+    display: flex;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--fill-1);
+}
+
+.segment {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.segment[aria-pressed="true"] {
+    background: var(--raised);
+    box-shadow: var(--shadow-card);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+/* ---------- Boxes ---------- */
+.panel-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--raised);
+    overflow-wrap: anywhere;
+}
+
+.section-label {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-eyebrow);
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.empty-state {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 32px 16px;
+    color: var(--ink-soft);
+    text-align: center;
+}
+
+.empty-state p {
+    margin: 0;
+}
+
+.skeleton {
+    display: block;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--fill-2);
+    animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-breathe {
+    50% {
+        opacity: 0.5;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton {
+        animation: none;
+    }
+}

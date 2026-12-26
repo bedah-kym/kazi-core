@@ -90,7 +90,8 @@
             transition: width 0.6s ease;
         }
     </style>
-    <!-- The chat screen. Last, so nothing above it can restyle the page. -->
+    <!-- The shared parts, then the chat screen. Last, so nothing above can restyle them. -->
+    <link href="{% static 'css/kit.css' %}" rel="stylesheet">
     <link href="{% static 'css/chat.css' %}" rel="stylesheet">
 </head>
 
@@ -106,7 +107,7 @@
                     {% include "brand/icon.html" with name="plus" only %}
                 </button>
             </div>
-            <label class="rooms-search">
+            <label class="search-field">
                 {% include "brand/icon.html" with name="search" only %}
                 <input type="search" id="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off">
             </label>
@@ -118,7 +119,7 @@
                         onclick="switchRoom(event, '{{ chatroom.id }}', '{{ chatroom.name|escapejs }}')"
                         {% if chatroom.id == room_id %}aria-current="page"{% endif %}>
                         <span class="room-face">
-                            <span class="avatar">{% if chatroom.avatar %}<img src="{{ chatroom.avatar }}" alt="">{% else %}{{ chatroom.initials }}{% endif %}</span>
+                            {% include "kit/avatar.html" with image=chatroom.avatar initials=chatroom.initials only %}
                             <span class="status-dot sidebar-dot" data-user="{{ chatroom.peer }}"></span>
                         </span>
                         <span class="room-text">
@@ -128,7 +129,7 @@
                     </a>
                 </li>
                 {% empty %}
-                <li class="rooms-empty">
+                <li class="empty-state">
                     <p>No chats yet</p>
                     <button class="pill-btn is-primary" type="button" data-bs-toggle="modal"
                         data-bs-target="#createRoomModal">Start a chat</button>
@@ -171,7 +172,7 @@
                 <button class="icon-btn only-phone" id="menuToggle" type="button" title="Chats" aria-label="Chats" aria-expanded="false">
                     {% include "brand/icon.html" with name="menu" only %}
                 </button>
-                <span class="avatar" id="headerAvatar">{% if room_face.avatar %}<img src="{{ room_face.avatar }}" alt="">{% else %}{{ room_face.initials }}{% endif %}</span>
+                {% include "kit/avatar.html" with id="headerAvatar" image=room_face.avatar initials=room_face.initials only %}
                 <div class="chat-heading">
                     <h6 role="heading" aria-level="1">{{ room_face.name }}</h6>
                     <div class="chat-status">

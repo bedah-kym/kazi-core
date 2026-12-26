@@ -1,0 +1,88 @@
+{
+ "pr": 562,
+ "branch": "fe/f20-f21-shared-parts",
+ "suites": [
+  "users.test_ui_kit",
+  "tests.test_css_tokens",
+  "chatbot.test_room_faces"
+ ],
+ "entries": [
+  {
+   "id": "K01",
+   "since": "r1",
+   "rule": "The page of shared parts exists in development only.",
+   "test": "users.test_ui_kit.ReferencePageTests.test_it_is_not_there_outside_development",
+   "mutation": {
+    "file": "users/views.py",
+    "old": "    if not settings.DEBUG:",
+    "new": "    if False:"
+   }
+  },
+  {
+   "id": "K02",
+   "since": "r1",
+   "rule": "Every part and every state in kit.css is shown on the page the browser checks measure.",
+   "test": "users.test_ui_kit.ReferencePageTests.test_it_shows_every_part_in_every_state",
+   "mutation": {
+    "file": "users/templates/kit/reference.html",
+    "old": "                <span class=\"state-pill is-failed\">Failed</span>\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K03",
+   "since": "r1",
+   "rule": "A field's error and hint are both read out with the input.",
+   "test": "users.test_ui_kit.IncludeTests.test_a_field_ties_its_label_hint_and_error_to_the_input",
+   "mutation": {
+    "file": "users/templates/kit/field.html",
+    "old": "{% if hint and error %} {% endif %}",
+    "new": ""
+   }
+  },
+  {
+   "id": "K04",
+   "since": "r1",
+   "rule": "A field with no hint and no error points at nothing.",
+   "test": "users.test_ui_kit.IncludeTests.test_a_field_with_nothing_to_say_points_at_nothing",
+   "mutation": {
+    "file": "users/templates/kit/field.html",
+    "old": "{% if hint or error %} aria-describedby",
+    "new": "{% if id %} aria-describedby"
+   }
+  },
+  {
+   "id": "K05",
+   "since": "r1",
+   "rule": "The chat loads the shared parts after the older sheets and before its own.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_the_chat_loads_the_parts_after_the_older_sheets_and_before_its_own",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "    <link href=\"{% static 'css/kit.css' %}\" rel=\"stylesheet\">\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K06",
+   "since": "r1",
+   "rule": "The chat's own sheet does not draw a shared part again.",
+   "test": "users.test_ui_kit.ChatUsesTheKitTests.test_the_chat_does_not_draw_a_part_again",
+   "mutation": {
+    "file": "chatbot/static/css/chat.css",
+    "old": "#chatApp .status-dot {",
+    "new": "#chatApp .avatar {\n    width: 44px;\n}\n\n#chatApp .status-dot {"
+   }
+  },
+  {
+   "id": "K07",
+   "since": "r1",
+   "rule": "The shared parts take every colour from the tokens, so dark mode follows.",
+   "test": "tests.test_css_tokens.CssThemeColourTests.test_these_stylesheets_take_every_colour_from_the_tokens",
+   "mutation": {
+    "file": "chatbot/static/css/kit.css",
+    "old": "    color: var(--paper);",
+    "new": "    color: #f6f3ec;"
+   }
+  }
+ ]
+}

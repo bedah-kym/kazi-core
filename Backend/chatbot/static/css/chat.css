@@ -2,8 +2,9 @@
    THE CHAT SCREEN: room list, header, messages, composer.
    ------------------------------------------------------------
    Every rule starts with #chatApp, so it beats Bootstrap and the
-   older sheets without !important. Colours, sizes of text and
-   shadows come from tokens.css; dark mode needs no rules here.
+   older sheets without !important. Buttons, badges, avatars and
+   fields are in kit.css. Colours, sizes of text and shadows come
+   from tokens.css; dark mode needs no rules here.
 
    Widths: phone below 768px, narrow below 992px, wide above.
    ============================================================ */
@@ -49,126 +50,6 @@
     outline-offset: 2px;
 }
 
-/* ---------- Shared pieces ---------- */
-#chatApp .icon {
-    flex: none;
-    width: 20px;
-    height: 20px;
-}
-
-#chatApp .icon-btn {
-    position: relative;
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--ink-2);
-    cursor: pointer;
-    transition: background-color 160ms ease, color 160ms ease;
-}
-
-#chatApp .icon-btn:hover,
-#chatApp .icon-btn[aria-expanded="true"] {
-    background: var(--fill-1);
-    color: var(--ink);
-}
-
-#chatApp .icon-btn.is-tinted,
-#chatApp .icon-btn.active {
-    background: var(--clay-tint);
-    color: var(--clay-fg-strong);
-}
-
-#chatApp .icon-btn.is-primary {
-    background: var(--clay);
-    color: #fff;
-    box-shadow: var(--shadow-clay);
-}
-
-#chatApp .icon-btn.is-primary:hover {
-    background: var(--clay-strong);
-}
-
-#chatApp .icon-btn.is-up .icon {
-    transform: rotate(180deg);
-}
-
-#chatApp .pill-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 0 16px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--raised);
-    color: var(--ink);
-    font-size: var(--text-control);
-    font-weight: 500;
-    cursor: pointer;
-}
-
-#chatApp .pill-btn:hover {
-    border-color: var(--line-strong);
-}
-
-#chatApp .pill-btn.is-primary {
-    border-color: transparent;
-    background: var(--clay);
-    color: #fff;
-    font-weight: 600;
-}
-
-#chatApp .pill-btn .icon {
-    width: 16px;
-    height: 16px;
-    color: var(--ink-soft);
-}
-
-#chatApp .text-btn {
-    min-height: 44px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: 10px;
-    background: none;
-    color: var(--clay-fg);
-    font-size: var(--text-control);
-    font-weight: 500;
-    cursor: pointer;
-}
-
-#chatApp .text-btn:hover {
-    text-decoration: underline;
-}
-
-#chatApp .avatar {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    overflow: hidden;
-    border-radius: 50%;
-    background: var(--fill-2);
-    color: var(--ink-2);
-    font-size: var(--text-control);
-    font-weight: 600;
-    letter-spacing: 0.02em;
-}
-
-#chatApp .avatar img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
 #chatApp .status-dot {
     display: inline-block;
     flex: none;
@@ -209,49 +90,6 @@
     font-size: var(--text-heading);
     font-weight: 700;
     letter-spacing: -0.02em;
-}
-
-#chatApp .rooms-search,
-#chatApp .search-field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 44px;
-    margin: 0;
-    padding: 0 14px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--raised);
-    color: var(--ink-soft);
-}
-
-#chatApp .rooms-search:focus-within,
-#chatApp .search-field:focus-within {
-    border-color: var(--clay-fg);
-    box-shadow: 0 0 0 1px var(--clay-fg);
-}
-
-#chatApp .rooms-search .icon,
-#chatApp .search-field .icon {
-    width: 16px;
-    height: 16px;
-}
-
-/* The clear button in the browser's own blue; Escape and the close button do the job. */
-#chatApp input[type="search"]::-webkit-search-cancel-button {
-    display: none;
-}
-
-#chatApp .rooms-search input,
-#chatApp .search-field input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--ink);
-    font-size: var(--text-title);
 }
 
 #chatApp input::placeholder,
@@ -333,14 +171,6 @@
 #chatApp .room-kind {
     color: var(--ink-soft);
     font-size: var(--text-secondary);
-}
-
-#chatApp .rooms-empty {
-    display: grid;
-    justify-items: center;
-    gap: 12px;
-    padding: 32px 16px;
-    color: var(--ink-soft);
 }
 
 #chatApp .listbottom {
@@ -426,37 +256,6 @@
     display: flex;
     flex: none;
     align-items: center;
-}
-
-#chatApp .pill-btn.is-plain {
-    border-color: transparent;
-    background: transparent;
-}
-
-#chatApp .pill-btn.is-plain:hover,
-#chatApp .pill-btn.is-plain[aria-expanded="true"] {
-    background: var(--fill-1);
-}
-
-#chatApp .count-badge {
-    position: absolute;
-    top: 2px;
-    right: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 20px;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--clay);
-    color: #fff;
-    font-size: var(--text-meta);
-    font-weight: 600;
-}
-
-#chatApp .count-badge.is-hidden {
-    display: none;
 }
 
 /* ---------- Menus ---------- */
@@ -635,7 +434,7 @@
     gap: 8px;
 }
 
-#chatApp .search-field {
+#chatApp .search-panel .search-field {
     flex: 1;
 }
 
@@ -1950,10 +1749,6 @@
 
 #chatApp .voice-check-actions .is-primary {
     min-height: 48px;
-}
-
-#chatApp .voice-check-actions .is-primary .icon {
-    color: inherit;
 }
 
 #chatApp #voice-check-again {

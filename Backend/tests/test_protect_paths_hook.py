@@ -55,6 +55,11 @@ class ProtectPathsHookTests(unittest.TestCase):
         self.assertEqual(done.returncode, BLOCKED, done.stderr)
         self.assertIn(f"BLOCKED: '{rel}' is a protected path", done.stderr)
 
+    def assert_blocked_unchecked(self, file_path, project):
+        done = self._run(file_path, project)
+        self.assertEqual(done.returncode, BLOCKED, done.stderr)
+        self.assertIn(f"BLOCKED: cannot check whether '{file_path}' is protected", done.stderr)
+
     def assert_allowed(self, file_path, project, **extra_env):
         done = self._run(file_path, project, **extra_env)
         self.assertEqual((done.returncode, done.stderr), (ALLOWED, ""))
@@ -118,6 +123,31 @@ class ProtectPathsHookTests(unittest.TestCase):
         shutil.copy(self.main / ".claude" / "protected_paths.txt", plain / ".claude")
         self.assert_blocked(plain / WORKFLOW, plain)
         self.assert_allowed(self.main / WORKFLOW, plain)
+
+    def test_a_list_that_cannot_be_decoded_blocks_the_edit(self):
+        for checkout in (self.sibling, self.main):
+            with self.subTest(list_of=checkout.name):
+                (checkout / ".claude" / "protected_paths.txt").write_bytes(b"# \xff\n.github/workflows/*\n")
+                self.assert_blocked_unchecked(checkout / WORKFLOW, self.main)
+
+    def test_a_list_that_cannot_be_read_blocks_the_edit(self):
+        own_list = self.sibling / ".claude" / "protected_paths.txt"
+        own_list.unlink()
+        own_list.mkdir()
+        self.assert_blocked_unchecked(self.sibling / "scripts/gate.py", self.main)
+
+    @unittest.skipIf(os.name == "nt", "making a symlink needs extra rights on Windows")
+    def test_a_git_pointer_that_loops_blocks_the_edit(self):
+        (self.main / ".github").mkdir()
+        (self.main / ".github" / ".git").write_text("gitdir: loop\n", encoding="utf-8")
+        (self.main / ".github" / "loop").symlink_to("loop")
+        self.assert_blocked_unchecked(self.main / WORKFLOW, self.main)
+
+    def test_the_list_is_read_as_utf8_whatever_the_locale(self):
+        with open(self.main / ".claude" / "protected_paths.txt", "a", encoding="utf-8") as handle:
+            handle.write("# caf\u00e9\n")
+        self.assert_allowed(
+            self.main / "Backend/app/views.py", self.main, LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0")
 
     def test_a_human_can_still_allow_edits_for_a_session(self):
         self.assert_allowed(self.sibling / WORKFLOW, self.main, KAZI_ALLOW_PROTECTED="1")

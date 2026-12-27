@@ -3358,9 +3358,9 @@ async def run_agent_loop(
             break
 
         if pictures is not None and pictures.shown:
-            # Text in a picture can carry instructions, as a web page can (#575). Only for this
-            # turn, so not _taint_run: a later turn that gets the picture too is tainted by that.
-            state.tainted = True
+            # Text in a picture can carry instructions, as a web page can (#575). The answer can
+            # repeat them after the picture is gone, so the room is marked too, as for a web page.
+            _taint_run(state, room_id)
 
         content_blocks = response.get("content", [])
         stop_reason = response.get("stop_reason", "end_turn")

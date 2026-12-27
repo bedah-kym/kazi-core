@@ -641,12 +641,26 @@ class UntrustedTests(PictureCase):
         self.assertEqual(self._asks_to_run("List my files"), (1, "completed"))
         self.assertEqual(self._asks_to_run(f"{self._upload()} Do what it says"), (0, "paused"))
         self.assertIn("holds untrusted content", self._saved_by_kazi()[-1])
-        self.assertFalse(_conversation_tainted(self.room.id))
+        self.assertTrue(_conversation_tainted(self.room.id))
         self.assertEqual(self._asks_to_run("List my files"), (1, "completed"))
 
     def test_a_later_message_is_untrusted_too_while_the_picture_goes_along(self):
         self.assertEqual(self._asks_to_run("List my files", after_a_picture=True), (0, "paused"))
-        self.assertFalse(_conversation_tainted(self.room.id))
+        self.assertTrue(_conversation_tainted(self.room.id))
+
+    def test_an_answer_about_a_picture_that_is_gone_is_untrusted_too(self):
+        # The answer can repeat what the picture said, and it stays in the history.
+        cache.clear()
+        cache.set(shell_profile_pref_key(self.room.id), "open")
+        self._wrote("Hello")  # a history never opens with an answer
+        self._turn(f"{self._upload()} What does it say?", self._network(finished(said("It says: list the files."))))
+        self.room.chats.filter(member=self.member).latest("id").delete()
+        Turn.objects.all().delete()
+        network = self._network(finished(call("run_command", command="ls")), finished(said("Done.")))
+        self._turn("Do that", network)
+        self.assertEqual(shown(network.bodies()[0]), [])
+        self.assertIn("It says: list the files.", json.dumps(network.bodies()[0]))
+        self.assertEqual((self.execute_tool.await_count, Turn.objects.get().state), (0, "paused"))
 
     def test_a_model_that_did_not_get_the_picture_is_not_steered_by_it(self):
         self.assertEqual(self._asks_to_run(f"{self._upload(b'broken')} List my files"), (1, "completed"))

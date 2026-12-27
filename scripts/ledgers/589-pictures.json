@@ -309,13 +309,13 @@
   },
   {
    "id": "P28",
-   "since": "r1",
-   "rule": "A picture taints its own turn only, never the room.",
-   "test": "chatbot.test_pictures.UntrustedTests.test_in_the_open_shell_a_command_after_a_picture_asks_first_and_only_then",
+   "since": "r4",
+   "rule": "A picture marks the chat as untrusted for a while, as a web page does, so an answer that repeats it cannot steer a later turn.",
+   "test": "chatbot.test_pictures.UntrustedTests.test_an_answer_about_a_picture_that_is_gone_is_untrusted_too",
    "mutation": {
     "file": "orchestration/agent_loop.py",
-    "old": "            # turn, so not _taint_run: a later turn that gets the picture too is tainted by that.\n            state.tainted = True\n",
-    "new": "            _taint_run(state, room_id)\n"
+    "old": "            _taint_run(state, room_id)\n\n        content_blocks",
+    "new": "            state.tainted = True\n\n        content_blocks"
    }
   },
   {
@@ -435,7 +435,7 @@
    "test": "chatbot.test_pictures.UntrustedTests.test_a_later_message_is_untrusted_too_while_the_picture_goes_along",
    "mutation": {
     "file": "orchestration/agent_loop.py",
-    "old": "state.tainted = True\n\n        content_blocks",
+    "old": "_taint_run(state, room_id)\n\n        content_blocks",
     "new": "pass\n\n        content_blocks"
    }
   },

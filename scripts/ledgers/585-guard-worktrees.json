@@ -12,8 +12,8 @@
       "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_protected_file_in_the_project_folder_is_blocked",
       "mutation": {
         "file": "../.claude/hooks/protect_paths.py",
-        "old": "        return 2\n",
-        "new": "        return 0\n"
+        "old": "        return 2\n    return 0\n",
+        "new": "        return 0\n    return 0\n"
       }
     },
     {
@@ -157,6 +157,50 @@
         "file": "../.claude/hooks/protect_paths.py",
         "old": "== \"1\"",
         "new": "== \"never\""
+      }
+    },
+    {
+      "id": "585-L15",
+      "since": "r2",
+      "rule": "a list that cannot be decoded blocks the edit",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_list_that_cannot_be_decoded_blocks_the_edit",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "except Exception as exc:  # cannot tell",
+        "new": "except (OSError, RuntimeError) as exc:  # cannot tell"
+      }
+    },
+    {
+      "id": "585-L16",
+      "since": "r2",
+      "rule": "a list that cannot be read blocks the edit",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_list_that_cannot_be_read_blocks_the_edit",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "except Exception as exc:  # cannot tell",
+        "new": "except (ValueError, RuntimeError) as exc:  # cannot tell"
+      }
+    },
+    {
+      "id": "585-L17",
+      "since": "r2",
+      "rule": "a .git pointer that loops blocks the edit",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_git_pointer_that_loops_blocks_the_edit",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "except Exception as exc:  # cannot tell",
+        "new": "except (OSError, ValueError) as exc:  # cannot tell"
+      }
+    },
+    {
+      "id": "585-L18",
+      "since": "r2",
+      "rule": "the lists are read as UTF-8 whatever the locale",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_the_list_is_read_as_utf8_whatever_the_locale",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "pattern_file.read_text(encoding=\"utf-8\")",
+        "new": "pattern_file.read_text()"
       }
     }
   ]

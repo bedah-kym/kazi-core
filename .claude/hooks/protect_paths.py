@@ -3,7 +3,7 @@
 
 Local guardrail against accidents, not a security boundary. The hard layer is
 CODEOWNERS + branch protection. Fails open (with a warning) if input is malformed,
-so a hook bug never bricks the session.
+so a hook bug never bricks the session. Blocks if it has a path and cannot check it.
 
 A human can allow edits for a session:  KAZI_ALLOW_PROTECTED=1 claude
 Exit code 2 = block; stderr is shown to the agent.
@@ -27,7 +27,7 @@ def matching_pattern(rel: str, checkout: Path) -> str | None:
     for pattern_file in dict.fromkeys((ROOT / PATTERNS, checkout / PATTERNS)):
         if not pattern_file.exists():
             continue
-        for line in pattern_file.read_text().splitlines():
+        for line in pattern_file.read_text(encoding="utf-8").splitlines():
             pattern = line.strip()
             if not pattern or pattern.startswith("#"):
                 continue
@@ -82,10 +82,15 @@ def main() -> int:
         return 0
     if not file_path:
         return 0
-    path = Path(file_path)
-    if not path.is_absolute():
-        path = ROOT / path
-    found = protecting(path.resolve())
+    try:
+        found = protecting((ROOT / file_path).resolve())
+    except Exception as exc:  # cannot tell: any other exit code than 2 would allow the edit
+        print(
+            f"BLOCKED: cannot check whether '{file_path}' is protected ({type(exc).__name__}: {exc}).\n"
+            "Do not route around this. Tell the human what could not be read.",
+            file=sys.stderr,
+        )
+        return 2
     if found:
         rel, pattern = found
         print(

@@ -16,6 +16,7 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 PROVIDER_STATE_TYPE = "provider_state"
 VOICE_NOTE_TYPE = "voice_note"  # stands in a turn for the recording of a voice note (#534)
+PICTURES_TYPE = "pictures"  # stands in a turn for the pictures people sent (#575)
 OPENAI_PROVIDER = "openai"
 # A reasoning model can think for minutes before a long reply; seen live, a
 # 4096-token answer outlasted the 120 s the other providers use.
@@ -79,8 +80,12 @@ def _is_voice_note(block: Any) -> bool:
     return isinstance(block, dict) and block.get("type") == VOICE_NOTE_TYPE
 
 
+def _is_pictures(block: Any) -> bool:
+    return isinstance(block, dict) and block.get("type") == PICTURES_TYPE
+
+
 def strip_provider_state_blocks(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Drop what only OpenAI may see before another provider does: its ``provider_state`` and a voice note's marker.
+    """Drop what no other provider may see: OpenAI's ``provider_state``, and the markers of a voice note and of pictures.
 
     The state carries encrypted reasoning that only OpenAI accepts. A switch
     away from OpenAI loses the reasoning, which is the documented trade-off;
@@ -92,7 +97,7 @@ def strip_provider_state_blocks(messages: List[Dict[str, Any]]) -> List[Dict[str
         if not isinstance(content, list):
             cleaned.append(message)
             continue
-        kept = [block for block in content if not (_is_provider_state(block) or _is_voice_note(block))]
+        kept = [block for block in content if not (_is_provider_state(block) or _is_pictures(block) or _is_voice_note(block))]
         if not kept:
             continue
         if len(kept) == len(content):
@@ -223,6 +228,12 @@ def _assistant_items(
     return items
 
 
+def picture_url(block: Dict[str, Any]) -> str:
+    """The data address of a picture in Anthropic's shape, which is how a turn hands it on."""
+    source = block["source"]
+    return f"data:{source['media_type']};base64,{source['data']}"
+
+
 def _sound_item(sound: str) -> Dict[str, Any]:
     return {
         "role": "user",
@@ -266,6 +277,9 @@ def _user_items(content: List[Any], sound: Optional[str] = None) -> List[Dict[st
         elif _is_voice_note(block) and sound:
             flush_text()
             items.append(_sound_item(sound))
+        elif block_type == "image":
+            flush_text()
+            items.append({"role": "user", "content": [{"type": "input_image", "image_url": picture_url(block)}]})
     flush_text()
     return items
 

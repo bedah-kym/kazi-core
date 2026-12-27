@@ -211,8 +211,10 @@ adding a second provider's key later does not change which provider answers — 
 extra key only adds fallbacks and the models the per-room picker can offer. With
 `LLM_DEFAULT_PROVIDER` unset, the first configured provider in the order
 anthropic, deepseek, huggingface answers, and the boot log states which one. The
-harness never picks a model from the message shape; the provider resolves its own
-default model unless the room chose one.
+harness does not pick a model from the message shape, with one exception; the
+provider resolves its own default model unless the room chose one. The exception
+is pictures: when the default model cannot see, a model that can answers first,
+from the default provider or one of its fallbacks (`PICTURES_TO_MODEL`).
 
 **OpenAI is used only when named**: a room's model choice (`openai/...`) or
 `LLM_DEFAULT_PROVIDER=openai`. Adding `OPENAI_API_KEY` alone never makes OpenAI
@@ -535,6 +537,7 @@ any compatible endpoint all work. Pick a provider and (for self-hosted) point
 | `TTS_VOICE` | provider default | Default voice. |
 | `STT_MODEL` | `gpt-transcribe` | OpenAI model that turns a voice note into text. Uses `OPENAI_API_KEY`. |
 | `VOICE_TO_MODEL` | `True` | A model that can hear (GPT-6.3 Astra) gets the recording of a voice note with its words, up to 5 minutes and 10 MB. `False`: the words only, also in turns that were saved before. Before you go back to a version older than this setting: set it to `False`, restart, and let every paused turn finish or cancel it. The switch does not take the mark of a recording out of a turn that is already paused, and older versions do not know that mark. |
+| `PICTURES_TO_MODEL` | `True` | A model that can see gets the latest pictures of the chat, at most 4 from the last 9 messages, each made smaller (1,568 px on the long side) and without its hidden data, such as the place it was taken. They go to the provider of the chat's model. On Auto, when the default model cannot see, one that can answers instead, from the default provider or one of its fallbacks, so never from OpenAI unless it is the default. A turn in which a model got a picture counts as untrusted, as after a web search. Later messages get the picture again while it is among the last 9, so those turns count as untrusted too, and each pays for it again (up to about 13,000 tokens for four large pictures). `False`: the model gets the link only, as before. Going back to an older version works as for `VOICE_TO_MODEL`. |
 
 ## Object storage (Cloudflare R2 / S3)
 

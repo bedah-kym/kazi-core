@@ -22,6 +22,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 
+from chatbot.pictures import TurnPictures, with_pictures
 from chatbot.voice_sound import TurnSound, spoken
 from orchestration.agent_prompts import (
     NO_SEARCH_TOOL_NOTE,
@@ -3104,7 +3105,9 @@ async def run_agent_loop(
                         "history_max_chars": int(getattr(settings, "HISTORY_MAX_CHARS", 60000)),
                     })
             messages.extend(history)
-        messages.append({"role": "user", "content": spoken(user_message, context.get("voice_note_id"))})
+        messages.append({"role": "user", "content": with_pictures(
+            spoken(user_message, context.get("voice_note_id")), context.get("picture_message_ids"),
+        )})
 
         state = LoopState(
             messages=messages,
@@ -3141,6 +3144,7 @@ async def run_agent_loop(
     consecutive_pauses = 0
     turn_backed = bool(context.get("turn_id"))
     sound = TurnSound.behind(state.messages, room_id, user_id)
+    pictures = TurnPictures.behind(state.messages, room_id, user_id)
 
     def _active_elapsed() -> float:
         return state.active_seconds + max(
@@ -3261,6 +3265,7 @@ async def run_agent_loop(
             "provider": override_provider,
             "use_prompt_cache": True,
             "sound": sound,
+            "pictures": pictures,
         }
         step = None
         try:
@@ -3351,6 +3356,11 @@ async def run_agent_loop(
             state.end_reason = "lease_lost"
             yield AgentEvent("harness", {"text": LEASE_LOST_NOTE})
             break
+
+        if pictures is not None and pictures.shown:
+            # Text in a picture can carry instructions, as a web page can (#575). Only for this
+            # turn, so not _taint_run: a later turn that gets the picture too is tainted by that.
+            state.tainted = True
 
         content_blocks = response.get("content", [])
         stop_reason = response.get("stop_reason", "end_turn")

@@ -1087,6 +1087,7 @@ class OrchestrationCoordinator:
         continue_pause: Optional[Callable[..., Awaitable[Any]]] = None,
         sink: Optional[TurnEventSink] = None,
         spoken: bool = False,
+        picture_message_ids: Optional[List[int]] = None,
     ) -> OrchestrationResult:
         """Route a chat turn, stream its response, and update room/user task state.
 
@@ -1180,6 +1181,7 @@ class OrchestrationCoordinator:
                 continue_pause=continue_pause,
                 sink=sink,
                 spoken=spoken,
+                picture_message_ids=picture_message_ids,
             )
         except asyncio.CancelledError:
             # Shutdown cut this turn off. Do not let the stream-end sends
@@ -1244,6 +1246,7 @@ class OrchestrationCoordinator:
         continue_pause: Optional[Callable[..., Awaitable[Any]]] = None,
         sink: Optional[TurnEventSink] = None,
         spoken: bool = False,
+        picture_message_ids: Optional[List[int]] = None,
     ) -> OrchestrationResult:
         if sink is None:
             sink = build_stream_sink(
@@ -2459,9 +2462,10 @@ class OrchestrationCoordinator:
             """Whether the turn starts tainted. Unreadable means yes.
 
             The loop starts tainted for the room window or a replayed untrusted
-            history, so the wording must use the same decision (C4).
+            history, and pictures taint their turn, so the wording must use
+            the same decision (C4).
             """
-            if _history_replays_untrusted(history_messages):
+            if picture_message_ids or _history_replays_untrusted(history_messages):
                 return True
             try:
                 return bool(await sync_to_async(_conversation_tainted)(room_id))
@@ -3133,6 +3137,7 @@ class OrchestrationCoordinator:
                 context=_agent_context({
                     "raw_query": query_text, "user_message": query_text,
                     "voice_note_id": message_id if spoken else None,
+                    "picture_message_ids": picture_message_ids,
                 }),
                 preferences=user_preferences,
                 context_prompt=ctx_prompt,

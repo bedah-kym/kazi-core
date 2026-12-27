@@ -30,11 +30,12 @@ from orchestration.llm_openai import (
     build_responses_request,
     iter_responses_stream,
     parse_responses_body,
+    picture_url,
     refuses_input,
     strip_provider_state_blocks,
     text_from_result,
 )
-from orchestration.model_catalog import find_model
+from orchestration.model_catalog import available_models, find_model
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,28 @@ _PROVIDER_KEY_ATTR = {
 # OpenAI answers only when named: a room model choice or
 # LLM_DEFAULT_PROVIDER=openai. The same key also turns on voice transcription,
 # so having it alone must never make OpenAI a chat fallback (F2, open question 1).
+
+
+class _ErrorText(str):
+    """The message of a provider's HTTP error, which also knows its status."""
+
+    status: Any = None
+
+
+def _with_status(message):
+    def told(provider: str, operation: str, status: Any, body: Any) -> _ErrorText:
+        text = _ErrorText(message(provider, operation, status, body))
+        text.status = status
+        return text
+    return told
+
+
+def _refuses_pictures(exc: Exception) -> bool:
+    """The provider said no to what was sent, and not to the key, the limit or the moment."""
+    if isinstance(exc, OpenAIAPIError):
+        return refuses_input(exc)
+    text = exc.args[0] if exc.args else ""
+    return isinstance(text, _ErrorText) and text.status in (400, 413, 415, 422)
 
 
 _ERROR_TOKEN_RE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
@@ -93,6 +116,7 @@ def _provider_error_label(body: Any) -> str:
     return "/".join(parts) or "error"
 
 
+@_with_status
 def _provider_error(
     provider: str, operation: str, status: Any, body: Any,
 ) -> str:
@@ -666,7 +690,12 @@ class LLMClient:
                     if leftover.strip():
                         out.append({"role": "user", "content": leftover})
                 else:
-                    out.append({"role": "user", "content": self._message_content_to_text(content)})
+                    pictures = [b for b in content if isinstance(b, dict) and b.get("type") == "image"]
+                    text = self._message_content_to_text([b for b in content if b not in pictures])
+                    out.append({"role": "user", "content": [
+                        *({"type": "image_url", "image_url": {"url": picture_url(b)}} for b in pictures),
+                        {"type": "text", "text": text},
+                    ] if pictures else text})
             else:
                 out.append({"role": role, "content": self._message_content_to_text(content)})
         return out
@@ -840,7 +869,7 @@ class LLMClient:
     ) -> Dict[str, Any]:
         """Without a count the reply would be free: the hourly limit would never see it."""
         # The tools are part of what a provider counts. Left out, the next real count would bill them as new work.
-        asked = [body.get("messages") or [], *([body["tools"]] if body.get("tools") else [])]
+        asked = [self._without_ciphertext(body.get("messages") or []), *([body["tools"]] if body.get("tools") else [])]
         replied = [message.get("content"), message.get("reasoning_content")]
         for call in message.get("tool_calls") or []:
             function = call.get("function") or {}
@@ -860,12 +889,13 @@ class LLMClient:
 
     @classmethod
     def _without_ciphertext(cls, part: Any) -> Any:
-        """A copy without the encrypted thinking and the sound of a request: their length says nothing about tokens."""
+        """A copy without encrypted thinking, sound and pictures: their length says nothing about tokens."""
         if isinstance(part, list):
             return [cls._without_ciphertext(item) for item in part]
         if not isinstance(part, dict):
             return part
         hidden = {"reasoning": "encrypted_content", "thinking": "signature", "redacted_thinking": "data", "input_audio": "audio_url"}
+        hidden.update({"image": "source", "input_image": "image_url", "image_url": "image_url"})
         secret = hidden.get(str(part.get("type")))
         return {name: cls._without_ciphertext(value) for name, value in part.items() if name != secret}
 
@@ -1513,6 +1543,7 @@ class LLMClient:
         use_prompt_cache: bool = False,
         provider: Optional[str] = None,
         sound: Optional[Any] = None,
+        pictures: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Call the Anthropic Messages API with full tool_use support.
@@ -1526,6 +1557,8 @@ class LLMClient:
                 default provider answers, with the others as fallbacks.
             sound: The recording of this turn's voice note (chatbot.voice_sound.TurnSound). It is
                 loaded only when the model that is really called can hear it.
+            pictures: The pictures of this turn (chatbot.pictures.TurnPictures), for a model that can see.
+                Without a chosen provider, one that can see goes first when the default cannot.
             use_prompt_cache: If True, wraps the system prompt with cache_control
                 for Anthropic prompt caching (~90% cost reduction on cached tokens).
 
@@ -1551,8 +1584,9 @@ class LLMClient:
                 raise Exception("Anthropic API key is not configured.")
             if provider == "openai" and not self.openai_key:
                 raise Exception("OpenAI API key is not configured.")
-            return await self._create_with_provider(
+            return await self._create_showing(
                 provider,
+                pictures=pictures,
                 model=self._model_for_provider(provider, model),
                 messages=messages,
                 system=system,
@@ -1572,10 +1606,11 @@ class LLMClient:
         if not order:
             raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
         last_error: Optional[Exception] = None
-        for candidate in order:
+        for candidate, model in await self._attempts(order, model, pictures):
             try:
-                return await self._create_with_provider(
+                return await self._create_showing(
                     candidate,
+                    pictures=pictures,
                     model=self._model_for_provider(candidate, model),
                     messages=messages,
                     system=system,
@@ -1600,6 +1635,79 @@ class LLMClient:
         if model and find_model(provider, model) is not None:
             return model
         return None
+
+    def _sees(self, provider: str, model: Optional[str]) -> bool:
+        info = find_model(provider, model or self._model_for(provider, "default"))
+        return info is not None and info.sees
+
+    async def _attempts(self, order: List[str], model: Optional[str], pictures: Optional[Any]) -> List[Any]:
+        """Who is asked, in order, and the model named to each. With pictures, one that sees goes first (#575).
+
+        Only a provider that Auto may use anyway: an OpenAI key that is there for voice gets no chat this way.
+        """
+        attempts = [(candidate, model) for candidate in order]
+        if pictures is None or model or self._sees(order[0], None):
+            return attempts
+        seeing = [(info.provider, info.model) for candidate in order for info in available_models()
+                  if info.sees and info.provider == candidate]
+        if not seeing or not await pictures.load():
+            return attempts
+        return [seeing[0], *attempts]
+
+    async def _create_showing(
+        self, provider: str, *, pictures: Optional[Any], messages: List[Dict[str, Any]], **request: Any,
+    ) -> Dict[str, Any]:
+        """``_create_with_provider`` with the turn's pictures in place of their marker, or a note that they are missing."""
+        if pictures is None:
+            return await self._create_with_provider(provider, messages=messages, **request)
+        sees = self._sees(provider, request["model"])
+        asked, showing = await pictures.put_in(messages, sees)
+        if showing:
+            try:
+                with self._counted(pictures):
+                    return await self._create_with_provider(provider, messages=asked, **request)
+            except Exception as exc:
+                self._raise_unless_refused(provider, exc)
+            asked, _ = await pictures.put_in(messages, sees, refused=True)
+        reply = await self._create_with_provider(provider, messages=asked, **request)
+        if showing:  # it answers without them, so they were the cause
+            pictures.drop()
+        return reply
+
+    async def _stream_showing(
+        self, provider: str, *, pictures: Optional[Any], messages: List[Dict[str, Any]], **request: Any,
+    ):
+        """``_stream_provider`` with the turn's pictures, as in ``_create_showing``."""
+        asked, showing, sees = messages, False, self._sees(provider, request["model"])
+        if pictures is not None:
+            asked, showing = await pictures.put_in(messages, sees)
+        if showing:
+            passed_on = False
+            try:
+                with self._counted(pictures):
+                    async with contextlib.aclosing(self._stream_provider(provider, messages=asked, **request)) as events:
+                        async for event in events:
+                            passed_on = True
+                            yield event
+                return
+            except Exception as exc:
+                if passed_on:  # a second try would show the start of the answer twice
+                    raise
+                self._raise_unless_refused(provider, exc)
+            asked, _ = await pictures.put_in(messages, sees, refused=True)
+        async with contextlib.aclosing(self._stream_provider(provider, messages=asked, **request)) as events:
+            async for event in events:
+                if showing:  # it answers without them, so they were the cause
+                    pictures.drop()
+                    showing = False
+                yield event
+
+    @staticmethod
+    def _raise_unless_refused(provider: str, exc: Exception) -> None:
+        """A request with pictures that the provider refuses is asked again without. Any other error stays."""
+        if not _refuses_pictures(exc):
+            raise exc
+        logger.warning("%s refused a request with pictures (%s); asking without them", provider, exc)
 
     async def _create_with_provider(
         self,
@@ -1889,6 +1997,7 @@ class LLMClient:
         use_prompt_cache: bool = False,
         provider: Optional[str] = None,
         sound: Optional[Any] = None,
+        pictures: Optional[Any] = None,
     ):
         """
         Stream from Anthropic Messages API with tool_use support.
@@ -1918,12 +2027,13 @@ class LLMClient:
                 raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
 
         last_error: Optional[Exception] = None
-        for candidate in order:
+        for candidate, model in await self._attempts(order, model, None if provider else pictures):
             emitted = False
             saw_done = False
             try:
-                async with contextlib.aclosing(self._stream_provider(
+                async with contextlib.aclosing(self._stream_showing(
                     candidate,
+                    pictures=pictures,
                     messages=messages,
                     system=system,
                     tools=tools,

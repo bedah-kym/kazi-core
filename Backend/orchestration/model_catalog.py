@@ -24,17 +24,18 @@ class ModelInfo:
     tier: str  # "fast" | "high" | "vision"
     tool_calling: bool = True
     hears: bool = False  # takes the recording of a voice note, not only its words
+    sees: bool = False  # takes pictures; set only after a real request with two pictures and a tool worked
 
 
 CATALOG: List[ModelInfo] = [
     ModelInfo("deepseek", "deepseek-v4-pro", "DeepSeek Pro", "high"),
-    ModelInfo("deepseek", "deepseek-v4-flash", "DeepSeek Flash", "fast"),
-    ModelInfo("deepseek", "deepseek-v4-flash-vision-exp", "DeepSeek Flash Vision", "vision"),
+    ModelInfo("deepseek", "deepseek-v4-flash", "DeepSeek Flash", "fast", sees=True),
+    ModelInfo("deepseek", "deepseek-v4-flash-vision-exp", "DeepSeek Flash Vision", "vision", sees=True),
     ModelInfo("anthropic", "claude-sonnet-4-6", "Claude Sonnet", "high"),
     ModelInfo("anthropic", "claude-haiku-4-5-20251001", "Claude Haiku", "fast"),
-    ModelInfo("openai", "gpt-6.1-sol", "GPT-6.1 Sol", "high"),
-    ModelInfo("openai", "gpt-6.3-astra", "GPT-6.3 Astra", "high", hears=True),
-    ModelInfo("openai", "gpt-6.1-terra", "GPT-6.1 Terra", "fast"),
+    ModelInfo("openai", "gpt-6.1-sol", "GPT-6.1 Sol", "high", sees=True),
+    ModelInfo("openai", "gpt-6.3-astra", "GPT-6.3 Astra", "high", hears=True, sees=True),
+    ModelInfo("openai", "gpt-6.1-terra", "GPT-6.1 Terra", "fast", sees=True),
     ModelInfo("huggingface", "meta-llama/Llama-3.1-8B-Instruct", "Llama 3.1 8B", "fast"),
 ]
 

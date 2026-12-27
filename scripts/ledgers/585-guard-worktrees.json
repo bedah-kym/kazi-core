@@ -56,8 +56,8 @@
       "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_new_file_in_a_folder_that_does_not_exist_yet_is_blocked",
       "mutation": {
         "file": "../.claude/hooks/protect_paths.py",
-        "old": "pattern.replace(\"**/\", \"\")",
-        "new": "pattern"
+        "old": "for parent in path.parents:",
+        "new": "for parent in (path.parent,):"
       }
     },
     {

@@ -60,6 +60,39 @@
         "old": "import redact_secrets\n",
         "new": "import redact_sensitive_text as redact_secrets\n"
       }
+    },
+    {
+      "id": "S06",
+      "since": "r3",
+      "rule": "A secret inside a list is known by the names around it.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_in_a_list_of_steps_is_known_by_its_name",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "_hide_by_name((*names, str(key)), item)",
+        "new": "item"
+      }
+    },
+    {
+      "id": "S07",
+      "since": "r3",
+      "rule": "A header that holds a login is hidden by its name.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_an_unpacked_field_hides_any_value",
+      "mutation": {
+        "file": "orchestration/secret_fields.py",
+        "old": "bool(_HEADER_RE.search(name)) or ",
+        "new": ""
+      }
+    },
+    {
+      "id": "S08",
+      "since": "r3",
+      "rule": "Any text in a token field is hidden.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_any_text_in_a_token_field_is_hidden_and_a_count_stays",
+      "mutation": {
+        "file": "orchestration/secret_fields.py",
+        "old": "(isinstance(value, str) or _fits_name(match, text))",
+        "new": "_fits_name(match, text)"
+      }
     }
   ]
 }

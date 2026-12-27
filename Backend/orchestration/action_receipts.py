@@ -123,17 +123,24 @@ def _truncate(value: Any, limit: int = 160) -> Any:
     return value[:limit].rstrip() + "..."
 
 
+def _hide_by_name(names: Tuple[str, ...], value: Any) -> Any:
+    """``value`` with its secrets hidden by the ``names`` of the fields around them, from the outside in."""
+    if isinstance(value, dict):
+        return {key: _hide_by_name((*names, str(key)), item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_hide_by_name(names, item) for item in value]
+    if value is None or isinstance(value, bool):
+        return value
+    return "[REDACTED SECRET]" if any(is_secret_field(name, value) for name in names) else value
+
+
 def _clean(names: Tuple[str, ...], value: Any) -> Any:
     """Hide secrets, then shorten: a cut could leave half a secret that no rule knows.
 
-    ``names`` are the fields around the value, from the outside in. Addresses and
-    phone numbers stay, because a receipt has to say who it was for.
+    Addresses and phone numbers stay, because a receipt has to say who it was for.
     """
-    if value is None or isinstance(value, bool):
-        return value
-    if any(is_secret_field(name, str(value)) for name in names):
-        return "[REDACTED SECRET]"
-    if isinstance(value, (int, float)):
+    value = _hide_by_name(names, value)
+    if value is None or isinstance(value, (bool, int, float)):
         return value
     return _truncate(redact_secrets(str(value)))
 

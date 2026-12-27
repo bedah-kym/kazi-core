@@ -110,6 +110,9 @@ Secrets and PII are redacted from tool results and replies before they reach
 the user — or re-enter the model. Tool errors are clamped and flattened so raw
 upstream bodies never leak into the LLM's context.
 
+Action receipts are cleaned of secrets before they are saved. They keep
+addresses and phone numbers, so they still say who an action was for.
+
 ### Context budgets
 Room context and conversation history are capped, and when they truncate, the
 system emits an observable event instead of silently overflowing the window.

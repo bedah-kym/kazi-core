@@ -50,6 +50,26 @@ class ReceiptSecretTests(TestCase):
         self.assertEqual((row.params["pwd"], row.params["token"]), (HIDDEN, 512))
         self.assertNotIn("hunter", json.dumps(row.params))
 
+    def test_a_secret_in_a_list_of_steps_is_known_by_its_name(self):
+        steps = [
+            {"password": ["hunter3"]}, {"secret": {"new": "hunter3"}}, {"db_password": "$hunter3"},  # nosec B105 - made-up
+            {"headers": {"Authorization": "hunter3"}}, [{"pwd": ("hunter3",)}],  # nosec B105 - made-up
+        ]
+        *stored, plain = self._stored(params={"steps": [*steps, {"name": "build"}]}).params["steps"]
+        for step, kept in zip(steps, stored, strict=True):
+            with self.subTest(step=step):
+                self.assertNotIn("hunter3", kept)
+                self.assertIn(HIDDEN, kept)
+        self.assertEqual(plain, "{'name': 'build'}")
+
+    def test_any_text_in_a_token_field_is_hidden_and_a_count_stays(self):
+        row = self._stored(params={"token": "482913", "bot_token": "hQzKpLmNvRtY", "max_token": 512})  # nosec B105 - made-up
+        self.assertEqual(row.params, {"token": HIDDEN, "bot_token": HIDDEN, "max_token": 512})  # nosec B105 - a count
+
+    def test_the_rest_of_a_command_with_a_cookie_stays(self):
+        row = self._stored(params={"command": "curl -H Cookie:sid=abc https://a.example -o x && rm -rf data"})
+        self.assertEqual(row.params["command"], f"curl -H Cookie:{HIDDEN} https://a.example -o x && rm -rf data")
+
     def test_an_unpacked_field_hides_any_value(self):
         row = self._stored(params={
             "headers": {"Authorization": "Basic dXNlcjpwYXNz", "Cookie": "sid=abc123", "Accept": "text/html"},

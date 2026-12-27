@@ -426,12 +426,16 @@ class ChooseTests(SimpleTestCase):
         self.assertNotRegex(told, r"[\[\]:]")
 
     def test_a_hostile_message_does_not_take_long(self):
-        # Measured: 0.25 s of work for the first text, and 6.5 s without the bound on a name. No thread with a
-        # time limit: a search holds the interpreter, so the limit would never fire.
-        for text in ("![" * 8000, "![a](<" * 8000, "![" + "\\a" * 8000):
+        # Four times the text is about four times the work, and 16 times without the bound on a name. A limit in
+        # seconds would depend on the machine, and could not end a search: that holds the interpreter.
+        def work(text):
             started = time.process_time()
             self.assertEqual(list(pictures._stored(3, text)), [])
-            self.assertLess(time.process_time() - started, 2)
+            return time.process_time() - started
+
+        for start, more in (("", "!["), ("", "![a](<"), ("![", "\\a")):
+            short = min(work(start + more * 3000) for _ in range(3))
+            self.assertLess(min(work(start + more * 12000) for _ in range(2)), 9 * max(short, 0.02))
 
     def test_a_message_without_pictures_is_left_alone(self):
         self.assertEqual(with_pictures("Hi", []), "Hi")

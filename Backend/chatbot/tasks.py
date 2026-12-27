@@ -369,9 +369,7 @@ def generate_voice_response(self, message_id):
                 return {"status": "skipped", "reason": reason}
             raise RuntimeError(speech["message"])
 
-        from django.core.files.storage import default_storage
-
-        from .kazi_messages import spoken_fields
+        from .kazi_messages import kazi_sounds, spoken_fields
         from .kazi_voice import save_sound
 
         room_id = message.chatroom_set.first().id
@@ -380,7 +378,7 @@ def generate_voice_response(self, message_id):
         try:
             message.save(update_fields=["audio_url", "has_ai_voice"])
         except Exception:
-            default_storage.delete(message.audio_url)  # the next try makes a new one
+            kazi_sounds.delete(message.audio_url)  # the next try makes a new one
             raise
 
         # Notify room via WebSocket

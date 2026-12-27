@@ -82,7 +82,7 @@
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_note_that_cannot_be_posted_is_not_called_sent_and_leaves_no_file",
       "mutation": {
         "file": "chatbot/kazi_voice.py",
-        "old": "        default_storage.delete(path)\n",
+        "old": "        kazi_sounds.delete(path)\n",
         "new": ""
       }
     },
@@ -203,7 +203,7 @@
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_test_run_or_a_replay_puts_no_note_in_the_chat",
       "mutation": {
         "file": "workflows/runtime.py",
-        "old": "action not in _SEEN_BY_PEOPLE and ",
+        "old": "    if action in _SEEN_BY_PEOPLE:\n        return False\n",
         "new": ""
       }
     },
@@ -247,7 +247,7 @@
       "test": "chatbot.test_voice_models.VoiceModelTests.test_a_spoken_reply_that_cannot_be_saved_leaves_no_file",
       "mutation": {
         "file": "chatbot/tasks.py",
-        "old": "            default_storage.delete(message.audio_url)  # the next try makes a new one\n",
+        "old": "            kazi_sounds.delete(message.audio_url)  # the next try makes a new one\n",
         "new": ""
       }
     },
@@ -260,6 +260,72 @@
         "file": "chatbot/static/js/main.js",
         "old": "        if (data.spoken_url) window.KaziSound?.attach(drawnBefore.querySelector('.kazi-message'), data.spoken_url);\n",
         "new": ""
+      }
+    },
+    {
+      "id": "V24",
+      "since": "r3",
+      "rule": "Kazi is told when a secret was left out of a voice note, and only then.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_kazi_is_told_when_a_secret_was_left_out_and_only_then",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "        if words != str(parameters[\"text\"]).strip():\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "V25",
+      "since": "r3",
+      "rule": "With cloud storage, what Kazi says aloud still opens only for people in the room.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_with_cloud_storage_the_sound_still_opens_only_for_who_is_in_the_room",
+      "mutation": {
+        "file": "chatbot/kazi_messages.py",
+        "old": "kazi_sounds = FileSystemStorage(base_url=\"/uploads/\")\n",
+        "new": "from django.core.files.storage import default_storage as kazi_sounds  # noqa: E402\n"
+      }
+    },
+    {
+      "id": "V26",
+      "since": "r3",
+      "rule": "A step marked safe to replay still puts no voice note in the chat in a test run or a replay.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_test_run_or_a_replay_puts_no_note_in_the_chat",
+      "mutation": {
+        "file": "workflows/runtime.py",
+        "old": "    if action in _SEEN_BY_PEOPLE:\n",
+        "new": "    if action in _SEEN_BY_PEOPLE and step.get(\"safe_to_replay\") is None:\n"
+      }
+    },
+    {
+      "id": "V27",
+      "since": "r3",
+      "rule": "A sound told before its reply is drawn gets its player.",
+      "test": "chatbot.test_sound_strip.SoundStripTests.test_a_sound_told_before_its_message_is_drawn_gets_its_player",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (host.KaziSound) host.KaziSound.drawn(li);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "V28",
+      "since": "r3",
+      "rule": "On the older stream a voice note leaves the reply being written alone.",
+      "test": "chatbot.test_sound_strip.SoundStripTests.test_on_the_older_stream_a_note_leaves_the_reply_being_written_alone",
+      "mutation": {
+        "file": "chatbot/static/js/ai-assistant.js",
+        "old": "const streamEl = isNote ? null : ",
+        "new": "const streamEl = "
+      }
+    },
+    {
+      "id": "V29",
+      "since": "r3",
+      "rule": "A run whose chat cannot be looked up makes no sound and passes on no database text.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_run_whose_chat_cannot_be_looked_up_makes_nothing_and_tells_no_database_text",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "                return _error(\"no_chat\", \"The chat for the voice note could not be looked up, so none was made.\")\n",
+        "new": "                raise\n"
       }
     }
   ]

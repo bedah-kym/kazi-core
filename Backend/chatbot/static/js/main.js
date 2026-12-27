@@ -1230,6 +1230,7 @@ function createMessage(data, roomId, prepend = false) {
     msgDivTag.appendChild(msgdivtag);
     msgDivTag.appendChild(msgSpanTag);
     msgSpanTag.appendChild(msgTextTag);
+    window.KaziSound?.drawn(msgListTag);
 
     if (targetRoomId === window.currentRoomId &&
         window.notificationCenter &&

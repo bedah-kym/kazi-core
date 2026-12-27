@@ -164,14 +164,16 @@ _SEEN_BY_PEOPLE = {"generate_speech"}
 
 
 def is_step_safe_to_replay(step: Dict[str, Any]) -> bool:
+    action = resolve_action_alias(step.get("action"))
+    if action in _SEEN_BY_PEOPLE:
+        return False
     # Honor explicit step-level overrides — both True AND False. The previous
     # `if bool(step.get("safe_to_replay")): return True` only honored True,
     # silently ignoring `safe_to_replay: false` (v0.4.1 Bug #2A).
     explicit = step.get("safe_to_replay")
     if explicit is not None:
         return bool(explicit)
-    action = resolve_action_alias(step.get("action"))
-    return action not in _SEEN_BY_PEOPLE and not is_high_risk_action(action) and not requires_confirmation(action)
+    return not is_high_risk_action(action) and not requires_confirmation(action)
 
 
 def get_replayable_slice(

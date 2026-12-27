@@ -138,6 +138,35 @@ function fillSoundCases(out) {
     }
     {
         const p = soundPage();
+        const ready = function (id, name) {
+            p.emit({ v: 2, type: 'ai_voice_ready', message_id: id, audio_url: '/uploads/ai_speech/1/' + name + '.mp3' });
+        };
+        ready(77, 'r');
+        ready(601, 'q');
+        p.startTurn();
+        p.endTurn(77);
+        out.early = [p.show(p.doc.getElementById('message-77')), p.show(p.note(601, {}))].map(function (row) {
+            return [row.text, row.strips, row.afterBadge, row.src];
+        });
+    }
+    {
+        const p = soundPage();
+        const kazi = p.sandbox.kaziAssistant;
+        const reply = p.doc.createElement('li');
+        reply.className = 'ai-stream-container';
+        p.list.appendChild(reply);
+        const saved = function (id, extra) {
+            kazi.handleMessage({ command: 'ai_message_saved', message: Object.assign({ id: id, member: 'kazi',
+                content: 'Habari Amina', timestamp: '2026-12-21T10:00:00Z', parent_id: null }, extra) });
+            return [kazi.isThinking, reply.classList.contains('morphing'), Boolean(p.doc.getElementById('message-' + id))];
+        };
+        kazi.isThinking = true;
+        kazi._isNearBottom = function () { return false; };
+        kazi._scrollToBottomIfNear = function () {};
+        out.oldStream = [saved(9, { spoken_url: '/uploads/ai_speech/1/a.mp3' }), saved(10, {}).slice(0, 2)];
+    }
+    {
+        const p = soundPage();
         p.startTurn();
         p.note(9, { spoken_url: '/uploads/ai_speech/1/a.mp3' });
         const order = function () {
@@ -250,6 +279,13 @@ class SoundStripTests(SimpleTestCase):
 
     def test_a_note_made_during_a_reply_stands_above_it_as_after_a_reload(self):
         self.assertEqual(self.page["midTurn"], [["message-9", "t-1"], ["message-9", "t-1"]])
+
+    def test_a_sound_told_before_its_message_is_drawn_gets_its_player(self):
+        self.assertEqual(self.page["early"], [
+            [True, 1, True, f"/uploads/ai_speech/1/{name}.mp3"] for name in ("r", "q")])
+
+    def test_on_the_older_stream_a_note_leaves_the_reply_being_written_alone(self):
+        self.assertEqual(self.page["oldStream"], [[True, False, True], [False, True]])
 
     def test_the_player_says_where_it_is(self):
         self.assertEqual(self.page["fresh"], ["Play", "0:00", "0", "0:00", True])

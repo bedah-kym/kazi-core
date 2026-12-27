@@ -160,7 +160,11 @@ class TTSConnector(BaseConnector):
 
         room_id, user_id = context.get("room_id"), context.get("user_id")
         if not room_id and user_id:
-            room_id = await sync_to_async(chat_of_workflow)(context.get("workflow"), user_id)
+            try:
+                room_id = await sync_to_async(chat_of_workflow)(context.get("workflow"), user_id)
+            except Exception as exc:
+                logger.error("Chat of a workflow not found: %s", type(exc).__name__)
+                return _error("no_chat", "The chat for the voice note could not be looked up, so none was made.")
         if not room_id or not user_id:
             return _error("no_chat", "There is no chat to put the voice note in, so none was made.")
 
@@ -179,9 +183,12 @@ class TTSConnector(BaseConnector):
         except Exception as exc:
             logger.error("Voice note made but not posted: %s", type(exc).__name__)
             return _error("not_delivered", "The voice note was made, but it could not be put in the chat. The person did not get it.")
+        told = "The voice note is in the chat, with its words under it. Whether it was played is not known."
+        if words != str(parameters["text"]).strip():
+            told += " A secret in the text was left out: it was neither said nor shown."
         return {
             "status": "success",
-            "message": "The voice note is in the chat, with its words under it. Whether it was played is not known.",
+            "message": told,
             "data": {"in_chat": True, "message_id": message.id, **made},
         }
 

@@ -1,14 +1,13 @@
-"""Kazi's own voice in the chat: the sound goes to the storage, a message carries it with its words (#574)."""
+"""Kazi's own voice in the chat: the sound stays on this server, a message carries it with its words (#574)."""
 from __future__ import annotations
 
 import uuid
 
 from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
 
 from orchestration.security_policy import redact_sensitive_text
 
-from .kazi_messages import ORIGIN_VOICE_NOTE, persist_kazi_message
+from .kazi_messages import ORIGIN_VOICE_NOTE, kazi_sounds, persist_kazi_message
 from .models import Chatroom, Message
 
 # What every browser we support plays, and the file name each kind is served by (chatbot/uploads.py).
@@ -35,8 +34,8 @@ def chat_of_workflow(workflow, user_id):
 
 
 def save_sound(room_id: int, audio: bytes, kind: str) -> str:
-    """Keep a sound with the room's files. Returns its path in the storage."""
-    return default_storage.save(f"ai_speech/{room_id}/{uuid.uuid4().hex}{EXTENSIONS[kind]}", ContentFile(audio))
+    """Keep a sound with the room's files. Returns its path."""
+    return kazi_sounds.save(f"ai_speech/{room_id}/{uuid.uuid4().hex}{EXTENSIONS[kind]}", ContentFile(audio))
 
 
 def post_voice_note(room_id, user_id, words: str, audio: bytes, kind: str) -> Message:
@@ -49,5 +48,5 @@ def post_voice_note(room_id, user_id, words: str, audio: bytes, kind: str) -> Me
     try:
         return persist_kazi_message(room, content=words, origin=ORIGIN_VOICE_NOTE, sound=path)
     except Exception:
-        default_storage.delete(path)
+        kazi_sounds.delete(path)
         raise

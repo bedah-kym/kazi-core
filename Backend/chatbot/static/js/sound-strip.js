@@ -9,6 +9,7 @@
         stop: 'M8 6h8a2 2 0 012 2v8a2 2 0 01-2 2H8a2 2 0 01-2-2V8a2 2 0 012-2z'
     };
     var playing = null;
+    var early = {}; // sounds told before their message was drawn, by message id
 
     function clock(seconds) {
         var whole = Number.isFinite(seconds) ? Math.floor(seconds) : 0;
@@ -142,5 +143,16 @@
         else bubble.prepend(box);
     }
 
-    host.KaziSound = { attach: attach };
+    function keep(messageId, url) {
+        early[messageId] = url;
+    }
+
+    function drawn(row) {
+        var id = row.id.replace('message-', '');
+        if (!early[id]) return;
+        attach(row.querySelector('.kazi-message'), early[id]);
+        delete early[id];
+    }
+
+    host.KaziSound = { attach: attach, keep: keep, drawn: drawn };
 })(window);

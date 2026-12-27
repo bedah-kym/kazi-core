@@ -20,7 +20,7 @@ from typing import Any, Dict, Optional
 from channels.layers import get_channel_layer
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.contrib.auth import get_user_model
-from django.core.files.storage import default_storage
+from django.core.files.storage import FileSystemStorage
 from django.utils import timezone
 
 from users.encryption import TokenEncryption
@@ -120,11 +120,15 @@ def encrypt_content_for_room(room: Chatroom, content: str) -> Optional[Dict[str,
     return encrypt_for_room(room, {"content": content, "timestamp": str(timezone.now())})
 
 
+# On this server's disk also when files go to cloud storage: chatbot/uploads.py checks the room, a cloud link does not.
+kazi_sounds = FileSystemStorage(base_url="/uploads/")
+
+
 def spoken_fields(message: Message) -> Dict[str, Any]:
     """The sound of a message Kazi wrote: a voice note it made, or a reply read aloud. Its text is its words."""
     if not message.has_ai_voice or not message.audio_url:
         return {}
-    return {"spoken_url": default_storage.url(message.audio_url)}
+    return {"spoken_url": kazi_sounds.url(message.audio_url)}
 
 
 def _default_frame(

@@ -533,8 +533,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_second_question_never_takes_the_row_of_a_first_one_without_an_id",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "ranks.set(row, isNewest && turn.started",
-        "new": "ranks.set(row, turn.started"
+        "old": "turn && newestRow[row.dataset.turnId] !== row",
+        "new": "false"
       }
     }
   ]

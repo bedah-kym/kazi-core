@@ -663,11 +663,12 @@ function putInOrder(list, turns) {
         if (saved) {
             above = Math.max(above, Number(saved[1]));
             ranks.set(row, Number(saved[1]));
+        } else if (turn && newestRow[row.dataset.turnId] !== row) {
+            ranks.set(row, above + 0.5); // an earlier question keeps its place
         } else if (turn && turn.request_message_id) {
             // A reply still being written, or a question not saved yet, will be saved after everything here.
-            // One that ended with nothing saved keeps its place, below the message it answers; so does an earlier question.
-            const isNewest = newestRow[row.dataset.turnId] === row;
-            ranks.set(row, isNewest && turn.started && !turn.ended ? Infinity : Math.max(above, Number(turn.request_message_id)) + 0.5);
+            // One that ended with nothing saved keeps its place, below the message it answers.
+            ranks.set(row, turn.started && !turn.ended ? Infinity : Math.max(above, Number(turn.request_message_id)) + 0.5);
         }
     });
     const passed = [];

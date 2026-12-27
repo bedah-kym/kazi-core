@@ -80,6 +80,17 @@ class ReceiptSecretTests(TestCase):
             "password": {"new": HIDDEN, "old": [HIDDEN]}, "db_password": HIDDEN, "pwd": HIDDEN,
         })
 
+    def test_text_after_a_label_in_a_secret_field_is_hidden(self):
+        row = self._stored(params={"password": f"{HIDDEN}hunter2", "pwd": HIDDEN, "steps": [{"password": f"{HIDDEN}hunter2"}]})
+        self.assertEqual(row.params, {"password": HIDDEN, "pwd": HIDDEN, "steps": [str({"password": HIDDEN})]})
+
+    def test_a_very_deep_list_still_gets_its_receipt(self):
+        deep = "hunter2"
+        for _ in range(2000):
+            deep = [deep]
+        row = self._stored(params={"command": "ls", "steps": [deep]})
+        self.assertEqual(row.params, {"command": "ls", "steps": ["[" * 50 + "'...'" + "]" * 50]})
+
     def test_a_reason_that_is_no_text_is_stored_as_text(self):
         self.assertEqual(self._stored(reason={"code": 7}).reason, "{'code': 7}")
 

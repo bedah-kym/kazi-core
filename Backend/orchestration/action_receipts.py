@@ -123,12 +123,17 @@ def _truncate(value: Any, limit: int = 160) -> Any:
     return value[:limit].rstrip() + "..."
 
 
-def _hide_by_name(names: Tuple[str, ...], value: Any) -> Any:
-    """``value`` with its secrets hidden by the ``names`` of the fields around them, from the outside in."""
+def _hide_by_name(names: Tuple[str, ...], value: Any, levels: int = 50) -> Any:
+    """``value`` with its secrets hidden by the ``names`` of the fields around them, from the outside in.
+
+    What is nested deeper than ``levels`` is left out: a receipt must not fail on it.
+    """
+    if isinstance(value, (dict, list, tuple)) and not levels:
+        return "..."
     if isinstance(value, dict):
-        return {key: _hide_by_name((*names, str(key)), item) for key, item in value.items()}
+        return {key: _hide_by_name((*names, str(key)), item, levels - 1) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_hide_by_name(names, item) for item in value]
+        return [_hide_by_name(names, item, levels - 1) for item in value]
     if value is None or isinstance(value, bool):
         return value
     return "[REDACTED SECRET]" if any(is_secret_field(name, value) for name in names) else value

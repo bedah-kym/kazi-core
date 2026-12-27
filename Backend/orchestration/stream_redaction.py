@@ -53,6 +53,8 @@ _SPANS = tuple(re.compile(f"(?=({body}))") for body in (
     # Values that can run to the end of their line. The first one on a line holds all of it.
     re.compile(rf"((?i:{NAMES}|token)(?:\\*[\"'])?[ \t]*(?:=>|:=|[:=])[ \t]*(?i:[bfru]{{1,2}})?\\*[\"'][^\n]*)"),
     re.compile(r"((?<![\w-])(?:-u|--user)[ \t=]*\\*[\"'][^\n]*)"),
+    # The flag decides where a cookie without quotes ends, so it is held with it.
+    re.compile(r"((?<![\w-])(?i:-H|--header)[ \t=]*(?:\Z|(?i:cookie)[^\n]*))"),
     re.compile(r"((?i:cookie|authorization)\\*[\"']?[ \t]*(?:\Z|[:=][^\n]*))"),
     re.compile(rf"(<(?i:{NAMES}|token)>[^\n]*)"),
     re.compile(rf"((?<![\w-])--[\w-]*(?i:{NAMES}|token)[ \t]+[^\n]*)"),

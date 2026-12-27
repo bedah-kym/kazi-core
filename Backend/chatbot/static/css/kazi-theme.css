@@ -76,17 +76,9 @@ a {
 }
 
 .context-summary-card,
-.assistant-controls-card,
-.assistant-receipts-card,
 .note-card,
 .note-form-card {
     border-radius: 12px;
-}
-
-.mode-pill.active {
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
-    border-color: hsl(var(--primary));
 }
 
 /* ---------- Moon toggle (sidebar footer) ---------- */
@@ -131,7 +123,7 @@ a {
 }
 
 .context-panel-content {
-    padding: 0.5rem 1rem 1.25rem;
+    padding: 12px 20px 20px;
 }
 
 .context-section-header {
@@ -186,93 +178,15 @@ a {
 }
 
 .context-section-content {
-    max-height: 42vh;
-    overflow-y: auto;
     padding-right: 4px;
 }
 
-.context-section-content::-webkit-scrollbar {
-    width: 5px;
-}
-
-.context-section-content::-webkit-scrollbar-thumb {
-    background: var(--line-strong);
-    border-radius: 3px;
-}
-
-.assistant-controls-help {
-    font-size: 0.74rem;
-    margin-bottom: 0.65rem;
-    opacity: 0.7;
-}
-
-.mode-toggle-group {
-    display: flex;
-    gap: 0;
-    width: fit-content;
-    margin-bottom: 0.8rem;
-    border: 1px solid hsl(var(--border));
-    border-radius: 999px;
-    overflow: hidden;
-}
-
-.mode-pill {
-    border: none !important;
-    border-radius: 0 !important;
-    background: transparent;
-    color: hsl(var(--muted-foreground));
-    padding: 5px 15px;
-    font-size: 0.8rem;
-}
-
-.mode-pill + .mode-pill {
-    border-left: 1px solid hsl(var(--border)) !important;
-}
-
-.mode-pill.active {
-    background: hsl(var(--primary));
-    color: hsl(var(--primary-foreground));
-}
-
-.assistant-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-}
-
-.assistant-action-btn {
-    font-size: 0.78rem;
-    padding: 6px 8px;
-    border-radius: 8px;
-    border: 1px solid hsl(var(--border));
-    background: transparent;
-    color: hsl(var(--foreground));
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    white-space: nowrap;
-}
-
-.assistant-action-btn:hover {
-    background: hsl(var(--accent));
-    border-color: hsl(var(--ring));
-    color: hsl(var(--foreground));
-}
-
 .context-summary-card,
-.assistant-controls-card,
-.assistant-receipts-card,
 .note-card,
 .note-form-card,
-.receipt-item,
 .contact-add-form {
     border-radius: 10px;
     border: 1px solid hsl(var(--border));
-}
-
-.receipt-pill {
-    font-size: 0.62rem;
 }
 
 .contact-item,

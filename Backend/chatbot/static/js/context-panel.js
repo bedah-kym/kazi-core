@@ -1,4 +1,4 @@
-// Context Panel JavaScript - Accordion-based with lazy-loading sections
+// The details panel: Activity, Notes, and Context (what Kazi is told in this chat).
 class ContextPanel {
     constructor() {
         this.panel = document.getElementById('contextPanel');
@@ -7,21 +7,22 @@ class ContextPanel {
         this.roomId = window.currentRoomId || null;
         this.isAddingNote = false;
         this.isAddingContact = false;
-        this.activeMode = this.loadStoredMode();
-        this.receipts = [];
+        this.tab = this.rememberedTab();
+        this.activity = null;
+        this.openActions = new Set();
+        this.folds = {}; // what the person folded or unfolded in Activity
+        this.runNames = {};
+        this.actionBodies = {};
         this.contextData = null;
         this.contactSearchTimeout = null;
         this._abortController = null;
         this._requestGeneration = 0;
 
-        // Section definitions
+        // The Context tab: each of these goes into what Kazi is told.
         this.sections = [
-            { id: 'controls', label: 'Assistant Controls', icon: 'fa-sliders-h', eager: true },
-            { id: 'contacts', label: 'Contacts', icon: 'fa-address-book', eager: false },
-            { id: 'receipts', label: 'Action Receipts', icon: 'fa-receipt', eager: false },
-            { id: 'notes', label: 'Notes', icon: 'fa-sticky-note', eager: false },
-            { id: 'linked_rooms', label: 'Linked Rooms', icon: 'fa-link', eager: false },
-            { id: 'summary', label: 'AI Summary', icon: 'fa-brain', eager: false },
+            { id: 'summary', label: 'Summary', icon: 'fa-brain' },
+            { id: 'contacts', label: 'Contacts', icon: 'fa-address-book' },
+            { id: 'linked_rooms', label: 'Linked rooms', icon: 'fa-link' },
         ];
 
         // Track loaded/expanded state per section
@@ -44,6 +45,8 @@ class ContextPanel {
                 this.toggle.classList.add('active');
                 if (this.panel.dataset.loaded !== 'true') {
                     this.loadContext();
+                } else if (this.tab === 'activity') {
+                    this.loadActivity(); // nothing refreshes it while it is closed
                 }
             },
             onClose: () => {
@@ -73,6 +76,10 @@ class ContextPanel {
         }
 
         this.panel.addEventListener('click', (e) => this.handlePanelClick(e));
+        this.panel.addEventListener('toggle', (e) => this.actionToggled(e.target), true); // toggle does not bubble
+        this.tabs = document.getElementById('contextPanelTabs');
+        this.markTab();
+        this.tabs?.addEventListener('keydown', (e) => this.moveTab(e));
 
         // Refresh context every 30 seconds (only fetches base data)
         setInterval(() => {
@@ -145,7 +152,10 @@ class ContextPanel {
         } catch (error) {
             if (error.name === 'AbortError') return; // expected on room switch
             console.error('Context load error:', error);
-            if (gen === this._requestGeneration) this.renderError();
+            if (gen !== this._requestGeneration) return;
+            this.contextFailed = true;
+            if (this.tab === 'activity') this.renderContext(); // it has its own request
+            else this.renderError();
         }
     }
 
@@ -157,12 +167,27 @@ class ContextPanel {
         const contentEl = document.getElementById('contextPanelContent');
         if (!contentEl || this.isAddingNote || this.isAddingContact) return;
 
+        if (this.tab === 'activity') {
+            this.renderActivity();
+            this.loadActivity();
+            return;
+        }
+        if (!this.contextData) { // not here yet, or it failed: never "No notes yet"
+            if (this.contextFailed) this.renderError();
+            else contentEl.innerHTML = '<div class="context-loading"><div class="spinner"></div></div>';
+            return;
+        }
+        if (this.tab === 'notes') {
+            this._loadNotesSection(contentEl);
+            return;
+        }
+
         // Restore collapsed state from localStorage
         this._loadSectionState();
 
         let html = '';
         for (const section of this.sections) {
-            const isExpanded = this.sectionExpanded[section.id] !== false; // default open for eager
+            const isExpanded = this.sectionExpanded[section.id] !== false; // open until the person folds it
             const badge = this._getSectionBadge(section.id);
             html += `
                 <div class="context-section" data-section-id="${section.id}">
@@ -176,21 +201,17 @@ class ContextPanel {
                     </div>
                     <div class="context-section-body ${isExpanded ? 'expanded' : ''}" id="section-body-${section.id}">
                         <div class="context-section-content" id="section-content-${section.id}">
-                            ${section.eager ? this._renderEagerSection(section.id) : '<div class="context-loading"><div class="spinner"></div></div>'}
+                            <div class="context-loading"><div class="spinner"></div></div>
                         </div>
                     </div>
                 </div>
             `;
         }
         contentEl.innerHTML = html;
+        this.sectionLoaded = {}; // the folded ones are empty again
 
-        // Load eager sections immediately; lazy sections only if expanded
         for (const section of this.sections) {
-            if (section.eager) {
-                this.sectionLoaded[section.id] = true;
-            } else if (this.sectionExpanded[section.id] !== false) {
-                this.loadSection(section.id);
-            }
+            if (this.sectionExpanded[section.id] !== false) this.loadSection(section.id);
         }
     }
 
@@ -198,9 +219,6 @@ class ContextPanel {
         if (!this.contextData) return '';
         if (sectionId === 'contacts' && this.contextData.contacts) {
             return `<span class="notes-count">${this.contextData.contacts.length}</span>`;
-        }
-        if (sectionId === 'notes' && this.contextData.recent_notes) {
-            return `<span class="notes-count">${this.contextData.recent_notes.length}</span>`;
         }
         return '';
     }
@@ -233,12 +251,6 @@ class ContextPanel {
             case 'contacts':
                 await this._loadContactsSection(contentEl);
                 break;
-            case 'receipts':
-                await this._loadReceiptsSection(contentEl);
-                break;
-            case 'notes':
-                this._loadNotesSection(contentEl);
-                break;
             case 'linked_rooms':
                 await this._loadLinkedRoomsSection(contentEl);
                 break;
@@ -246,36 +258,6 @@ class ContextPanel {
                 this._loadSummarySection(contentEl);
                 break;
         }
-    }
-
-    _renderEagerSection(sectionId) {
-        if (sectionId === 'controls') {
-            return this._renderControlsContent();
-        }
-        return '';
-    }
-
-    // ----------------------------------------------------------------
-    // Section: Controls (eager)
-    // ----------------------------------------------------------------
-
-    _renderControlsContent() {
-        return `
-            <div class="assistant-controls-help">
-                Outcome: keep tasks moving while staying human.
-            </div>
-            <div class="mode-toggle-group" role="group" aria-label="Assistant mode">
-                <button class="btn btn-sm mode-pill ${this.activeMode === 'auto' ? 'active' : ''}" data-mode="auto">Auto</button>
-                <button class="btn btn-sm mode-pill ${this.activeMode === 'focus' ? 'active' : ''}" data-mode="focus">Focus</button>
-                <button class="btn btn-sm mode-pill ${this.activeMode === 'social' ? 'active' : ''}" data-mode="social">Social</button>
-            </div>
-            <div class="assistant-actions">
-                <button class="btn btn-sm btn-outline-secondary assistant-action-btn" data-quick-message="undo">Undo last</button>
-                <button class="btn btn-sm btn-outline-secondary assistant-action-btn" data-quick-message="show actions">Show actions</button>
-                <button class="btn btn-sm btn-outline-secondary assistant-action-btn" data-quick-message="stop for now">Pause tasks</button>
-                <button class="btn btn-sm btn-outline-secondary assistant-action-btn" data-quick-message="resume">Resume</button>
-            </div>
-        `;
     }
 
     // ----------------------------------------------------------------
@@ -460,67 +442,361 @@ class ContextPanel {
     }
 
     // ----------------------------------------------------------------
-    // Section: Receipts (lazy)
+    // Tabs
     // ----------------------------------------------------------------
 
-    async _loadReceiptsSection(contentEl) {
-        const receipts = await this.loadReceipts();
-        this.receipts = receipts;
-        contentEl.innerHTML = `
-            <div class="d-flex justify-content-end mb-2">
-                <button class="btn btn-sm btn-link receipt-refresh" type="button">Refresh</button>
-            </div>
-            <div class="assistant-controls-help">
-                Receipts show what ran in this room. Undo where possible.
-            </div>
-            <div id="receiptList">
-                ${this.renderReceipts(receipts)}
-            </div>
-        `;
+    showTab(name) {
+        if (this.isAddingNote || this.isAddingContact) {
+            // A form with words in it is not thrown away by a click beside it.
+            const typed = [...this.panel.querySelectorAll('form textarea, form input[type="text"], form input[type="email"]')]
+                .find((field) => field.value.trim());
+            if (typed) {
+                typed.focus();
+                return;
+            }
+            this.isAddingNote = this.isAddingContact = false;
+        }
+        this.tab = name;
+        try { localStorage.setItem('kazi_panel_tab', name); }
+        catch { /* storage is blocked: it starts on Activity next time */ }
+        this.markTab();
+        this.renderContext();
     }
 
-    async loadReceipts() {
-        if (!this.roomId) return [];
-        const gen = this._requestGeneration;
+    rememberedTab() {
         try {
-            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/actions/?limit=3`, {
+            const name = localStorage.getItem('kazi_panel_tab');
+            return ['activity', 'notes', 'context'].includes(name) ? name : 'activity';
+        } catch {
+            return 'activity';
+        }
+    }
+
+    markTab() {
+        this.tabs?.querySelectorAll('[data-tab]').forEach((button) => {
+            const chosen = button.dataset.tab === this.tab;
+            button.setAttribute('aria-selected', String(chosen));
+            button.tabIndex = chosen ? 0 : -1;
+            if (chosen) document.getElementById('contextPanelContent').setAttribute('aria-labelledby', button.id);
+        });
+    }
+
+    moveTab(event) {
+        const all = [...this.tabs.querySelectorAll('[data-tab]')];
+        const at = all.findIndex((button) => button.dataset.tab === this.tab);
+        const to = { ArrowRight: (at + 1) % all.length, ArrowLeft: (at + all.length - 1) % all.length, Home: 0, End: all.length - 1 }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        this.showTab(all[to].dataset.tab);
+        all.find((button) => button.dataset.tab === this.tab).focus();
+    }
+
+    // ----------------------------------------------------------------
+    // Activity: one line per action, the rest when it is opened
+    // ----------------------------------------------------------------
+
+    async loadActivity() {
+        const gen = this._requestGeneration;
+        const call = this._activityCall = (this._activityCall || 0) + 1;
+        let next;
+        try {
+            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/activity/`, {
                 signal: this._abortController?.signal,
             });
-            if (gen !== this._requestGeneration) return [];
-            if (!response.ok) return [];
-            const data = await response.json();
-            return data.receipts || [];
+            if (!response.ok) throw new Error('Failed to fetch activity');
+            next = await response.json();
         } catch (error) {
-            if (error.name === 'AbortError') return [];
-            console.error('Receipt load error:', error);
-            return [];
+            if (error.name === 'AbortError') return;
+            console.error('Activity load error:', error);
+            next = this.activity || { failed: true };
         }
+        if (gen !== this._requestGeneration) return; // another room by now
+        if (call !== this._activityCall) return; // a newer list was asked for
+        const same = JSON.stringify(next) === JSON.stringify(this.activity);
+        this.activity = next;
+        if (!same) this.renderActivity();
+    }
+
+    // The chat calls this when an action ends or starts to wait.
+    activityChanged(roomId) {
+        if (String(roomId) !== String(this.roomId)) return;
+        clearTimeout(this._activityTimer);
+        this._activityTimer = setTimeout(() => {
+            if (this.isOpen && this.tab === 'activity' && !this.isAddingNote && !this.isAddingContact) this.loadActivity();
+        }, 500);
+    }
+
+    renderActivity() {
+        const contentEl = document.getElementById('contextPanelContent');
+        if (!contentEl || this.tab !== 'activity' || this.isAddingNote || this.isAddingContact) return;
+        const data = this.activity;
+        if (!data) {
+            contentEl.innerHTML = '<div class="context-loading"><div class="spinner"></div></div>';
+            return;
+        }
+        if (data.failed) {
+            contentEl.innerHTML = '<div class="receipts-empty">Could not load what Kazi did. It tries again by itself.</div>';
+            return;
+        }
+        if (!contentEl.querySelector('.activity-list')) {
+            contentEl.innerHTML = `
+                <div class="activity-waiting" hidden>Kazi is waiting for your answer in the chat.</div>
+                <div class="activity-tools" hidden><button class="text-btn" type="button" data-quick-message="undo">Undo last</button></div>
+                <div class="activity-list"></div>
+                <div class="receipts-hint" hidden>Only the newest 50 actions are listed.</div>
+            `;
+        }
+        contentEl.querySelector('.activity-waiting').hidden = !data.waiting;
+        contentEl.querySelector('.activity-tools').hidden = !data.actions.some((action) => action.reversible);
+        contentEl.querySelector('.receipts-hint').hidden = !data.more;
+        this.placeActions(contentEl.querySelector('.activity-list'), data);
+    }
+
+    // One group per request, the newest first; inside it the steps in the order they ran, repeats as one line.
+    groupActions(data) {
+        const groups = new Map();
+        data.actions.forEach((action) => {
+            const key = action.turn || '';
+            if (!groups.has(key)) groups.set(key, { key, at: action.created_at, steps: [] });
+            groups.get(key).steps.unshift(action);
+        });
+        const list = [...groups.values()];
+        list.forEach((group) => {
+            const request = (data.requests || {})[group.key] || {};
+            const total = request.steps || group.steps.length;
+            const partial = total > group.steps.length; // its older steps are not in the list
+            group.asked = request.asked || 'An earlier request';
+            group.runs = [];
+            group.steps.forEach((step) => {
+                const same = ['summary', 'status', 'outcome', 'by_helper'];
+                const run = group.runs[group.runs.length - 1];
+                const repeat = run && !step.summary.endsWith('…') && same.every((name) => run[0][name] === step[name]);
+                if (repeat) run.push(step);
+                else group.runs.push([step]);
+            });
+            const tally = {};
+            group.steps.forEach((step) => {
+                const word = step.status === 'success' ? 'done'
+                    : step.outcome === 'Failed or did not run' ? 'unclear'
+                        : step.status === 'error' ? (step.outcome.startsWith('Failed') ? 'failed' : 'stopped')
+                            : step.status === 'cancelled' ? (step.outcome === 'Undone' ? 'undone' : 'did not run') : 'unclear';
+                tally[word] = (tally[word] || 0) + 1;
+            });
+            const oneEnd = group.steps.every((step) => step.outcome === group.steps[0].outcome);
+            group.bad = ['failed', 'stopped'].filter((word) => tally[word]).map((word) => `${tally[word]} ${word}`).join(' · ');
+            const others = ['did not run', 'undone', 'unclear'].filter((word) => tally[word]).map((word) => `${tally[word]} ${word}`);
+            if (oneEnd && others.length) others.splice(0, others.length, group.steps[0].outcome);
+            const now = { queued: 'still working', running: 'still working', committing: 'still working', paused: 'waiting for you' }[request.state];
+            const quiet = !group.bad && !others.length;
+            if (now) others.push(now);
+            else if (quiet && request.state !== 'completed') others.push(request.state === 'cancelled' ? 'then stopped' : 'did not finish');
+            else if (quiet && !partial) others.push(total === 1 ? 'done' : 'all done');
+            group.count = `${total} step${total === 1 ? '' : 's'}`;
+            group.rest = others.join(' · ');
+        });
+        return list;
+    }
+
+    // What the person chose wins. Else the newest is open, and so is one they are in or read a step of.
+    isUnfolded(key, steps, newest, el) {
+        if (key in this.folds) return this.folds[key];
+        if (el?.open && el.contains(document.activeElement)) return true;
+        return newest || steps.some((step) => this.openActions.has(String(step.id)));
+    }
+
+    dayOf(value) {
+        const at = new Date(value);
+        const back = new Date();
+        if (at.toDateString() === back.toDateString()) return 'Today';
+        back.setDate(back.getDate() - 1);
+        if (at.toDateString() === back.toDateString()) return 'Yesterday';
+        return at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    }
+
+    // A run keeps its name while any of its steps is listed: the list loses its oldest step with every new one.
+    nameRuns(runs) {
+        const taken = new Set();
+        return runs.map((run) => {
+            const known = run.map((step) => this.runNames[step.id]).find((name) => name && !taken.has(name));
+            const name = known || `run:${run[0].id}`;
+            taken.add(name);
+            run.forEach((step) => { this.runNames[step.id] = name; });
+            return name;
+        });
+    }
+
+    // What is there stays there: someone may be reading it. `rows` is [key, html for a new one, fill in].
+    placeRows(parent, rows) {
+        const keys = new Set(rows.map(([key]) => key));
+        [...parent.children].forEach((el) => { if (!keys.has(el.dataset.key)) el.remove(); });
+        const old = new Map([...parent.children].map((el) => [el.dataset.key, el]));
+        // Moving a row drops its focus and its scroll: the others move around the one being read.
+        const read = [...old.values()].find((el) => el.contains(document.activeElement))
+            || [...old.values()].find((el) => el.querySelector('.receipt-item[open]'));
+        let at = parent.firstElementChild;
+        rows.forEach(([key, html, fill]) => {
+            let el = old.get(key);
+            while (el && el === read && at !== el) {
+                const next = at.nextElementSibling;
+                parent.appendChild(at);
+                at = next;
+            }
+            if (el && el === at) at = at.nextElementSibling;
+            else if (el) parent.insertBefore(el, at);
+            else {
+                const box = document.createElement('template');
+                box.innerHTML = html;
+                el = box.content.firstElementChild;
+                el.dataset.key = key;
+                parent.insertBefore(el, at);
+            }
+            fill(el);
+        });
+    }
+
+    placeActions(list, data) {
+        if (data.actions.length === 0) {
+            list.innerHTML = this.renderReceipts([]);
+            return;
+        }
+        const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+        const rows = [];
+        let day = null;
+        this.groupActions(data).forEach((group, index) => {
+            const at = new Date(group.at);
+            if (at.toDateString() !== day) {
+                day = at.toDateString();
+                rows.push([`day:${day}`, '<h3 class="activity-day"></h3>', (el) => put(el, this.dayOf(group.at))]);
+            }
+            rows.push([`turn:${group.key}`, `
+                <details class="activity-group">
+                    <summary>
+                        <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                        <span class="activity-asked"></span>
+                        <span class="activity-ends"><span></span><span class="activity-bad"></span><span></span></span>
+                    </summary>
+                    <div class="activity-steps"></div>
+                </details>`, (el) => {
+                const [count, bad, rest] = el.querySelector('.activity-ends').children;
+                put(el.querySelector('.activity-asked'), group.asked);
+                put(count, group.count);
+                put(bad, group.bad);
+                put(rest, [group.rest, at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' · '));
+                this.placeRows(el.querySelector('.activity-steps'), this.nameRuns(group.runs).map((name, n) => this.runRow(name, group.runs[n])));
+                el.open = this.isUnfolded(el.dataset.key, group.steps, index === 0, el);
+            }]);
+        });
+        this.placeRows(list, rows);
+    }
+
+    // A step that ran once is a run too, without its own line: it can become a repeat without being drawn again.
+    runRow(name, run) {
+        return [name, '<details class="activity-run"><summary></summary><div></div></details>', (el) => {
+            const [head, box] = el.children;
+            this.placeRows(box, run.map((step) => [`step:${step.id}`, this.renderReceipts([step]), (row) => this.fillStep(row, step)]));
+            const many = run.length > 1;
+            el.classList.toggle('is-many', many);
+            const first = box.firstElementChild.querySelector('.receipt-main');
+            head.replaceChildren(...(many ? first.cloneNode(true).children : []));
+            if (many) {
+                const times = head.querySelector('.receipt-took');
+                times.textContent = `${run.length} times`;
+                times.removeAttribute('aria-hidden');
+                head.querySelector('.receipt-meta').textContent = [run[0].outcome, run[0].by_helper ? 'by a helper' : ''].filter(Boolean).join(' · ');
+                head.className = `receipt-main receipt-${run[0].status}`;
+            }
+            el.open = !many || this.isUnfolded(el.dataset.key, run, false, el);
+        }];
+    }
+
+    fillStep(row, step) {
+        const box = document.createElement('template');
+        box.innerHTML = this.renderReceipts([step]);
+        const fresh = box.content.firstElementChild;
+        row.className = fresh.className;
+        const [now, next] = [row, fresh].map((el) => el.querySelector('.receipt-main'));
+        if (!now.isEqualNode(next)) now.replaceChildren(...next.children);
+        if (!row.open && this.openActions.has(String(step.id))) row.open = true; // its toggle event fills it in
     }
 
     renderReceipts(receipts) {
         if (!receipts || receipts.length === 0) {
-            return `
-                <div class="receipts-empty">
-                    No action receipts yet. Use Kazi to run tasks.
-                    <div class="receipts-hint">Tip: say "show actions" for a fuller log.</div>
-                </div>
-            `;
+            return '<div class="receipts-empty">Nothing yet. What Kazi does in this chat is listed here.</div>';
         }
         return receipts.map(receipt => {
             const summary = receipt.summary || receipt.action || 'Action';
-            const timeLabel = this.formatTimestamp(receipt.created_at);
             const status = receipt.status || 'success';
-            const reversible = receipt.reversible ? '<span class="receipt-pill">undo</span>' : '';
+            const cut = summary.indexOf(': ');
+            const name = cut < 0 ? summary : summary.slice(0, cut);
+            const command = ['run command', 'run shell', 'shell command'].includes(name);
+            const verb = command ? 'Run' : name.charAt(0).toUpperCase() + name.slice(1);
+            const mark = { success: 'fa-check', error: 'fa-times', cancelled: 'fa-minus' }[status] || 'fa-question';
+            const took = typeof receipt.duration_ms === 'number'
+                ? (receipt.duration_ms < 1000 ? '<1s' : `${Math.round(receipt.duration_ms / 1000)}s`) : '';
+            const meta = [receipt.outcome || status, took, receipt.by_helper ? 'by a helper' : '', this.formatTimestamp(receipt.created_at)]
+                .filter(Boolean).join(' · ');
             return `
-                <div class="receipt-item receipt-${this.escapeHtml(status)}">
-                    <div class="receipt-main">
-                        <div class="receipt-summary">${this.escapeHtml(summary)}</div>
-                        <div class="receipt-meta">${timeLabel} - ${this.escapeHtml(status)}</div>
-                    </div>
-                    ${reversible}
-                </div>
+                <details data-action-id="${this.escapeHtml(receipt.id)}" class="receipt-item receipt-${this.escapeHtml(status)}${command ? ' is-command' : ''}">
+                    <summary class="receipt-main">
+                        <span class="receipt-summary"><span class="receipt-verb">${this.escapeHtml(verb)}</span> <span class="receipt-target">${this.escapeHtml(cut < 0 ? '' : summary.slice(cut + 2))}</span></span>
+                        <span class="receipt-took" aria-hidden="true">${this.escapeHtml(took)}</span>
+                        <i class="fas ${mark} receipt-mark" aria-hidden="true"></i>
+                        <span class="receipt-meta">${this.escapeHtml(meta)}</span>
+                    </summary>
+                    <div class="receipt-body"></div>
+                </details>
             `;
         }).join('');
+    }
+
+    async actionToggled(row) {
+        const id = row?.dataset?.actionId;
+        if (!id) return;
+        if (!row.open) {
+            this.openActions.delete(id);
+            return;
+        }
+        this.openActions.add(id);
+        this.drawAction(row);
+        if (this.actionBodies[id]) return;
+        const roomId = this.roomId;
+        let body;
+        try {
+            const response = await fetch(`/chatbot/api/rooms/${roomId}/activity/${id}/`);
+            if (!response.ok) throw new Error('Failed to fetch the action');
+            body = await response.json();
+        } catch (error) {
+            console.error('Action load error:', error);
+            body = null;
+        }
+        if (roomId !== this.roomId) return;
+        if (body) this.actionBodies[id] = body;
+        const now = this.panel.querySelector(`[data-action-id="${id}"]`);
+        if (now) this.drawAction(now, !body);
+    }
+
+    drawAction(row, failed) {
+        const box = row.querySelector('.receipt-body');
+        const body = this.actionBodies[row.dataset.actionId];
+        const line = (className, text, tag = 'div') => {
+            const el = document.createElement(tag);
+            el.className = className;
+            el.textContent = text;
+            box.appendChild(el);
+        };
+        box.textContent = '';
+        if (!body) {
+            line('receipt-meta', failed ? 'Could not load this. Close it and open it again.' : 'Loading…');
+            return;
+        }
+        [['Went in', body.input], ['Came out', body.output]].forEach(([label, text]) => {
+            line('receipt-label', label);
+            if (text === null) line('receipt-meta', 'Not readable any more.');
+            else if (text === '') line('receipt-meta', 'Nothing.');
+            else line('receipt-text', text, 'pre');
+        });
+        if (body.cut) line('receipt-meta', 'Shortened: the whole text was longer.');
+        if (body.receipt_id) line('receipt-meta', `Receipt #${body.receipt_id}`);
     }
 
     // ----------------------------------------------------------------
@@ -835,6 +1111,18 @@ class ContextPanel {
     // ----------------------------------------------------------------
 
     handlePanelClick(event) {
+        const fold = event.target.closest('summary')?.parentElement;
+        if (fold?.matches('.activity-group, .activity-run')) {
+            this.folds[fold.dataset.key] = !fold.open; // the click changes it right after this
+            return;
+        }
+
+        const tab = event.target.closest('[data-tab]');
+        if (tab) {
+            this.showTab(tab.dataset.tab);
+            return;
+        }
+
         // Section toggle
         const sectionHeader = event.target.closest('[data-toggle-section]');
         if (sectionHeader) {
@@ -843,27 +1131,11 @@ class ContextPanel {
             return;
         }
 
-        // Mode buttons
-        const modeBtn = event.target.closest('[data-mode]');
-        if (modeBtn) {
-            event.preventDefault();
-            this.setMode(modeBtn.dataset.mode);
-            return;
-        }
-
         // Quick messages
         const quickBtn = event.target.closest('[data-quick-message]');
         if (quickBtn) {
             event.preventDefault();
             this.sendQuickMessage(quickBtn.dataset.quickMessage);
-            return;
-        }
-
-        // Receipt refresh
-        const refreshBtn = event.target.closest('.receipt-refresh');
-        if (refreshBtn) {
-            event.preventDefault();
-            this.refreshReceipts();
             return;
         }
 
@@ -950,46 +1222,6 @@ class ContextPanel {
         });
     }
 
-    async refreshReceipts() {
-        const listEl = this.panel.querySelector('#receiptList');
-        if (!listEl) return;
-        const receipts = await this.loadReceipts();
-        listEl.innerHTML = this.renderReceipts(receipts);
-    }
-
-    // ----------------------------------------------------------------
-    // Mode management
-    // ----------------------------------------------------------------
-
-    setMode(mode) {
-        if (!mode) return;
-        this.activeMode = mode;
-        this.storeMode(mode);
-        this.updateModeButtons();
-        this.sendQuickMessage(`mode ${mode}`);
-    }
-
-    updateModeButtons() {
-        const buttons = this.panel.querySelectorAll('.mode-pill');
-        buttons.forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.mode === this.activeMode);
-        });
-    }
-
-    modeStorageKey() {
-        return this.roomId ? `assistant_mode_${this.roomId}` : 'assistant_mode_default';
-    }
-
-    loadStoredMode() {
-        try { return localStorage.getItem(this.modeStorageKey()) || 'auto'; }
-        catch { return 'auto'; }
-    }
-
-    storeMode(mode) {
-        try { localStorage.setItem(this.modeStorageKey(), mode); }
-        catch { /* ignore */ }
-    }
-
     // ----------------------------------------------------------------
     // Section state persistence
     // ----------------------------------------------------------------
@@ -1004,11 +1236,10 @@ class ContextPanel {
             if (stored) {
                 this.sectionExpanded = JSON.parse(stored);
             } else {
-                // Default: controls open, rest closed
-                this.sectionExpanded = { controls: true };
+                this.sectionExpanded = {};
             }
         } catch {
-            this.sectionExpanded = { controls: true };
+            this.sectionExpanded = {};
         }
     }
 
@@ -1040,7 +1271,11 @@ class ContextPanel {
 
     formatTimestamp(value) {
         if (!value) return 'just now';
-        try { return new Date(value).toLocaleString(); }
+        try {
+            const at = new Date(value);
+            const day = at.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' };
+            return at.toLocaleString([], { ...day, hour: 'numeric', minute: '2-digit' });
+        }
         catch { return 'just now'; }
     }
 
@@ -1078,6 +1313,12 @@ class ContextPanel {
 
         // Full state reset
         this.contextData = null;
+        this.contextFailed = false;
+        this.activity = null;
+        this.openActions.clear();
+        this.folds = {};
+        this.runNames = {};
+        this.actionBodies = {};
         this.sectionLoaded = {};
         this.sectionExpanded = {};
         this.isAddingNote = false;
@@ -1090,9 +1331,6 @@ class ContextPanel {
                 contentEl.innerHTML = '<div class="context-loading"><div class="spinner"></div></div>';
             }
         }
-
-        this.activeMode = this.loadStoredMode();
-        this.updateModeButtons();
 
         if (this.isOpen) {
             this.loadContext();

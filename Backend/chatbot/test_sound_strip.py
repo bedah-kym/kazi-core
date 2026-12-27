@@ -94,7 +94,12 @@ function soundPage() {
 }
 
 function runSoundCases() {
-    const out = {};
+    const out = { crash: null };
+    try { fillSoundCases(out); } catch (error) { out.crash = String(error); }
+    return out;
+}
+
+function fillSoundCases(out) {
     {
         const p = soundPage();
         out.live = p.show(p.note(501, { spoken_url: '/uploads/ai_speech/1/a.mp3' }));
@@ -182,7 +187,6 @@ function runSoundCases() {
         c.play.onclick();
         out.retried = [p.log, c.position.textContent, c.play.getAttribute('aria-label')];
     }
-    return out;
 }
 """
 
@@ -204,6 +208,9 @@ class SoundStripTests(SimpleTestCase):
         data = json.loads(proc.stdout)
         assert "error" not in data, data
         cls.page = data["result"]
+
+    def test_every_case_ran_to_its_end(self):
+        self.assertIsNone(self.page["crash"])
 
     def test_a_voice_note_shows_its_player_above_its_words(self):
         for case, name in (("live", "a"), ("reloaded", "b")):

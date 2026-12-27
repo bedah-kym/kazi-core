@@ -658,6 +658,39 @@
     "old": "        if (status) status.textContent = '';\n",
     "new": ""
    }
+  },
+  {
+   "id": "P60",
+   "since": "r4",
+   "rule": "The length limit beside a picture counts characters as the server does.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_limit_counts_an_emoji_as_one_as_the_server_does",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "[...message].length > MAX_MESSAGE",
+    "new": "message.length > MAX_MESSAGE"
+   }
+  },
+  {
+   "id": "P61",
+   "since": "r4",
+   "rule": "Another file does not hide a picture that waits to be sent.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_another_file_does_not_hide_a_waiting_picture",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "waitingPictures.has(String(window.currentRoomId)) ? null : document.querySelector('.file-preview')",
+    "new": "document.querySelector('.file-preview')"
+   }
+  },
+  {
+   "id": "P62",
+   "since": "r4",
+   "rule": "The model is told when only some of a turn's pictures are gone.",
+   "test": "chatbot.test_pictures.TurnTests.test_one_of_two_pictures_deleted_meanwhile_is_said",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "len(failed) + self._gone",
+    "new": "len(failed)"
+   }
   }
  ]
 }

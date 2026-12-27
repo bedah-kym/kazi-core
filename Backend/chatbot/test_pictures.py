@@ -572,6 +572,12 @@ class TurnTests(PictureCase):
                 self.assertEqual([len(shown(body)) for body in network.bodies()], [1, 0])
                 self.assertIn(UNREAD, json.dumps(network.bodies()[1]))
 
+    def test_one_of_two_pictures_deleted_meanwhile_is_said(self):
+        gone = self._wrote(self._upload(png("blue")))
+        bodies = self._approval(gone.delete).bodies()
+        self.assertEqual([colours(body) for body in bodies], [["blue", "red"], ["red"]])
+        self.assertEqual(["1 more could not be read" in json.dumps(body) for body in bodies], [False, True])
+
     def test_nobody_gets_a_picture_of_a_room_they_are_not_in(self):
         message = self._wrote(self._upload())
 

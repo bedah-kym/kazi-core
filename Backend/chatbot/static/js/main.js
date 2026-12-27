@@ -1897,7 +1897,7 @@ async function sendWaitingPicture() {
         // The words come first: in a group chat Kazi answers only when @kazi opens the message.
         const message = [waiting.words, waiting.content].filter(Boolean).join('\n\n');
         const socket = activeRooms[room]?.socket;
-        if (message.length > MAX_MESSAGE) {
+        if ([...message].length > MAX_MESSAGE) { // an emoji counts as one, as it does there
             waiting.problem = 'Too long to send with a picture. Shorten your message.';
         } else if (socket?.readyState !== WebSocket.OPEN || socket.send(JSON.stringify({
             message,
@@ -1962,7 +1962,8 @@ function initFileHandlers() {
             return;
         }
 
-        const filePreview = document.querySelector('.file-preview');
+        // A waiting picture keeps the card: hidden, it would still go out with Send.
+        const filePreview = waitingPictures.has(String(window.currentRoomId)) ? null : document.querySelector('.file-preview');
         const previewContent = filePreview?.querySelector('.preview-content');
         const fileName = filePreview?.querySelector('.file-name');
         const progressBar = filePreview?.querySelector('.upload-progress-bar');

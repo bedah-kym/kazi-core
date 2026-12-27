@@ -128,6 +128,7 @@ class TurnPictures:
         self._content, self._marker = content, marker  # of the message with the marker
         self._pictures: Optional[List[_Picture]] = None
         self._unread = 0
+        self._gone = 0  # messages of the marker that have no picture any more
         self._tokens = 0
 
     @classmethod
@@ -194,7 +195,7 @@ class TurnPictures:
         failed = [type(result).__name__ for result in read if not isinstance(result, _Picture)]
         if failed:
             logger.info("%d of %d pictures in room %s could not be read: %s", len(failed), len(read), self.room_id, failed)
-        self._unread = len(failed)
+        self._unread = len(failed) + self._gone
         return [result for result in read if isinstance(result, _Picture)]
 
     def _paths(self) -> List[Tuple[str, str]]:
@@ -203,6 +204,8 @@ class TurnPictures:
             pk=self.room_id, participants__User_id=self.user_id, participants__User__is_active=True).first()
         if room is None:
             return []
-        messages = room.chats.filter(pk__in=self._marker.get("message_ids") or []).order_by("timestamp", "id")
-        found = [picture for message in messages for picture in _stored(room.id, decrypt_stored(room, message)[0])]
-        return found[-MAX_PICTURES:]
+        ids = set(self._marker.get("message_ids") or [])
+        messages = room.chats.filter(pk__in=ids).order_by("timestamp", "id")
+        stored = [list(_stored(room.id, decrypt_stored(room, message)[0])) for message in messages]
+        self._gone = len(ids) - sum(1 for pictures in stored if pictures)
+        return [picture for pictures in stored for picture in pictures][-MAX_PICTURES:]

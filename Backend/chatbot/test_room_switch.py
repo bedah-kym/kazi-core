@@ -854,6 +854,16 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen[1:], ["Too long to send with a picture. Shorten your message.", 4995])
         self.assertEqual([len(frame[2]) for frame in seen[0]], [5000])
 
+    def test_the_limit_counts_an_emoji_as_one_as_the_server_does(self):
+        seen = self._picture("""pick('a.png'); await send('\\u{1F35A}'.repeat(4000)); await page.answer('/uploads/', { content: '![a]' }); note(card_()[0]);""")
+        self.assertEqual([[len(frame[2]) for frame in seen[0]], seen[1]], [[4006], False])
+
+    def test_another_file_does_not_hide_a_waiting_picture(self):
+        seen = self._picture("""pick('a.png'); pick('b.pdf', 'application/pdf'); note(card_()); await page.answer('/uploads/', { content: 'the file' });
+            note(card_()); remove(); note(card_()[0]); await send('words');""")
+        self.assertEqual(seen, [[["901", "901", "the file", None], ["901", "901", "words", None]],
+                                [True, "a.png", ""], [True, "a.png", ""], False])
+
     def test_a_waiting_picture_stays_in_its_room(self):
         seen = self._picture("""pick('a.png'); await page.go('2'); note(card_()[0]); await send('hello'); await page.go('901'); note(card_()[0]);
             await send('what is it?'); await page.go('2'); box.value = 'other'; await page.answer('/uploads/', { error: 'No.' }, 400); note(card_()[0], box.value);

@@ -1845,14 +1845,14 @@ function runMainExtraCases() {
                     messages: rows.reverse().map((row) => say(...row)) }),
                 start: (id, request) => s.turn('turn.started',
                     { request_message_id: request, model: 'm', user: 'alice', persona: null }, id),
-                ask: () => {
+                ask: (saved = true) => {
                     s.human(1, 'Please run');
                     s.start('t-1', 1);
                     s.turn('notice', { kind: 'info', text: 'The question' });
                     s.turn('approval.requested', { approval_id: 'a1', owner: 'alice', prompt_text: 'The question',
                         calls: [], effects: null, tier: 'bounded', expires_at: null });
                     s.turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a1' });
-                    s.saved(2, 'The question');
+                    if (saved) s.saved(2, 'The question');
                 },
                 goOn: (text) => {
                     s.turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
@@ -1975,9 +1975,9 @@ function runMainExtraCases() {
         cases.armedMissed = s.rows();
 
         // a reconnect just after a second question was asked, before it is saved
-        const askedAgain = () => {
+        const askedAgain = (firstSaved = true) => {
             s = story();
-            s.ask(); s.human(3, 'Answered');
+            s.ask(firstSaved); s.human(3, 'Answered');
             s.turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
             s.turn('turn.resumed', { request_message_id: 3 });
             s.turn('notice', { kind: 'info', text: 'Something else' });
@@ -1989,6 +1989,11 @@ function runMainExtraCases() {
         cases.secondSaved = s.rows();
         askedAgain(); s.fetch(...asked, yes, [4, 'bob', 'Other reply']);
         cases.secondAskedAfterAnother = s.rows();
+        // the first question's saved copy never came, and is not on the newest page
+        askedAgain(false); s.fetch(yes, [5, 'kazi', 'Something else', 't-1']);
+        cases.firstNeverSaved = s.rows();
+        askedAgain(false); s.fetch(...asked, yes);
+        cases.firstSavedLate = s.rows();
 
         // the approved work failed with nothing saved
         s = story();
@@ -2080,6 +2085,23 @@ function runMainExtraCases() {
             p.emit({ v: 2, type, turn_id: 't-end', seq: 1, ...ends[type] });
             return before === 0 && p.run('window.told.length') === 1;
         });
+    }
+
+    // what ended while the page was away may come only as a resync, or not at all
+    {
+        const p = bootMain();
+        p.run('window.told = []; window.contextPanel = { activityChanged: (room) => window.told.push(room) };');
+        const ready = { v: 2, type: 'session.ready', protocol: 2, resumable: true };
+        p.emit(ready);
+        const told = [p.run('window.told.length')];
+        p.run("activeRooms['1'].awaitingReconnect = true");
+        p.emit(ready);
+        told.push(p.run('window.told.length'));
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-gap', seq: 0,
+            request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'turn.resync', turn_id: 't-gap', state: 'completed', final_message_id: 77 });
+        told.push(p.run('window.told.length'));
+        out.activityAfterReturn = told;
     }
 
     // a terminal with final_message_id but no final_text reloads the saved reply
@@ -2701,6 +2723,11 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(self._pauses("secondAskedAfterAnother"),
                          self.ASKED + [["message-4", "Other reply"], ["", "Something else"]])
 
+    def test_a_second_question_never_takes_the_row_of_a_first_one_without_an_id(self):
+        first = [["message-1", "Please run"], ["", "The question"], ["message-3", "Answered"]]
+        self.assertEqual(self._pauses("firstNeverSaved"), first + [["message-5", "Something else"]])
+        self.assertEqual(self._pauses("firstSavedLate"), self.ASKED + [["", "Something else"]])
+
     def test_a_reply_that_failed_keeps_its_place_after_a_reconnect(self):
         before, after = self._pauses("failedKept")
         self.assertEqual([row[0] for row in before], ["message-1", "message-2", "message-3", "message-4", ""])
@@ -2733,6 +2760,9 @@ class TodayPageNodeTests(SimpleTestCase):
     def test_every_way_a_request_ends_or_pauses_refreshes_the_activity(self):
         self.assertEqual(self._scroll()["extra"]["activityTold"], [
             "turn.completed", "turn.failed", "turn.cancelled", "turn.superseded", "turn.expired", "turn.paused"])
+
+    def test_activity_is_asked_again_after_a_reconnect_and_after_a_resync(self):
+        self.assertEqual(self._scroll()["extra"]["activityAfterReturn"], [0, 1, 2])
 
     def test_terminal_without_final_text_reloads_the_saved_reply(self):
         result = self._scroll()["extra"]["awaitingReload"]

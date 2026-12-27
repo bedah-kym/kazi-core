@@ -562,7 +562,10 @@ function handleMessagesFrame(data, roomId, wasNear) {
                 const drawn = document.getElementById(`message-${msg.id}`);
                 if (turn && turn.paused && drawn && room.turnView &&
                     drawn !== room.turnView.getTurnElement(msg.turn_id)) continue;
-                if (turn && isKaziName(msg.member) && room.turnView &&
+                // The question that waits now is not an earlier one, also when that one never got its id.
+                const waitsNow = turn && turn.paused && room.turnView && newestOfTurn[msg.turn_id] === msg.id &&
+                    window.KaziTurnView.fitsSavedText(room.turnView.stretch(msg.turn_id, turn), msg.content);
+                if (turn && isKaziName(msg.member) && room.turnView && !waitsNow &&
                     !document.getElementById(`message-${msg.id}`) &&
                     String(turn.final_message_id) !== String(msg.id) &&
                     room.turnView.bindEarlierRow(msg.turn_id, msg.id)) continue;
@@ -786,6 +789,11 @@ function addMessageActionsToTurn(room, turnId, messageId, content, isFailed) {
     );
 }
 
+function tellActivity(roomId) {
+    // Until its own script has run, window.contextPanel is the element of that id.
+    if (typeof window.contextPanel?.activityChanged === 'function') window.contextPanel.activityChanged(roomId);
+}
+
 function handleV2Frame(data, roomId) {
     const room = activeRooms[roomId];
     if (!room) return;
@@ -797,6 +805,7 @@ function handleV2Frame(data, roomId) {
         if (room.awaitingReconnect) {
             room.awaitingReconnect = false;
             FetchMessages(roomId);
+            tellActivity(roomId); // what ended meanwhile may never be sent again
         }
         return;
     }
@@ -830,12 +839,12 @@ function handleV2Frame(data, roomId) {
         return;
     }
     if (type === 'turn.resync') {
+        tellActivity(roomId);
         if (room.turnView) room.turnView.removeTurn(data.turn_id);
         return;
     }
     if (/^(tool\.result|approval\.(requested|resolved)|turn\.(completed|failed|cancelled|superseded|expired|paused))$/.test(type)) {
-        // Until its own script has run, window.contextPanel is the element of that id.
-        if (typeof window.contextPanel?.activityChanged === 'function') window.contextPanel.activityChanged(roomId);
+        tellActivity(roomId);
     }
     if (type !== 'turn.queued') {
         const turns = (room.turnState && room.turnState.turns) || {};

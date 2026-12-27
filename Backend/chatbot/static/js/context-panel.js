@@ -208,6 +208,7 @@ class ContextPanel {
             `;
         }
         contentEl.innerHTML = html;
+        this.sectionLoaded = {}; // the folded ones are empty again
 
         for (const section of this.sections) {
             if (this.sectionExpanded[section.id] !== false) this.loadSection(section.id);
@@ -576,8 +577,9 @@ class ContextPanel {
             const tally = {};
             group.steps.forEach((step) => {
                 const word = step.status === 'success' ? 'done'
-                    : step.status === 'error' ? (step.outcome.startsWith('Failed') ? 'failed' : 'stopped')
-                        : step.status === 'cancelled' ? (step.outcome === 'Undone' ? 'undone' : 'did not run') : 'unclear';
+                    : step.outcome === 'Failed or did not run' ? 'unclear'
+                        : step.status === 'error' ? (step.outcome.startsWith('Failed') ? 'failed' : 'stopped')
+                            : step.status === 'cancelled' ? (step.outcome === 'Undone' ? 'undone' : 'did not run') : 'unclear';
                 tally[word] = (tally[word] || 0) + 1;
             });
             const oneEnd = group.steps.every((step) => step.outcome === group.steps[0].outcome);

@@ -194,6 +194,16 @@ class DetailsColumnTests(SimpleTestCase):
                 box.innerHTML.includes('Try Again'), box.innerHTML.includes('No notes')];""")
         self.assertEqual(seen, [True, False, True, False])
 
+    def test_a_folded_section_loads_again_after_another_tab_was_shown(self):
+        seen = self._run("""const panel = window.contextPanel, loaded = [], part = { classList: { contains: () => false, toggle() {} } };
+            panel._loadSectionState = panel._saveSectionState = panel._loadNotesSection = () => {}; panel.panel = { querySelector: () => part };
+            panel.loadSection = (id) => { loaded.push(id); panel.sectionLoaded[id] = true; };
+            panel.contextData = {}; panel.sectionExpanded = { summary: false, contacts: true, linked_rooms: false };
+            panel.sectionLoaded = { summary: true, contacts: true, linked_rooms: true };
+            panel.tab = 'notes'; panel.renderContext(); panel.tab = 'context'; panel.renderContext(); const shown = loaded.splice(0);
+            ['summary', 'contacts', 'linked_rooms'].forEach((id) => panel.toggleSection(id)); return [shown, loaded];""")
+        self.assertEqual(seen, [["contacts"], ["summary", "linked_rooms"]])
+
     GROUPS = """const panel = window.contextPanel; let id = 100;
         const step = (turn, summary, status = 'success', outcome = 'Done') => ({ id: id--, turn, summary, status, outcome, by_helper: false, created_at: '2026-12-26T09:00:00Z' });
         const FAILED = ['error', 'Failed, exit code 7'], NO = ['cancelled', 'You said no, did not run'];
@@ -212,11 +222,12 @@ class DetailsColumnTests(SimpleTestCase):
             [step('a', 'x'), step('a', 'y')], [step('a', 'x')], [step('a', 'x'), step('a', 'y', ...FAILED), step('a', 'z', ...NO)],
             [step('a', 'y', ...NO)], [step('a', 'y', 'error', 'Stopped by the safety rules')], [step('a', 'x'), step('a', 'y', 'cancelled', 'Undone')],
             [step('a', 'x'), step('a', 'y', 'pending', 'Outcome unknown')],
+            [step('a', 'x'), step('a', 'y', 'error', 'Failed or did not run')], [step('a', 'y', 'error', 'Failed or did not run')],
         ].map((actions) => { const [group] = groups(actions); return [group.count, group.bad, group.rest]; });""")
         self.assertEqual(seen, [
             ["2 steps", "", "all done"], ["1 step", "", "done"], ["3 steps", "1 failed", "1 did not run"],
             ["1 step", "", "You said no, did not run"], ["1 step", "1 stopped", ""], ["2 steps", "", "1 undone"],
-            ["2 steps", "", "1 unclear"]])
+            ["2 steps", "", "1 unclear"], ["2 steps", "", "1 unclear"], ["1 step", "", "Failed or did not run"]])
 
     def test_a_request_whose_older_steps_are_not_listed_does_not_claim_that_all_is_done(self):
         seen = self._run(self.GROUPS + """return groups([step('a', 'x'), step('b', 'y')], 'completed', 9).map((group) => [group.count, group.rest]);""")

@@ -55,6 +55,17 @@ WRITTEN = {
     r'password=\t"abc\nfoo bar" ok': HIDDEN + '" ok',
     r'{"o": "password:\t\"a\\nb c\" d"}': r'{"o": "' + HIDDEN + r'\" d"}',
 }
+# A quoted value after a flag ends at its own quote; the other kind of quote belongs to it.
+FLAGS = {
+    "mysql --password \"'Blue42sky\" -e x": f'mysql --password "{HIDDEN}" -e x',
+    "mysql --password \"correct'horse battery\" -e x": f'mysql --password "{HIDDEN}" -e x',
+    "mysql --password 'correct \"horse\" battery' -e x": f"mysql --password '{HIDDEN}' -e x",
+    "curl -u 'kim:correct horse battery' https://a.example": f"curl -u 'kim:{HIDDEN}' https://a.example",
+    'curl --user "kim:it\'s mine" -v': f'curl --user "kim:{HIDDEN}" -v',
+    r"curl -u 'kim:horse\battery one' -v": f"curl -u 'kim:{HIDDEN}' -v",
+    "curl -u 'kim:kim is short' -v": f"curl -u 'kim:{HIDDEN}' -v",
+    r"""{"out": "mysql --password \"correct'horse battery\" -e x"}""": r'{"out": "mysql --password \"' + HIDDEN + r'\" -e x"}',
+}
 NOT_SECRET = (
     'The "password" is a word here.',
     'Set "secret" to anything: it is only a name.',
@@ -74,6 +85,8 @@ NOT_SECRET = (
     "Send Authorization: Bearer $TOKEN with it",
     "mysql --password $DB_PASSWORD --token <TOKEN> -u kim:$PASS",
     "rsync -u web:/srv/app . && docker run -u root:root image",
+    "docker run --user \"1000:1000\" image && docker run -u 'root:root' image",
+    'docker run -u "$USER" image && mysql --password "$DB_PASSWORD" -e x',
     '{"password": "${DB_PASSWORD}", "api_key": "<your key>", "secret": "***"}',
 )
 # Each holds VALUE.
@@ -90,7 +103,7 @@ SHAPES = tuple(shape.replace("@", VALUE) for shape in (
     "API key: @", "my Private Key = '@'", "**API key:** @", "**Password:** @", "**Password**: `@`",
 ))
 FRAMES = ("{}", "Use {} for it.", "first\n{}\nlast", "a\t{}\tb", "- {}\n- b", "({})", "a, {}, b", "`{}`", "A=1\n{}\nB=2")
-EVERY = {**QUOTED_KEY, **SPACES, **JSON_IN_JSON, **JOINED, **NEVER_LESS, **WRITTEN}
+EVERY = {**QUOTED_KEY, **SPACES, **JSON_IN_JSON, **JOINED, **NEVER_LESS, **WRITTEN, **FLAGS}
 
 
 def _packed(text, depth):
@@ -117,6 +130,9 @@ class QuotedSecretTests(SimpleTestCase):
 
     def test_a_quoted_value_with_spaces_is_hidden_whole(self):
         self._saved(SPACES)
+
+    def test_a_quoted_value_after_a_flag_is_hidden_up_to_its_own_quote(self):
+        self._saved(FLAGS)
 
     def test_json_inside_json_is_hidden_whole(self):
         self._saved(JSON_IN_JSON)
@@ -321,6 +337,15 @@ class QuotedSecretTests(SimpleTestCase):
             with self.subTest(name):
                 started = time.process_time()
                 redact_sensitive_text(text)
+                self.assertLess(time.process_time() - started, 5.0)
+
+    def test_a_long_word_full_of_names_costs_little_while_it_is_written(self):
+        for name in ("token=", "password=", "password:**", ".-u"):
+            with self.subTest(name=name):
+                redactor = StreamRedactor()
+                redactor.feed(name * 25_000 + " and ")
+                started = time.process_time()
+                redactor.take()
                 self.assertLess(time.process_time() - started, 5.0)
 
     def test_a_long_open_line_costs_little_while_it_is_written(self):

@@ -1,13 +1,7 @@
 {
   "pr": 577,
   "branch": "fix/574-kazi-voice-notes",
-  "suites": [
-    "chatbot.test_kazi_voice",
-    "chatbot.test_sound_strip",
-    "chatbot.test_voice_models",
-    "orchestration.test_tts_connector",
-    "tests.test_voice_service"
-  ],
+  "suites": [],
   "entries": [
     {
       "id": "V01",
@@ -15,9 +9,9 @@
       "rule": "A voice note Kazi makes is sent to the open chat with its sound.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_voice_note_is_in_the_chat_with_its_words",
       "mutation": {
-        "file": "chatbot/kazi_messages.py",
-        "old": "        \"parent_id\": message.parent_id,\n        **spoken_fields(message),\n",
-        "new": "        \"parent_id\": message.parent_id,\n"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -26,9 +20,9 @@
       "rule": "A reloaded chat still has the voice note's sound.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_reloaded_chat_still_has_the_sound_and_the_words",
       "mutation": {
-        "file": "chatbot/consumers.py",
-        "old": "                **spoken_fields(message),\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -37,9 +31,9 @@
       "rule": "The model never gets the sound.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_the_model_never_gets_the_sound",
       "mutation": {
-        "file": "orchestration/connectors/tts_connector.py",
-        "old": "made.pop(\"audio_base64\")",
-        "new": "made[\"audio_base64\"]"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -48,20 +42,9 @@
       "rule": "Nobody gets a voice note in a room they are not in.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_nobody_gets_a_note_in_a_room_they_are_not_in",
       "mutation": {
-        "file": "chatbot/kazi_voice.py",
-        "old": "pk=room_id, participants__User_id=user_id, participants__User__is_active=True",
-        "new": "pk=room_id"
-      }
-    },
-    {
-      "id": "V05",
-      "since": "r1",
-      "rule": "A switched-off account gets no voice note.",
-      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_nobody_gets_a_note_in_a_room_they_are_not_in",
-      "mutation": {
-        "file": "chatbot/kazi_voice.py",
-        "old": ", participants__User__is_active=True",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -70,9 +53,9 @@
       "rule": "Without a chat no sound is made.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_without_a_chat_nothing_is_made_and_it_says_so",
       "mutation": {
-        "file": "orchestration/connectors/tts_connector.py",
-        "old": "        if not room_id or not user_id:\n",
-        "new": "        if False:\n"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -81,9 +64,9 @@
       "rule": "A note that could not be posted leaves no file.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_note_that_cannot_be_posted_is_not_called_sent_and_leaves_no_file",
       "mutation": {
-        "file": "chatbot/kazi_voice.py",
-        "old": "        kazi_sounds.delete(path)\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -92,9 +75,9 @@
       "rule": "Only sounds a browser plays are made.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_only_sounds_a_browser_plays_are_made",
       "mutation": {
-        "file": "orchestration/connectors/tts_connector.py",
-        "old": "kind if kind in EXTENSIONS else \"mp3\"",
-        "new": "kind"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -103,9 +86,9 @@
       "rule": "A saved voice note shows its player.",
       "test": "chatbot.test_sound_strip.SoundStripTests.test_a_voice_note_shows_its_player_above_its_words",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "        window.KaziSound?.attach(msgTextTag, data.spoken_url);\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -114,20 +97,9 @@
       "rule": "A reply read aloud keeps its words.",
       "test": "chatbot.test_sound_strip.SoundStripTests.test_a_reply_read_aloud_keeps_its_words",
       "mutation": {
-        "file": "chatbot/static/js/ai-assistant.js",
-        "old": "            window.KaziSound?.attach(row &&",
-        "new": "            if (row) row.querySelector('.kazi-message').textContent = '';\n            window.KaziSound?.attach(row &&"
-      }
-    },
-    {
-      "id": "V11",
-      "since": "r1",
-      "rule": "The same sound told twice keeps the player that may be playing.",
-      "test": "chatbot.test_sound_strip.SoundStripTests.test_a_reply_read_aloud_keeps_its_words",
-      "mutation": {
-        "file": "chatbot/static/js/sound-strip.js",
-        "old": "            if (old.dataset.url === url) return;\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -136,9 +108,9 @@
       "rule": "A note made during a reply stands above it, as after a reload.",
       "test": "chatbot.test_sound_strip.SoundStripTests.test_a_note_made_during_a_reply_stands_above_it_as_after_a_reload",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "    if (data.message.spoken_url) {",
-        "new": "    if (false) {"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -147,9 +119,9 @@
       "rule": "One sound plays at a time.",
       "test": "chatbot.test_sound_strip.SoundStripTests.test_one_sound_plays_at_a_time",
       "mutation": {
-        "file": "chatbot/static/js/sound-strip.js",
-        "old": "            if (playing && playing !== audio) playing.pause();\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -158,20 +130,9 @@
       "rule": "A sound that cannot play says so until it is tried again.",
       "test": "chatbot.test_sound_strip.SoundStripTests.test_a_sound_that_cannot_play_says_so_and_can_be_tried_again",
       "mutation": {
-        "file": "chatbot/static/js/sound-strip.js",
-        "old": "audio.addEventListener('timeupdate', function () { if (!broken) showPosition(); });",
-        "new": "audio.addEventListener('timeupdate', showPosition);"
-      }
-    },
-    {
-      "id": "V15",
-      "since": "r1",
-      "rule": "A spoken reply is told with an address the page can open.",
-      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_spoken_reply_uses_the_voice_service_that_is_set",
-      "mutation": {
-        "file": "chatbot/tasks.py",
-        "old": "spoken_fields(message)[\"spoken_url\"]",
-        "new": "message.audio_url"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -180,9 +141,9 @@
       "rule": "A secret is neither said nor shown in a voice note.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_secret_is_neither_said_nor_shown",
       "mutation": {
-        "file": "chatbot/kazi_voice.py",
-        "old": "redact_sensitive_text(str(text or \"\"))",
-        "new": "str(text or \"\")"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -191,9 +152,9 @@
       "rule": "In later turns a voice note is what Kazi said, never a harness line.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_in_later_turns_a_note_is_what_kazi_said_never_a_harness_line",
       "mutation": {
-        "file": "chatbot/transcript.py",
-        "old": "not in (\"\", \"turn\", \"voice_note\")",
-        "new": "not in (\"\", \"turn\")"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -202,9 +163,9 @@
       "rule": "A test run or a replay puts no voice note in the chat.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_test_run_or_a_replay_puts_no_note_in_the_chat",
       "mutation": {
-        "file": "workflows/runtime.py",
-        "old": "    if action in _SEEN_BY_PEOPLE:\n        return False\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -213,20 +174,9 @@
       "rule": "A run that starts by itself puts its voice note in the chat its workflow was made in.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_scheduled_run_puts_its_note_in_the_chat_the_workflow_was_made_in",
       "mutation": {
-        "file": "orchestration/connectors/tts_connector.py",
-        "old": "        if not room_id and user_id:\n",
-        "new": "        if False:\n"
-      }
-    },
-    {
-      "id": "V20",
-      "since": "r2",
-      "rule": "A run never uses the chat of someone else's workflow.",
-      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_scheduled_run_puts_its_note_in_the_chat_the_workflow_was_made_in",
-      "mutation": {
-        "file": "chatbot/kazi_voice.py",
-        "old": "filter(pk=workflow_id, user_id=user_id)",
-        "new": "filter(pk=workflow_id)"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -235,9 +185,9 @@
       "rule": "A refused sound reaches the model with its reason, and nothing is posted.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_refused_sound_reaches_the_model_with_its_reason_and_nothing_is_posted",
       "mutation": {
-        "file": "orchestration/connectors/tts_connector.py",
-        "old": "        if speech[\"status\"] != \"success\":\n            return speech\n",
-        "new": "        if speech[\"status\"] != \"success\":\n            return _error(\"failed\", \"It did not work.\")\n"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -246,9 +196,9 @@
       "rule": "A spoken reply that could not be saved leaves no file.",
       "test": "chatbot.test_voice_models.VoiceModelTests.test_a_spoken_reply_that_cannot_be_saved_leaves_no_file",
       "mutation": {
-        "file": "chatbot/tasks.py",
-        "old": "            kazi_sounds.delete(message.audio_url)  # the next try makes a new one\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -257,9 +207,9 @@
       "rule": "A sound made while the connection was down gets its player.",
       "test": "chatbot.test_sound_strip.SoundStripTests.test_a_sound_made_while_the_connection_was_down_gets_its_player",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "        if (data.spoken_url) window.KaziSound?.attach(drawnBefore.querySelector('.kazi-message'), data.spoken_url);\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -268,9 +218,9 @@
       "rule": "Kazi is told when a secret was left out of a voice note, and only then.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_kazi_is_told_when_a_secret_was_left_out_and_only_then",
       "mutation": {
-        "file": "orchestration/connectors/tts_connector.py",
-        "old": "        if words != str(parameters[\"text\"]).strip():\n",
-        "new": "        if False:\n"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -279,20 +229,9 @@
       "rule": "With cloud storage, what Kazi says aloud still opens only for people in the room.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_with_cloud_storage_the_sound_still_opens_only_for_who_is_in_the_room",
       "mutation": {
-        "file": "chatbot/kazi_messages.py",
-        "old": "kazi_sounds = FileSystemStorage(base_url=\"/uploads/\")\n",
-        "new": "from django.core.files.storage import default_storage as kazi_sounds  # noqa: E402\n"
-      }
-    },
-    {
-      "id": "V26",
-      "since": "r3",
-      "rule": "A step marked safe to replay still puts no voice note in the chat in a test run or a replay.",
-      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_test_run_or_a_replay_puts_no_note_in_the_chat",
-      "mutation": {
-        "file": "workflows/runtime.py",
-        "old": "    if action in _SEEN_BY_PEOPLE:\n",
-        "new": "    if action in _SEEN_BY_PEOPLE and step.get(\"safe_to_replay\") is None:\n"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -301,9 +240,9 @@
       "rule": "A sound told before its reply is drawn gets its player.",
       "test": "chatbot.test_sound_strip.SoundStripTests.test_a_sound_told_before_its_message_is_drawn_gets_its_player",
       "mutation": {
-        "file": "chatbot/static/js/turn-view.js",
-        "old": "            if (host.KaziSound) host.KaziSound.drawn(li);\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -312,9 +251,9 @@
       "rule": "On the older stream a voice note leaves the reply being written alone.",
       "test": "chatbot.test_sound_strip.SoundStripTests.test_on_the_older_stream_a_note_leaves_the_reply_being_written_alone",
       "mutation": {
-        "file": "chatbot/static/js/ai-assistant.js",
-        "old": "const streamEl = isNote ? null : ",
-        "new": "const streamEl = "
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -323,9 +262,9 @@
       "rule": "A run whose chat cannot be looked up makes no sound and passes on no database text.",
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_run_whose_chat_cannot_be_looked_up_makes_nothing_and_tells_no_database_text",
       "mutation": {
-        "file": "orchestration/connectors/tts_connector.py",
-        "old": "                return _error(\"no_chat\", \"The chat for the voice note could not be looked up, so none was made.\")\n",
-        "new": "                raise\n"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     }
   ]

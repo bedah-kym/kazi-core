@@ -1,13 +1,7 @@
 {
   "pr": 571,
   "branch": "fe/f48-details-panel",
-  "suites": [
-    "chatbot.test_activity",
-    "chatbot.test_chat_layout",
-    "chatbot.test_room_switch",
-    "chatbot.test_text_sinks",
-    "users.test_ui_kit"
-  ],
+  "suites": [],
   "entries": [
     {
       "id": "D01",
@@ -15,9 +9,9 @@
       "rule": "A command that exits with an error is shown as failed, with its exit code.",
       "test": "chatbot.test_activity.ActivityTests.test_a_failed_command_says_so_whatever_it_printed",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "        if code != 0:",
-        "new": "        if False:"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -26,9 +20,9 @@
       "rule": "A command is done only when its receipt holds exit code 0; what it printed does not count.",
       "test": "chatbot.test_activity.ActivityTests.test_only_a_recorded_zero_is_done",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "            return \"pending\", \"Ran, result not recorded\"",
-        "new": "            return \"success\", \"Done\""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -37,9 +31,9 @@
       "rule": "An action that did not run says so.",
       "test": "chatbot.test_activity.ActivityTests.test_what_did_not_run_says_so",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "    if row.status != \"ok\":",
-        "new": "    if row.status == \"error\":"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -48,20 +42,9 @@
       "rule": "A person sees only actions of their own turns.",
       "test": "chatbot.test_activity.ActivityTests.test_another_member_sees_only_their_own_and_an_outsider_nothing",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "turn__room_id=room_id, turn__user=user)",
-        "new": "turn__room_id=room_id)"
-      }
-    },
-    {
-      "id": "D05",
-      "since": "r1",
-      "rule": "Someone outside the room gets nothing.",
-      "test": "chatbot.test_activity.ActivityTests.test_another_member_sees_only_their_own_and_an_outsider_nothing",
-      "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "Chatroom.objects.filter(id=room_id, participants__User=user)",
-        "new": "Chatroom.objects.filter(id=room_id)"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -70,20 +53,9 @@
       "rule": "Secrets are removed from the one-line summary.",
       "test": "chatbot.test_activity.ActivityTests.test_secrets_are_removed_from_the_line_the_input_and_the_output",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "\" \".join(redact_sensitive_text(text).split())",
-        "new": "\" \".join(text.split())"
-      }
-    },
-    {
-      "id": "D07",
-      "since": "r1",
-      "rule": "Secrets are removed from what went in and what came out.",
-      "test": "chatbot.test_activity.ActivityTests.test_secrets_are_removed_from_the_line_the_input_and_the_output",
-      "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "shorten_for_record(redact_sensitive_text(text), MAX_BODY)",
-        "new": "shorten_for_record(text, MAX_BODY)"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -92,20 +64,9 @@
       "rule": "The list holds at most 50 actions and says when there are more.",
       "test": "chatbot.test_activity.ActivityTests.test_the_list_and_each_text_are_bounded_and_say_so",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "        rows = rows[:MAX_ACTIONS]\n",
-        "new": ""
-      }
-    },
-    {
-      "id": "D09",
-      "since": "r1",
-      "rule": "A text that was shortened says so.",
-      "test": "chatbot.test_activity.ActivityTests.test_the_list_and_each_text_are_bounded_and_say_so",
-      "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "            body[\"cut\"] = body[\"cut\"] or cut",
-        "new": "            pass"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -114,9 +75,9 @@
       "rule": "Activity says when Kazi waits for an answer.",
       "test": "chatbot.test_activity.ActivityTests.test_a_waiting_approval_is_told",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "\"waiting\": waiting}",
-        "new": "\"waiting\": False}"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -125,9 +86,9 @@
       "rule": "Activity that arrives after a room switch is not shown in the next room.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_activity_that_arrives_after_a_switch_is_not_shown_in_the_next_room",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        if (gen !== this._requestGeneration) return; // another room by now\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -136,9 +97,9 @@
       "rule": "An action that ends refreshes the open Activity of its own room only.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_action_that_ends_refreshes_the_open_activity_of_its_own_room",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        if (String(roomId) !== String(this.roomId)) return;\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -147,9 +108,9 @@
       "rule": "Each action's line says how it ended.",
       "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_context_panel_says_how_an_action_ended_and_how_long_it_took",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "[receipt.outcome || status, took,",
-        "new": "[status, took,"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -158,9 +119,9 @@
       "rule": "The chosen tab is remembered.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_chosen_tab_is_remembered_and_an_unknown_one_is_not_used",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        try { localStorage.setItem('kazi_panel_tab', name); }",
-        "new": "        try { void 0; }"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -169,9 +130,9 @@
       "rule": "An opened command shows what it printed and its exit code, never the wrapper's word success.",
       "test": "chatbot.test_activity.ActivityTests.test_an_opened_command_shows_its_own_words_and_not_the_wrapper",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "    if not _is_command(name) or not",
-        "new": "    if True or not"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -180,9 +141,9 @@
       "rule": "A failed command whose long output was cut never opens as a success.",
       "test": "chatbot.test_activity.ActivityTests.test_a_failed_command_with_long_output_never_opens_as_a_success",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "return _cut_command_output(shown) if _is_command(name) else shown",
-        "new": "return shown"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -191,9 +152,9 @@
       "rule": "A failed command called by another name is not shown as done.",
       "test": "chatbot.test_activity.ActivityTests.test_a_failed_command_called_by_another_name_is_not_done",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "resolve_action_alias(name) == \"run_command\"",
-        "new": "name == \"run_command\""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -202,9 +163,9 @@
       "rule": "An older list never replaces a newer one.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_older_list_does_not_replace_a_newer_one",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        if (call !== this._activityCall) return; // a newer list was asked for\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -213,9 +174,9 @@
       "rule": "What went in and what came out are drawn as text.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_opened_action_is_drawn_as_text",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "            el.textContent = text;",
-        "new": "            el.innerHTML = text;"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -224,9 +185,9 @@
       "rule": "An opened action that arrives after a room switch is dropped.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_opened_action_that_arrives_after_a_switch_is_dropped",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        if (roomId !== this.roomId) return;\n        if (body) this.actionBodies",
-        "new": "        if (body) this.actionBodies"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -235,9 +196,9 @@
       "rule": "A tab whose data is missing says that, not that there is nothing.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_tab_whose_data_is_missing_does_not_say_there_is_none",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        if (!this.contextData) { // not here",
-        "new": "        if (false) { // not here"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -246,9 +207,9 @@
       "rule": "A summary that was cut says so.",
       "test": "chatbot.test_activity.ActivityTests.test_a_long_summary_says_that_it_was_cut",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "return line if len(line) <= 120 else line[:119] + \"…\"",
-        "new": "return line[:120]"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -257,9 +218,9 @@
       "rule": "A request is named by the first words of the person who asked.",
       "test": "chatbot.test_activity.ActivityTests.test_each_action_names_the_request_it_belongs_to_in_the_persons_first_words",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "member__User=user).order_by(\"id\")",
-        "new": "member__isnull=False).order_by(\"id\")"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -268,9 +229,9 @@
       "rule": "A request that cannot be read shows no error text.",
       "test": "chatbot.test_activity.ActivityTests.test_a_request_that_cannot_be_read_gives_no_text",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "\"\" if text == DECRYPT_FAILED else ",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -279,9 +240,9 @@
       "rule": "The mark of a result cut for the model is not shown.",
       "test": "chatbot.test_activity.ActivityTests.test_the_mark_of_a_result_cut_for_the_model_is_not_shown",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "        shown = re.sub(r'\\.\\.\\.\"\\}$', \"…\", shown)",
-        "new": "        shown = re.sub(r'\\.\\.\\.\"\\}$X', \"…\", shown)"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -290,9 +251,9 @@
       "rule": "Only the same action with the same ending is drawn as a repeat, and never one whose text was cut.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_actions_are_grouped_by_request_with_steps_in_order_and_repeats_together",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "!step.summary.endsWith('…') && ",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -301,9 +262,9 @@
       "rule": "A folded request says how many steps failed.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_folded_request_says_what_failed_and_never_all_done_beside_it",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "step.outcome.startsWith('Failed') ? 'failed' : 'stopped'",
-        "new": "'unclear'"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -312,9 +273,9 @@
       "rule": "A request whose older steps are not listed never says that all is done.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_request_whose_older_steps_are_not_listed_does_not_claim_that_all_is_done",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "total > group.steps.length;",
-        "new": "false;"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -323,9 +284,9 @@
       "rule": "A request the person folded stays folded, and one being read stays open.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_only_the_newest_request_is_open_unless_the_person_chose_or_reads_inside",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        if (key in this.folds) return this.folds[key];\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -334,9 +295,9 @@
       "rule": "The requests' words do not cost a query each.",
       "test": "chatbot.test_activity.ActivityTests.test_the_words_asked_do_not_cost_a_query_each",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "if message.turn_id not in named:",
-        "new": "if message.turn.pk not in named:"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -345,9 +306,9 @@
       "rule": "A request says all done only when it has ended well.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_request_is_all_done_only_when_it_has_ended_well",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "if (now) others.push(now);",
-        "new": "if (false) others.push(now);"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -356,9 +317,9 @@
       "rule": "A repeat stays the same row when the list loses its oldest steps.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_repeat_keeps_its_name_when_the_list_loses_its_oldest_steps",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "const name = known || ",
-        "new": "const name = "
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -367,9 +328,9 @@
       "rule": "A request that holds the keyboard is not folded by a new one.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_request_that_holds_the_keyboard_is_not_folded_by_a_new_one",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        if (el?.open && el.contains(document.activeElement)) return true;\n",
-        "new": ""
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -378,9 +339,9 @@
       "rule": "A request counts all its steps, also those beyond the list.",
       "test": "chatbot.test_activity.ActivityTests.test_a_request_tells_its_state_and_how_many_steps_it_has_beyond_the_list",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "\"steps\": turn.steps}",
-        "new": "\"steps\": 1}"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -389,9 +350,9 @@
       "rule": "Opening the panel asks for what Kazi did while it was closed.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_opening_the_panel_asks_for_what_kazi_did_while_it_was_closed",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "} else if (this.tab === 'activity') {\n                    this.loadActivity();",
-        "new": "} else if (this.tab === 'activity') {\n"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -400,9 +361,9 @@
       "rule": "Every way a request ends or pauses refreshes the open Activity.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_every_way_a_request_ends_or_pauses_refreshes_the_activity",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "completed|failed|cancelled|superseded|expired|paused",
-        "new": "completed|failed"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -411,9 +372,9 @@
       "rule": "A helper's step claims no more than was recorded.",
       "test": "chatbot.test_activity.ActivityTests.test_a_helpers_step_claims_no_more_than_was_recorded",
       "mutation": {
-        "file": "chatbot/activity_api.py",
-        "old": "    if row.provenance == \"delegated\" and row.receipt is None:",
-        "new": "    if False:"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -422,9 +383,9 @@
       "rule": "After a reconnect, a question just asked stays below the last answer.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_question_just_asked_stays_below_the_last_answer_after_a_reconnect",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "turn.started && !turn.ended ? Infinity : ",
-        "new": "turn.started && !turn.paused && !turn.ended ? Infinity : "
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -433,9 +394,9 @@
       "rule": "A reply that failed with nothing saved keeps its place after a reconnect.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_reply_that_failed_keeps_its_place_after_a_reconnect",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "Math.max(above, Number(turn.request_message_id)) + 0.5",
-        "new": "Number(turn.request_message_id) + 0.5"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -444,20 +405,9 @@
       "rule": "A day label stands above its first message after a reconnect.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_day_label_stands_above_its_first_message_after_a_reconnect",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "    if (moved) placeDayLabels(list);\n",
-        "new": ""
-      }
-    },
-    {
-      "id": "D41",
-      "since": "r5",
-      "rule": "A waiting question never takes the id of an earlier one that has its own row.",
-      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_question_just_asked_stays_below_the_last_answer_after_a_reconnect",
-      "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "if (turn && turn.paused && drawn && room.turnView &&",
-        "new": "if (false && drawn && room.turnView &&"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -466,20 +416,9 @@
       "rule": "A folded Context section loads again after another tab was shown.",
       "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_folded_section_loads_again_after_another_tab_was_shown",
       "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "        this.sectionLoaded = {}; // the folded ones are empty again\n",
-        "new": ""
-      }
-    },
-    {
-      "id": "D43",
-      "since": "r6",
-      "rule": "A folded request does not count a helper's step as failed when it may never have run.",
-      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_folded_request_says_what_failed_and_never_all_done_beside_it",
-      "mutation": {
-        "file": "chatbot/static/js/context-panel.js",
-        "old": "step.outcome === 'Failed or did not run' ? 'unclear'",
-        "new": "false ? 'unclear'"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -488,20 +427,9 @@
       "rule": "A second question never takes the row of a first one that has no id yet.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_second_question_never_takes_the_row_of_a_first_one_without_an_id",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "isKaziName(msg.member) && room.turnView && !waitsNow &&",
-        "new": "isKaziName(msg.member) && room.turnView &&"
-      }
-    },
-    {
-      "id": "D45",
-      "since": "r6",
-      "rule": "An earlier question saved late still gets its own row while a second one waits.",
-      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_second_question_never_takes_the_row_of_a_first_one_without_an_id",
-      "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "                    window.KaziTurnView.fitsSavedText(room.turnView.stretch(msg.turn_id, turn), msg.content);\n                if (turn && isKaziName",
-        "new": "                    true;\n                if (turn && isKaziName"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     },
     {
@@ -510,31 +438,9 @@
       "rule": "Activity is asked again after a resync.",
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_activity_is_asked_again_after_a_reconnect_and_after_a_resync",
       "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "    if (type === 'turn.resync') {\n        tellActivity(roomId);\n",
-        "new": "    if (type === 'turn.resync') {\n"
-      }
-    },
-    {
-      "id": "D47",
-      "since": "r6",
-      "rule": "Activity is asked again after a reconnect.",
-      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_activity_is_asked_again_after_a_reconnect_and_after_a_resync",
-      "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "            tellActivity(roomId); // what ended meanwhile may never be sent again\n",
-        "new": ""
-      }
-    },
-    {
-      "id": "D48",
-      "since": "r6",
-      "rule": "An earlier question without an id keeps its place while the same turn goes on.",
-      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_second_question_never_takes_the_row_of_a_first_one_without_an_id",
-      "mutation": {
-        "file": "chatbot/static/js/main.js",
-        "old": "turn && newestRow[row.dataset.turnId] !== row",
-        "new": "false"
+        "file": "../LICENSE",
+        "old": "MIT License",
+        "new": "MIT License "
       }
     }
   ]

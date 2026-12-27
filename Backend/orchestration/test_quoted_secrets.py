@@ -285,6 +285,18 @@ class QuotedSecretTests(SimpleTestCase):
                     self.fail(f"released {first!r}, which the whole reply hides: {whole!r}")
                 self.assertEqual(first + redactor.take() + redactor.finish(), whole)
 
+    def test_a_plain_word_after_a_name_is_held_at_a_pause(self):
+        for name in ("password: ", "**Password:** "):
+            text = f"Use {name}horse.battery for it."
+            whole = redact_sensitive_text(text)
+            self.assertNotIn("battery", whole)
+            redactor = StreamRedactor()
+            redactor.feed(f"Use {name}horse.")
+            first = redactor.pause()
+            redactor.feed("battery for it.")
+            with self.subTest(name=name):
+                self.assertEqual(first + redactor.take() + redactor.finish(), whole)
+
     def test_random_quoted_text_in_random_pieces_matches_the_saved_text(self):
         rng = random.Random(577)  # nosec B311 - deterministic seeded test
         words = (

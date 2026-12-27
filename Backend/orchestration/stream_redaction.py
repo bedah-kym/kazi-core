@@ -32,7 +32,7 @@ _SPANS = tuple(re.compile(f"(?=({body}))") for body in (
     rf"(?i:{NAMES}|token)(?:\\*[\"'])?[ \t]*(?:\Z|(?:=>|:=|[:=])[ \t]*(?:\Z|\S+))",
     r"(?<![\w-])(?:-u|--user)[ \t=]*(?:\Z|\S+)",
     # "The password for ... is ...": at most seven words after "for", the last one is the value.
-    rf"(?i:{SAID_NAMES})(?:[ \t]+(?:(?i:for|to|on|of)(?:[ \t]+\S+){{0,7}}|(?i:is|was)(?:[ \t]+\S+){{0,2}}))?[ \t]*",
+    rf"(?i:{SAID_NAMES})(?:[ \t]+(?:(?i:for|to|on|of)(?:[ \t]+\S+){{0,7}}|(?i:is|was):?(?:[ \t]+\S+){{0,2}}))?[ \t]*",
     # "api key" is two words.
     r"(?i:api|private|secret|access|encryption|signing)[ \t]*\Z",
     rf"(?i:{NAMES})[:*]{{2,3}}[ \t]*(?:\Z|\S+)",

@@ -86,6 +86,7 @@ SHAPES = tuple(shape.replace("@", VALUE) for shape in (
     "<password>@</password>", "mysql --password @", "mysql --password '@ tail9q'", "curl -u kim:@ https://a.example",
     "my password is @", "The password for the old blue router is now: `@`", "Our wifi passphrase was **@**",
     "the password for a b c is now @", "the token of a b c d is now: @", "the api key to it is @",
+    "my password is: @", "the token was: @", "api key is: `@`",
     "API key: @", "my Private Key = '@'", "**API key:** @", "**Password:** @", "**Password**: `@`",
 ))
 FRAMES = ("{}", "Use {} for it.", "first\n{}\nlast", "a\t{}\tb", "- {}\n- b", "({})", "a, {}, b", "`{}`", "A=1\n{}\nB=2")
@@ -170,6 +171,17 @@ class QuotedSecretTests(SimpleTestCase):
             f"Authorization: Basic {VALUE} is the header": f"Authorization: {HIDDEN} is the header",
         })
 
+    def test_what_follows_a_cookie_in_a_command_stays(self):
+        self._saved({
+            "curl -H Cookie:sid=abc https://a.example -o x && rm -rf data":
+                f"curl -H Cookie:{HIDDEN} https://a.example -o x && rm -rf data",
+            "curl -H 'Cookie: sid=abc; theme=dark' https://a.example": f"curl -H 'Cookie: {HIDDEN}' https://a.example",
+            "curl -H 'Cookie: day=Mon 1 May; sid=abc' https://a.example": f"curl -H 'Cookie: {HIDDEN}' https://a.example",
+            "curl --header=Cookie:sid=abc -v": f"curl --header=Cookie:{HIDDEN} -v",
+            "> Cookie: day=Mon 1 May; sid=abc\nnext": f"> Cookie: {HIDDEN}\nnext",
+            "curl -H Cookie:sid=abc; rm -rf data": f"curl -H Cookie:{HIDDEN}; rm -rf data",
+        })
+
     def test_every_common_shape_is_hidden_wherever_it_stands(self):
         for shape in SHAPES:
             for frame in FRAMES:
@@ -234,6 +246,16 @@ class QuotedSecretTests(SimpleTestCase):
                     for at in range(1, len(text)):
                         self._assert_live(text, (text[:at], text[at:]))
 
+    def test_every_way_to_say_it_is_held_until_the_value_is_complete(self):
+        for name in ("password", "passcode", "pwd", "api key", "token"):
+            for place in ("", " for wifi", " for the old blue router"):
+                for verb in (" is", " was", " is now"):
+                    for end in (" ", ": ", ":\t", ": **", " `"):
+                        text = f"My {name}{place}{verb}{end}Blue42sky and it works"
+                        with self.subTest(text=text):
+                            self.assertNotIn("Blue42sky", redact_sensitive_text(text))
+                            self._assert_live(text, tuple(text))
+
     def test_a_pause_shows_no_part_of_a_quoted_secret(self):
         for sample in (*EVERY, *SHAPES):
             text = f"Here it is: {sample} and that is all."
@@ -250,7 +272,7 @@ class QuotedSecretTests(SimpleTestCase):
     def test_random_quoted_text_in_random_pieces_matches_the_saved_text(self):
         rng = random.Random(577)  # nosec B311 - deterministic seeded test
         words = (
-            "password is ", "token for ", "api key ", "API key: ", "secret key is ", " and was ", " to it", " is ", " now", "Password:** ", "a1b2c3d4",
+            "password is ", "token for ", "api key ", "API key: ", "secret key is ", " and was ", " to it", " is ", " is: ", "token was: ", " now", "Password:** ", "a1b2c3d4",
             "password", "Secret", "pwd", "api_key", "access_token", "DB_PASSWORD", "dbPassword", "token", "word", "abc", "x",
             VALUE, VALUE, "Cookie: a=", "Authorization: Basic ", "Authorization: Bearer ", "--password ", "--db-token ", "-u a:", "--user ",
             "<password>", "</password>", "?token=", '"', '"', '"', "'", "'", '\\"', "\\'", "\\", "\\\\", "\\n", "\\t",

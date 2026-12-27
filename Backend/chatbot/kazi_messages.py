@@ -5,8 +5,8 @@ where it came from, linked to its Turn when there is one, and broadcast as
 ``ai_message_saved`` (and ``message.created`` for a v2 socket, out of a turn).
 Callers never build a Kazi ``Message`` themselves.
 
-``origin`` tells the transcript how to replay the row: ``turn`` is the
-assistant speaking, everything else (a reminder, an idle nudge, an ``@admin``
+``origin`` tells the transcript how to replay the row: ``turn`` and
+``voice_note`` are the assistant speaking, everything else (a reminder, an idle nudge, an ``@admin``
 acknowledgement, a welcome) is a note the harness wrote.
 """
 from __future__ import annotations

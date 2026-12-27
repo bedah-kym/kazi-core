@@ -1140,7 +1140,10 @@ function createMessage(data, roomId, prepend = false) {
     }
 
     // Dedup guard — skip if this message is already rendered in the DOM
-    if (data.id && document.getElementById(`message-${data.id}`)) {
+    const drawnBefore = data.id && document.getElementById(`message-${data.id}`);
+    if (drawnBefore) {
+        // Its sound can be made while the connection is down.
+        if (data.spoken_url) window.KaziSound?.attach(drawnBefore.querySelector('.kazi-message'), data.spoken_url);
         return;
     }
 

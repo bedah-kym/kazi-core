@@ -509,7 +509,8 @@ whichever shell profile the room uses.
 ## Voice / modality
 
 `generate_speech` puts a voice note in the chat, with its words and a player (v0.6 §4.2).
-The model is told that it is there and never gets the sound. Per-channel flags
+The model is told that it is there and never gets the sound. A workflow that starts by itself puts its note
+in the chat it was made in; a test run leaves the note out. Per-channel flags
 (`supports_voice`, `supports_image`, `max_audio_bytes`) live in
 `notifications/capabilities.py`; a channel without voice degrades to text + a
 note.

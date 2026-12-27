@@ -156,21 +156,24 @@ class TTSConnector(BaseConnector):
         if action != "generate_speech":
             return {"status": "error", "message": f"Unknown action: {action}"}
 
+        from chatbot.kazi_voice import EXTENSIONS, NoSuchRoom, chat_of_workflow, post_voice_note, words_to_say
+
         room_id, user_id = context.get("room_id"), context.get("user_id")
+        if not room_id and user_id:
+            room_id = await sync_to_async(chat_of_workflow)(context.get("workflow"), user_id)
         if not room_id or not user_id:
             return _error("no_chat", "There is no chat to put the voice note in, so none was made.")
 
-        from chatbot.kazi_voice import EXTENSIONS, NoSuchRoom, post_voice_note
-
+        words = words_to_say(parameters.get("text"))
         kind = str(parameters.get("format") or "mp3").lower()
-        speech = await self.make_speech({**parameters, "format": kind if kind in EXTENSIONS else "mp3"})
+        speech = await self.make_speech({**parameters, "text": words, "format": kind if kind in EXTENSIONS else "mp3"})
         if speech["status"] != "success":
             return speech
         made = speech["data"]
         audio = base64.b64decode(made.pop("audio_base64"))
         try:
             message = await sync_to_async(post_voice_note)(
-                room_id, user_id, str(parameters["text"]).strip(), audio, made["format"])
+                room_id, user_id, words, audio, made["format"])
         except NoSuchRoom:
             return _error("no_chat", "The person is not in this chat any more, so the voice note was not sent.")
         except Exception as exc:

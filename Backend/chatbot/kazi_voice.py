@@ -6,6 +6,8 @@ import uuid
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 
+from orchestration.security_policy import redact_sensitive_text
+
 from .kazi_messages import ORIGIN_VOICE_NOTE, persist_kazi_message
 from .models import Chatroom, Message
 
@@ -15,6 +17,21 @@ EXTENSIONS = {"mp3": ".mp3", "wav": ".wav", "opus": ".ogg"}
 
 class NoSuchRoom(Exception):
     """The person is not, or no longer, in the room."""
+
+
+def words_to_say(text) -> str:
+    """The words of a voice note, redacted as a written reply is, so that what is said and what is shown agree."""
+    return redact_sensitive_text(str(text or "")).strip()
+
+
+def chat_of_workflow(workflow, user_id):
+    """The chat a workflow was made in: a run that a schedule or a webhook started names no chat of its own."""
+    from workflows.models import UserWorkflow
+
+    workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+    if not workflow_id:
+        return None
+    return UserWorkflow.objects.filter(pk=workflow_id, user_id=user_id).values_list("created_from_room_id", flat=True).first()
 
 
 def save_sound(room_id: int, audio: bytes, kind: str) -> str:

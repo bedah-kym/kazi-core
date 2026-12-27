@@ -159,6 +159,10 @@ def step_failure(result: Any) -> str:
     return ""
 
 
+# Low risk, but someone sees the result each time: a test run or a replay must not put it in the chat again.
+_SEEN_BY_PEOPLE = {"generate_speech"}
+
+
 def is_step_safe_to_replay(step: Dict[str, Any]) -> bool:
     # Honor explicit step-level overrides — both True AND False. The previous
     # `if bool(step.get("safe_to_replay")): return True` only honored True,
@@ -167,7 +171,7 @@ def is_step_safe_to_replay(step: Dict[str, Any]) -> bool:
     if explicit is not None:
         return bool(explicit)
     action = resolve_action_alias(step.get("action"))
-    return not is_high_risk_action(action) and not requires_confirmation(action)
+    return action not in _SEEN_BY_PEOPLE and not is_high_risk_action(action) and not requires_confirmation(action)
 
 
 def get_replayable_slice(

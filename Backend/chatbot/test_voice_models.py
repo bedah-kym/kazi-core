@@ -81,6 +81,19 @@ class VoiceModelTests(TestCase):
             {"type": "ai_voice_ready", "message_id": message.id, "audio_url": default_storage.url(message.audio_url)},
         )
 
+    def test_a_spoken_reply_that_cannot_be_saved_leaves_no_file(self):
+        save = Message.save
+
+        def broken(message, *args, **kwargs):
+            if "audio_url" in (kwargs.get("update_fields") or ()):
+                raise OSError("down")
+            return save(message, *args, **kwargs)
+
+        with patch.object(Message, "save", new=broken), \
+                patch.object(generate_voice_response, "retry", side_effect=Retry()), self.assertRaises(Retry):
+            self._speak(httpx.Response(200, content=b"MP3-BYTES"))
+        self.assertEqual([names for _folder, _dirs, names in os.walk(self.media) if names], [])
+
     def test_a_reply_that_cannot_be_spoken_stays_text_and_the_log_says_why(self):
         for answer, environment, reason, words in (
             (httpx.Response(404), VOICE, "model_missing", "TTS_URL"),

@@ -127,6 +127,18 @@ function fillSoundCases(out) {
     {
         const p = soundPage();
         p.startTurn();
+        p.endTurn(77);
+        const before = p.doc.querySelectorAll('.sound-strip').length;
+        const fetched = { v: 2, type: 'messages', messages: [{ id: 77, turn_id: 't-1', member: 'kazi', content: 'Habari Amina',
+            timestamp: '2026-12-21T10:00:00Z', parent_id: null, spoken_url: '/uploads/ai_speech/1/r.mp3' }],
+            has_more: false, oldest_id: 77 };
+        p.emit(fetched);
+        p.emit(fetched);
+        out.missed = Object.assign(p.show(p.doc.getElementById('message-77')), { before: before });
+    }
+    {
+        const p = soundPage();
+        p.startTurn();
         p.note(9, { spoken_url: '/uploads/ai_speech/1/a.mp3' });
         const order = function () {
             return p.list.children.filter(function (row) { return /message-|turn/.test(row.id + row.className); })
@@ -229,6 +241,12 @@ class SoundStripTests(SimpleTestCase):
             "preload": "metadata", "ownNoteBubble": 0, "kept": True,
         })
         self.assertEqual(self.page["unknownRow"], 1)
+
+    def test_a_sound_made_while_the_connection_was_down_gets_its_player(self):
+        self.assertEqual(self.page["missed"], {
+            "text": True, "strips": 1, "afterBadge": True, "src": "/uploads/ai_speech/1/r.mp3",
+            "preload": "metadata", "ownNoteBubble": 0, "before": 0,
+        })
 
     def test_a_note_made_during_a_reply_stands_above_it_as_after_a_reload(self):
         self.assertEqual(self.page["midTurn"], [["message-9", "t-1"], ["message-9", "t-1"]])

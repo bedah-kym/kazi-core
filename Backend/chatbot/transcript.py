@@ -117,8 +117,8 @@ def _origin_of(extra: Any) -> str:
 
 
 def _is_out_of_turn(extra: Any) -> bool:
-    origin = _origin_of(extra)
-    return bool(origin) and origin != "turn"
+    # A voice note is Kazi's own words: as a harness line, a text it read aloud would speak for the harness.
+    return _origin_of(extra) not in ("", "turn", "voice_note")
 
 
 def _out_of_turn_note(origin: str, text: str) -> str:

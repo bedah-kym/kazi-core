@@ -1,0 +1,153 @@
+{
+  "pr": 587,
+  "branch": "fix/clean-receipts",
+  "suites": [
+    "orchestration.test_receipt_secrets",
+    "orchestration.test_action_receipts"
+  ],
+  "entries": [
+    {
+      "id": "S01",
+      "since": "r1",
+      "rule": "A secret in a command or its output is not stored.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_in_a_command_and_in_its_output_is_not_stored",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "_truncate(redact_secrets(str(value)))",
+        "new": "_truncate(str(value))"
+      }
+    },
+    {
+      "id": "S02",
+      "since": "r1",
+      "rule": "A receipt is cleaned before it is cut.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_is_hidden_before_the_text_is_cut",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "_truncate(redact_secrets(str(value)))",
+        "new": "redact_secrets(_truncate(str(value)))"
+      }
+    },
+    {
+      "id": "S03",
+      "since": "r1",
+      "rule": "A secret is known by the names of the fields around it.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_is_known_by_the_name_of_its_field_at_every_depth",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "names = (*inside, str(key))",
+        "new": "names = (str(key),)"
+      }
+    },
+    {
+      "id": "S04",
+      "since": "r1",
+      "rule": "The reason is cleaned too.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_in_the_reason_is_not_stored",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "redact_secrets(str(reason or \"\"))",
+        "new": "str(reason or \"\")"
+      }
+    },
+    {
+      "id": "S05",
+      "since": "r1",
+      "rule": "A receipt still says who it was for.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_who_it_was_for_stays",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "import redact_secrets\n",
+        "new": "import redact_sensitive_text as redact_secrets\n"
+      }
+    },
+    {
+      "id": "S06",
+      "since": "r3",
+      "rule": "A secret inside a list is known by the names around it.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_in_a_list_of_steps_is_known_by_its_name",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "_hide_by_name((*names, str(key)), item, levels - 1)",
+        "new": "item"
+      }
+    },
+    {
+      "id": "S07",
+      "since": "r3",
+      "rule": "A header that holds a login is hidden by its name.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_an_unpacked_field_hides_any_value",
+      "mutation": {
+        "file": "orchestration/secret_fields.py",
+        "old": "bool(_HEADER_RE.search(name)) or ",
+        "new": ""
+      }
+    },
+    {
+      "id": "S08",
+      "since": "r3",
+      "rule": "Any text in a token field is hidden.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_any_text_in_a_token_field_is_hidden_and_a_count_stays",
+      "mutation": {
+        "file": "orchestration/secret_fields.py",
+        "old": "(isinstance(value, str) or _fits_name(match, text))",
+        "new": "_fits_name(match, text)"
+      }
+    },
+    {
+      "id": "S09",
+      "since": "r2",
+      "rule": "An escaped quote does not end a quoted value after a flag.",
+      "test": "orchestration.test_quoted_secrets.QuotedSecretTests.test_an_escaped_quote_does_not_end_a_quoted_value_after_a_flag",
+      "mutation": {
+        "file": "orchestration/secret_fields.py",
+        "old": "end = _quoted_end(text, start, match[\"open\"])",
+        "new": "end = start + len(re.split(r\"\\\\*[\\\"']\", text[start:])[0])"
+      }
+    },
+    {
+      "id": "S10",
+      "since": "r2",
+      "rule": "A cookie after a flag ends with its word, however it is spaced.",
+      "test": "orchestration.test_quoted_secrets.QuotedSecretTests.test_a_cookie_after_a_flag_ends_with_its_word_however_it_is_spaced",
+      "mutation": {
+        "file": "orchestration/secret_fields.py",
+        "old": "(?P<flag>-H|--header)[ \\t=]*(?=",
+        "new": "(?P<flag>-H|--header)[ \\t=]?(?="
+      }
+    },
+    {
+      "id": "S11",
+      "since": "r2",
+      "rule": "A command with a cookie is written as it is saved.",
+      "test": "orchestration.test_quoted_secrets.QuotedSecretTests.test_a_command_with_a_cookie_is_written_as_it_is_saved",
+      "mutation": {
+        "file": "orchestration/stream_redaction.py",
+        "old": "(?i:-H|--header)[ \\t=]*(?:\\Z|",
+        "new": "(?!)(?:\\Z|"
+      }
+    },
+    {
+      "id": "S12",
+      "since": "r2",
+      "rule": "Text after a label in a secret field is hidden.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_text_after_a_label_in_a_secret_field_is_hidden",
+      "mutation": {
+        "file": "orchestration/secret_fields.py",
+        "old": "    if not text:\n",
+        "new": "    if not text or text.startswith(\"[REDACTED \"):\n"
+      }
+    },
+    {
+      "id": "S13",
+      "since": "r2",
+      "rule": "A very deep list still gets its receipt.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_very_deep_list_still_gets_its_receipt",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "(dict, list, tuple)) and not levels:",
+        "new": "(dict, list, tuple)) and False:"
+      }
+    }
+  ]
+}

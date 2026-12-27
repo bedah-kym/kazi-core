@@ -66,6 +66,23 @@ FLAGS = {
     "curl -u 'kim:kim is short' -v": f"curl -u 'kim:{HIDDEN}' -v",
     r"""{"out": "mysql --password \"correct'horse battery\" -e x"}""": r'{"out": "mysql --password \"' + HIDDEN + r'\" -e x"}',
 }
+# A quote that is escaped inside the value does not end it, also when the command is packed in JSON.
+ESCAPED = {
+    r'mysql --password "head\"tail42" -e x': f'mysql --password "{HIDDEN}" -e x',
+    r'curl -u "kim:head\"tail 42" -v': f'curl -u "kim:{HIDDEN}" -v',
+    r'curl --user="kim:\"tail42" -v': f'curl --user="kim:{HIDDEN}" -v',
+    r'{"out": "mysql --password \"head\\\"tail42\" -e x"}': r'{"out": "mysql --password \"' + HIDDEN + r'\" -e x"}',
+    r'{"out": "curl -u \"kim:head\\\"tail 42\" -v"}': r'{"out": "curl -u \"kim:' + HIDDEN + r'\" -v"}',
+    r'{"out": "mysql --password \"head"}': r'{"out": "mysql --password \"' + HIDDEN + '"}',
+}
+# Without quotes the shell ends the cookie, however the flag is spaced.
+COOKIE_FLAGS = {
+    "curl -H  Cookie:sid=abc https://a.example -o x": f"curl -H  Cookie:{HIDDEN} https://a.example -o x",
+    "curl -H\tCookie:sid=abc https://a.example -o x": f"curl -H\tCookie:{HIDDEN} https://a.example -o x",
+    "curl --header   Cookie:sid=abc -v": f"curl --header   Cookie:{HIDDEN} -v",
+    "curl -H Cookie:sid=abc https://a.example -o x": f"curl -H Cookie:{HIDDEN} https://a.example -o x",
+    'curl -H Cookie:"sid=abc; day=Mon 1 May" -v': f'curl -H Cookie:"{HIDDEN}" -v',
+}
 NOT_SECRET = (
     'The "password" is a word here.',
     'Set "secret" to anything: it is only a name.',
@@ -103,7 +120,7 @@ SHAPES = tuple(shape.replace("@", VALUE) for shape in (
     "API key: @", "my Private Key = '@'", "**API key:** @", "**Password:** @", "**Password**: `@`",
 ))
 FRAMES = ("{}", "Use {} for it.", "first\n{}\nlast", "a\t{}\tb", "- {}\n- b", "({})", "a, {}, b", "`{}`", "A=1\n{}\nB=2")
-EVERY = {**QUOTED_KEY, **SPACES, **JSON_IN_JSON, **JOINED, **NEVER_LESS, **WRITTEN, **FLAGS}
+EVERY = {**QUOTED_KEY, **SPACES, **JSON_IN_JSON, **JOINED, **NEVER_LESS, **WRITTEN, **FLAGS, **ESCAPED, **COOKIE_FLAGS}
 
 
 def _packed(text, depth):
@@ -133,6 +150,18 @@ class QuotedSecretTests(SimpleTestCase):
 
     def test_a_quoted_value_after_a_flag_is_hidden_up_to_its_own_quote(self):
         self._saved(FLAGS)
+
+    def test_an_escaped_quote_does_not_end_a_quoted_value_after_a_flag(self):
+        self._saved(ESCAPED)
+
+    def test_a_cookie_after_a_flag_ends_with_its_word_however_it_is_spaced(self):
+        self._saved(COOKIE_FLAGS)
+
+    def test_a_command_with_a_cookie_is_written_as_it_is_saved(self):
+        for text in COOKIE_FLAGS:
+            with self.subTest(text=text):
+                self._assert_live(text, tuple(text))
+                self._assert_live(f"Run {text}\nthen wait.", tuple(f"Run {text}\nthen wait."))
 
     def test_json_inside_json_is_hidden_whole(self):
         self._saved(JSON_IN_JSON)

@@ -159,7 +159,8 @@ class RenderPathWiringTests(SimpleTestCase):
 
     def test_wiring_file_upload_sends_server_built_content(self):
         main = _read(HERE / "static" / "js" / "main.js")
-        self.assertIn("const content = data && typeof data.content === 'string'", main)
+        self.assertIn("if (typeof data?.content === 'string' && data.content) return data.content;", main)
+        self.assertIn("const message = [waiting.words, waiting.content].filter(Boolean)", main)
         self.assertIn("message: content,", main)
         self.assertNotIn("alt=\"uploaded image\" />`", main)
         self.assertNotIn("<a href=\"${data.fileUrl}\"", main)

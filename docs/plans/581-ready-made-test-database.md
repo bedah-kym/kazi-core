@@ -1,5 +1,5 @@
 # Plan: #581 The ledger gate builds the test database once
-Status: draft
+Status: approved by the maintainer on 2026-12-27
 
 ## Goal
 A ledger check that needs a database starts from a ready-made copy instead of running every migration, and the gate's verdicts stay the same.
@@ -40,4 +40,4 @@ A test that catches its mutation only sometimes gets a second try after passing 
 Revert the commit. Nothing is stored between runs.
 
 ## Open questions for the human
-- OK to apply the exact patch to `scripts/gate.py`?
+None. The exact patch was approved on 2026-12-27.

@@ -7,7 +7,8 @@ test fail. This gate runs, in order:
 1. every ledger test (each must pass, and at least one test must really run);
 2. every ledger mutation, one at a time: its test must FAIL. A mutation that only breaks an import
    or the syntax is "broken", not caught. The file is restored byte for byte afterwards. An anchor
-   that is not found exactly once fails the gate: re-anchor it, never drop it;
+   that is not found exactly once fails the gate: re-anchor it, never drop it. The test database is
+   built once, from the unchanged code, and each of these tests starts from its own copy of it;
 3. the ledgers' named suites (``--parallel 2``);
 4. CI's blocking flake8 subset and bandit on ``Backend`` and ``scripts``.
 
@@ -34,6 +35,9 @@ import re
 import signal
 import subprocess  # nosec B404 - list argv only, no shell
 import sys
+import tempfile
+import time
+from functools import partial
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -60,6 +64,11 @@ BROKEN = re.compile(
     r"^(SyntaxError|IndentationError|ImportError|ModuleNotFoundError)\b|Failed to import test module", re.M,
 )
 
+# Files that shape the test database: a mutation in one of them always gets a database of its own.
+SHAPES_DATABASE = re.compile(r"(^|/)(migrations/|models(/|\.py$)|settings\.py$|apps\.py$|tests/runner\.py$)")
+# The test that runs while the database is saved: it checks that every migration is applied.
+SAVED_DATABASE_TEST = "tests.test_saved_database.EveryMigrationTests.test_every_migration_is_applied"
+
 
 def test_env():
     env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
@@ -80,7 +89,7 @@ def parse_result(returncode, out):
     return "error"
 
 
-def run_tests(backend, labels, extra=(), timeout=None):
+def run_tests(backend, labels, extra=(), timeout=None, env=None):
     """Run Django tests; return (result kind, summary line, full output).
 
     A run that outlives ``timeout`` is killed and reported as ``hung``: a test with an unbounded wait
@@ -89,7 +98,7 @@ def run_tests(backend, labels, extra=(), timeout=None):
     timeout = timeout or RUN_TIMEOUT_SECONDS
     argv = [sys.executable, "manage.py", "test", "--noinput", *extra, *labels]
     try:
-        returncode, out = run_bounded(argv, str(backend), test_env(), timeout)
+        returncode, out = run_bounded(argv, str(backend), {**test_env(), **(env or {})}, timeout)
     except subprocess.TimeoutExpired:
         return "hung", f"killed after {timeout:.0f}s", ""
     tail = [ln for ln in out.splitlines() if ln.startswith(("Ran ", "OK", "FAILED", "NO TESTS"))]
@@ -201,7 +210,47 @@ def mutation_sites(mutation):
     return list(mutation) if isinstance(mutation, list) else [mutation]
 
 
-def check_mutation(backend, entry, runner=run_tests):
+def save_database(backend, labels, folder, log):
+    """Build the test database once, from the unchanged code; return a runner whose tests start from a copy.
+
+    The checks' own tests (``labels``) must first pass from the copy with nothing mutated: one that fails there
+    anyway would make every mutation look caught. Return None when the copy cannot be made or trusted: every
+    check then builds its own, which is slow but as strict.
+    """
+    path = Path(folder) / "test-database.sqlite3"
+    kind, tail, out = run_tests(backend, [SAVED_DATABASE_TEST], env={"KAZI_TEST_DB_SAVE": str(path)})
+    if kind != "pass" or not path.exists():
+        log(f"[database] not saved ({kind}), so every check builds its own | {first_failure(out) or tail}")
+        return None
+    copy_runner = partial(run_tests, env={"KAZI_TEST_DB_COPY": str(path)})
+    kind, tail, out = copy_runner(backend, [SAVED_DATABASE_TEST, *labels])
+    if kind != "pass":
+        log(f"[database] unchanged code does not pass from the copy ({kind}), so every check builds its own"
+            f" | {first_failure(out) or tail}")
+        return None
+    log(f"[database] built once; each check starts from a copy | {tail}")
+    return copy_runner
+
+
+def run_mutated(backend, entry, runner, copy_runner, log):
+    """Run a mutated entry's test; return its result kind.
+
+    Only a failing test counts from a copy. A pass there is never the verdict: the test runs again on a
+    database built from the mutated code, so a copy can never hide what the mutation did to it.
+    """
+    started = time.monotonic()
+    shapes = any(SHAPES_DATABASE.search(site["file"].replace("\\", "/")) for site in mutation_sites(entry["mutation"]))
+    kind, database = None, "copy"
+    if copy_runner is not None and not shapes:
+        kind, _, _ = copy_runner(backend, [entry["test"]])
+    if kind in (None, "pass", "broken"):
+        database = "own" if kind is None else "copy, then own"
+        kind, _, _ = runner(backend, [entry["test"]])
+    log(f"[time] {entry['id']}: {time.monotonic() - started:.1f}s, {kind}, database: {database}")
+    return kind
+
+
+def check_mutation(backend, entry, runner=run_tests, copy_runner=None, log=print):
     """Return None when the mutation is caught, else a short reason."""
     sites = mutation_sites(entry.get("mutation"))
     if not sites:
@@ -224,7 +273,7 @@ def check_mutation(backend, entry, runner=run_tests):
             return f"could not write the mutation: {exc}"
         originals.setdefault(path, (raw, backup))
     try:
-        kind, _, _ = runner(backend, [entry["test"]])
+        kind = run_mutated(backend, entry, runner, copy_runner, log)
     finally:
         restore()
     if kind in ("fail", "error"):
@@ -406,7 +455,27 @@ def parse_shard(value):
     return i, n
 
 
-def gate(ledgers, backend, *, mutations=True, suites=True, only=None, shard=None, runner=run_tests, log=print):
+def run_mutations(backend, entries, runner, save, log):
+    """Check every entry's mutation; return the failures. ``save`` makes the copy runner, before any mutation."""
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="gate-database-") as folder:
+        labels = sorted({e["test"] for e in entries})
+        copy_runner = save(backend, labels, folder, log) if save and labels else None
+        for entry in entries:
+            reason = check_mutation(backend, entry, runner, copy_runner, log)
+            log(f"[mutation] {entry['id']}: {'CAUGHT' if reason is None else reason.upper()}")
+            if reason is not None:
+                failures.append(f"{entry['id']} {reason}")
+    return failures
+
+
+def say(line):
+    """Print at once: a CI log then shows when each check ended."""
+    print(line, flush=True)
+
+
+def gate(ledgers, backend, *, mutations=True, suites=True, only=None, shard=None, runner=run_tests, save=None,
+         log=print):
     """Run the gate; return the list of failures (empty means PASS).
 
     With ``shard=(i, n)`` only that share of the mutations runs; shard 1 also runs the ledger tests
@@ -434,11 +503,7 @@ def gate(ledgers, backend, *, mutations=True, suites=True, only=None, shard=None
         mine = shard_entries(entries, shard)
         if shard is not None:
             log(f"[shard] {shard[0]}/{shard[1]}: {len(mine)} of {len(entries)} mutations")
-        for entry in mine:
-            reason = check_mutation(backend, entry, runner)
-            log(f"[mutation] {entry['id']}: {'CAUGHT' if reason is None else reason.upper()}")
-            if reason is not None:
-                failures.append(f"{entry['id']} {reason}")
+        failures += run_mutations(backend, mine, runner, save, log)
     suite_labels = sorted({s for ledger in ledgers for s in ledger.get("suites", [])})
     if suites and suite_labels and first:
         kind, tail, out = runner(backend, suite_labels, ("--parallel", "2"))
@@ -506,6 +571,7 @@ def main(argv=None):
     failures = gate(
         load_ledgers(paths), args.backend,
         mutations=not args.no_mutations, suites=not args.no_suites, only=only, shard=args.shard,
+        save=save_database, log=say,
     )
     if not args.no_lint and "env file present" not in failures:
         failures += lint(Path(args.backend).resolve().parent)

@@ -1,0 +1,178 @@
+{
+  "pr": 577,
+  "branch": "fix/574-kazi-voice-notes",
+  "suites": [
+    "chatbot.test_kazi_voice",
+    "chatbot.test_sound_strip",
+    "chatbot.test_voice_models",
+    "orchestration.test_tts_connector",
+    "tests.test_voice_service"
+  ],
+  "entries": [
+    {
+      "id": "V01",
+      "since": "r1",
+      "rule": "A voice note Kazi makes is sent to the open chat with its sound.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_voice_note_is_in_the_chat_with_its_words",
+      "mutation": {
+        "file": "chatbot/kazi_messages.py",
+        "old": "        \"parent_id\": message.parent_id,\n        **spoken_fields(message),\n",
+        "new": "        \"parent_id\": message.parent_id,\n"
+      }
+    },
+    {
+      "id": "V02",
+      "since": "r1",
+      "rule": "A reloaded chat still has the voice note's sound.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_reloaded_chat_still_has_the_sound_and_the_words",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                **spoken_fields(message),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "V03",
+      "since": "r1",
+      "rule": "The model never gets the sound.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_the_model_never_gets_the_sound",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "made.pop(\"audio_base64\")",
+        "new": "made[\"audio_base64\"]"
+      }
+    },
+    {
+      "id": "V04",
+      "since": "r1",
+      "rule": "Nobody gets a voice note in a room they are not in.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_nobody_gets_a_note_in_a_room_they_are_not_in",
+      "mutation": {
+        "file": "chatbot/kazi_voice.py",
+        "old": "pk=room_id, participants__User_id=user_id, participants__User__is_active=True",
+        "new": "pk=room_id"
+      }
+    },
+    {
+      "id": "V05",
+      "since": "r1",
+      "rule": "A switched-off account gets no voice note.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_nobody_gets_a_note_in_a_room_they_are_not_in",
+      "mutation": {
+        "file": "chatbot/kazi_voice.py",
+        "old": ", participants__User__is_active=True",
+        "new": ""
+      }
+    },
+    {
+      "id": "V06",
+      "since": "r1",
+      "rule": "Without a chat no sound is made.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_without_a_chat_nothing_is_made_and_it_says_so",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "        if not room_id or not user_id:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "V07",
+      "since": "r1",
+      "rule": "A note that could not be posted leaves no file.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_note_that_cannot_be_posted_is_not_called_sent_and_leaves_no_file",
+      "mutation": {
+        "file": "chatbot/kazi_voice.py",
+        "old": "        default_storage.delete(path)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "V08",
+      "since": "r1",
+      "rule": "Only sounds a browser plays are made.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_only_sounds_a_browser_plays_are_made",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "kind if kind in EXTENSIONS else \"mp3\"",
+        "new": "kind"
+      }
+    },
+    {
+      "id": "V09",
+      "since": "r1",
+      "rule": "A saved voice note shows its player.",
+      "test": "chatbot.test_sound_strip.SoundStripTests.test_a_voice_note_shows_its_player_above_its_words",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "        window.KaziSound?.attach(msgTextTag, data.spoken_url);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "V10",
+      "since": "r1",
+      "rule": "A reply read aloud keeps its words.",
+      "test": "chatbot.test_sound_strip.SoundStripTests.test_a_reply_read_aloud_keeps_its_words",
+      "mutation": {
+        "file": "chatbot/static/js/ai-assistant.js",
+        "old": "            window.KaziSound?.attach(row &&",
+        "new": "            if (row) row.querySelector('.kazi-message').textContent = '';\n            window.KaziSound?.attach(row &&"
+      }
+    },
+    {
+      "id": "V11",
+      "since": "r1",
+      "rule": "The same sound told twice keeps the player that may be playing.",
+      "test": "chatbot.test_sound_strip.SoundStripTests.test_a_reply_read_aloud_keeps_its_words",
+      "mutation": {
+        "file": "chatbot/static/js/sound-strip.js",
+        "old": "            if (old.dataset.url === url) return;\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "V12",
+      "since": "r1",
+      "rule": "A note made during a reply stands above it, as after a reload.",
+      "test": "chatbot.test_sound_strip.SoundStripTests.test_a_note_made_during_a_reply_stands_above_it_as_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (data.message.spoken_url) {",
+        "new": "    if (false) {"
+      }
+    },
+    {
+      "id": "V13",
+      "since": "r1",
+      "rule": "One sound plays at a time.",
+      "test": "chatbot.test_sound_strip.SoundStripTests.test_one_sound_plays_at_a_time",
+      "mutation": {
+        "file": "chatbot/static/js/sound-strip.js",
+        "old": "            if (playing && playing !== audio) playing.pause();\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "V14",
+      "since": "r1",
+      "rule": "A sound that cannot play says so until it is tried again.",
+      "test": "chatbot.test_sound_strip.SoundStripTests.test_a_sound_that_cannot_play_says_so_and_can_be_tried_again",
+      "mutation": {
+        "file": "chatbot/static/js/sound-strip.js",
+        "old": "audio.addEventListener('timeupdate', function () { if (!broken) showPosition(); });",
+        "new": "audio.addEventListener('timeupdate', showPosition);"
+      }
+    },
+    {
+      "id": "V15",
+      "since": "r1",
+      "rule": "A spoken reply is told with an address the page can open.",
+      "test": "chatbot.test_voice_models.VoiceModelTests.test_a_spoken_reply_uses_the_voice_service_that_is_set",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "spoken_fields(message)[\"spoken_url\"]",
+        "new": "message.audio_url"
+      }
+    }
+  ]
+}

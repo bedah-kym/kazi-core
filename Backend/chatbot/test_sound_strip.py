@@ -17,6 +17,15 @@ function soundPage() {
         const all = this.parentNode.childNodes;
         this.parentNode.insertBefore(child, all[all.indexOf(this) + 1] || null);
     };
+    // The driver keeps HTML as text; the badge has to be an element here, as in a browser.
+    const asText = FakeElement.prototype.insertAdjacentHTML;
+    FakeElement.prototype.insertAdjacentHTML = function (position, html) {
+        if (position !== 'afterbegin' || html.indexOf('<div class="kazi-badge">') !== 0) return asText.call(this, position, html);
+        const badge = p.doc.createElement('div');
+        badge.className = 'kazi-badge';
+        badge.textContent = 'Kazi';
+        this.insertBefore(badge, this.childNodes[0] || null);
+    };
     FakeElement.prototype.removeAttribute = function (name) { delete this.attributes[name]; };
     const create = p.doc.createElement.bind(p.doc);
     p.doc.createElementNS = function (_space, tag) { return create(tag); };

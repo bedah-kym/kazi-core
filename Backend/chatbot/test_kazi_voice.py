@@ -14,6 +14,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.storage import default_storage
 from django.test import TestCase
 
+from chatbot.consumers import ChatConsumer
 from chatbot.history import decrypt_stored
 from chatbot.kazi_messages import KAZI_USERNAME
 from chatbot.models import Chatroom, Member
@@ -74,6 +75,15 @@ class KaziVoiceNoteTests(TestCase):
             self.assertEqual((message["id"], message["content"]), (note.id, "Habari Amina"))
             self.assertEqual(message["spoken_url"], default_storage.url(note.audio_url))
         self.assertEqual(sent["v2"][0]["type"], "message.created")
+
+    def test_a_reloaded_chat_still_has_the_sound_and_the_words(self):
+        self._ask()
+        [note] = self._notes()
+        consumer = ChatConsumer()
+        consumer.decrypt_message = AsyncMock(return_value={"content": "Habari Amina"})
+        shown = async_to_sync(consumer.message_to_json)(note)
+        self.assertEqual((shown["content"], shown["spoken_url"]), ("Habari Amina", default_storage.url(note.audio_url)))
+        self.assertNotIn("audio_url", shown)
 
     def test_the_model_never_gets_the_sound(self):
         told = json.dumps(self._ask())

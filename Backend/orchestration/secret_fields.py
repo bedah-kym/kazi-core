@@ -61,7 +61,7 @@ _TOKEN_LOOK = 200
 _LINE_RULES = tuple(re.compile(rule) for rule in (
     r"(?i)\bauthorization\\*[\"']?[ \t]*[:=][ \t]*\\*[\"']?"
     r"(?P<value>(?:basic|bearer|token|apikey|negotiate)[ \t]+(?![$<{])[^\s\"'\\]+|digest[ \t]+[^\n]+)",
-    r"(?i)\bcookie\\*[\"']?[ \t]*:[ \t]*\\*[\"']?(?P<value>[^\s=:;\"'\\]{1,100}=[^\"'\n\\]*)",
+    r"(?i)(?<!-H )(?<!--header )(?<!--header=)\bcookie\\*[\"']?[ \t]*:[ \t]*\\*[\"']?(?P<value>[^\s=:;\"'\\]{1,100}=[^\"'\n\\]*)",
     rf"(?i)<(?:{NAMES}|token)>(?P<value>[^<\n]+)</",
     rf"(?i)(?<![\w-])--(?:[a-z]+-)*(?:{NAMES}|token)[ \t]+\\*[\"'](?P<value>[^\"'\n\\]+)",
     rf"(?i)(?<![\w-])--(?:[a-z]+-)*(?:{NAMES}|token)[ \t]+(?P<value>(?!-)(?=\S*(?-i:[0-9A-Z]))[^\s\"'\\]+)",
@@ -74,6 +74,8 @@ _LINE_RULES = tuple(re.compile(rule) for rule in (
     rf"(?i)(?<![A-Za-z0-9_])(?:{SAID_NAMES})(?:{_SAID_FOR}{{1,4}}?)?{_SAID_IS}[ \t]+[\"'`*]{{0,3}}(?!{_SAID_ABOUT})"
     r"(?P<value>(?=[^\s\"'`\\]*(?:[0-9]|[@#$%^&!+=][^\s\"'`\\]))[^\s\"'`\\]{5,}[^\s\"'`\\.,;:?)*])",
     rf"(?i)(?<![A-Za-z0-9])(?:{NAMES})(?:\*{{1,2}}:|:\*{{1,2}})[ \t]*[\"'`]?(?P<value>[^\s\"'`\\]+)",
+    # Without quotes the shell ends the header, and the rest of the command stays.
+    r"(?i)(?<![\w-])(?:-H|--header)[ \t=]*cookie:[ \t]*(?P<value>[^\s=:;\"'\\]{1,100}=[^\s;\"'\\]*)",
 ))
 
 
@@ -90,13 +92,17 @@ def find_secrets(text: str, flat: str) -> List[Span]:
     return found
 
 
-def is_secret_field(name: str, value: str) -> bool:
-    """Whether a field that is already unpacked holds a secret. There is no code in it, so any value counts."""
-    if not value or value.startswith(_LABEL):
+def is_secret_field(name: str, value: object) -> bool:
+    """Whether a field that is already unpacked holds a secret.
+
+    There is no code in it, so any text counts. A number under ``token`` is mostly a count.
+    """
+    text = str(value)
+    if not text or text.startswith(_LABEL):
         return False
     field = f"{name}="
     return bool(_HEADER_RE.search(name)) or any(
-        match.end() == len(field) and _fits_name(match, value)
+        match.end() == len(field) and (isinstance(value, str) or _fits_name(match, text))
         for match in _FIELD_RE.finditer(field)
     )
 

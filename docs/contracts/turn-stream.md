@@ -507,7 +507,7 @@ Every frame a v2 socket receives has `v: 2` and a `type`. A frame that v1 sends 
 | `typing` | `from` | A room member is typing. |
 | `user_quotas` | `quotas` | The answer to `get_quotas`. |
 | `messages` | `messages[]`, `has_more`, `oldest_id` | The answer to `fetch_messages`. Each message has `turn_id` (see "A lost terminal" under *Envelope*). |
-| `ai_voice_ready` | `message_id`, `audio_url` | A spoken reply is ready. |
+| `ai_voice_ready` | `message_id`, `audio_url` | A spoken reply is ready. `audio_url` is an address the page can open. The message's text stays. |
 | `voice_transcription_ready` | `message_id`, `transcript` | A voice note's transcript is ready. |
 
 A socket that negotiates v2 with `hello` (not the subprotocol) may get its first `presence_snapshot` in the v1 shape, sent before the hello.
@@ -520,10 +520,10 @@ A turn's own saved reply still arrives in this shape: `ai_message_saved` (`{"v":
 {"v": 2, "type": "message.created", "message": {"id": 123, "member": "amina", "content": "…", "timestamp": "…", "parent_id": null, "turn_id": null}}
 ```
 
-A message was saved in the room and no turn's terminal names it. `message` has the fields v1 sends for the same message (a file or voice message keeps its file or audio fields), plus `turn_id`. It has no `seq`, and it never breaks a running turn's `seq`: a reminder that lands mid-turn arrives between that turn's frames.
+A message was saved in the room and no turn's terminal names it. `message` has the fields v1 sends for the same message (a file or voice message keeps its file or audio fields), plus `turn_id`. A message that Kazi says aloud also has `spoken_url`, the address of its sound; its `content` is the words. It has no `seq`, and it never breaks a running turn's `seq`: a reminder that lands mid-turn arrives between that turn's frames.
 
 - **Human messages.** Every saved text, file or voice message reaches every v2 socket in the room, the sender's included, exactly once. `turn_id` is null, also for a message that starts a turn: the `turn.started` that follows carries the turn.
-- **Kazi messages outside a turn:** reminders, idle nudges, `@admin` acknowledgements and out-of-turn notices. `turn_id` is null.
+- **Kazi messages outside a turn:** reminders, idle nudges, `@admin` acknowledgements, out-of-turn notices, and a voice note Kazi made, which can arrive while its turn runs. `turn_id` is null.
 - **Never:** a turn's own reply, and a message the server refused (see `error`).
 
 If the room's channel is unavailable, the sender still gets its own `message.created`; other sockets may miss it until they reload. v1 is unchanged: a v1 sender gets its own `new_message` echo, other v1 sockets get none, and Kazi messages arrive as `ai_message_saved`.

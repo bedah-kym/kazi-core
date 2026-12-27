@@ -6,7 +6,8 @@
   "chatbot.test_voice_sound",
   "orchestration.test_openai_provider",
   "orchestration.test_provider_error_bodies",
-  "orchestration.test_stream_parity"
+  "orchestration.test_stream_parity",
+  "chatbot.test_room_switch"
  ],
  "entries": [
   {
@@ -480,6 +481,138 @@
     "file": "orchestration/llm_client.py",
     "old": "                    async with contextlib.aclosing(self._stream_provider(",
     "new": "                    async with contextlib.nullcontext(self._stream_provider("
+   }
+  },
+  {
+   "id": "P44",
+   "since": "r2",
+   "rule": "A picture waits for Send, and goes out with the words as one message.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_waits_and_goes_out_with_the_words_as_one_message",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (waitingPictures.has(String(window.currentRoomId))) {",
+    "new": "        if (false) {"
+   }
+  },
+  {
+   "id": "P45",
+   "since": "r2",
+   "rule": "The words come before the picture, so @kazi still opens the message.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_waits_and_goes_out_with_the_words_as_one_message",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "[waiting.words, waiting.content].filter",
+    "new": "[waiting.content, waiting.words].filter"
+   }
+  },
+  {
+   "id": "P46",
+   "since": "r2",
+   "rule": "A picture can be sent without words.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_can_go_without_words",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (waiting.sending) return;\n    const box",
+    "new": "    if (waiting.sending || !document.querySelector('#chat-message-input').value) return;\n    const box"
+   }
+  },
+  {
+   "id": "P47",
+   "since": "r2",
+   "rule": "A picture removed while it is being sent is not sent.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_is_never_sent_and_the_words_stay",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (waitingPictures.get(room) !== waiting) return;",
+    "new": "        if (false) return;"
+   }
+  },
+  {
+   "id": "P48",
+   "since": "r2",
+   "rule": "The words of a removed picture go back into the text box.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_is_never_sent_and_the_words_stay",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (waiting.words) giveWordsBack(waiting);\n    showWaitingPicture();",
+    "new": "    showWaitingPicture();"
+   }
+  },
+  {
+   "id": "P49",
+   "since": "r2",
+   "rule": "A picture that could not be sent stays, says why, and gives its words back.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_that_could_not_be_sent_stays_with_its_words",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (!waiting.sending && waiting.words) giveWordsBack(waiting);",
+    "new": ""
+   }
+  },
+  {
+   "id": "P50",
+   "since": "r2",
+   "rule": "Without a connection a picture is kept, not lost.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_that_could_not_be_sent_stays_with_its_words",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "socket?.readyState !== WebSocket.OPEN",
+    "new": "!socket"
+   }
+  },
+  {
+   "id": "P51",
+   "since": "r2",
+   "rule": "Words that are too long beside a picture are kept, and the page says so.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_too_long_beside_a_picture_are_kept",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "message.length > MAX_MESSAGE",
+    "new": "waiting.words.length > MAX_MESSAGE"
+   }
+  },
+  {
+   "id": "P52",
+   "since": "r2",
+   "rule": "A waiting picture goes to the room it was attached in, and shows only there.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_waiting_picture_stays_in_its_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    document.addEventListener('kazi:room-changed', showWaitingPicture);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P53",
+   "since": "r2",
+   "rule": "Pressing Send twice sends a picture once.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_send_twice_sends_a_picture_once",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (waiting.sending) return;\n    const box",
+    "new": "    const box"
+   }
+  },
+  {
+   "id": "P54",
+   "since": "r2",
+   "rule": "A picture that comes along with copied words is not attached.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_pasted_or_dropped_picture_waits_too",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": " || e.clipboardData.getData('text/plain')) return;",
+    "new": ") return;"
+   }
+  },
+  {
+   "id": "P55",
+   "since": "r2",
+   "rule": "A dropped file never takes the place of the chat, and only pictures are attached.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_pasted_or_dropped_picture_waits_too",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        e.preventDefault(); // the browser would open the file in place of the chat\n",
+    "new": ""
    }
   }
  ]

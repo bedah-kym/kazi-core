@@ -368,6 +368,32 @@ check('attach: a file goes to the room it was attached in and does not scroll an
     assert.ok(await top() <= reading, 'the reader stays where they were');
 });
 
+check('attach: a picture waits above the text box and goes out with the words, on a phone and a laptop', async (browser) => {
+    const page = await open(browser, AI);
+    const picture = { name: `${'a long name '.repeat(12)}.png`, mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
+    const card = () => page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const [all, x, words] = ['.file-preview', '.close-preview', '.input-group'].map(box);
+        return { shown: all.height > 0, above: all.bottom <= words.top, inside: all.left >= 0 && all.right <= window.innerWidth && x.right <= all.right && x.width > 0, low: all.height < 100 };
+    });
+    for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+        await page.setViewportSize(size);
+        await page.evaluate(() => { window.sent = []; });
+        await page.setInputFiles('#fileInput', picture);
+        await page.waitForFunction(() => document.querySelector('.preview-content img')?.naturalWidth > 0, null, { timeout: 5000 });
+        assert.deepStrictEqual(await card(), { shown: true, above: true, inside: true, low: true });
+        await page.click('.close-preview');
+        assert.strictEqual((await card()).shown, false);
+        await page.setInputFiles('#fileInput', picture); // the same one again
+        await page.fill('#chat-message-input', 'what is this?');
+        assert.deepStrictEqual(await page.evaluate(() => window.sent), []);
+        await page.click('#chat-message-submit');
+        await page.waitForFunction(() => window.sent.length, null, { timeout: 5000 });
+        assert.deepStrictEqual(await page.evaluate(() => window.sent), [[AI, AI, 'what is this?\n\nthe attached file']]);
+        assert.strictEqual((await card()).shown, false);
+    }
+});
+
 check('voice: a note goes to the room it was started in, says so, and Cancel sends nothing', async (browser) => {
     const page = await open(browser, AI);
     await page.evaluate(() => {

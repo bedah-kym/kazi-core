@@ -1530,6 +1530,39 @@
     color: var(--clay-fg);
 }
 
+/* A picture that waits for Send: small, its name beside it, and what went wrong under the name. */
+#chatApp .file-preview.is-picture {
+    padding: 8px;
+}
+
+#chatApp .file-preview.is-picture .preview-content {
+    float: left;
+    margin-right: 12px;
+}
+
+#chatApp .file-preview.is-picture .preview-content img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+}
+
+#chatApp .file-preview.is-picture .file-info {
+    min-height: 64px;
+}
+
+#chatApp .file-preview.is-picture .upload-progress {
+    display: none;
+}
+
+#chatApp .picture-status {
+    color: var(--ink-2);
+}
+
+#chatApp .chat-container.is-dropping .input-group {
+    border: 2px dashed var(--clay-fg);
+}
+
 #chatApp .preview-content img {
     max-height: 160px;
     max-width: 100%;
@@ -1541,6 +1574,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+}
+
+#chatApp .file-info > div {
+    min-width: 0;
 }
 
 #chatApp .file-name {

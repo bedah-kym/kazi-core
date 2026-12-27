@@ -1328,7 +1328,9 @@ class TextSinkNodeTests(SimpleTestCase):
         self.assertNotIn("IMG", result["tags"])
 
     def test_image_preview_sets_src_as_a_property(self):
-        source = _extract_function(MAIN_JS.read_text(encoding="utf-8"), "initFileHandlers")
+        script = MAIN_JS.read_text(encoding="utf-8")
+        source = "const waitingPictures = new Map();\n" + "\n".join(_extract_function(script, name) for name in (
+            "waitWithPicture", "showWaitingPicture", "initPictureDrop", "initFileHandlers"))
         result = _run_node_case(self.node, {
             "mode": "image",
             "source": source,

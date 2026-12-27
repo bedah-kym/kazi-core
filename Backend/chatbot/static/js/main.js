@@ -1779,7 +1779,9 @@ if (chatSubmit) {
         const messageInputDom = document.querySelector('#chat-message-input');
         const message = messageInputDom?.value?.trim();
 
-        if (message) {
+        if (waitingPictures.has(String(window.currentRoomId))) {
+            sendWaitingPicture();
+        } else if (message) {
             const socket = getCurrentSocket();
             if (socket && socket.readyState === WebSocket.OPEN) {
                 // INSTANT THINKING: Disabled to prevent ordering race condition (Bubble appearing before User Msg)
@@ -1807,7 +1809,143 @@ if (chatSubmit) {
 }
 
 // File handling
+const MAX_MESSAGE = 5000; // chatbot/inbound.py refuses a longer one
+const waitingPictures = new Map(); // room id -> the picture that Send takes along with the words
+
+async function uploadFile(file, uploadRoomId, signal) {
+    const formData = new FormData();
+    formData.append('room_id', uploadRoomId);
+    formData.append('file', file);
+    const response = await fetch('/uploads/', {
+        method: 'POST',
+        body: formData,
+        headers: { 'X-CSRFToken': getCookie('csrftoken') },
+        signal
+    });
+    const data = await response.json();
+    if (typeof data?.content === 'string' && data.content) return data.content;
+    throw Object.assign(new Error('Upload response did not include message content'), { shown: data?.error });
+}
+
+function waitWithPicture(file) {
+    const room = String(window.currentRoomId);
+    if (waitingPictures.get(room)?.sending) return;
+    const waiting = { file, image: document.createElement('img'), words: '', problem: '' };
+    waiting.image.alt = 'preview';
+    const reader = new FileReader();
+    reader.onload = (e) => { waiting.image.src = e.target.result; };
+    reader.readAsDataURL(file);
+    waitingPictures.set(room, waiting);
+    showWaitingPicture();
+    document.querySelector('#chat-message-input')?.focus();
+}
+
+function showWaitingPicture() {
+    const card = document.querySelector('.file-preview');
+    if (!card) return;
+    const waiting = waitingPictures.get(String(window.currentRoomId));
+    if (!waiting) {
+        if (card.classList.contains('is-picture')) card.style.display = 'none';
+        return;
+    }
+    const status = card.querySelector('.picture-status');
+    const content = card.querySelector('.preview-content');
+    card.classList.add('is-picture');
+    card.style.display = 'block';
+    card.querySelector('.file-name').textContent = waiting.file.name;
+    if (status) status.textContent = waiting.sending ? 'Sending…' : waiting.problem;
+    content.textContent = '';
+    content.appendChild(waiting.image);
+    if (!waiting.sending && waiting.words) giveWordsBack(waiting);
+}
+
+function giveWordsBack(waiting) {
+    const box = document.querySelector('#chat-message-input');
+    box.value = [waiting.words, box.value].filter(Boolean).join('\n');
+    waiting.words = '';
+    box.style.height = 'auto';
+    box.style.height = Math.min(box.scrollHeight, 180) + 'px';
+}
+
+function removeWaitingPicture() {
+    const room = String(window.currentRoomId);
+    const waiting = waitingPictures.get(room);
+    if (!waiting) return;
+    waitingPictures.delete(room);
+    waiting.sending?.abort();
+    if (waiting.words) giveWordsBack(waiting);
+    showWaitingPicture();
+}
+
+async function sendWaitingPicture() {
+    const room = String(window.currentRoomId);
+    const waiting = waitingPictures.get(room);
+    if (waiting.sending) return;
+    const box = document.querySelector('#chat-message-input');
+    waiting.words = box.value.trim();
+    waiting.replyTo = window.replyToMessageId || waiting.replyTo || null;
+    waiting.sending = new AbortController();
+    box.value = '';
+    box.style.height = 'auto';
+    window.replyToMessageId = null;
+    showWaitingPicture();
+    try {
+        waiting.content = waiting.content || await uploadFile(waiting.file, room, waiting.sending.signal);
+        if (waitingPictures.get(room) !== waiting) return; // removed while it was on its way
+        // The words come first: in a group chat Kazi answers only when @kazi opens the message.
+        const message = [waiting.words, waiting.content].filter(Boolean).join('\n\n');
+        const socket = activeRooms[room]?.socket;
+        if (message.length > MAX_MESSAGE) {
+            waiting.problem = 'Too long to send with a picture. Shorten your message.';
+        } else if (socket?.readyState !== WebSocket.OPEN) {
+            waiting.problem = 'No connection. Try again.';
+        } else {
+            socket.send(JSON.stringify({
+                message,
+                from: window.usernameGlobal,
+                command: 'new_message',
+                chatid: room,
+                reply_to: waiting.replyTo
+            }));
+            waitingPictures.delete(room);
+        }
+    } catch (error) {
+        console.error('Error uploading picture:', error);
+        waiting.problem = error.shown || "Couldn't send the picture. Try again.";
+    }
+    waiting.sending = null;
+    showWaitingPicture();
+}
+
+function initPictureDrop() {
+    document.querySelector('#chat-message-input')?.addEventListener('paste', (e) => {
+        const picture = Array.from(e.clipboardData?.files || []).find((file) => file.type.startsWith('image/'));
+        // Cells copied from a spreadsheet bring a picture of themselves along; their words are what is wanted.
+        if (!picture || e.clipboardData.getData('text/plain')) return;
+        e.preventDefault();
+        waitWithPicture(picture);
+    });
+    const chat = document.querySelector('.chat-container');
+    const withFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+    chat?.addEventListener('dragover', (e) => {
+        if (!withFiles(e)) return;
+        e.preventDefault();
+        chat.classList.add('is-dropping');
+    });
+    chat?.addEventListener('dragleave', (e) => { if (!chat.contains(e.relatedTarget)) chat.classList.remove('is-dropping'); });
+    chat?.addEventListener('drop', (e) => {
+        if (!withFiles(e)) return;
+        e.preventDefault(); // the browser would open the file in place of the chat
+        chat.classList.remove('is-dropping');
+        const picture = Array.from(e.dataTransfer.files).find((file) => file.type.startsWith('image/'));
+        if (picture) waitWithPicture(picture);
+        else window.messageActions?.showToast('Only pictures can be dropped here. Use the paperclip for other files.', 'error');
+    });
+}
+
 function initFileHandlers() {
+    initPictureDrop();
+    document.addEventListener('kazi:room-changed', showWaitingPicture);
     const uploadBtn = document.querySelector('#upload');
     const fileInputEl = document.querySelector('#fileInput');
     if (uploadBtn) uploadBtn.addEventListener('click', () => fileInputEl?.click());
@@ -1816,6 +1954,11 @@ function initFileHandlers() {
     fileInputEl.addEventListener('change', function (event) {
         const file = event.target.files[0];
         if (!file) return;
+        if (file.type.startsWith('image/')) {
+            waitWithPicture(file);
+            event.target.value = ''; // the same picture can be chosen again after it was removed
+            return;
+        }
 
         const filePreview = document.querySelector('.file-preview');
         const previewContent = filePreview?.querySelector('.preview-content');
@@ -1825,28 +1968,12 @@ function initFileHandlers() {
         if (fileName) fileName.textContent = file.name;
         if (previewContent) previewContent.innerHTML = '';
         if (progressBar) progressBar.style.width = '0%';
+        filePreview?.classList.remove('is-picture');
         if (filePreview) filePreview.style.display = 'block';
+        if (previewContent) previewContent.innerHTML = `<i class="fas fa-file fa-3x"></i>`;
 
-        if (file.type.startsWith('image/') && previewContent) {
-            const reader = new FileReader();
-            reader.onload = function (e) {
-                previewContent.textContent = '';
-                const img = document.createElement('img');
-                img.src = e.target.result;
-                img.alt = 'preview';
-                previewContent.appendChild(img);
-            };
-            reader.readAsDataURL(file);
-        } else if (previewContent) {
-            previewContent.innerHTML = `<i class="fas fa-file fa-3x"></i>`;
-        }
-
-        const formData = new FormData();
-        const csrfToken = getCookie('csrftoken');
         // The upload may finish after the reader has moved to another room.
         const uploadRoomId = window.currentRoomId;
-        formData.append('room_id', uploadRoomId);
-        formData.append('file', file);
         const uploadReplyTo = window.replyToMessageId || null;
 
         let progress = 0;
@@ -1856,24 +1983,14 @@ function initFileHandlers() {
             if (progress >= 100) {
                 clearInterval(progressInterval);
                 setTimeout(() => {
-                    if (filePreview) filePreview.style.display = 'none';
+                    if (filePreview && !filePreview.classList.contains('is-picture')) filePreview.style.display = 'none';
+                    showWaitingPicture();
                 }, 500);
             }
         }, 200);
 
-        fetch('/uploads/', {
-            method: 'POST',
-            body: formData,
-            headers: { 'X-CSRFToken': csrfToken }
-        })
-            .then(response => response.json())
-            .then(data => {
-                const content = data && typeof data.content === 'string' ? data.content : '';
-                if (!content) {
-                    console.error('Upload response did not include message content');
-                    return;
-                }
-
+        uploadFile(file, uploadRoomId)
+            .then(content => {
                 const socket = activeRooms[uploadRoomId]?.socket;
                 if (socket && socket.readyState === WebSocket.OPEN) {
                     const currentUname = window.usernameGlobal || (typeof username !== 'undefined' ? username : null);
@@ -1895,6 +2012,7 @@ function initFileHandlers() {
     if (closePreview) {
         closePreview.addEventListener('click', function () {
             const fp = document.querySelector('.file-preview');
+            if (fp?.classList.contains('is-picture')) return removeWaitingPicture();
             if (fp) fp.style.display = 'none';
             const fi = document.querySelector('#fileInput');
             if (fi) fi.value = '';

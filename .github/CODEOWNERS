@@ -7,6 +7,7 @@
 /Backend/orchestration/tool_executor.py       @bedah-kym
 /Backend/orchestration/tool_router.py         @bedah-kym
 /Backend/orchestration/security_policy.py     @bedah-kym
+/Backend/orchestration/secret_fields.py       @bedah-kym
 /Backend/orchestration/action_receipts.py     @bedah-kym
 /Backend/orchestration/workflow_planner.py    @bedah-kym
 /Backend/orchestration/action_catalog.py      @bedah-kym

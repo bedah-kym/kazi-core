@@ -6,12 +6,13 @@ import json
 import logging
 import re
 from contextvars import ContextVar
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from asgiref.sync import sync_to_async
 
 from chatbot.access_cache import CACHE_ERRORS, cache
 from chatbot.models import Chatroom
+from orchestration.secret_fields import find_secrets, with_real_line_breaks
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +247,9 @@ class _GroupRedactingPattern:
 
         return self._pattern.sub(_replace, text)
 
+    def spans(self, text: str) -> List[Tuple[int, int]]:
+        return [match.span(self._group) for match in self._pattern.finditer(text)]
+
 
 _SECRET_PATTERNS = [
     _GroupRedactingPattern(
@@ -288,13 +292,68 @@ _PII_PHONE_RE = re.compile(
 )
 
 
+_SECRET, _EMAIL, _PHONE = "[REDACTED SECRET]", "[REDACTED EMAIL]", "[REDACTED PHONE]"
+_SECRET_RULES = [(pattern, _SECRET) for pattern in _SECRET_PATTERNS]
+_ALL_RULES = _SECRET_RULES + [(_PII_EMAIL_RE, _EMAIL), (_PII_PHONE_RE, _PHONE)]
+
+
+def _pattern_finds(text: str, rules: list) -> Iterator[Tuple[int, int, str]]:
+    """What the patterns hide, as places in ``text``.
+
+    Each pattern reads what the one before it left, because a replaced secret can
+    be what makes the next pattern match. ``first`` and ``last`` say which part of
+    ``text`` each character of the current text stands for.
+    """
+    current = text
+    first, last = range(len(text)), range(1, len(text) + 1)
+    for pattern, label in rules:
+        if isinstance(pattern, _GroupRedactingPattern):
+            spans = pattern.spans(current)
+        else:
+            spans = [match.span() for match in pattern.finditer(current)]
+        if not spans:
+            continue
+        parts, new_first, new_last, at = [], [], [], 0
+        for start, end in spans:
+            begins, ends = first[start], last[end - 1]
+            yield begins, ends, label
+            parts += current[at:start], label
+            new_first += [*first[at:start], *[begins] * len(label)]
+            new_last += [*last[at:start], *[ends] * len(label)]
+            at = end
+        current = "".join(parts) + current[at:]
+        first, last = [*new_first, *first[at:]], [*new_last, *last[at:]]
+
+
+def _redact(text: Optional[str], rules: list) -> str:
+    """Hide what the patterns find and what ``find_secrets`` adds, never less than the patterns alone."""
+    if not text:
+        return text or ""
+    flat = with_real_line_breaks(text)
+    found = [*_pattern_finds(text, rules), *((*span, _SECRET) for span in find_secrets(text, flat))]
+    if flat != text:
+        found += _pattern_finds(flat, rules)
+    merged: List[list] = []
+    for start, end, label in sorted(found):
+        if merged and start < merged[-1][1]:
+            merged[-1][1] = max(end, merged[-1][1])
+            if label == _SECRET:
+                merged[-1][2] = label
+        else:
+            merged.append([start, end, label])
+    parts, at = [], 0
+    for start, end, label in merged:
+        parts += text[at:start], label
+        at = end
+    return "".join(parts) + text[at:]
+
+
 def redact_sensitive_text(text: Optional[str]) -> str:
     """Strip secrets and PII from text before it re-enters LLM context or
     reaches the user. Deterministic and zero-latency (regex only)."""
-    if not text:
-        return text or ""
-    for pattern in _SECRET_PATTERNS:
-        text = pattern.sub("[REDACTED SECRET]", text)
-    text = _PII_EMAIL_RE.sub("[REDACTED EMAIL]", text)
-    text = _PII_PHONE_RE.sub("[REDACTED PHONE]", text)
-    return text
+    return _redact(text, _ALL_RULES)
+
+
+def redact_secrets(text: Optional[str]) -> str:
+    """Strip secrets only, for a record that must still say who it was about."""
+    return _redact(text, _SECRET_RULES)

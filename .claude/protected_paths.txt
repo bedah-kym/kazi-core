@@ -4,6 +4,7 @@ Backend/orchestration/agent_loop.py
 Backend/orchestration/tool_executor.py
 Backend/orchestration/tool_router.py
 Backend/orchestration/security_policy.py
+Backend/orchestration/secret_fields.py
 Backend/orchestration/action_receipts.py
 Backend/orchestration/workflow_planner.py
 Backend/orchestration/action_catalog.py

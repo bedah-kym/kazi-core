@@ -96,5 +96,28 @@ class ProtectPathsHookTests(unittest.TestCase):
         self.assert_allowed(other / WORKFLOW, self.main)
         self.assert_allowed(self.tmp / "notes" / WORKFLOW, self.main)
 
+    def test_a_worktree_with_a_relative_git_pointer_is_covered(self):
+        pointer = self.sibling / ".git"
+        target = pointer.read_text(encoding="utf-8").strip().removeprefix("gitdir: ")
+        pointer.write_text(f"gitdir: {os.path.relpath(target, self.sibling)}\n", encoding="utf-8")
+        self.assert_blocked(self.sibling / WORKFLOW, self.main)
+
+    def test_an_unreadable_git_file_does_not_lift_the_projects_protection(self):
+        (self.main / ".github").mkdir()
+        (self.main / ".github" / ".git").write_bytes(b"\xff\xfe\x81")
+        self.assert_blocked(self.main / WORKFLOW, self.main)
+
+    def test_a_git_file_inside_a_protected_folder_does_not_lift_the_protection(self):
+        (self.main / ".github").mkdir()
+        (self.main / ".github" / ".git").write_text("gitdir: ../.git\n", encoding="utf-8")
+        self.assert_blocked(self.main / WORKFLOW, self.main)
+
+    def test_a_project_folder_that_is_not_a_repository_keeps_its_own_protection_only(self):
+        plain = self.tmp / "plain"
+        (plain / ".claude").mkdir(parents=True)
+        shutil.copy(self.main / ".claude" / "protected_paths.txt", plain / ".claude")
+        self.assert_blocked(plain / WORKFLOW, plain)
+        self.assert_allowed(self.main / WORKFLOW, plain)
+
     def test_a_human_can_still_allow_edits_for_a_session(self):
         self.assert_allowed(self.sibling / WORKFLOW, self.main, KAZI_ALLOW_PROTECTED="1")

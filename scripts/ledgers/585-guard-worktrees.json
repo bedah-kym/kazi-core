@@ -1,0 +1,163 @@
+{
+  "pr": 585,
+  "branch": "fix/guard-worktree-paths",
+  "suites": [
+    "tests.test_protect_paths_hook"
+  ],
+  "entries": [
+    {
+      "id": "585-L1",
+      "since": "r1",
+      "rule": "a protected file in the project folder is blocked",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_protected_file_in_the_project_folder_is_blocked",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "        return 2\n",
+        "new": "        return 0\n"
+      }
+    },
+    {
+      "id": "585-L2",
+      "since": "r1",
+      "rule": "a protected file in a nested worktree is blocked",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_protected_file_in_a_nested_worktree_is_blocked",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "(ROOT, checkout_of(path))",
+        "new": "(ROOT,)"
+      }
+    },
+    {
+      "id": "585-L3",
+      "since": "r1",
+      "rule": "a protected file in a sibling worktree is blocked",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_protected_file_in_a_sibling_worktree_is_blocked",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "(ROOT, checkout_of(path))",
+        "new": "(ROOT,)"
+      }
+    },
+    {
+      "id": "585-L4",
+      "since": "r1",
+      "rule": "a session in a worktree cannot edit another checkout's protected files",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_session_in_a_worktree_cannot_edit_the_main_checkout_or_another_worktree",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "(ROOT, checkout_of(path))",
+        "new": "(ROOT,)"
+      }
+    },
+    {
+      "id": "585-L5",
+      "since": "r1",
+      "rule": "a new protected file in a missing folder is blocked",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_new_file_in_a_folder_that_does_not_exist_yet_is_blocked",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "pattern.replace(\"**/\", \"\")",
+        "new": "pattern"
+      }
+    },
+    {
+      "id": "585-L6",
+      "since": "r1",
+      "rule": "the edited checkout's own list counts",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_path_only_the_worktrees_own_list_protects_is_blocked",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "(ROOT / PATTERNS, checkout / PATTERNS)",
+        "new": "(ROOT / PATTERNS,)"
+      }
+    },
+    {
+      "id": "585-L7",
+      "since": "r1",
+      "rule": "the project's list still counts when a worktree drops a pattern",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_worktree_that_drops_a_pattern_is_still_held_to_the_projects_list",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "(ROOT / PATTERNS, checkout / PATTERNS)",
+        "new": "(checkout / PATTERNS,)"
+      }
+    },
+    {
+      "id": "585-L8",
+      "since": "r1",
+      "rule": "an unprotected file is allowed in every checkout",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_an_unprotected_file_in_any_checkout_is_allowed",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "if matches(rel, pattern):",
+        "new": "if pattern:"
+      }
+    },
+    {
+      "id": "585-L9",
+      "since": "r1",
+      "rule": "files in other repositories are out of scope",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_file_outside_this_repository_is_allowed",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "if git_dir(parent) == git_dir(ROOT) else ROOT",
+        "new": "if git_dir(parent) else ROOT"
+      }
+    },
+    {
+      "id": "585-L10",
+      "since": "r1",
+      "rule": "a relative git pointer is read from its own checkout",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_worktree_with_a_relative_git_pointer_is_covered",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "own = checkout / dot_git",
+        "new": "own = Path(\".\") / dot_git"
+      }
+    },
+    {
+      "id": "585-L11",
+      "since": "r1",
+      "rule": "an unreadable .git file does not crash the hook, which would allow the edit",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_an_unreadable_git_file_does_not_lift_the_projects_protection",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "except (OSError, ValueError):",
+        "new": "except OSError:"
+      }
+    },
+    {
+      "id": "585-L12",
+      "since": "r1",
+      "rule": "what the project folder protects stays protected whatever .git lies between",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_git_file_inside_a_protected_folder_does_not_lift_the_protection",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "(ROOT, checkout_of(path))",
+        "new": "(checkout_of(path),)"
+      }
+    },
+    {
+      "id": "585-L13",
+      "since": "r1",
+      "rule": "a project folder that is not a repository does not crash the hook",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_project_folder_that_is_not_a_repository_keeps_its_own_protection_only",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "except (OSError, ValueError):",
+        "new": "except ValueError:"
+      }
+    },
+    {
+      "id": "585-L14",
+      "since": "r1",
+      "rule": "a human can allow edits for a session",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_human_can_still_allow_edits_for_a_session",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "== \"1\"",
+        "new": "== \"never\""
+      }
+    }
+  ]
+}

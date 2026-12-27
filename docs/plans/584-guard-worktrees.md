@@ -1,5 +1,5 @@
 # Plan: #584 The protected-path guard covers every worktree
-Status: draft
+Status: approved by the maintainer on 2026-12-27
 
 ## Goal
 An agent's edit of a protected file is blocked in every worktree of this repository, whichever checkout the session started in.
@@ -20,14 +20,19 @@ None. The hook only blocks more edits than before.
 ## Approach
 - Find the checkout that holds the edited file: the nearest parent folder with a `.git`.
 - If it belongs to the same repository as the project folder, match the path relative to that checkout.
-- Otherwise do what the hook does today.
+- Always do today's check against the project folder as well, so nothing blocked today becomes allowed.
+- An odd or unreadable `.git` never crashes the hook (a crash would allow the edit).
 - Use the project's pattern list and the edited checkout's own list, so an old main checkout or a shortened list in a worktree does not open a gap.
 - Read git's own pointer files. No git command runs on each edit.
 
 ## Verification (executable)
 - `python Backend/manage.py test tests.test_protect_paths_hook`: runs the real hook against real git worktrees. CI shows it failing on the commit without the fix, then passing.
-- Failure paths covered: nested worktree, sibling worktree, a session in a worktree editing another checkout, a new folder, a list that differs between checkouts, another repository, the human override.
+- Failure paths covered: nested worktree, sibling worktree, a session in a worktree editing another checkout, a new folder, a list that differs between checkouts, another repository, odd `.git` files, the human override.
+- Ledger `585-guard-worktrees.json`: 14 mutations, one per behaviour, run by the `Ledger gate` CI check.
 - Injection corpus cases added: none.
+
+## After the merge
+The desktop app runs the hook from the main checkout. Update that checkout, then try one edit of a protected file in a worktree: it must be blocked.
 
 ## Rollback
 Revert the commit. Nothing is stored.

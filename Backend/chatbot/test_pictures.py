@@ -324,9 +324,12 @@ class ModelTests(SimpleTestCase):
     def test_a_stream_with_pictures_that_is_closed_early_lets_the_connection_go(self):
         for provider, model, stream in self._each():
             if stream:
-                self.held = Held(answer(provider, True).content)
+                body = answer(provider, True)
+                if provider == "openai":
+                    body = sse({"type": "response.output_text.delta", "delta": "ok"}, {"type": "response.completed", "response": body})
+                self.held = Held(body.content)
                 network = Provider(httpx.Response(200, stream=self.held, headers={"content-type": "text/event-stream"}))
-                self._ask(network, provider, model, until="text")
+                self.assertEqual(self._ask(network, provider, model, until="text")["type"], "text")
                 self.assertTrue(self.closed)
                 self.assertEqual(len(shown(network.bodies()[0])), 1)
                 self.assertIn("message_ids", json.dumps(self.messages))

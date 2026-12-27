@@ -625,6 +625,129 @@ class EnvTests(unittest.TestCase):
         self.assertEqual(G.test_env().get("PYTHONDONTWRITEBYTECODE"), "1")
 
 
+class SavedDatabaseGateTests(unittest.TestCase):
+    """The test database is built once, and a copy may only ever show that a mutation is caught."""
+
+    setUp, _gate = GateTests.setUp, GateTests._gate
+    real_runner, assert_pristine = GateTests.real_runner, GateTests.assert_pristine
+
+    def _runner(self, name, mutated_kind):
+        def run(backend, labels, extra=()):
+            intact = b"timeout=5" in self.target.read_bytes()
+            self.calls.append((name, "intact" if intact else "mutated"))
+            self.assertEqual((labels, extra), (["pkg.tests.T.test_bound"], ()))
+            return ("pass" if intact else mutated_kind), "", ""
+        return run
+
+    def _checked(self, on_copy, on_own, entry=None, save=True):
+        def make(backend, labels, folder, log):
+            self.assertEqual((backend, labels), (str(self.backend), ["pkg.tests.T.test_bound"]))
+            self.calls.append(("save", "intact" if b"timeout=5" in self.target.read_bytes() else "mutated"))
+            return self._runner("copy", on_copy) if save else None
+
+        self.calls = []
+        failures, logs = self._gate([entry or _entry()], self._runner("own", on_own), save=make)
+        self.assert_pristine()
+        return failures, logs, [call for call in self.calls if call != ("own", "intact")]
+
+    def test_a_mutation_caught_from_the_copy_builds_no_database(self):
+        for kind in ("fail", "error"):
+            with self.subTest(kind=kind):
+                failures, logs, calls = self._checked(kind, "pass")
+                self.assertEqual((failures, calls), ([], [("save", "intact"), ("copy", "mutated")]))
+                self.assertRegex("\n".join(logs), rf"\[time\] L1: \d+\.\ds, {kind}, database: copy\n")
+
+    def test_a_mutation_that_passes_from_the_copy_is_judged_on_its_own_database(self):
+        calls = [("save", "intact"), ("copy", "mutated"), ("own", "mutated")]
+        for on_copy in ("pass", "broken"):
+            for on_own, expected in (("fail", []), ("pass", ["L1 survived"])):
+                with self.subTest(on_copy=on_copy, on_own=on_own):
+                    failures, _, made = self._checked(on_copy, on_own)
+                    self.assertEqual((failures, made), (expected, calls))
+
+    def test_a_hung_test_on_the_copy_is_not_tried_again(self):
+        failures, _, calls = self._checked("hung", "fail")
+        self.assertEqual(failures, ["L1 hung (the test has an unbounded wait: it must fail, not hang)"])
+        self.assertEqual(calls, [("save", "intact"), ("copy", "mutated")])
+
+    def test_a_mutation_that_shapes_the_database_never_uses_the_copy(self):
+        for name in ("pkg/migrations/0001_initial.py", "pkg/models.py", "pkg/models/user.py", "pkg/apps.py",
+                     "Backend/settings.py", "tests/runner.py"):
+            with self.subTest(name=name):
+                shaping = self.backend / name
+                shaping.parent.mkdir(parents=True, exist_ok=True)
+                shaping.write_bytes(b"x = 1\n")
+                entry = _entry()
+                entry["mutation"] = [entry["mutation"], {"file": name, "old": "x = 1", "new": "x = 2"}]
+                failures, _, calls = self._checked("fail", "pass", entry)
+                self.assertEqual((failures, calls), (["L1 survived"], [("save", "intact"), ("own", "mutated")]))
+
+    def test_an_ordinary_file_with_a_similar_name_uses_the_copy(self):
+        self.assertIsNone(G.SHAPES_DATABASE.search("chatbot/static/js/page-settings.js"))
+        self.assertIsNone(G.SHAPES_DATABASE.search("orchestration/eval/loop_runner.py"))
+        self.assertIsNone(G.SHAPES_DATABASE.search("chatbot/view_models.py"))
+
+    def test_without_a_copy_every_check_builds_its_own_database(self):
+        failures, _, calls = self._checked("fail", "fail", save=False)
+        self.assertEqual((failures, calls), ([], [("save", "intact"), ("own", "mutated")]))
+
+    def test_nothing_is_saved_when_no_mutation_runs(self):
+        saved = []
+        for kwargs in ({"mutations": False}, {"shard": (2, 2)}):
+            with self.subTest(kwargs=kwargs):
+                failures, _ = self._gate([_entry()], self.real_runner, save=lambda *a: saved.append(a), **kwargs)
+                self.assertEqual((failures, saved), ([], []))
+
+    def test_main_saves_the_database_and_prints_at_once(self):
+        ledger = self.backend / "ledger.json"
+        ledger.write_text(json.dumps({"entries": [_entry()]}), encoding="utf-8")
+        with patch.object(G, "gate", return_value=[]) as gate:
+            self.assertEqual(G.main([str(ledger), "--no-lint"]), 0)
+        self.assertIs(gate.call_args.kwargs["save"], G.save_database)
+        with patch("builtins.print") as printed:
+            gate.call_args.kwargs["log"]("a line")
+        printed.assert_called_once_with("a line", flush=True)
+
+    def test_a_database_that_cannot_be_saved_or_copied_leaves_every_check_its_own(self):
+        saved = self.backend / "test-database.sqlite3"
+
+        def run(backend, labels, extra=(), timeout=None, env=None):
+            if env == {"KAZI_TEST_DB_SAVE": str(saved)}:
+                self.assertEqual(labels, [G.SAVED_DATABASE_TEST])
+                if writes:
+                    saved.write_bytes(b"")
+                return first, "", ""
+            self.assertEqual((labels, env), ([G.SAVED_DATABASE_TEST, "a.T.t"], {"KAZI_TEST_DB_COPY": str(saved)}))
+            return second, "", ""
+
+        cases = (("fail", True, "pass"), ("pass", False, "pass"), ("pass", True, "fail"), ("pass", True, "error"),
+                 ("pass", True, "broken"))
+        for first, writes, second in cases:
+            with self.subTest(first=first, writes=writes, second=second), patch.object(G, "run_tests", run):
+                saved.unlink(missing_ok=True)
+                logs = []
+                self.assertIsNone(G.save_database(str(self.backend), ["a.T.t"], str(self.backend), logs.append))
+                self.assertIn("so every check builds its own", logs[0])
+
+    def test_a_check_that_starts_from_the_copy_is_told_where_it_is(self):
+        saved, runs = self.backend / "test-database.sqlite3", []
+
+        def run(backend, labels, extra=(), timeout=None, env=None):
+            runs.append((backend, labels, env))
+            saved.touch()
+            return "pass", "", ""
+
+        with patch.object(G, "run_tests", run):
+            copy_runner = G.save_database("backend", ["a.T.t"], str(self.backend), lambda line: None)
+            copy_runner("backend", ["a.T.t"])
+        copied = {"KAZI_TEST_DB_COPY": str(saved)}
+        self.assertEqual(runs, [
+            ("backend", [G.SAVED_DATABASE_TEST], {"KAZI_TEST_DB_SAVE": str(saved)}),
+            ("backend", [G.SAVED_DATABASE_TEST, "a.T.t"], copied),
+            ("backend", ["a.T.t"], copied),
+        ])
+
+
 class ChangedFilesTests(unittest.TestCase):
     def test_a_renamed_file_is_listed_under_its_old_path_too(self):
         repo = Path(tempfile.mkdtemp(prefix="gate-git-"))

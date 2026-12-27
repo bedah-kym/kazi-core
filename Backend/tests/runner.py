@@ -1,9 +1,12 @@
 import asyncio
 import os
+import sqlite3
 import threading
 import time
 import traceback
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from django.test.runner import DiscoverRunner, ParallelTestSuite, _init_worker
 
@@ -338,6 +341,47 @@ class _FastFlushParallelTestSuite(ParallelTestSuite):
     init_worker = _init_worker_with_fast_flush
 
 
+def _migrate_through_a_file(original, copy_from, save_to):
+    """A ``call_command`` whose ``migrate`` starts from a saved database, or saves the one it built.
+
+    Only for an in-memory SQLite database: the copy has its schema, its rows and its applied migrations.
+    ``copy_from`` is only ever read, so a run on changed code can never alter it.
+    """
+    def call_command(name, *args, **kwargs):
+        from django.db import DEFAULT_DB_ALIAS, connections
+
+        alias = kwargs.get('database', DEFAULT_DB_ALIAS)
+        connection = connections[alias]
+        if name != 'migrate' or alias != DEFAULT_DB_ALIAS or not _close_is_ignored(connection):
+            return original(name, *args, **kwargs)
+        connection.ensure_connection()
+        if copy_from and os.path.exists(copy_from):
+            _copy_sqlite(copy_from, connection.connection)
+            return None
+        original(name, *args, **kwargs)
+        if save_to:
+            _save_sqlite(connection.connection, save_to)
+        return None
+
+    return call_command
+
+
+def _copy_sqlite(path, target):
+    source = sqlite3.connect(f'{Path(path).resolve().as_uri()}?mode=ro', uri=True)
+    try:
+        source.backup(target)
+    finally:
+        source.close()
+
+
+def _save_sqlite(source, path):
+    target = sqlite3.connect(path)
+    try:
+        source.backup(target)
+    finally:
+        target.close()
+
+
 class KaziDiscoverRunner(DiscoverRunner):
     default_test_labels = DEFAULT_TEST_LABELS
     parallel_test_suite = _FastFlushParallelTestSuite
@@ -367,6 +411,17 @@ class KaziDiscoverRunner(DiscoverRunner):
         self.fast_flush.uninstall()
         self.connection_tracker.uninstall()
         super().teardown_test_environment(**kwargs)
+
+    def setup_databases(self, **kwargs):
+        # Set only by scripts/gate.py, which runs one test per process and would migrate every time.
+        copy_from, save_to = (os.environ.get(f'KAZI_TEST_DB_{use}') for use in ('COPY', 'SAVE'))
+        if not (copy_from or save_to):
+            return super().setup_databases(**kwargs)
+        from django.core import management
+
+        migrate = _migrate_through_a_file(management.call_command, copy_from, save_to)
+        with mock.patch.object(management, 'call_command', migrate):
+            return super().setup_databases(**kwargs)
 
     def teardown_databases(self, old_config, **kwargs):
         _close_sync_worker_connections()

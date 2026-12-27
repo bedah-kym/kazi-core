@@ -1,0 +1,142 @@
+{
+  "pr": 588,
+  "branch": "ci/gate-ready-database",
+  "suites": [
+    "tests.test_gate_script",
+    "tests.test_saved_database"
+  ],
+  "entries": [
+    {
+      "id": "588-L1",
+      "since": "r1",
+      "rule": "a mutation in a file that shapes the database never uses the copy",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_a_mutation_that_shapes_the_database_never_uses_the_copy",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if copy_runner is not None and not shapes:",
+        "new": "if copy_runner is not None:"
+      }
+    },
+    {
+      "id": "588-L2",
+      "since": "r1",
+      "rule": "a mutation that passes from the copy is judged on its own database",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_a_mutation_that_passes_from_the_copy_is_judged_on_its_own_database",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if kind in (None, \"pass\", \"broken\"):",
+        "new": "if kind is None:"
+      }
+    },
+    {
+      "id": "588-L3",
+      "since": "r1",
+      "rule": "a mutation caught from the copy builds no database",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_a_mutation_caught_from_the_copy_builds_no_database",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if kind in (None, \"pass\", \"broken\"):",
+        "new": "if True:"
+      }
+    },
+    {
+      "id": "588-L4",
+      "since": "r1",
+      "rule": "a test that hangs from the copy fails the gate and is not tried again",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_a_hung_test_on_the_copy_is_not_tried_again",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if kind in (None, \"pass\", \"broken\"):",
+        "new": "if kind in (None, \"pass\", \"broken\", \"hung\"):"
+      }
+    },
+    {
+      "id": "588-L5",
+      "since": "r1",
+      "rule": "a shard's own tests must pass from the copy on unchanged code",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_a_check_that_starts_from_the_copy_is_told_where_it_is",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "[SAVED_DATABASE_TEST, *labels]",
+        "new": "[SAVED_DATABASE_TEST]"
+      }
+    },
+    {
+      "id": "588-L6",
+      "since": "r1",
+      "rule": "a copy that unchanged code fails from is not used",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_a_database_that_cannot_be_saved_or_copied_leaves_every_check_its_own",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "    if kind != \"pass\":\n        log(f\"[database] unchanged",
+        "new": "    if kind == \"broken\":\n        log(f\"[database] unchanged"
+      }
+    },
+    {
+      "id": "588-L7",
+      "since": "r1",
+      "rule": "without a copy every check builds its own database",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_without_a_copy_every_check_builds_its_own_database",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if copy_runner is not None and not shapes:",
+        "new": "if not shapes:"
+      }
+    },
+    {
+      "id": "588-L8",
+      "since": "r1",
+      "rule": "nothing is saved when no mutation runs",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_nothing_is_saved_when_no_mutation_runs",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "if save and labels else None",
+        "new": "if save else None"
+      }
+    },
+    {
+      "id": "588-L9",
+      "since": "r1",
+      "rule": "CI's gate prints each line at once",
+      "test": "tests.test_gate_script.SavedDatabaseGateTests.test_main_saves_the_database_and_prints_at_once",
+      "mutation": {
+        "file": "../scripts/gate.py",
+        "old": "print(line, flush=True)",
+        "new": "print(line)"
+      }
+    },
+    {
+      "id": "588-L10",
+      "since": "r1",
+      "rule": "a run given a copy really starts from it",
+      "test": "tests.test_saved_database.SavedDatabaseTests.test_a_run_really_starts_from_the_copy",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "if copy_from and os.path.exists(copy_from):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "588-L11",
+      "since": "r1",
+      "rule": "a run from a copy never saves a database",
+      "test": "tests.test_saved_database.SavedDatabaseTests.test_a_run_from_the_copy_has_what_a_migrated_database_has",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "            _copy_sqlite(copy_from, connection.connection)\n            return None\n",
+        "new": "            _copy_sqlite(copy_from, connection.connection)\n"
+      }
+    },
+    {
+      "id": "588-L12",
+      "since": "r1",
+      "rule": "a missing copy means a normal database",
+      "test": "tests.test_saved_database.SavedDatabaseTests.test_a_missing_copy_means_a_normal_database_and_is_not_created",
+      "mutation": {
+        "file": "tests/runner.py",
+        "old": "if copy_from and os.path.exists(copy_from):",
+        "new": "if copy_from:"
+      }
+    }
+  ]
+}

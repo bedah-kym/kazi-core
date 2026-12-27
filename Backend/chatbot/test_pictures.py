@@ -1,6 +1,7 @@
 """#575: a model that can see gets the latest pictures of the chat, and nothing that is kept ever holds one."""
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import threading
@@ -74,6 +75,19 @@ def colours(body):
     return [names[one] for one in seen]
 
 
+class Held(httpx.AsyncByteStream):
+    """The body of a reply, which knows whether it was let go."""
+
+    def __init__(self, data):
+        self.data, self.closed = data, False
+
+    async def __aiter__(self):
+        yield self.data
+
+    async def aclose(self):
+        self.closed = True
+
+
 def answer(provider, stream, text="ok"):
     if provider == "openai":
         return finished(said(text))
@@ -143,6 +157,20 @@ class ReadTests(TestCase):
         with Image.open(io.BytesIO(self._read(png(size=(6000, 5000), kind="JPEG"))[1])) as image:
             self.assertEqual(image.size, (1568, 1307))
 
+    def test_a_phone_photo_with_a_second_picture_inside_counts_as_a_jpeg(self):
+        data = png(size=(6000, 5000), kind="MPO", save_all=True, append_images=[Image.new("RGB", (60, 50))])
+        with Image.open(io.BytesIO(data)) as image:
+            self.assertEqual(image.format, "MPO")
+        with Image.open(io.BytesIO(self._read(data)[1])) as image:
+            self.assertEqual(image.size, (1568, 1307))
+
+    def test_a_jpeg_made_to_take_minutes_is_refused(self):
+        ordinary = png(kind="JPEG", progressive=True)
+        self.assertGreater(ordinary.count(b"\xff\xda"), 1)
+        self._read(ordinary)
+        with self.assertRaisesMessage(ValueError, "too many scans"):
+            self._read(ordinary + b"\xff\xda" * 100)
+
     def test_large_pictures_are_unpacked_one_at_a_time(self):
         path = default_storage.save("documents/1/p.png", ContentFile(png()))
         together, met = threading.Barrier(2), []
@@ -184,7 +212,7 @@ class ModelTests(SimpleTestCase):
         marked = [replace(info, sees=True) if info.model == "claude-sonnet-4-6" else info for info in CATALOG]
         self.enterContext(patch.object(model_catalog, "CATALOG", marked))
 
-    def _ask(self, network, provider, model=None, stream=True, read=("red",), usage=None):
+    def _ask(self, network, provider, model=None, stream=True, read=("red",), until=None):
         messages = [{"role": "user", "content": "Earlier"}, {"role": "assistant", "content": "Yes"}, {
             "role": "user", "content": with_pictures("What is this?", [7]) + [{"type": "text", "text": "NOTE"}]}]
         self.pictures = TurnPictures.behind(messages, 1, 5)
@@ -200,7 +228,12 @@ class ModelTests(SimpleTestCase):
                              "tools": [{"name": "t", "description": "d", "input_schema": {"type": "object", "properties": {}}}]}
                     if not stream:
                         return await LLMClient().create_message(**asked)
-                    return [event async for event in LLMClient().stream_message(**asked)][-1]
+                    async with contextlib.aclosing(LLMClient().stream_message(**asked)) as events:
+                        async for event in events:
+                            if event.get("type") == until:
+                                break
+                    self.closed = until and self.held.closed  # now, and not when the garbage is collected
+                    return event
         return asyncio.run(ask())
 
     def _each(self):
@@ -288,6 +321,16 @@ class ModelTests(SimpleTestCase):
             self._ask(network, "openai", SOL)
         self.assertEqual(len(network.asked), 1)
 
+    def test_a_stream_with_pictures_that_is_closed_early_lets_the_connection_go(self):
+        for provider, model, stream in self._each():
+            if stream:
+                self.held = Held(answer(provider, True).content)
+                network = Provider(httpx.Response(200, stream=self.held, headers={"content-type": "text/event-stream"}))
+                self._ask(network, provider, model, until="text")
+                self.assertTrue(self.closed)
+                self.assertEqual(len(shown(network.bodies()[0])), 1)
+                self.assertIn("message_ids", json.dumps(self.messages))
+
     def test_on_auto_a_model_that_sees_answers_and_a_blind_one_only_when_it_fails(self):
         keys = {"OPENAI_API_KEY": "fake-token", "DEEPSEEK_API_KEY": "fake-token", "DEEPSEEK_MODEL": BLIND, "LLM_DEFAULT_PROVIDER": "deepseek"}
         first = next(info for info in CATALOG if info.sees and info.provider in ("deepseek", "openai"))
@@ -300,6 +343,7 @@ class ModelTests(SimpleTestCase):
                 self._ask(network, None, None, stream)
                 self.assertEqual([(body["model"], len(shown(body))) for body in network.bodies()], [(first.model, 1), (BLIND, 0)])
                 self.assertIn(CANNOT, json.dumps(network.bodies()[1]))
+                self.assertFalse(self.pictures.shown)
                 network = Provider(answer("deepseek", stream))
                 self._ask(network, None, None, stream, read=())
                 self.assertEqual([body["model"] for body in network.bodies()], [BLIND])

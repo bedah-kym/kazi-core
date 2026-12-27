@@ -29,10 +29,11 @@ from .models import Chatroom
 logger = logging.getLogger(__name__)
 
 MAX_PICTURES = 4  # in one request, and every model call of the turn pays for them again
-MAX_BYTES = 10 * 1024 * 1024  # as for an upload
+MAX_BYTES = 10 * 1024 * 1024  # an upload may be larger
 # Read from the header, before the picture is unpacked. A JPEG can be unpacked small; any other kind is whole first.
-MAX_PIXELS = {"JPEG": 50_000_000}
+MAX_PIXELS = {"JPEG": 50_000_000, "MPO": 50_000_000}  # MPO: a JPEG with a second one inside
 MAX_PIXELS_WHOLE = 25_000_000
+MAX_SCANS = 100  # of a JPEG: usually 1, some 10 when it is progressive, and each one goes over the whole picture
 LONG_SIDE = 1568  # what a model looks at; more only costs more
 READ_SECONDS = 10
 FORMATS = ("PNG", "JPEG", "GIF", "WEBP")
@@ -91,6 +92,8 @@ def _read(name: str, path: str) -> _Picture:
         data = file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError("too large")
+    if data.startswith(b"\xff\xd8") and data.count(b"\xff\xda") > MAX_SCANS:
+        raise ValueError("too many scans")
     with _unpacking, Image.open(io.BytesIO(data), formats=FORMATS) as image:
         if image.width * image.height > MAX_PIXELS.get(image.format, MAX_PIXELS_WHOLE):
             raise ValueError("too many pixels")
@@ -121,7 +124,7 @@ class TurnPictures:
 
     def __init__(self, room_id, user_id, content: List[Any], marker: Dict[str, Any]):
         self.room_id, self.user_id = room_id, user_id
-        self.shown = False  # a model got them in this run, so what they say may have steered it
+        self.shown = False  # the last model asked got them, so what they say may have steered it
         self._content, self._marker = content, marker  # of the message with the marker
         self._pictures: Optional[List[_Picture]] = None
         self._unread = 0
@@ -153,8 +156,8 @@ class TurnPictures:
         if not any(block is self._marker for block in self._content):
             return messages, False
         pictures = await self.load() if sees and not refused else []
+        self.shown = bool(pictures)
         if pictures:
-            self.shown = True
             names = "; ".join(f"{number}. {picture.name}" for number, picture in enumerate(pictures, 1))
             more = f" {self._unread} more could not be read; say so if they matter." if self._unread else ""
             instead = [picture.block() for picture in pictures] + [_note(
@@ -174,7 +177,6 @@ class TurnPictures:
     def drop(self) -> None:
         """The provider refused them and answered without, so the turn goes on without, also after a pause."""
         self._pictures = []
-        self.shown = False
         self._content[:] = [_missing(REFUSED) if block is self._marker else block for block in self._content]
 
     def new_tokens(self) -> int:

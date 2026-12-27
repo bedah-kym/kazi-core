@@ -379,8 +379,8 @@
    "test": "chatbot.test_pictures.ModelTests.test_pictures_that_a_provider_refuses_are_left_out_once_and_for_the_turn",
    "mutation": {
     "file": "chatbot/pictures.py",
-    "old": "        self._pictures = []\n        self.shown = False\n",
-    "new": "        self._pictures = []\n"
+    "old": "        self.shown = bool(pictures)\n",
+    "new": "        self.shown = self.shown or bool(pictures)\n"
    }
   },
   {
@@ -436,6 +436,50 @@
     "file": "orchestration/agent_loop.py",
     "old": "state.tainted = True\n\n        content_blocks",
     "new": "pass\n\n        content_blocks"
+   }
+  },
+  {
+   "id": "P40",
+   "since": "r1",
+   "rule": "A model that answers in place of one that failed does not count as having got the pictures.",
+   "test": "chatbot.test_pictures.ModelTests.test_on_auto_a_model_that_sees_answers_and_a_blind_one_only_when_it_fails",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        self.shown = bool(pictures)\n",
+    "new": "        self.shown = self.shown or bool(pictures)\n"
+   }
+  },
+  {
+   "id": "P41",
+   "since": "r1",
+   "rule": "A JPEG with an absurd number of scans is refused before it is unpacked.",
+   "test": "chatbot.test_pictures.ReadTests.test_a_jpeg_made_to_take_minutes_is_refused",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "data.count(b\"\\xff\\xda\") > MAX_SCANS",
+    "new": "False"
+   }
+  },
+  {
+   "id": "P42",
+   "since": "r1",
+   "rule": "A phone photo with a second picture inside has the limit of a JPEG.",
+   "test": "chatbot.test_pictures.ReadTests.test_a_phone_photo_with_a_second_picture_inside_counts_as_a_jpeg",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": ", \"MPO\": 50_000_000}",
+    "new": "}"
+   }
+  },
+  {
+   "id": "P43",
+   "since": "r1",
+   "rule": "Closing a stream with pictures early lets the connection go.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_stream_with_pictures_that_is_closed_early_lets_the_connection_go",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    async with contextlib.aclosing(self._stream_provider(",
+    "new": "                    async with contextlib.nullcontext(self._stream_provider("
    }
   }
  ]

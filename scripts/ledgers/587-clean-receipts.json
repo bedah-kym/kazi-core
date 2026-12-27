@@ -1,0 +1,65 @@
+{
+  "pr": 587,
+  "branch": "fix/clean-receipts",
+  "suites": [
+    "orchestration.test_receipt_secrets",
+    "orchestration.test_action_receipts"
+  ],
+  "entries": [
+    {
+      "id": "S01",
+      "since": "r1",
+      "rule": "A secret in a command or its output is not stored.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_in_a_command_and_in_its_output_is_not_stored",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "_truncate(redact_secrets(str(value)))",
+        "new": "_truncate(str(value))"
+      }
+    },
+    {
+      "id": "S02",
+      "since": "r1",
+      "rule": "A receipt is cleaned before it is cut.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_is_hidden_before_the_text_is_cut",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "_truncate(redact_secrets(str(value)))",
+        "new": "redact_secrets(_truncate(str(value)))"
+      }
+    },
+    {
+      "id": "S03",
+      "since": "r1",
+      "rule": "A secret is known by the names of the fields around it.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_is_known_by_the_name_of_its_field_at_every_depth",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "names = (*inside, str(key))",
+        "new": "names = (str(key),)"
+      }
+    },
+    {
+      "id": "S04",
+      "since": "r1",
+      "rule": "The reason is cleaned too.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_a_secret_in_the_reason_is_not_stored",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "redact_secrets(str(reason or \"\"))",
+        "new": "str(reason or \"\")"
+      }
+    },
+    {
+      "id": "S05",
+      "since": "r1",
+      "rule": "A receipt still says who it was for.",
+      "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_who_it_was_for_stays",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "import redact_secrets\n",
+        "new": "import redact_sensitive_text as redact_secrets\n"
+      }
+    }
+  ]
+}

@@ -3,7 +3,7 @@
 
 Local guardrail against accidents, not a security boundary. The hard layer is
 CODEOWNERS + branch protection. Fails open (with a warning) if input is malformed,
-so a hook bug never bricks the session.
+so a hook bug never bricks the session. Blocks if it has a path and cannot check it.
 
 A human can allow edits for a session:  KAZI_ALLOW_PROTECTED=1 claude
 Exit code 2 = block; stderr is shown to the agent.
@@ -15,22 +15,59 @@ import sys
 from pathlib import Path
 
 ROOT = Path(os.environ.get("CLAUDE_PROJECT_DIR", ".")).resolve()
-PATTERN_FILE = ROOT / ".claude" / "protected_paths.txt"
+PATTERNS = Path(".claude") / "protected_paths.txt"
 
 
 def matches(rel: str, pattern: str) -> bool:
     return fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(rel, pattern.replace("**/", ""))
 
 
-def matching_pattern(rel: str) -> str | None:
-    if not PATTERN_FILE.exists():
-        return None
-    for line in PATTERN_FILE.read_text().splitlines():
-        pattern = line.strip()
-        if not pattern or pattern.startswith("#"):
+def matching_pattern(rel: str, checkout: Path) -> str | None:
+    """The first pattern that protects ``rel``, in the session's list or the edited checkout's own."""
+    for pattern_file in dict.fromkeys((ROOT / PATTERNS, checkout / PATTERNS)):
+        if not pattern_file.exists():
             continue
-        if matches(rel, pattern):
-            return pattern
+        for line in pattern_file.read_text(encoding="utf-8").splitlines():
+            pattern = line.strip()
+            if not pattern or pattern.startswith("#"):
+                continue
+            if matches(rel, pattern):
+                return pattern
+    return None
+
+
+def git_dir(checkout: Path) -> Path:
+    """The repository a checkout belongs to: the same folder for the main checkout and every worktree."""
+    dot_git = checkout / ".git"
+    if dot_git.is_dir():
+        return dot_git.resolve()
+    own = checkout / dot_git.read_text(encoding="utf-8").strip().removeprefix("gitdir: ")
+    common = own / "commondir"
+    return (own / common.read_text(encoding="utf-8").strip()).resolve() if common.exists() else own.resolve()
+
+
+def checkout_of(path: Path) -> Path:
+    """The checkout of this repository that holds ``path``, or the project folder.
+
+    The desktop app sets CLAUDE_PROJECT_DIR to the main checkout even for a session in a worktree.
+    """
+    for parent in path.parents:
+        if (parent / ".git").exists():
+            try:
+                return parent if git_dir(parent) == git_dir(ROOT) else ROOT
+            except (OSError, ValueError):  # an odd .git: keep to the project folder
+                return ROOT
+    return ROOT
+
+
+def protecting(path: Path) -> tuple[str, str] | None:
+    """``(relative path, pattern)`` when the project folder or the file's own checkout protects ``path``."""
+    for checkout in dict.fromkeys((ROOT, checkout_of(path))):
+        if path.is_relative_to(checkout):
+            rel = path.relative_to(checkout).as_posix()
+            pattern = matching_pattern(rel, checkout)
+            if pattern:
+                return rel, pattern
     return None
 
 
@@ -45,15 +82,17 @@ def main() -> int:
         return 0
     if not file_path:
         return 0
-    path = Path(file_path)
-    if not path.is_absolute():
-        path = ROOT / path
     try:
-        rel = path.resolve().relative_to(ROOT).as_posix()
-    except ValueError:
-        return 0  # outside the project
-    pattern = matching_pattern(rel)
-    if pattern:
+        found = protecting((ROOT / file_path).resolve())
+    except Exception as exc:  # cannot tell: any other exit code than 2 would allow the edit
+        print(
+            f"BLOCKED: cannot check whether '{file_path}' is protected ({type(exc).__name__}: {exc}).\n"
+            "Do not route around this. Tell the human what could not be read.",
+            file=sys.stderr,
+        )
+        return 2
+    if found:
+        rel, pattern = found
         print(
             f"BLOCKED: '{rel}' is a protected path (matches '{pattern}').\n"
             "Do not route around this. Copy docs/plans/TEMPLATE.md, state why the change "

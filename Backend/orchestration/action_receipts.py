@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 import re
 
 from asgiref.sync import sync_to_async
@@ -11,6 +11,8 @@ from django.utils import timezone
 
 from orchestration.action_catalog import requires_confirmation as catalog_requires_confirmation
 from orchestration.models import ActionReceipt
+from orchestration.secret_fields import is_secret_field
+from orchestration.security_policy import redact_secrets
 from orchestration.telemetry import record_event
 
 
@@ -121,17 +123,45 @@ def _truncate(value: Any, limit: int = 160) -> Any:
     return value[:limit].rstrip() + "..."
 
 
-def _sanitize_payload(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _hide_by_name(names: Tuple[str, ...], value: Any, levels: int = 50) -> Any:
+    """``value`` with its secrets hidden by the ``names`` of the fields around them, from the outside in.
+
+    What is nested deeper than ``levels`` is left out: a receipt must not fail on it.
+    """
+    if isinstance(value, (dict, list, tuple)) and not levels:
+        return "..."
+    if isinstance(value, dict):
+        return {key: _hide_by_name((*names, str(key)), item, levels - 1) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_hide_by_name(names, item, levels - 1) for item in value]
+    if value is None or isinstance(value, bool):
+        return value
+    return "[REDACTED SECRET]" if any(is_secret_field(name, value) for name in names) else value
+
+
+def _clean(names: Tuple[str, ...], value: Any) -> Any:
+    """Hide secrets, then shorten: a cut could leave half a secret that no rule knows.
+
+    Addresses and phone numbers stay, because a receipt has to say who it was for.
+    """
+    value = _hide_by_name(names, value)
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return _truncate(redact_secrets(str(value)))
+
+
+def _sanitize_payload(payload: Optional[Dict[str, Any]], inside: Tuple[str, ...] = ()) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         return {}
     sanitized: Dict[str, Any] = {}
     for key, value in payload.items():
+        names = (*inside, str(key))
         if isinstance(value, dict):
-            sanitized[key] = _sanitize_payload(value)
+            sanitized[key] = _sanitize_payload(value, names)
         elif isinstance(value, list):
-            sanitized[key] = [_truncate(item) for item in value[:10]]
+            sanitized[key] = [_clean(names, item) for item in value[:10]]
         else:
-            sanitized[key] = _truncate(value)
+            sanitized[key] = _clean(names, value)
     return sanitized
 
 
@@ -286,7 +316,7 @@ def _create_receipt(
         reversible=reversible,
         undo_action=undo_action or "",
         undo_params=undo_params,
-        reason=reason or "",
+        reason=redact_secrets(str(reason or "")),
     )
 
 

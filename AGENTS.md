@@ -49,6 +49,7 @@ Backend/
     contracts.py           # v1.0 stable contracts + validate_catalog_entry
     action_catalog.py      # Tool definitions + risk levels
     security_policy.py     # Prompt-injection detection, parameter sanitization
+    secret_fields.py       # Finds secrets by the name of their field; security_policy.py hides them
     action_receipts.py     # Audit trail for sensitive actions
     memory_state.py        # Entity tracking + memory summary
     llm_client.py          # LLM providers: Anthropic, DeepSeek, Hugging Face; OpenAI (llm_openai.py) only when named

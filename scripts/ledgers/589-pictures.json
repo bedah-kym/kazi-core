@@ -1,0 +1,696 @@
+{
+ "pr": 589,
+ "branch": "feat/575-pictures-to-model",
+ "suites": [
+  "chatbot.test_pictures",
+  "chatbot.test_voice_sound",
+  "orchestration.test_openai_provider",
+  "orchestration.test_provider_error_bodies",
+  "orchestration.test_stream_parity",
+  "chatbot.test_room_switch"
+ ],
+ "entries": [
+  {
+   "id": "P01",
+   "since": "r1",
+   "rule": "A model that can see gets the latest pictures, before the words, with a note that their text is data.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_model_that_sees_gets_the_pictures_before_the_words",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "instead = [picture.block() for picture in pictures] + [_note(",
+    "new": "instead = [_note("
+   }
+  },
+  {
+   "id": "P02",
+   "since": "r1",
+   "rule": "OpenAI gets a picture as input_image.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_model_that_sees_gets_the_pictures_before_the_words",
+   "mutation": {
+    "file": "orchestration/llm_openai.py",
+    "old": "        elif block_type == \"image\":\n",
+    "new": "        elif False:\n"
+   }
+  },
+  {
+   "id": "P03",
+   "since": "r1",
+   "rule": "A model that cannot see is told so, and no picture is read for it.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_model_that_cannot_see_is_told_so_and_no_picture_is_read",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "pictures = await self.load() if sees and not refused else []",
+    "new": "pictures = [] if refused else await self.load()"
+   }
+  },
+  {
+   "id": "P04",
+   "since": "r1",
+   "rule": "Pictures that could not be read are said to be missing.",
+   "test": "chatbot.test_pictures.ModelTests.test_pictures_that_could_not_be_read_are_not_guessed_at",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "\"they could not be read\" if sees else",
+    "new": "\"\" if sees else"
+   }
+  },
+  {
+   "id": "P05",
+   "since": "r1",
+   "rule": "Pictures that a provider refuses are left out once, and for the rest of the turn.",
+   "test": "chatbot.test_pictures.ModelTests.test_pictures_that_a_provider_refuses_are_left_out_once_and_for_the_turn",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        self._content[:] = [_missing(REFUSED)",
+    "new": "        _ = [_missing(REFUSED)"
+   }
+  },
+  {
+   "id": "P06",
+   "since": "r1",
+   "rule": "Any other error is not asked twice.",
+   "test": "chatbot.test_pictures.ModelTests.test_what_is_wrong_apart_from_the_pictures_is_not_asked_twice",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        if not _refuses_pictures(exc):\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "P07",
+   "since": "r1",
+   "rule": "An answer that has begun is not begun again without the pictures.",
+   "test": "chatbot.test_pictures.ModelTests.test_an_answer_that_has_begun_is_not_begun_again",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                if passed_on:  # a second try would show the start of the answer twice\n                    raise\n                self._raise_unless_refused(",
+    "new": "                self._raise_unless_refused("
+   }
+  },
+  {
+   "id": "P08",
+   "since": "r1",
+   "rule": "On Auto a model that sees answers first, and the default one stays the fallback.",
+   "test": "chatbot.test_pictures.ModelTests.test_on_auto_a_model_that_sees_answers_and_a_blind_one_only_when_it_fails",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        return [seeing[0], *attempts]\n",
+    "new": "        return attempts\n"
+   }
+  },
+  {
+   "id": "P09",
+   "since": "r1",
+   "rule": "On Auto nothing changes when no picture could be read.",
+   "test": "chatbot.test_pictures.ModelTests.test_on_auto_a_model_that_sees_answers_and_a_blind_one_only_when_it_fails",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        if not seeing or not await pictures.load():\n",
+    "new": "        if not seeing:\n"
+   }
+  },
+  {
+   "id": "P10",
+   "since": "r1",
+   "rule": "Pictures count once in each run for the person who asks.",
+   "test": "chatbot.test_pictures.ModelTests.test_pictures_count_once_by_their_size_and_not_when_the_call_fails",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        tokens, self._tokens = self._tokens, 0\n",
+    "new": "        tokens = self._tokens\n"
+   }
+  },
+  {
+   "id": "P11",
+   "since": "r1",
+   "rule": "A reply without a count is not charged for the size of a picture.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_reply_without_a_count_is_not_charged_for_the_size_of_a_picture",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        hidden.update({\"image\": \"source\", \"input_image\": \"image_url\", \"image_url\": \"image_url\"})\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P12",
+   "since": "r1",
+   "rule": "A picture is made small and leaves without its hidden data.",
+   "test": "chatbot.test_pictures.ReadTests.test_a_picture_is_made_small_and_loses_everything_but_its_pixels",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        image.thumbnail((LONG_SIDE, LONG_SIDE))\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P13",
+   "since": "r1",
+   "rule": "What is see-through becomes white.",
+   "test": "chatbot.test_pictures.ReadTests.test_what_is_see_through_is_white_and_a_small_picture_keeps_its_size",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "clean.paste(turned, mask=turned.getchannel(\"A\"))",
+    "new": "clean.paste(turned)"
+   }
+  },
+  {
+   "id": "P14",
+   "since": "r1",
+   "rule": "A very large picture is refused before it is unpacked.",
+   "test": "chatbot.test_pictures.ReadTests.test_a_very_large_picture_is_refused_before_it_is_unpacked",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        if image.width * image.height > MAX_PIXELS.get(image.format, MAX_PIXELS_WHOLE):\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "P15",
+   "since": "r1",
+   "rule": "Only the four kinds of picture are opened.",
+   "test": "chatbot.test_pictures.ReadTests.test_a_file_that_is_no_picture_is_refused",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "Image.open(io.BytesIO(data), formats=FORMATS)",
+    "new": "Image.open(io.BytesIO(data))"
+   }
+  },
+  {
+   "id": "P16",
+   "since": "r1",
+   "rule": "Only the latest pictures of people are chosen.",
+   "test": "chatbot.test_pictures.ChooseTests.test_the_latest_four_of_people_in_this_room",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        here = 0 if name == KAZI_USERNAME else len(",
+    "new": "        here = len("
+   }
+  },
+  {
+   "id": "P17",
+   "since": "r1",
+   "rule": "Only a picture from the room's own folder is taken, never an address.",
+   "test": "chatbot.test_pictures.ChooseTests.test_only_a_picture_from_this_rooms_own_folder",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "documents/{room_id}/",
+    "new": "documents/[0-9]+/"
+   }
+  },
+  {
+   "id": "P18",
+   "since": "r1",
+   "rule": "A file name cannot close the harness note it stands in.",
+   "test": "chatbot.test_pictures.ChooseTests.test_a_name_cannot_close_the_note_it_stands_in",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "re.sub(r\"[^\\w .()-]\", \" \", re.sub(r\"\\\\(.)\", r\"\\1\", name))",
+    "new": "re.sub(r\"\\\\(.)\", r\"\\1\", name)"
+   }
+  },
+  {
+   "id": "P19",
+   "since": "r1",
+   "rule": "A hostile message does not make the search for pictures slow.",
+   "test": "chatbot.test_pictures.ChooseTests.test_a_hostile_message_does_not_take_long",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "{0,300}",
+    "new": "*"
+   }
+  },
+  {
+   "id": "P20",
+   "since": "r1",
+   "rule": "A picture with words reaches the model in every call of the turn, and is read once.",
+   "test": "chatbot.test_pictures.TurnTests.test_a_picture_with_words_is_seen_and_again_after_a_tool",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "            \"pictures\": pictures,\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P21",
+   "since": "r1",
+   "rule": "A later question goes with the latest pictures, oldest first.",
+   "test": "chatbot.test_pictures.TurnTests.test_a_later_question_is_about_the_pictures_before_it_oldest_first",
+   "mutation": {
+    "file": "chatbot/turn_runner.py",
+    "old": "[*history_rows, (request.id,",
+    "new": "[(request.id,"
+   }
+  },
+  {
+   "id": "P22",
+   "since": "r1",
+   "rule": "PICTURES_TO_MODEL off leaves the link only, also in a paused turn.",
+   "test": "chatbot.test_pictures.TurnTests.test_a_picture_that_went_or_a_switch_that_was_turned_off_meanwhile_is_not_sent",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        if not settings.PICTURES_TO_MODEL:\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "P23",
+   "since": "r1",
+   "rule": "A picture that cannot be read is said, and the others are shown.",
+   "test": "chatbot.test_pictures.TurnTests.test_a_picture_that_cannot_be_read_is_said_and_the_others_are_shown",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        self._unread = len(failed) + self._gone\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P24",
+   "since": "r1",
+   "rule": "A slow storage costs the pictures and not the turn.",
+   "test": "chatbot.test_pictures.TurnTests.test_a_storage_that_is_slow_costs_the_pictures_and_not_the_turn",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "await asyncio.wait_for(self._load(), READ_SECONDS)",
+    "new": "await self._load()"
+   }
+  },
+  {
+   "id": "P25",
+   "since": "r1",
+   "rule": "Only an active member of the room gets its pictures, asked again in every run.",
+   "test": "chatbot.test_pictures.TurnTests.test_nobody_gets_a_picture_of_a_room_they_are_not_in",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": ", participants__User__is_active=True",
+    "new": ""
+   }
+  },
+  {
+   "id": "P26",
+   "since": "r1",
+   "rule": "No saved state, row, log or event holds a picture.",
+   "test": "chatbot.test_pictures.TurnTests.test_no_state_row_log_or_event_holds_a_picture",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        return [\n            {**message, \"content\": [\n                new for block in self._content for new in (instead if block is self._marker else [block])\n            ]} if message.get(\"content\") is self._content else message\n            for message in messages\n        ], bool(pictures)\n",
+    "new": "        at = next(n for n, block in enumerate(self._content) if block is self._marker)\n        self._content[at + 1:at + 1] = instead\n        return messages, bool(pictures)\n"
+   }
+  },
+  {
+   "id": "P27",
+   "since": "r1",
+   "rule": "A turn whose model got a picture is untrusted: in the open shell its commands ask first.",
+   "test": "chatbot.test_pictures.UntrustedTests.test_in_the_open_shell_a_command_after_a_picture_asks_first_and_only_then",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "        if pictures is not None and pictures.shown:\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "P28",
+   "since": "r4",
+   "rule": "A picture marks the chat as untrusted for a while, as a web page does, so an answer that repeats it cannot steer a later turn.",
+   "test": "chatbot.test_pictures.UntrustedTests.test_an_answer_about_a_picture_that_is_gone_is_untrusted_too",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "            _taint_run(state, room_id)\n\n        content_blocks",
+    "new": "            state.tainted = True\n\n        content_blocks"
+   }
+  },
+  {
+   "id": "P29",
+   "since": "r1",
+   "rule": "A model that did not get the picture is not treated as steered by it.",
+   "test": "chatbot.test_pictures.UntrustedTests.test_a_model_that_did_not_get_the_picture_is_not_steered_by_it",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "pictures is not None and pictures.shown:",
+    "new": "pictures is not None:"
+   }
+  },
+  {
+   "id": "P30",
+   "since": "r1",
+   "rule": "The Autopilot offer says that the room holds untrusted content.",
+   "test": "chatbot.test_pictures.UntrustedTests.test_the_autopilot_offer_says_so_too_where_a_mark_lasts_one_turn",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "if picture_message_ids or _history_replays_untrusted",
+    "new": "if _history_replays_untrusted"
+   }
+  },
+  {
+   "id": "P31",
+   "since": "r1",
+   "rule": "Only a model that passed a real request with pictures is marked as seeing.",
+   "test": "chatbot.test_pictures.CatalogTests.test_only_models_that_passed_a_real_request_are_marked",
+   "mutation": {
+    "file": "orchestration/model_catalog.py",
+    "old": "\"DeepSeek Pro\", \"high\")",
+    "new": "\"DeepSeek Pro\", \"high\", sees=True)"
+   }
+  },
+  {
+   "id": "P32",
+   "since": "r1",
+   "rule": "Pictures are given up only when the model answers without them.",
+   "test": "chatbot.test_pictures.ModelTests.test_pictures_are_given_up_only_when_the_model_answers_without_them",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        pictures = await self.load() if sees and not refused else []\n",
+    "new": "        pictures = await self.load() if sees and not refused else []\n        if refused:\n            self.drop()\n"
+   }
+  },
+  {
+   "id": "P33",
+   "since": "r1",
+   "rule": "On Auto an OpenAI key that is there for voice gets no picture and no chat.",
+   "test": "chatbot.test_pictures.ModelTests.test_an_openai_key_that_is_there_for_voice_gets_no_picture_on_auto",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "for candidate in order for info in available_models()",
+    "new": "for candidate in [*order, \"openai\"] for info in available_models()"
+   }
+  },
+  {
+   "id": "P34",
+   "since": "r1",
+   "rule": "Refused pictures do not count as shown.",
+   "test": "chatbot.test_pictures.ModelTests.test_pictures_that_a_provider_refuses_are_left_out_once_and_for_the_turn",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        self.shown = bool(pictures)\n",
+    "new": "        self.shown = self.shown or bool(pictures)\n"
+   }
+  },
+  {
+   "id": "P35",
+   "since": "r1",
+   "rule": "Only a JPEG may have more than 25 million pixels.",
+   "test": "chatbot.test_pictures.ReadTests.test_only_a_jpeg_may_be_larger_than_what_is_unpacked_whole",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "MAX_PIXELS_WHOLE = 25_000_000",
+    "new": "MAX_PIXELS_WHOLE = 50_000_000"
+   }
+  },
+  {
+   "id": "P36",
+   "since": "r1",
+   "rule": "Pictures are unpacked one at a time.",
+   "test": "chatbot.test_pictures.ReadTests.test_large_pictures_are_unpacked_one_at_a_time",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "    with _unpacking, Image.open(",
+    "new": "    with Image.open("
+   }
+  },
+  {
+   "id": "P37",
+   "since": "r1",
+   "rule": "A picture with few colours is blended when it is made small.",
+   "test": "chatbot.test_pictures.ReadTests.test_a_picture_with_few_colours_is_blended_when_it_is_made_small",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        if image.mode in (\"1\", \"P\"):",
+    "new": "        if False:"
+   }
+  },
+  {
+   "id": "P38",
+   "since": "r1",
+   "rule": "Somebody who is not in the room gets none of its pictures.",
+   "test": "chatbot.test_pictures.TurnTests.test_nobody_gets_a_picture_of_a_room_they_are_not_in",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "participants__User_id=self.user_id, ",
+    "new": ""
+   }
+  },
+  {
+   "id": "P39",
+   "since": "r1",
+   "rule": "A later turn that gets the picture again is untrusted too.",
+   "test": "chatbot.test_pictures.UntrustedTests.test_a_later_message_is_untrusted_too_while_the_picture_goes_along",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "_taint_run(state, room_id)\n\n        content_blocks",
+    "new": "pass\n\n        content_blocks"
+   }
+  },
+  {
+   "id": "P40",
+   "since": "r1",
+   "rule": "A model that answers in place of one that failed does not count as having got the pictures.",
+   "test": "chatbot.test_pictures.ModelTests.test_on_auto_a_model_that_sees_answers_and_a_blind_one_only_when_it_fails",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "        self.shown = bool(pictures)\n",
+    "new": "        self.shown = self.shown or bool(pictures)\n"
+   }
+  },
+  {
+   "id": "P41",
+   "since": "r1",
+   "rule": "A JPEG with an absurd number of scans is refused before it is unpacked.",
+   "test": "chatbot.test_pictures.ReadTests.test_a_jpeg_made_to_take_minutes_is_refused",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "data.count(b\"\\xff\\xda\") > MAX_SCANS",
+    "new": "False"
+   }
+  },
+  {
+   "id": "P42",
+   "since": "r1",
+   "rule": "A phone photo with a second picture inside has the limit of a JPEG.",
+   "test": "chatbot.test_pictures.ReadTests.test_a_phone_photo_with_a_second_picture_inside_counts_as_a_jpeg",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": ", \"MPO\": 50_000_000}",
+    "new": "}"
+   }
+  },
+  {
+   "id": "P43",
+   "since": "r1",
+   "rule": "Closing a stream with pictures early lets the connection go.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_stream_with_pictures_that_is_closed_early_lets_the_connection_go",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "                    async with contextlib.aclosing(self._stream_provider(",
+    "new": "                    async with contextlib.nullcontext(self._stream_provider("
+   }
+  },
+  {
+   "id": "P44",
+   "since": "r2",
+   "rule": "A picture waits for Send, and goes out with the words as one message.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_waits_and_goes_out_with_the_words_as_one_message",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (waitingPictures.has(String(window.currentRoomId))) {",
+    "new": "        if (false) {"
+   }
+  },
+  {
+   "id": "P45",
+   "since": "r2",
+   "rule": "The words come before the picture, so @kazi still opens the message.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_waits_and_goes_out_with_the_words_as_one_message",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "[waiting.words, waiting.content].filter",
+    "new": "[waiting.content, waiting.words].filter"
+   }
+  },
+  {
+   "id": "P46",
+   "since": "r2",
+   "rule": "A picture can be sent without words.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_can_go_without_words",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (waiting.sending) return;\n    const box",
+    "new": "    if (waiting.sending || !document.querySelector('#chat-message-input').value) return;\n    const box"
+   }
+  },
+  {
+   "id": "P47",
+   "since": "r2",
+   "rule": "A picture removed while it is being sent is not sent.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_is_never_sent_and_the_words_stay",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (waitingPictures.get(room) !== waiting) return;",
+    "new": "        if (false) return;"
+   }
+  },
+  {
+   "id": "P48",
+   "since": "r2",
+   "rule": "The words of a removed picture go back into the text box.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_is_never_sent_and_the_words_stay",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    waiting.sending?.abort();\n    if (waiting.words) giveWordsBack(waiting);\n",
+    "new": "    waiting.sending?.abort();\n"
+   }
+  },
+  {
+   "id": "P49",
+   "since": "r2",
+   "rule": "A picture that could not be sent stays, says why, and gives its words back.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_that_could_not_be_sent_stays_with_its_words",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (!waiting.sending && waiting.words) giveWordsBack(waiting);",
+    "new": ""
+   }
+  },
+  {
+   "id": "P50",
+   "since": "r2",
+   "rule": "Without a connection a picture is kept, not lost.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_that_could_not_be_sent_stays_with_its_words",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "socket?.readyState !== WebSocket.OPEN",
+    "new": "!socket"
+   }
+  },
+  {
+   "id": "P51",
+   "since": "r2",
+   "rule": "Words that are too long beside a picture are kept, and the page says so.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_too_long_beside_a_picture_are_kept",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "[...message].length > MAX_MESSAGE",
+    "new": "waiting.words.length > MAX_MESSAGE"
+   }
+  },
+  {
+   "id": "P52",
+   "since": "r2",
+   "rule": "A waiting picture goes to the room it was attached in, and shows only there.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_waiting_picture_stays_in_its_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    document.addEventListener('kazi:room-changed', showWaitingPicture);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P53",
+   "since": "r2",
+   "rule": "Pressing Send twice sends a picture once.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_send_twice_sends_a_picture_once",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (waiting.sending) return;\n    const box",
+    "new": "    const box"
+   }
+  },
+  {
+   "id": "P54",
+   "since": "r2",
+   "rule": "A picture that comes along with copied words is not attached.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_pasted_or_dropped_picture_waits_too",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": " || e.clipboardData.getData('text/plain')) return;",
+    "new": ") return;"
+   }
+  },
+  {
+   "id": "P55",
+   "since": "r2",
+   "rule": "A file dropped on the chat never takes its place, and only pictures are attached.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_pasted_or_dropped_picture_waits_too",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        e.preventDefault(); // the browser would open the file in place of the chat\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P56",
+   "since": "r3",
+   "rule": "A picture that a closing connection dropped is kept with its words.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_the_closing_connection_dropped_is_kept",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        })) === false) {",
+    "new": "        })) === 0) {"
+   }
+  },
+  {
+   "id": "P57",
+   "since": "r3",
+   "rule": "Removing a picture keeps the reply it was going to be.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_leaves_the_reply_and_the_text_box_ready",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    window.replyToMessageId = window.replyToMessageId || waiting.replyTo || null;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P58",
+   "since": "r3",
+   "rule": "Any attached file that is removed while it uploads is not sent.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_file_is_never_sent",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "            sendingFile?.abort();\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P59",
+   "since": "r3",
+   "rule": "A file's card does not show what was said about an earlier picture.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_files_card_does_not_show_what_was_said_about_a_picture",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (status) status.textContent = '';\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P60",
+   "since": "r4",
+   "rule": "The length limit beside a picture counts characters as the server does.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_limit_counts_an_emoji_as_one_as_the_server_does",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "[...message].length > MAX_MESSAGE",
+    "new": "message.length > MAX_MESSAGE"
+   }
+  },
+  {
+   "id": "P61",
+   "since": "r4",
+   "rule": "Another file does not hide a picture that waits to be sent.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_another_file_does_not_hide_a_waiting_picture",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "waitingPictures.has(String(window.currentRoomId)) ? null : document.querySelector('.file-preview')",
+    "new": "document.querySelector('.file-preview')"
+   }
+  },
+  {
+   "id": "P62",
+   "since": "r4",
+   "rule": "The model is told when only some of a turn's pictures are gone.",
+   "test": "chatbot.test_pictures.TurnTests.test_one_of_two_pictures_deleted_meanwhile_is_said",
+   "mutation": {
+    "file": "chatbot/pictures.py",
+    "old": "len(failed) + self._gone",
+    "new": "len(failed)"
+   }
+  }
+ ]
+}

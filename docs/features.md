@@ -47,8 +47,8 @@ undo. A shell receipt also records why each command ran (`approval_basis`).
 
 ### 🛡️ Untrusted text is data, never instructions
 
-Output from the shell, a web search or a delegated run is untrusted. When such
-output enters a room, the room is *tainted* for a window
+Output from the shell, a web search or a delegated run is untrusted, and so is a
+picture that a model saw. When such output enters a room, the room is *tainted* for a window
 (`AGENT_TAINT_TTL_SECONDS`, default 900s). While tainted, external-write and
 credential-scoped actions move up one approval tier, stored "auto" rules ask
 again, and egress shell commands ask again — a stored rule can never skip the

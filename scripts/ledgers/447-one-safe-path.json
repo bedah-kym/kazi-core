@@ -77,8 +77,8 @@
       "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_image_preview_sets_src_as_a_property",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "                previewContent.textContent = '';\n                const img = document.createElement('img');\n                img.src = e.target.result;\n                img.alt = 'preview';\n                previewContent.appendChild(img);",
-        "new": "                previewContent.innerHTML = `<img src=\"${e.target.result}\" alt=\"preview\">`;"
+        "old": "waiting.image.src = e.target.result;",
+        "new": "document.querySelector('.preview-content').innerHTML = `<img src=\"${e.target.result}\" alt=\"preview\">`;"
       }
     },
     {

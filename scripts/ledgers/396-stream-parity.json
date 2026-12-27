@@ -191,8 +191,8 @@
    "test": "orchestration.test_stream_parity.EarlyCloseTests.test_early_close_releases_the_http_connection",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                async with contextlib.aclosing(self._stream_provider(",
-    "new": "                async with contextlib.nullcontext(self._stream_provider("
+    "old": "                async with contextlib.aclosing(self._stream_showing(",
+    "new": "                async with contextlib.nullcontext(self._stream_showing("
    }
   },
   {

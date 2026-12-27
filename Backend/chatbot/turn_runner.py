@@ -49,6 +49,7 @@ from .kazi_messages import (
     persist_kazi_message,
 )
 from .models import Chatroom, Message
+from .pictures import recent_pictures
 from .stream_protocol import (
     TRANSPORT_SEND_SECONDS,
     GroupStreamTransport,
@@ -1606,6 +1607,9 @@ class TurnRunner:
             continue_pause=continue_pause_cb,
             sink=sink,
             spoken=request.is_voice,
+            picture_message_ids=recent_pictures(
+                room.id, [*history_rows, (request.id, request.member.User.username, content)],
+            ),
         )
         if result.turn_id:
             # Track the turn the coordinator actually ended up holding; a

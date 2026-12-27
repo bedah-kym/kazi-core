@@ -292,8 +292,11 @@
             <div class="file-preview">
                 <div class="preview-content"></div>
                 <div class="file-info">
-                    <div class="file-name"></div>
-                    <button class="icon-btn close-preview" type="button" title="Close preview" aria-label="Close preview">
+                    <div>
+                        <div class="file-name"></div>
+                        <div class="picture-status" role="status"></div>
+                    </div>
+                    <button class="icon-btn close-preview" type="button" title="Remove" aria-label="Remove the attached file">
                         {% include "brand/icon.html" with name="x" only %}
                     </button>
                 </div>

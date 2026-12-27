@@ -786,6 +786,105 @@ class RoomSwitchTests(TestCase):
             return page.asked.find((r) => r.url === '/uploads/').body.sent.map(([name, value]) => [name, value.name || String(value)]);""")
         self.assertEqual(seen, [["room_id", "2"], ["file", "a.txt"]])
 
+    def _picture(self, steps):
+        """What went out, as [room, words and picture, message it answers], then whatever the steps note down."""
+        return self._run("""page.run(`window.frames = []; window.notes = []; window.toasts = []; messageActions = { showToast: (text) => toasts.push(text) };
+                window.FileReader = class { readAsDataURL(file) { this.onload({ target: { result: 'data:' + file.name } }); } };
+                for (const id of ['901', '2']) activeRooms[id] = { socket: { readyState: 1, send: (frame) => { const f = JSON.parse(frame); if (f.command === 'new_message') frames.push([id, String(f.chatid), f.message, f.reply_to]); } } };
+                initFileHandlers();`);
+            const box = page.id('chat-message-input'), card = page.run("document.querySelector('.file-preview')"), at = (part) => card.querySelector(part);
+            const file = (name, type = 'image/png') => ({ name, type });
+            const pick = (name, type) => { page.id('fileInput').files = [file(name, type)]; page.id('fileInput').dispatchEvent({ type: 'change' }); };
+            const send = async (words) => { if (words !== undefined) box.value = words; page.id('chat-message-submit').dispatchEvent({ type: 'click' }); await page.settle(); };
+            const uploads = () => page.asked.filter((r) => r.url === '/uploads/'), remove = () => page.run("document.querySelector('.close-preview')").dispatchEvent({ type: 'click' });
+            const card_ = () => [card.style.display !== 'none' && card.classList.contains('is-picture'), at('.file-name').textContent, at('.picture-status').textContent];
+            const note = (...seen) => page.run('notes').push(...seen);
+            %s return [page.run('frames'), ...page.run('notes')];""" % steps)
+
+    def test_a_picture_waits_and_goes_out_with_the_words_as_one_message(self):
+        # The words come first: in a group chat Kazi answers only when @kazi opens the message.
+        seen = self._picture("""page.run('replyToMessageId = 77'); pick('rice.png'); note(uploads().length, card_());
+            await send('@kazi who makes this?'); note(uploads()[0].body.sent.map(([k, v]) => [k, v.name || String(v)]), box.value, card_()[2]);
+            await page.answer('/uploads/', { content: '![rice]' }); note(card_()[0], page.run('replyToMessageId')); await send('next');""")
+        self.assertEqual(seen, [[["901", "901", "@kazi who makes this?\n\n![rice]", 77], ["901", "901", "next", None]],
+                                0, [True, "rice.png", ""], [["room_id", "901"], ["file", "rice.png"]], "", "Sending…", False, None])
+
+    def test_a_picture_can_go_without_words(self):
+        self.assertEqual(self._picture("pick('a.png'); await send(''); await page.answer('/uploads/', { content: '![a]' });"),
+                         [[["901", "901", "![a]", None]]])
+
+    def test_a_removed_picture_is_never_sent_and_the_words_stay(self):
+        seen = self._picture("""pick('a.png'); box.value = 'my words'; remove(); note(card_()[0], box.value, uploads().length);
+            pick('b.png'); await send(); remove(); note(card_()[0], box.value); await page.answer('/uploads/', { content: '![b]' }); note(box.value);""")
+        self.assertEqual(seen, [[], False, "my words", 0, False, "my words", "my words"])
+
+    def test_a_picture_that_could_not_be_sent_stays_with_its_words(self):
+        seen = self._picture("""pick('a.png'); await send('look'); await page.answer('/uploads/', { error: 'File too large.' }, 413); note(card_(), box.value);
+            await send(); uploads()[1].done = true; uploads()[1].reject(new Error('offline')); await page.settle(); note(card_()[2], box.value);
+            page.run("activeRooms['901'].socket.readyState = 3"); await send(); await page.answer('/uploads/', { content: '![a]' }); note(card_()[2], box.value);
+            page.run("activeRooms['901'].socket.readyState = 1"); await send(); note(uploads().length, card_()[0], box.value);""")
+        self.assertEqual(seen, [[["901", "901", "look\n\n![a]", None]], [True, "a.png", "File too large."], "look",
+                                "Couldn't send the picture. Try again.", "look", "No connection. Try again.", "look", 3, False, ""])
+
+    def test_a_picture_the_closing_connection_dropped_is_kept(self):
+        # The socket still says it is open while it closes; its send() then answers false and nothing arrives.
+        seen = self._picture("""pick('a.png'); page.run("sendNow = activeRooms['901'].socket.send; activeRooms['901'].socket.send = () => false");
+            await send('look'); await page.answer('/uploads/', { content: '![a]' }); note(card_(), box.value);
+            page.run("activeRooms['901'].socket.send = sendNow"); await send();""")
+        self.assertEqual(seen, [[["901", "901", "look\n\n![a]", None]], [True, "a.png", "No connection. Try again."], "look"])
+
+    def test_a_removed_picture_leaves_the_reply_and_the_text_box_ready(self):
+        seen = self._picture("""page.run('replyToMessageId = 77'); pick('a.png'); await send('look'); page.run('document.activeElement = null'); remove();
+            note(page.run('document.activeElement') === box); await send();""")
+        self.assertEqual(seen, [[["901", "901", "look", 77]], True])
+
+    def test_a_removed_file_is_never_sent(self):
+        seen = self._picture("""pick('a.pdf', 'application/pdf'); remove(); note(card.style.display); await page.answer('/uploads/', { content: 'the file' });
+            pick('b.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the next' });""")
+        self.assertEqual(seen, [[["901", "901", "the next", None]], "none"])
+
+    def test_a_files_card_does_not_show_what_was_said_about_a_picture(self):
+        seen = self._picture("""pick('a.png'); await send(); await page.answer('/uploads/', { error: 'File too large.' }, 413); remove();
+            pick('b.pdf', 'application/pdf'); note(card_());""")
+        self.assertEqual(seen, [[], [False, "b.pdf", ""]])
+
+    def test_words_too_long_beside_a_picture_are_kept(self):
+        seen = self._picture("""pick('a.png'); await send('x'.repeat(4995)); await page.answer('/uploads/', { content: '![a]' });
+            note(card_()[2], box.value.length); await send('x'.repeat(4994));""")
+        self.assertEqual(seen[1:], ["Too long to send with a picture. Shorten your message.", 4995])
+        self.assertEqual([len(frame[2]) for frame in seen[0]], [5000])
+
+    def test_the_limit_counts_an_emoji_as_one_as_the_server_does(self):
+        seen = self._picture("""pick('a.png'); await send('\\u{1F35A}'.repeat(4000)); await page.answer('/uploads/', { content: '![a]' }); note(card_()[0]);""")
+        self.assertEqual([[len(frame[2]) for frame in seen[0]], seen[1]], [[4006], False])
+
+    def test_another_file_does_not_hide_a_waiting_picture(self):
+        seen = self._picture("""pick('a.png'); pick('b.pdf', 'application/pdf'); note(card_()); await page.answer('/uploads/', { content: 'the file' });
+            note(card_()); remove(); note(card_()[0]); await send('words');""")
+        self.assertEqual(seen, [[["901", "901", "the file", None], ["901", "901", "words", None]],
+                                [True, "a.png", ""], [True, "a.png", ""], False])
+
+    def test_a_waiting_picture_stays_in_its_room(self):
+        seen = self._picture("""pick('a.png'); await page.go('2'); note(card_()[0]); await send('hello'); await page.go('901'); note(card_()[0]);
+            await send('what is it?'); await page.go('2'); box.value = 'other'; await page.answer('/uploads/', { error: 'No.' }, 400); note(card_()[0], box.value);
+            box.value = ''; await page.go('901'); note(card_()[2], box.value); await send(); await page.go('2'); await page.answer('/uploads/', { content: '![a]' });""")
+        self.assertEqual(seen, [[["2", "2", "hello", None], ["901", "901", "what is it?\n\n![a]", None]],
+                                False, True, False, "other", "No.", "what is it?"])
+
+    def test_send_twice_sends_a_picture_once(self):
+        seen = self._picture("""pick('a.png'); await send('one'); await send('two'); note(uploads().length, box.value);
+            pick('late.png'); note(card_()[1]); await page.answer('/uploads/', { content: '![a]' });""")
+        self.assertEqual(seen, [[["901", "901", "one\n\n![a]", None]], 1, "two", "a.png"])
+
+    def test_a_pasted_or_dropped_picture_waits_too(self):
+        seen = self._picture("""let stopped = 0; const preventDefault = () => { stopped += 1; }, main = page.run("document.querySelector('.chat-container')");
+            const paste = (files, text) => box.dispatchEvent({ type: 'paste', preventDefault, clipboardData: { files, getData: () => text } });
+            const drop = (files) => main.dispatchEvent({ type: 'drop', preventDefault, dataTransfer: { types: ['Files'], files } });
+            paste([file('cells.png')], 'A1 B1'); note(card_()[0], stopped); paste([file('shot.png')], ''); note(card_()[1], stopped);
+            drop([file('new.png')]); note(card_()[1], stopped); drop([file('a.pdf', 'application/pdf')]); note(card_()[1], stopped, page.run('toasts'), uploads().length);""")
+        self.assertEqual(seen, [[], False, 0, "shot.png", 1, "new.png", 2, "new.png", 3,
+                                ["Only pictures can be dropped here. Use the paperclip for other files."], 0])
+
     def test_a_voice_note_is_played_from_the_uploads_address(self):
         seen = self._run("""page.run(`played = []; WaveSurfer = { create: (o) => { played.push(o.url); return { on() {} }; } };
                 getComputedStyle = () => ({ getPropertyValue: () => '' }); KAZI_MEDIA_URL = 'https://files.example/';`);

@@ -282,7 +282,7 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_upload_names_the_room_it_was_attached_in",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        formData.append('room_id', uploadRoomId);\n",
+        "old": "    formData.append('room_id', uploadRoomId);\n",
         "new": ""
       }
     },

@@ -247,6 +247,17 @@ class _GroupRedactingPattern:
         return self._pattern.sub(_replace, text)
 
 
+# A quoted value goes whole, spaces included; inside another JSON text its quotes are escaped.
+_QUOTED = (
+    r"(?:\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'"
+    r"|\\+\"(?:(?!\\+\")[^\n])*\\+\"|\\+'(?:(?!\\+')[^\n])*\\+')"
+)
+# After a quoted key only the value goes, so compact JSON keeps the rest. After a bare key the whole word goes, as before.
+_SECRET_VALUE = (
+    r"(?:\\*[\"'][ \t]*[:=][ \t]*(?:" + _QUOTED + r"|\S+)"
+    r"|[ \t]*[:=][ \t]*(?:" + _QUOTED + r"\S*|\S+))"
+)
+
 _SECRET_PATTERNS = [
     _GroupRedactingPattern(
         re.compile(
@@ -276,8 +287,8 @@ _SECRET_PATTERNS = [
     re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{8,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"),
     re.compile(r"(?i)\bbearer[ \t]+[A-Za-z0-9._-]{16,}\b"),
-    re.compile(r"(?i)\b(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|refresh[_-]?token)\b[ \t]*[:=][ \t]*\S+"),
-    re.compile(r"(?i)\b(?:password|passwd|pwd|secret|client[_-]?secret)\b[ \t]*[:=][ \t]*\S+"),
+    re.compile(r"(?i)\b(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|refresh[_-]?token)\b" + _SECRET_VALUE),
+    re.compile(r"(?i)\b(?:password|passwd|pwd|secret|client[_-]?secret)\b" + _SECRET_VALUE),
 ]
 
 _PII_EMAIL_RE = re.compile(r'(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+')

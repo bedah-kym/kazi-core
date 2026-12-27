@@ -29,7 +29,7 @@ _PEM_END = r"-----END [A-Z ]*PRIVATE KEY-----"
 # fail until every pattern has a sample.
 _SPANS = tuple(re.compile(f"(?=({body}))") for body in (
     r"(?i:api[_-]?key|(?:access|auth|refresh)[_-]?token|password|passwd|pwd|secret)"
-    r"[ \t]*(?:\Z|[:=][ \t]*(?:\Z|\S+))",
+    r"(?:\\*[\"'])?[ \t]*(?:\Z|\\+\Z|[:=][ \t]*(?:\Z|\\*[\"'][^\n]*(?:\Z|\n)|\S+))",
     r"(?i:bearer)[ \t]+(?:\Z|\S+)",
     rf"\+\d{{1,3}}(?:{_GAP}\d{{2,4}}(?:{_GAP}\d{{3,4}})?)?\s\Z",
     rf"\+\d{{1,3}}{_GAP}\d{{2,4}}{_GAP}\d{{3,4}}{_GAP}\d+",

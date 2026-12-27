@@ -205,7 +205,7 @@ keyword router — the harness does not guess a model from the message shape.
 ## Untrusted Text and Taint (`orchestration/agent_loop.py`)
 
 Output from the shell (`run_command`), a web search, or a delegated run is
-untrusted. When it enters a room the room is marked **tainted** for
+untrusted, and so is a picture that a model saw. When it enters a room the room is marked **tainted** for
 `AGENT_TAINT_TTL_SECONDS` (default 900; `0` limits taint to the run that picked
 it up). While tainted, external-write and credential-scoped actions move up one
 approval tier, so no stored rule can skip the ask, and a shell command that

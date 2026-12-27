@@ -2462,7 +2462,7 @@ class OrchestrationCoordinator:
             """Whether the turn starts tainted. Unreadable means yes.
 
             The loop starts tainted for the room window or a replayed untrusted
-            history, and pictures taint their turn, so the wording must use
+            history, and a turn with pictures taints the room, so the wording must use
             the same decision (C4).
             """
             if picture_message_ids or _history_replays_untrusted(history_messages):

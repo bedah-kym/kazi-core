@@ -259,7 +259,7 @@
    "test": "chatbot.test_pictures.TurnTests.test_a_picture_that_cannot_be_read_is_said_and_the_others_are_shown",
    "mutation": {
     "file": "chatbot/pictures.py",
-    "old": "        self._unread = len(failed)\n",
+    "old": "        self._unread = len(failed) + self._gone\n",
     "new": ""
    }
   },
@@ -567,7 +567,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_too_long_beside_a_picture_are_kept",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "message.length > MAX_MESSAGE",
+    "old": "[...message].length > MAX_MESSAGE",
     "new": "waiting.words.length > MAX_MESSAGE"
    }
   },

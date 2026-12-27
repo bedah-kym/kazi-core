@@ -558,7 +558,14 @@ function handleMessagesFrame(data, roomId, wasNear) {
             const msg = data.messages[i];
             if (msg && msg.turn_id && room && room.turnState) {
                 const turn = room.turnState.turns && room.turnState.turns[msg.turn_id];
-                if (turn && isKaziName(msg.member) && room.turnView &&
+                // An earlier question that has its own row is not the one that waits now.
+                const drawn = document.getElementById(`message-${msg.id}`);
+                if (turn && turn.paused && drawn && room.turnView &&
+                    drawn !== room.turnView.getTurnElement(msg.turn_id)) continue;
+                // The question that waits now is not an earlier one, also when that one never got its id.
+                const waitsNow = turn && turn.paused && room.turnView && newestOfTurn[msg.turn_id] === msg.id &&
+                    window.KaziTurnView.fitsSavedText(room.turnView.stretch(msg.turn_id, turn), msg.content);
+                if (turn && isKaziName(msg.member) && room.turnView && !waitsNow &&
                     !document.getElementById(`message-${msg.id}`) &&
                     String(turn.final_message_id) !== String(msg.id) &&
                     room.turnView.bindEarlierRow(msg.turn_id, msg.id)) continue;
@@ -645,26 +652,55 @@ function isSavedReplyOf(room, turn, msg, newestOfTurn) {
 // A fetch can bring messages that belong above rows already here: the order is the one a reload shows.
 function putInOrder(list, turns) {
     if (!list) return;
-    const idOf = (row) => {
+    const rows = Array.from(list.childNodes);
+    const ranks = new Map();
+    const newestRow = {};
+    rows.forEach((row) => { if (row.dataset && row.dataset.turnId) newestRow[row.dataset.turnId] = row; });
+    let above = 0;
+    rows.forEach((row) => {
         const saved = /^message-(\d+)$/.exec(row.id || '');
-        if (saved) return Number(saved[1]);
-        // A reply still being written will be saved after everything here. Another row without an id stands
-        // right below the message it answers.
         const turn = row.dataset && turns[row.dataset.turnId];
-        if (!turn || !turn.request_message_id) return 0;
-        return turn.started && !turn.paused && !turn.ended ? Infinity : Number(turn.request_message_id) + 0.5;
-    };
+        if (saved) {
+            above = Math.max(above, Number(saved[1]));
+            ranks.set(row, Number(saved[1]));
+        } else if (turn && newestRow[row.dataset.turnId] !== row) {
+            ranks.set(row, above + 0.5); // an earlier question keeps its place
+        } else if (turn && turn.request_message_id) {
+            // A reply still being written, or a question not saved yet, will be saved after everything here.
+            // One that ended with nothing saved keeps its place, below the message it answers.
+            ranks.set(row, turn.started && !turn.ended ? Infinity : Math.max(above, Number(turn.request_message_id)) + 0.5);
+        }
+    });
     const passed = [];
-    Array.from(list.childNodes).forEach((row) => {
-        const id = idOf(row);
-        if (!id) return;
-        const next = passed.find((other) => idOf(other) > id);
+    let moved = false;
+    rows.forEach((row) => {
+        if (!ranks.has(row)) return;
+        const next = passed.find((other) => ranks.get(other) > ranks.get(row));
         if (!next) {
             passed.push(row);
             return;
         }
         list.insertBefore(row, next);
         passed.splice(passed.indexOf(next), 0, row);
+        moved = true;
+    });
+    if (moved) placeDayLabels(list);
+}
+
+// Moved rows leave their day label behind: each day's label goes back above its first message.
+function placeDayLabels(list) {
+    const isLabel = (row) => Boolean(row.classList && row.classList.contains('date-separator'));
+    const rows = Array.from(list.childNodes).filter((row) => isLabel(row) || (row.tagName === 'LI' && row.dataset.timestamp));
+    const startsWithLabel = rows.length > 0 && isLabel(rows[0]);
+    let last = null;
+    rows.forEach((row) => {
+        if (isLabel(row)) {
+            list.removeChild(row);
+            return;
+        }
+        const day = getMessageDate(parseInt(row.dataset.timestamp, 10));
+        if (last ? day.getTime() !== last.getTime() : startsWithLabel) list.insertBefore(createDateSeparator(day), row);
+        last = day;
     });
 }
 
@@ -757,6 +793,11 @@ function addMessageActionsToTurn(room, turnId, messageId, content, isFailed) {
     );
 }
 
+function tellActivity(roomId) {
+    // Until its own script has run, window.contextPanel is the element of that id.
+    if (typeof window.contextPanel?.activityChanged === 'function') window.contextPanel.activityChanged(roomId);
+}
+
 function handleV2Frame(data, roomId) {
     const room = activeRooms[roomId];
     if (!room) return;
@@ -768,6 +809,7 @@ function handleV2Frame(data, roomId) {
         if (room.awaitingReconnect) {
             room.awaitingReconnect = false;
             FetchMessages(roomId);
+            tellActivity(roomId); // what ended meanwhile may never be sent again
         }
         return;
     }
@@ -801,8 +843,12 @@ function handleV2Frame(data, roomId) {
         return;
     }
     if (type === 'turn.resync') {
+        tellActivity(roomId);
         if (room.turnView) room.turnView.removeTurn(data.turn_id);
         return;
+    }
+    if (/^(tool\.result|approval\.(requested|resolved)|turn\.(completed|failed|cancelled|superseded|expired|paused))$/.test(type)) {
+        tellActivity(roomId);
     }
     if (type !== 'turn.queued') {
         const turns = (room.turnState && room.turnState.turns) || {};

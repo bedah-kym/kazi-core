@@ -110,8 +110,8 @@
       "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_context_panel_renders_receipt_status_escaped",
       "mutation": {
         "file": "chatbot/static/js/context-panel.js",
-        "old": "receipt-${this.escapeHtml(status)}\">",
-        "new": "receipt-${status}\">"
+        "old": "receipt-${this.escapeHtml(status)}${command",
+        "new": "receipt-${status}${command"
       }
     },
     {

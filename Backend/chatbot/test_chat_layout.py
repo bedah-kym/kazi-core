@@ -67,7 +67,8 @@ new Function(`${input.script}; ContextPanel.prototype.loadContext = function () 
 window.currentRoomId = '901';
 ready();
 const isOpen = () => ids.contextPanel.names.has('open');
-process.stdout.write(JSON.stringify(new Function('ids', 'resize', 'isOpen', 'saved', 'early', 'tick', input.scenario)(ids, resize, isOpen, saved, early, tick)));
+Promise.resolve(new Function('ids', 'resize', 'isOpen', 'saved', 'early', 'tick', input.scenario)(ids, resize, isOpen, saved, early, tick))
+    .then((seen) => process.stdout.write(JSON.stringify(seen)));
 """
 
 
@@ -151,6 +152,130 @@ class DetailsColumnTests(SimpleTestCase):
             const after = (note, contact) => { box.innerHTML = 'the form'; panel.isAddingNote = note; panel.isAddingContact = contact; panel.renderError(); return box.innerHTML; };
             return [after(true, false), after(false, true), after(false, false).includes('Try Again')];""")
         self.assertEqual(seen, ["the form", "the form", True])
+
+    def test_activity_that_arrives_after_a_switch_is_not_shown_in_the_next_room(self):
+        seen = self._run("""const panel = window.contextPanel; let drawn = 0, answer; panel.renderActivity = () => { drawn += 1; };
+            global.fetch = () => new Promise((done) => { answer = () => done({ ok: true, json: async () => ({ actions: [{ id: 1 }] }) }); });
+            const ask = async (leave) => { const wait = panel.loadActivity(); if (leave) panel.updateRoom('902'); answer(); await wait; return [drawn, panel.activity && panel.activity.actions.length]; };
+            return (async () => [await ask(false), await ask(true)])();""")
+        self.assertEqual(seen, [[1, 1], [1, None]])
+
+    def test_an_older_list_does_not_replace_a_newer_one(self):
+        seen = self._run("""const panel = window.contextPanel; const answers = []; panel.renderActivity = () => {};
+            global.fetch = () => new Promise((done) => answers.push((id) => done({ ok: true, json: async () => ({ actions: [{ id }] }) })));
+            return (async () => { const first = panel.loadActivity(), second = panel.loadActivity();
+                answers[1](2); await second; answers[0](1); await first; return panel.activity.actions[0].id; })();""")
+        self.assertEqual(seen, 2)
+
+    OPENED = """const panel = window.contextPanel; let answer; const lines = [];
+        const body = { input: '<b>in</b>', output: null, cut: true, receipt_id: 3 };
+        global.fetch = () => new Promise((done) => { answer = () => done({ ok: true, json: async () => body }); });
+        document.createElement = (tag) => ({ tag });
+        const box = { appendChild: (el) => lines.push(el), set textContent(text) { lines.length = 0; } };
+        const row = { open: true, dataset: { actionId: '7' }, querySelector: () => box };
+        ids.contextPanel.querySelector = (s) => (s === '[data-action-id="7"]' ? row : null);
+        """
+
+    def test_an_opened_action_is_drawn_as_text(self):
+        seen = self._run(self.OPENED + """return (async () => { const wait = panel.actionToggled(row); answer(); await wait;
+            return lines.map((el) => [el.textContent, 'innerHTML' in el]); })();""")
+        self.assertIn(["<b>in</b>", False], seen)
+        self.assertEqual([line for line in seen if line[1]], [])
+
+    def test_an_opened_action_that_arrives_after_a_switch_is_dropped(self):
+        seen = self._run(self.OPENED + """return (async () => { const wait = panel.actionToggled(row); panel.roomId = '902';
+            answer(); await wait; return Object.keys(panel.actionBodies); })();""")
+        self.assertEqual(seen, [])
+
+    def test_a_tab_whose_data_is_missing_does_not_say_there_is_none(self):
+        seen = self._run("""const panel = window.contextPanel, box = ids.contextPanelContent; panel.tab = 'notes'; panel.contextData = null;
+            panel.renderContext(); const waiting = box.innerHTML; panel.contextFailed = true; panel.renderContext();
+            return [waiting.includes('spinner'), waiting.includes('No notes'),
+                box.innerHTML.includes('Try Again'), box.innerHTML.includes('No notes')];""")
+        self.assertEqual(seen, [True, False, True, False])
+
+    def test_a_folded_section_loads_again_after_another_tab_was_shown(self):
+        seen = self._run("""const panel = window.contextPanel, loaded = [], part = { classList: { contains: () => false, toggle() {} } };
+            panel._loadSectionState = panel._saveSectionState = panel._loadNotesSection = () => {}; panel.panel = { querySelector: () => part };
+            panel.loadSection = (id) => { loaded.push(id); panel.sectionLoaded[id] = true; };
+            panel.contextData = {}; panel.sectionExpanded = { summary: false, contacts: true, linked_rooms: false };
+            panel.sectionLoaded = { summary: true, contacts: true, linked_rooms: true };
+            panel.tab = 'notes'; panel.renderContext(); panel.tab = 'context'; panel.renderContext(); const shown = loaded.splice(0);
+            ['summary', 'contacts', 'linked_rooms'].forEach((id) => panel.toggleSection(id)); return [shown, loaded];""")
+        self.assertEqual(seen, [["contacts"], ["summary", "linked_rooms"]])
+
+    GROUPS = """const panel = window.contextPanel; let id = 100;
+        const step = (turn, summary, status = 'success', outcome = 'Done') => ({ id: id--, turn, summary, status, outcome, by_helper: false, created_at: '2026-12-26T09:00:00Z' });
+        const FAILED = ['error', 'Failed, exit code 7'], NO = ['cancelled', 'You said no, did not run'];
+        const groups = (actions, state = 'completed', steps = 0) => panel.groupActions({ actions, requests: { a: { asked: 'Clean up', state, steps }, b: { asked: '', state: 'completed', steps: 0 } } });
+        """
+
+    def test_actions_are_grouped_by_request_with_steps_in_order_and_repeats_together(self):
+        seen = self._run(self.GROUPS + """return groups([step('b', 'z'), step('a', 'three'), step('b', 'y'), step('a', 'mv'), step('a', 'mv'),
+                step('a', 'mv', ...FAILED), step('a', 'cut…'), step('a', 'cut…')])
+            .map((group) => [group.key, group.asked, group.runs.map((run) => [run[0].summary, run.length])]);""")
+        self.assertEqual(seen, [["b", "An earlier request", [["y", 1], ["z", 1]]],
+                                ["a", "Clean up", [["cut…", 1], ["cut…", 1], ["mv", 1], ["mv", 2], ["three", 1]]]])
+
+    def test_a_folded_request_says_what_failed_and_never_all_done_beside_it(self):
+        seen = self._run(self.GROUPS + """return [
+            [step('a', 'x'), step('a', 'y')], [step('a', 'x')], [step('a', 'x'), step('a', 'y', ...FAILED), step('a', 'z', ...NO)],
+            [step('a', 'y', ...NO)], [step('a', 'y', 'error', 'Stopped by the safety rules')], [step('a', 'x'), step('a', 'y', 'cancelled', 'Undone')],
+            [step('a', 'x'), step('a', 'y', 'pending', 'Outcome unknown')],
+            [step('a', 'x'), step('a', 'y', 'error', 'Failed or did not run')], [step('a', 'y', 'error', 'Failed or did not run')],
+        ].map((actions) => { const [group] = groups(actions); return [group.count, group.bad, group.rest]; });""")
+        self.assertEqual(seen, [
+            ["2 steps", "", "all done"], ["1 step", "", "done"], ["3 steps", "1 failed", "1 did not run"],
+            ["1 step", "", "You said no, did not run"], ["1 step", "1 stopped", ""], ["2 steps", "", "1 undone"],
+            ["2 steps", "", "1 unclear"], ["2 steps", "", "1 unclear"], ["1 step", "", "Failed or did not run"]])
+
+    def test_a_request_whose_older_steps_are_not_listed_does_not_claim_that_all_is_done(self):
+        seen = self._run(self.GROUPS + """return groups([step('a', 'x'), step('b', 'y')], 'completed', 9).map((group) => [group.count, group.rest]);""")
+        self.assertEqual(seen, [["9 steps", ""], ["1 step", "done"]])
+
+    def test_a_request_is_all_done_only_when_it_has_ended_well(self):
+        seen = self._run(self.GROUPS + """const say = (state, ...more) => { const [group] = groups([step('a', 'x', ...more), step('a', 'y')], state); return [group.bad, group.rest]; };
+            return [say('running'), say('paused'), say('failed'), say('expired'), say('cancelled'), say('running', ...FAILED), say('cancelled', ...NO)];""")
+        self.assertEqual(seen, [["", "still working"], ["", "waiting for you"], ["", "did not finish"], ["", "did not finish"],
+                                ["", "then stopped"], ["1 failed", "still working"], ["", "1 did not run"]])
+
+    def test_a_repeat_keeps_its_name_when_the_list_loses_its_oldest_steps(self):
+        seen = self._run("""const panel = window.contextPanel, run = (...ids) => ids.map((id) => ({ id }));
+            return [panel.nameRuns([run(1, 2, 3), run(4)]), panel.nameRuns([run(2, 3, 5), run(4)]), panel.nameRuns([run(3), run(6), run(5)])];""")
+        self.assertEqual(seen, [["run:1", "run:4"], ["run:1", "run:4"], ["run:1", "run:6", "run:5"]])
+
+    def test_a_request_that_holds_the_keyboard_is_not_folded_by_a_new_one(self):
+        seen = self._run("""const el = (open, holds) => ({ open, contains: () => holds });
+            return [[true, true], [true, false], [false, true]].map(([open, holds]) => window.contextPanel.isUnfolded('turn:a', [], false, el(open, holds)));""")
+        self.assertEqual(seen, [True, False, False])
+
+    def test_only_the_newest_request_is_open_unless_the_person_chose_or_reads_inside(self):
+        seen = self._run("""const panel = window.contextPanel, open = (newest) => panel.isUnfolded('turn:a', [{ id: 5 }], newest);
+            const seen = [open(true), open(false)]; panel.openActions.add('5'); seen.push(open(false));
+            panel.folds['turn:a'] = false; seen.push(open(true)); panel.folds['turn:a'] = true; panel.openActions.clear(); seen.push(open(false));
+            panel.updateRoom('902'); seen.push(open(false)); return seen;""")
+        self.assertEqual(seen, [True, False, True, False, True, False])
+
+    def test_the_chosen_tab_is_remembered_and_an_unknown_one_is_not_used(self):
+        for stored, tab in (("notes", "notes"), ("memory", "activity"), (None, "activity")):
+            with self.subTest(stored=stored):
+                store = {"kazi_panel_tab": stored} if stored else {}
+                self.assertEqual(self._run("return window.contextPanel.tab;", store=store), tab)
+        self.assertEqual(self._run("window.contextPanel.renderContext = () => {}; window.contextPanel.showTab('context'); "
+                                   "return localStorage.getItem('kazi_panel_tab');"), "context")
+        self.assertEqual(self._run("return window.contextPanel.tab;", blocked=True), "activity")
+
+    def test_an_action_that_ends_refreshes_the_open_activity_of_its_own_room(self):
+        seen = self._run("""const panel = window.contextPanel; let asked = 0; panel.loadActivity = () => { asked += 1; };
+            global.setTimeout = (fn) => { fn(); return 0; }; const after = (room) => { panel.activityChanged(room); return asked; };
+            const closed = after('901'); ids.contextPanelToggle.click(); asked = 0; return { closed, own: after('901'), other: after('902') };""")
+        self.assertEqual(seen, {"closed": 0, "own": 1, "other": 1})
+
+    def test_opening_the_panel_asks_for_what_kazi_did_while_it_was_closed(self):
+        seen = self._run("""const panel = window.contextPanel; let asked = 0; panel.loadActivity = () => { asked += 1; };
+            ids.contextPanel.dataset.loaded = 'true'; ids.contextPanelToggle.click(); const activity = asked;
+            ids.x.click(); panel.tab = 'notes'; ids.contextPanelToggle.click(); return { activity, notes: asked - activity };""")
+        self.assertEqual(seen, {"activity": 1, "notes": 0})
 
     def test_the_column_and_the_sheet_change_over_at_the_same_width(self):
         css = _css("chat.css")

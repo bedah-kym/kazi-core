@@ -719,6 +719,7 @@ for (const [width, list, from] of [[320, 0, 'below'], [390, 0, 'below'], [820, 2
 check('details: a half-written note survives a narrower window and a failed refresh', async (browser) => {
     const page = await open(browser, TEAM, { width: 1440, height: 900 });
     await page.click('#contextPanelToggle');
+    await page.click('#contextPanel [data-tab="notes"]');
     await page.locator('#contextPanel [data-add-note]').first().click();
     await page.fill('#noteContent', 'Ask the hall about chairs');
     await page.setViewportSize({ width: 1300, height: 900 });
@@ -730,6 +731,109 @@ check('details: a half-written note survives a narrower window and a failed refr
     await page.evaluate(() => window.contextPanel.loadContext());
     assert.strictEqual(await page.locator('#noteContent').count(), 1, 'the failed refresh took the form');
     assert.strictEqual(await page.inputValue('#noteContent'), 'Ask the hall about chairs');
+});
+
+const action = (id, summary, extra) => ({ id, summary, status: 'success', outcome: 'Done', duration_ms: null,
+    by_helper: false, reversible: false, created_at: '2026-12-26T09:00:00Z', ...extra });
+
+check('details: Activity tells what ran, and a new action leaves the open one alone', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    const list = { actions: [action(7, 'run command: npm test', { turn: 'a', status: 'error', outcome: 'Failed, exit code 7' })], requests: { a: { asked: 'Run <i>my</i> tests', state: 'completed', steps: 1 }, b: { asked: 'Find chairs', state: 'completed', steps: 1 } }, more: false, waiting: false };
+    await page.route('**/activity/', (route) => route.fulfill({ json: list }));
+    await page.route('**/activity/7/', (route) => route.fulfill({ json: { id: 7, receipt_id: 3, input: 'npm test', output: '<b>bad</b>\n'.repeat(60), cut: true } }));
+    await page.click('#contextPanelToggle');
+    await page.waitForSelector('#contextPanel .receipt-error');
+    assert.match(await page.textContent('#contextPanel .receipt-error .receipt-meta'), /^Failed, exit code 7 /);
+    await page.click('#contextPanel .receipt-main');
+    const output = page.locator('#contextPanel .receipt-text').nth(1);
+    assert.match(await output.textContent(), /^<b>bad<\/b>/);
+    await output.evaluate((el) => { el.scrollTop = 200; });
+    list.actions.unshift(action(8, 'web search: chairs', { turn: 'b' }));
+    list.waiting = true;
+    await page.evaluate(() => window.contextPanel.activityChanged(window.currentRoomId));
+    await page.waitForSelector('#contextPanel [data-action-id="8"]');
+    assert.deepStrictEqual(await page.evaluate(() => [
+        [...document.querySelectorAll('#contextPanel [data-action-id]')].map((row) => [row.dataset.actionId, row.open]),
+        document.querySelectorAll('#contextPanel .receipt-text')[1].scrollTop,
+        document.activeElement.closest('[data-action-id]').dataset.actionId,
+        document.querySelector('.activity-waiting').hidden]),
+    [[['8', false], ['7', true]], 200, '7', false]);
+    assert.deepStrictEqual(await page.locator('#contextPanel .activity-asked').allTextContents(), ['Find chairs', 'Run <i>my</i> tests']);
+    assert.ok(await page.locator('#contextPanel [data-action-id="7"]').isVisible(), 'a new request folded the one being read');
+});
+
+check('details: a hundred steps are a few lines, and a repeat does not close the step being read', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    const moves = (from, count) => Array.from({ length: count }, (_, n) => action(from - n, 'run command: mv *.png images/', { turn: 'old' }));
+    const list = { actions: [action(90, 'run command: ls', { turn: 'new' }), action(80, 'run command: cat x', { turn: 'old', status: 'error', outcome: 'Failed, exit code 1' }), ...moves(70, 36)],
+        requests: { new: { asked: 'List my files', state: 'completed', steps: 1 }, old: { asked: 'Clean up the project folder', state: 'completed', steps: 37 } }, more: false, waiting: false };
+    await page.route('**/activity/', (route) => route.fulfill({ json: list }));
+    await page.route('**/activity/9*/', (route) => route.fulfill({ json: { id: 90, receipt_id: 3, input: 'ls', output: 'a\nb', cut: false } }));
+    await page.click('#contextPanelToggle');
+    await page.waitForSelector('#contextPanel .activity-group');
+    const shown = (part) => page.locator(`#contextPanel ${part}`).evaluateAll((all) => all.filter((el) => el.checkVisibility()).map((el) => el.textContent.trim().replace(/\s+/g, ' ')));
+    assert.deepStrictEqual(await shown('.receipt-summary'), ['Run ls']);
+    assert.match((await shown('.activity-ends'))[1], /^37 steps1 failed/);
+    await page.locator('#contextPanel .activity-group > summary').nth(1).click();
+    assert.deepStrictEqual(await shown('.receipt-summary'), ['Run ls', 'Run mv *.png images/', 'Run cat x']);
+    assert.ok((await shown('.receipt-took')).includes('36 times'));
+    await page.click('#contextPanel [data-action-id="90"] .receipt-main');
+    await page.waitForSelector('#contextPanel [data-action-id="90"] .receipt-text');
+    await page.evaluate(() => { window.readRow = document.querySelector('[data-action-id="90"]'); });
+    list.actions.unshift(action(91, 'run command: ls', { turn: 'new' }));
+    await page.evaluate(() => window.contextPanel.activityChanged(window.currentRoomId));
+    await page.waitForSelector('#contextPanel [data-action-id="91"]');
+    assert.ok(await page.evaluate(() => window.readRow.isConnected && window.readRow.open && window.readRow.checkVisibility()));
+    assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('#contextPanel .activity-group')].map((el) => el.open)), [true, true]);
+    await page.locator('#contextPanel .activity-group > summary').nth(1).click();
+    list.actions.unshift(action(92, 'run command: pwd', { turn: 'new' }));
+    await page.evaluate(() => window.contextPanel.loadActivity());
+    await page.waitForSelector('#contextPanel [data-action-id="92"]', { state: 'attached' });
+    assert.strictEqual(await page.evaluate(() => document.querySelectorAll('#contextPanel .activity-group')[1].open), false, 'a refresh opened what the person folded');
+});
+
+check('details: a step being read inside a repeat stays as it is when the list slides and its request moves up', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    const moves = Array.from({ length: 30 }, (_, n) => action(70 - n, 'run command: mv *.png images/', { turn: 'old' }));
+    const list = { actions: [action(90, 'web search: chairs', { turn: 'new' }), ...moves], more: true, waiting: false,
+        requests: { new: { asked: 'Find chairs', state: 'running', steps: 1 }, old: { asked: 'Clean up', state: 'running', steps: 60 } } };
+    await page.route('**/activity/', (route) => route.fulfill({ json: list }));
+    await page.route('**/activity/50/', (route) => route.fulfill({ json: { id: 50, receipt_id: 3, input: 'mv', output: 'line\n'.repeat(80), cut: false } }));
+    await page.click('#contextPanelToggle');
+    await page.waitForSelector('#contextPanel .activity-group');
+    await page.locator('#contextPanel .activity-group > summary').nth(1).click();
+    await page.locator('#contextPanel .is-many > summary').click();
+    assert.match(await page.locator('#contextPanel .is-many > summary').ariaSnapshot(), /30 times/);
+    await page.click('#contextPanel [data-action-id="50"] .receipt-main');
+    const output = page.locator('#contextPanel [data-action-id="50"] .receipt-text').nth(1);
+    await output.evaluate((el) => { el.scrollTop = 300; window.readRow = el.closest('[data-action-id]'); });
+    list.actions.pop();
+    list.actions.unshift(action(91, 'run command: ls', { turn: 'old' }));
+    await page.evaluate(() => window.contextPanel.loadActivity());
+    await page.waitForSelector('#contextPanel [data-action-id="91"]');
+    assert.deepStrictEqual(await page.evaluate(() => [window.readRow.isConnected, window.readRow.checkVisibility(),
+        window.readRow.querySelectorAll('.receipt-text')[1].scrollTop, window.readRow.contains(document.activeElement),
+        [...document.querySelectorAll('#contextPanel .activity-asked')].map((el) => el.textContent)]),
+    [true, true, 300, true, ['Clean up', 'Find chairs']]);
+});
+
+check('details: the tabs work with a mouse and the arrow keys, and a tab does not take a half-written note', async (browser) => {
+    const page = await open(browser, TEAM, { width: 1440, height: 900 });
+    const chosen = () => page.evaluate(() => [...document.querySelectorAll('#contextPanelTabs [aria-selected="true"]')].map((tab) => tab.textContent));
+    await page.click('#contextPanelToggle');
+    assert.deepStrictEqual(await chosen(), ['Activity']);
+    await page.focus('#contextTab-activity');
+    await page.keyboard.press('ArrowLeft');
+    assert.deepStrictEqual([await chosen(), await page.evaluate(() => document.activeElement.id)], [['Context'], 'contextTab-context']);
+    assert.deepStrictEqual(await page.locator('#contextPanel .context-section-label').allTextContents(), ['Summary', 'Contacts', 'Linked rooms']);
+    // one scroll for the whole tab: a long summary is not cut inside its own box
+    await page.evaluate(() => { document.querySelector('#contextPanel .context-summary-text').textContent = 'A long summary. '.repeat(120); });
+    assert.ok(await page.evaluate(() => { const box = document.getElementById('section-content-summary'); return box.clientHeight === box.scrollHeight && box.clientHeight > 600; }));
+    await page.click('#contextTab-notes');
+    await page.click('#contextPanel [data-add-note]');
+    await page.fill('#noteContent', 'Ask about chairs');
+    await page.click('#contextTab-activity');
+    assert.deepStrictEqual([await chosen(), await page.inputValue('#noteContent')], [['Notes'], 'Ask about chairs']);
 });
 
 check('phone: searching in a chat moves the messages and not the page', async (browser) => {

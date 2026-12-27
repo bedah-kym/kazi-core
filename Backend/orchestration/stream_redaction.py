@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import re
+from bisect import bisect_left
 
 from orchestration.secret_fields import NAMES, SAID_NAMES, with_real_line_breaks
 from orchestration.security_policy import redact_sensitive_text
@@ -26,16 +27,18 @@ _PEM_END = r"-----END [A-Z ]*PRIVATE KEY-----"
 # tighter: holding a word too long is harmless, releasing it early is not. The
 # lookahead reports overlapping matches too, because what an earlier pattern
 # redacts decides which of them a later one gets to see.
+# A value is one ``\S`` here and ``_settled`` adds the rest of its word, so a long
+# word full of names is not read again for each of them.
 # A new pattern that can contain a space needs an entry here; the split tests
 # fail until every pattern has a sample.
 _SPANS = tuple(re.compile(f"(?=({body}))") for body in (
-    rf"(?i:{NAMES}|token)(?:\\*[\"'])?[ \t]*(?:\Z|(?:=>|:=|[:=])[ \t]*(?:\Z|\S+))",
-    r"(?<![\w-])(?:-u|--user)[ \t=]*(?:\Z|\S+)",
+    rf"(?i:{NAMES}|token)(?:\\*[\"'])?[ \t]*(?:\Z|(?:=>|:=|[:=])[ \t]*(?:\Z|\S))",
+    r"(?<![\w-])(?:-u|--user)[ \t=]*(?:\Z|\S)",
     # "The password for ... is ...": at most seven words after "for", the last one is the value.
     rf"(?i:{SAID_NAMES})(?:[ \t]+(?:(?i:for|to|on|of)(?:[ \t]+\S+){{0,7}}|(?i:is|was):?(?:[ \t]+\S+){{0,2}}))?[ \t]*",
     # "api key" is two words.
     r"(?i:api|private|secret|access|encryption|signing)[ \t]*\Z",
-    rf"(?i:{NAMES})[:*]{{2,3}}[ \t]*(?:\Z|\S+)",
+    rf"(?i:{NAMES})[:*]{{2,3}}[ \t]*(?:\Z|\S)",
     r"(?i:bearer)[ \t]+(?:\Z|\S+)",
     rf"\+\d{{1,3}}(?:{_GAP}\d{{2,4}}(?:{_GAP}\d{{3,4}})?)?\s\Z",
     rf"\+\d{{1,3}}{_GAP}\d{{2,4}}{_GAP}\d{{3,4}}{_GAP}\d+",
@@ -49,6 +52,7 @@ _SPANS = tuple(re.compile(f"(?=({body}))") for body in (
     re.compile(rf"(-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:{_PEM_END}|\Z))"),
     # Values that can run to the end of their line. The first one on a line holds all of it.
     re.compile(rf"((?i:{NAMES}|token)(?:\\*[\"'])?[ \t]*(?:=>|:=|[:=])[ \t]*(?i:[bfru]{{1,2}})?\\*[\"'][^\n]*)"),
+    re.compile(r"((?<![\w-])(?:-u|--user)[ \t=]*\\*[\"'][^\n]*)"),
     re.compile(r"((?i:cookie|authorization)\\*[\"']?[ \t]*(?:\Z|[:=][^\n]*))"),
     re.compile(rf"(<(?i:{NAMES}|token)>[^\n]*)"),
     re.compile(rf"((?<![\w-])--[\w-]*(?i:{NAMES}|token)[ \t]+[^\n]*)"),
@@ -79,6 +83,7 @@ def _safe_cut(text: str) -> int:
 
 def _settled(words: str) -> int:
     cut = end = len(words)
+    word_ends = [match.end() for match in re.finditer(r"\S+", words)]
     # A line break that is written out ends a word for the redaction, but not here.
     flat = with_real_line_breaks(words)
     spans = [match.span(1) for pattern in _SPANS for match in pattern.finditer(words)]
@@ -88,6 +93,8 @@ def _settled(words: str) -> int:
         spans += [(start, len(words) if (stop := words.find("\n", end)) < 0 else stop) for start, end in ends]
     # Latest first: the cut only moves back, so one pass settles it.
     for start, stop in sorted(spans, reverse=True):
+        if not words[stop - 1].isspace():
+            stop = word_ends[bisect_left(word_ends, stop)]
         if start < cut and (cut < stop or stop == end):
             cut = _word_start(words, start)
     return cut

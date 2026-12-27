@@ -58,16 +58,18 @@ _NO_BARE_VALUE_RE = re.compile(
 _HEADER_RE = re.compile(r"(?i)(?:authorization|cookie)\Z")
 # "token" is judged by the start of its value, so a long text of them costs little.
 _TOKEN_LOOK = 200
+# The rest of a value in quotes: up to the same quote, which may be escaped, or the end of the line.
+_TO_QUOTE = r"(?:(?!(?P=quote))[^\n\\]|\\(?![\\\"']))+"
 _LINE_RULES = tuple(re.compile(rule) for rule in (
     r"(?i)\bauthorization\\*[\"']?[ \t]*[:=][ \t]*\\*[\"']?"
     r"(?P<value>(?:basic|bearer|token|apikey|negotiate)[ \t]+(?![$<{])[^\s\"'\\]+|digest[ \t]+[^\n]+)",
     r"(?i)(?<!-H )(?<!--header )(?<!--header=)\bcookie\\*[\"']?[ \t]*:[ \t]*\\*[\"']?(?P<value>[^\s=:;\"'\\]{1,100}=[^\"'\n\\]*)",
     rf"(?i)<(?:{NAMES}|token)>(?P<value>[^<\n]+)</",
-    rf"(?i)(?<![\w-])--(?:[a-z]+-)*(?:{NAMES}|token)[ \t]+\\*[\"'](?P<value>[^\"'\n\\]+)",
+    rf"(?i)(?<![\w-])--(?:[a-z]+-)*(?:{NAMES}|token)[ \t]+\\*(?P<quote>[\"'])(?P<value>{_TO_QUOTE})",
     rf"(?i)(?<![\w-])--(?:[a-z]+-)*(?:{NAMES}|token)[ \t]+(?P<value>(?!-)(?=\S*(?-i:[0-9A-Z]))[^\s\"'\\]+)",
     # ``-u 1000:1000`` and ``-u root:root`` are a user and a group, ``-u web:/srv`` is a place.
-    r"(?<![\w-])(?:-u|--user)[ \t=]*\\*[\"']?(?P<user>[\w.@+-]{1,100}):"
-    r"(?P<value>(?!/|(?:[0-9]+|(?P=user))(?![^\s\"'\\]))[^\s\"'\\]+)",
+    r"(?<![\w-])(?:-u|--user)[ \t=]*\\*(?P<quote>[\"'])?(?P<user>[\w.@+-]{1,100}):(?P<value>(?!/|(?:[0-9]+|(?P=user))"
+    rf"(?(quote)\\*(?P=quote)|(?![^\s\"'\\])))(?(quote){_TO_QUOTE}|[^\s\"'\\]+))",
     r"(?i)[?&](?:token|key|sig|signature|x-amz-signature|x-goog-signature)="
     r"(?P<value>(?=[^\s&?\"']*[0-9])[^\s&?\"'<>\\]{10,})",
     # In a sentence only a word with a digit or a sign inside: "the password is wrong" stays.

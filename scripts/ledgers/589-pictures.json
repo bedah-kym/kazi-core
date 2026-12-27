@@ -534,8 +534,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_is_never_sent_and_the_words_stay",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    if (waiting.words) giveWordsBack(waiting);\n    showWaitingPicture();",
-    "new": "    showWaitingPicture();"
+    "old": "    waiting.sending?.abort();\n    if (waiting.words) giveWordsBack(waiting);\n",
+    "new": "    waiting.sending?.abort();\n"
    }
   },
   {
@@ -607,11 +607,55 @@
   {
    "id": "P55",
    "since": "r2",
-   "rule": "A dropped file never takes the place of the chat, and only pictures are attached.",
+   "rule": "A file dropped on the chat never takes its place, and only pictures are attached.",
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_pasted_or_dropped_picture_waits_too",
    "mutation": {
     "file": "chatbot/static/js/main.js",
     "old": "        e.preventDefault(); // the browser would open the file in place of the chat\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P56",
+   "since": "r3",
+   "rule": "A picture that a closing connection dropped is kept with its words.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_the_closing_connection_dropped_is_kept",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        })) === false) {",
+    "new": "        })) === 0) {"
+   }
+  },
+  {
+   "id": "P57",
+   "since": "r3",
+   "rule": "Removing a picture keeps the reply it was going to be.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_leaves_the_reply_and_the_text_box_ready",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    window.replyToMessageId = window.replyToMessageId || waiting.replyTo || null;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P58",
+   "since": "r3",
+   "rule": "Any attached file that is removed while it uploads is not sent.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_file_is_never_sent",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "            sendingFile?.abort();\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P59",
+   "since": "r3",
+   "rule": "A file's card does not show what was said about an earlier picture.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_files_card_does_not_show_what_was_said_about_a_picture",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (status) status.textContent = '';\n",
     "new": ""
    }
   }

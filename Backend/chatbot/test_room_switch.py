@@ -826,6 +826,28 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [[["901", "901", "look\n\n![a]", None]], [True, "a.png", "File too large."], "look",
                                 "Couldn't send the picture. Try again.", "look", "No connection. Try again.", "look", 3, False, ""])
 
+    def test_a_picture_the_closing_connection_dropped_is_kept(self):
+        # The socket still says it is open while it closes; its send() then answers false and nothing arrives.
+        seen = self._picture("""pick('a.png'); page.run("sendNow = activeRooms['901'].socket.send; activeRooms['901'].socket.send = () => false");
+            await send('look'); await page.answer('/uploads/', { content: '![a]' }); note(card_(), box.value);
+            page.run("activeRooms['901'].socket.send = sendNow"); await send();""")
+        self.assertEqual(seen, [[["901", "901", "look\n\n![a]", None]], [True, "a.png", "No connection. Try again."], "look"])
+
+    def test_a_removed_picture_leaves_the_reply_and_the_text_box_ready(self):
+        seen = self._picture("""page.run('replyToMessageId = 77'); pick('a.png'); await send('look'); page.run('document.activeElement = null'); remove();
+            note(page.run('document.activeElement') === box); await send();""")
+        self.assertEqual(seen, [[["901", "901", "look", 77]], True])
+
+    def test_a_removed_file_is_never_sent(self):
+        seen = self._picture("""pick('a.pdf', 'application/pdf'); remove(); note(card.style.display); await page.answer('/uploads/', { content: 'the file' });
+            pick('b.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the next' });""")
+        self.assertEqual(seen, [[["901", "901", "the next", None]], "none"])
+
+    def test_a_files_card_does_not_show_what_was_said_about_a_picture(self):
+        seen = self._picture("""pick('a.png'); await send(); await page.answer('/uploads/', { error: 'File too large.' }, 413); remove();
+            pick('b.pdf', 'application/pdf'); note(card_());""")
+        self.assertEqual(seen, [[], [False, "b.pdf", ""]])
+
     def test_words_too_long_beside_a_picture_are_kept(self):
         seen = self._picture("""pick('a.png'); await send('x'.repeat(4995)); await page.answer('/uploads/', { content: '![a]' });
             note(card_()[2], box.value.length); await send('x'.repeat(4994));""")

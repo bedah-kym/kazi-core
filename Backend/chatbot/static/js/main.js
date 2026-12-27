@@ -1874,7 +1874,9 @@ function removeWaitingPicture() {
     waitingPictures.delete(room);
     waiting.sending?.abort();
     if (waiting.words) giveWordsBack(waiting);
+    window.replyToMessageId = window.replyToMessageId || waiting.replyTo || null;
     showWaitingPicture();
+    document.querySelector('#chat-message-input')?.focus();
 }
 
 async function sendWaitingPicture() {
@@ -1897,16 +1899,15 @@ async function sendWaitingPicture() {
         const socket = activeRooms[room]?.socket;
         if (message.length > MAX_MESSAGE) {
             waiting.problem = 'Too long to send with a picture. Shorten your message.';
-        } else if (socket?.readyState !== WebSocket.OPEN) {
+        } else if (socket?.readyState !== WebSocket.OPEN || socket.send(JSON.stringify({
+            message,
+            from: window.usernameGlobal,
+            command: 'new_message',
+            chatid: room,
+            reply_to: waiting.replyTo
+        })) === false) { // false: it was closing, and dropped the message
             waiting.problem = 'No connection. Try again.';
         } else {
-            socket.send(JSON.stringify({
-                message,
-                from: window.usernameGlobal,
-                command: 'new_message',
-                chatid: room,
-                reply_to: waiting.replyTo
-            }));
             waitingPictures.delete(room);
         }
     } catch (error) {
@@ -1950,6 +1951,7 @@ function initFileHandlers() {
     const fileInputEl = document.querySelector('#fileInput');
     if (uploadBtn) uploadBtn.addEventListener('click', () => fileInputEl?.click());
     if (!fileInputEl) return;
+    let sendingFile = null;
 
     fileInputEl.addEventListener('change', function (event) {
         const file = event.target.files[0];
@@ -1964,8 +1966,10 @@ function initFileHandlers() {
         const previewContent = filePreview?.querySelector('.preview-content');
         const fileName = filePreview?.querySelector('.file-name');
         const progressBar = filePreview?.querySelector('.upload-progress-bar');
+        const status = filePreview?.querySelector('.picture-status');
 
         if (fileName) fileName.textContent = file.name;
+        if (status) status.textContent = '';
         if (previewContent) previewContent.innerHTML = '';
         if (progressBar) progressBar.style.width = '0%';
         filePreview?.classList.remove('is-picture');
@@ -1989,8 +1993,10 @@ function initFileHandlers() {
             }
         }, 200);
 
-        uploadFile(file, uploadRoomId)
+        const sending = sendingFile = new AbortController();
+        uploadFile(file, uploadRoomId, sending.signal)
             .then(content => {
+                if (sending.signal.aborted) return;
                 const socket = activeRooms[uploadRoomId]?.socket;
                 if (socket && socket.readyState === WebSocket.OPEN) {
                     const currentUname = window.usernameGlobal || (typeof username !== 'undefined' ? username : null);
@@ -2013,6 +2019,7 @@ function initFileHandlers() {
         closePreview.addEventListener('click', function () {
             const fp = document.querySelector('.file-preview');
             if (fp?.classList.contains('is-picture')) return removeWaitingPicture();
+            sendingFile?.abort();
             if (fp) fp.style.display = 'none';
             const fi = document.querySelector('#fileInput');
             if (fi) fi.value = '';

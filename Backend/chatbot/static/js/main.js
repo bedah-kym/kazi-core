@@ -654,6 +654,8 @@ function putInOrder(list, turns) {
     if (!list) return;
     const rows = Array.from(list.childNodes);
     const ranks = new Map();
+    const newestRow = {};
+    rows.forEach((row) => { if (row.dataset && row.dataset.turnId) newestRow[row.dataset.turnId] = row; });
     let above = 0;
     rows.forEach((row) => {
         const saved = /^message-(\d+)$/.exec(row.id || '');
@@ -663,8 +665,9 @@ function putInOrder(list, turns) {
             ranks.set(row, Number(saved[1]));
         } else if (turn && turn.request_message_id) {
             // A reply still being written, or a question not saved yet, will be saved after everything here.
-            // One that ended with nothing saved keeps its place, below the message it answers.
-            ranks.set(row, turn.started && !turn.ended ? Infinity : Math.max(above, Number(turn.request_message_id)) + 0.5);
+            // One that ended with nothing saved keeps its place, below the message it answers; so does an earlier question.
+            const isNewest = newestRow[row.dataset.turnId] === row;
+            ranks.set(row, isNewest && turn.started && !turn.ended ? Infinity : Math.max(above, Number(turn.request_message_id)) + 0.5);
         }
     });
     const passed = [];

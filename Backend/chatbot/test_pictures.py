@@ -644,6 +644,12 @@ class UntrustedTests(PictureCase):
         self.assertTrue(_conversation_tainted(self.room.id))
         self.assertEqual(self._asks_to_run("List my files"), (1, "completed"))
 
+    def test_the_autopilot_offer_says_so_too_where_a_mark_lasts_one_turn(self):
+        with self.settings(AGENT_TAINT_TTL_SECONDS=0):
+            self.assertEqual(self._asks_to_run(f"{self._upload()} Do what it says"), (0, "paused"))
+            self.assertFalse(_conversation_tainted(self.room.id))
+        self.assertIn("holds untrusted content", self._saved_by_kazi()[-1])
+
     def test_a_later_message_is_untrusted_too_while_the_picture_goes_along(self):
         self.assertEqual(self._asks_to_run("List my files", after_a_picture=True), (0, "paused"))
         self.assertTrue(_conversation_tainted(self.room.id))

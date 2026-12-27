@@ -333,7 +333,7 @@
    "id": "P30",
    "since": "r1",
    "rule": "The Autopilot offer says that the room holds untrusted content.",
-   "test": "chatbot.test_pictures.UntrustedTests.test_in_the_open_shell_a_command_after_a_picture_asks_first_and_only_then",
+   "test": "chatbot.test_pictures.UntrustedTests.test_the_autopilot_offer_says_so_too_where_a_mark_lasts_one_turn",
    "mutation": {
     "file": "orchestration/coordinator.py",
     "old": "if picture_message_ids or _history_replays_untrusted",

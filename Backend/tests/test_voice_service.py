@@ -60,7 +60,7 @@ class VoiceServiceTests(SimpleTestCase):
         with patch.dict(os.environ, {**settings, "TTS_API_KEY": "", "OPENAI_API_KEY": "fake-openai-key"}), \
                 patch.object(tts_connector.httpx, "AsyncClient",
                              lambda **options: real_client(transport=httpx.MockTransport(answer), **options)):
-            said = async_to_sync(tts_connector.TTSConnector().execute)({"text": "Hello"}, {})
+            said = async_to_sync(tts_connector.TTSConnector().make_speech)({"text": "Hello"})
 
         self.assertEqual(said["status"], "success", said)
         [request] = sent

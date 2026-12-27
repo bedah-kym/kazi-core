@@ -15,6 +15,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
+from chatbot.kazi_messages import kazi_sounds
 from chatbot.models import Chatroom, Member, Message
 from chatbot.tasks import generate_voice_response, transcribe_voice_note
 
@@ -77,8 +78,21 @@ class VoiceModelTests(TestCase):
             self.assertEqual(audio.read(), b"MP3-BYTES")
         self.layer.group_send.assert_awaited_once_with(
             f"chat_{self.room.id}",
-            {"type": "ai_voice_ready", "message_id": message.id, "audio_url": message.audio_url},
+            {"type": "ai_voice_ready", "message_id": message.id, "audio_url": kazi_sounds.url(message.audio_url)},
         )
+
+    def test_a_spoken_reply_that_cannot_be_saved_leaves_no_file(self):
+        save = Message.save
+
+        def broken(message, *args, **kwargs):
+            if "audio_url" in (kwargs.get("update_fields") or ()):
+                raise OSError("down")
+            return save(message, *args, **kwargs)
+
+        with patch.object(Message, "save", new=broken), \
+                patch.object(generate_voice_response, "retry", side_effect=Retry()), self.assertRaises(Retry):
+            self._speak(httpx.Response(200, content=b"MP3-BYTES"))
+        self.assertEqual([names for _folder, _dirs, names in os.walk(self.media) if names], [])
 
     def test_a_reply_that_cannot_be_spoken_stays_text_and_the_log_says_why(self):
         for answer, environment, reason, words in (

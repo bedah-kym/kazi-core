@@ -67,7 +67,7 @@ their room, and someone who still has a file's link could claim it by posting it
 When a message from that time cannot be read any more, the file stays closed too.
 
 With R2/S3 the browser reads the bucket directly and there is **no room check**:
-anyone with a file's link can open it. Only spoken replies stay on the server's disk,
+anyone with a file's link can open it. Only spoken replies and Kazi's voice notes stay on the server's disk,
 behind the check. Files sent in a chat get random names that
 cannot be guessed; AI documents sent before 0.8 kept the name the person gave them.
 

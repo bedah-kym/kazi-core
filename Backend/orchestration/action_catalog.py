@@ -454,15 +454,15 @@ ACTION_CATALOG: List[Dict[str, Any]] = [
         "aliases": ["speak", "text_to_speech", "tts", "sing"],
         "service": "voice",
         "description": (
-            "Generate a spoken audio clip (voice note) from text. Prefer this when "
-            "the user asks you to sing, speak, or play something aloud."
+            "Put a voice note in this chat: the text read aloud, with its words shown under the "
+            "player. Prefer this when the user asks you to sing, speak, or play something aloud."
         ),
         "params": {
             "text": {"type": "string", "required": True, "description": "The words to speak or sing."},
             "voice": {"type": "string", "required": False, "description": "Voice name (defaults to the configured voice)."},
-            "format": {"type": "string", "required": False, "description": "Audio format: mp3 (default), opus, wav, etc."},
+            "format": {"type": "string", "required": False, "description": "Audio format: mp3 (default), opus or wav."},
         },
-        "return_description": "Returns base64 audio, its format, and byte size.",
+        "return_description": "Says whether the voice note is in the chat, with its message id, format and size.",
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": "allow_voice",

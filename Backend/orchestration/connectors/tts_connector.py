@@ -1,7 +1,8 @@
 """Text-to-speech connector (``generate_speech``).
 
-Turns text into a spoken audio clip (a voice note). Modality is a connector
-choice, not a pipeline stage (v0.6 brief §4.2).
+Turns text into a voice note in the chat. Modality is a connector
+choice, not a pipeline stage (v0.6 brief §4.2). The model is told that the
+note is in the chat; it never gets the sound.
 
 Provider-agnostic: the connector speaks the OpenAI-compatible ``/audio/speech``
 shape (the de-facto standard that OpenAI, LocalAI, openedai-speech, Kokoro and
@@ -19,6 +20,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 import httpx
+from asgiref.sync import sync_to_async
 
 from orchestration.base_connector import BaseConnector
 
@@ -104,15 +106,15 @@ class TTSConnector(BaseConnector):
                 "aliases": ["speak", "text_to_speech", "tts", "sing"],
                 "service": "voice",
                 "description": (
-                    "Generate a spoken audio clip (voice note) from text. Prefer this "
-                    "when the user asks you to sing, speak, or play something aloud."
+                    "Put a voice note in this chat: the text read aloud, with its words shown under the "
+                    "player. Prefer this when the user asks you to sing, speak, or play something aloud."
                 ),
                 "params": {
                     "text": {"type": "string", "required": True, "description": "The words to speak or sing."},
                     "voice": {"type": "string", "required": False, "description": "Voice name (defaults to the configured voice)."},
-                    "format": {"type": "string", "required": False, "description": "Audio format: mp3 (default), opus, wav, etc."},
+                    "format": {"type": "string", "required": False, "description": "Audio format: mp3 (default), opus or wav."},
                 },
-                "return_description": "Returns base64 audio, its format, and byte size.",
+                "return_description": "Says whether the voice note is in the chat, with its message id, format and size.",
                 "risk_level": "low",
                 "confirmation_policy": "never",
                 "capability_gate": "allow_voice",
@@ -154,6 +156,44 @@ class TTSConnector(BaseConnector):
         if action != "generate_speech":
             return {"status": "error", "message": f"Unknown action: {action}"}
 
+        from chatbot.kazi_voice import EXTENSIONS, NoSuchRoom, chat_of_workflow, post_voice_note, words_to_say
+
+        room_id, user_id = context.get("room_id"), context.get("user_id")
+        if not room_id and user_id:
+            try:
+                room_id = await sync_to_async(chat_of_workflow)(context.get("workflow"), user_id)
+            except Exception as exc:
+                logger.error("Chat of a workflow not found: %s", type(exc).__name__)
+                return _error("no_chat", "The chat for the voice note could not be looked up, so none was made.")
+        if not room_id or not user_id:
+            return _error("no_chat", "There is no chat to put the voice note in, so none was made.")
+
+        words = words_to_say(parameters.get("text"))
+        kind = str(parameters.get("format") or "mp3").lower()
+        speech = await self.make_speech({**parameters, "text": words, "format": kind if kind in EXTENSIONS else "mp3"})
+        if speech["status"] != "success":
+            return speech
+        made = speech["data"]
+        audio = base64.b64decode(made.pop("audio_base64"))
+        try:
+            message = await sync_to_async(post_voice_note)(
+                room_id, user_id, words, audio, made["format"])
+        except NoSuchRoom:
+            return _error("no_chat", "The person is not in this chat any more, so the voice note was not sent.")
+        except Exception as exc:
+            logger.error("Voice note made but not posted: %s", type(exc).__name__)
+            return _error("not_delivered", "The voice note was made, but it could not be put in the chat. The person did not get it.")
+        told = "The voice note is in the chat, with its words under it. Whether it was played is not known."
+        if words != str(parameters["text"]).strip():
+            told += " A secret in the text was left out: it was neither said nor shown."
+        return {
+            "status": "success",
+            "message": told,
+            "data": {"in_chat": True, "message_id": message.id, **made},
+        }
+
+    async def make_speech(self, parameters: Dict[str, Any]) -> Dict[str, Any]:
+        """The sound itself, as base64 in ``data``. Never hand this to a model."""
         text = str(parameters.get("text") or "").strip()
         if not text:
             return {"status": "error", "message": "generate_speech requires non-empty 'text'."}

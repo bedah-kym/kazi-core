@@ -5,8 +5,8 @@ One ledger per PR that goes through review rounds (AGENTS.md non-negotiable 10).
 every PR and nightly on `main`; a green run on the round's starting head or final commit counts as
 that run only when its log lists this PR's ledger and the rest of CI is green on that commit, and the
 PR links it), so a later fix can never quietly undo
-an earlier one. CI splits the mutations across four shards that run side by side (`--shard I/N`;
-shard 1 also runs the ledger tests), and the check passes only when all four pass. The rules and the incident behind them are in
+an earlier one. CI splits the mutations across shards that run side by side (`--shard I/N`;
+shard 1 also runs the ledger tests), and the check passes only when every shard passes. The rules and the incident behind them are in
 [`docs/golden-principles/tests-and-evals.md`](../../docs/golden-principles/tests-and-evals.md),
 "Fix rounds never undo earlier rounds".
 

@@ -708,6 +708,10 @@ function handleMessageCreated(data, roomId, wasNear) {
     if (!data || !data.message) return;
     const owned = data.message.member === (window.usernameGlobal || username);
     createMessage(data.message, roomId);
+    if (data.message.spoken_url) { // made while the reply is still being written: it stands above it, as after a reload
+        const room = activeRooms[roomId];
+        putInOrder(document.getElementById(`messages-room-${roomId}`), (room && room.turnState && room.turnState.turns) || {});
+    }
     if (!owned && isKaziName(data.message.member) && window.kaziAssistant) {
         window.kaziAssistant.hideAIThinking();
     }
@@ -1136,7 +1140,10 @@ function createMessage(data, roomId, prepend = false) {
     }
 
     // Dedup guard — skip if this message is already rendered in the DOM
-    if (data.id && document.getElementById(`message-${data.id}`)) {
+    const drawnBefore = data.id && document.getElementById(`message-${data.id}`);
+    if (drawnBefore) {
+        // Its sound can be made while the connection is down.
+        if (data.spoken_url) window.KaziSound?.attach(drawnBefore.querySelector('.kazi-message'), data.spoken_url);
         return;
     }
 
@@ -1215,6 +1222,7 @@ function createMessage(data, roomId, prepend = false) {
         const icon = window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt=""> ' : '';
         msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml(targetRoomId))
             || '<div class="kazi-badge">' + icon + '<span>Kazi</span></div>');
+        window.KaziSound?.attach(msgTextTag, data.spoken_url);
     }
 
     msgListTag.appendChild(msgDivTag);
@@ -1222,6 +1230,7 @@ function createMessage(data, roomId, prepend = false) {
     msgDivTag.appendChild(msgdivtag);
     msgDivTag.appendChild(msgSpanTag);
     msgSpanTag.appendChild(msgTextTag);
+    window.KaziSound?.drawn(msgListTag);
 
     if (targetRoomId === window.currentRoomId &&
         window.notificationCenter &&

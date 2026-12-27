@@ -35,7 +35,7 @@ class TTSConnectorTests(SimpleTestCase):
             return httpx.Response(200, content=b"AUDIO-BYTES")
 
         with patch.object(httpx.AsyncClient, "post", new=fake_post):
-            result = _run(self.connector.execute({"action": "generate_speech", "text": "la la"}, {}))
+            result = _run(self.connector.make_speech({"text": "la la"}))
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["data"]["bytes"], len(b"AUDIO-BYTES"))
         self.assertEqual(captured["json"]["input"], "la la")
@@ -43,12 +43,12 @@ class TTSConnectorTests(SimpleTestCase):
 
     @override_settings(OPENAI_API_KEY="")
     def test_missing_key_is_an_error(self):
-        result = _run(self.connector.execute({"action": "generate_speech", "text": "x"}, {}))
+        result = _run(self.connector.make_speech({"text": "x"}))
         self.assertEqual(result["status"], "error")
 
     @override_settings(OPENAI_API_KEY=_KEY)
     def test_empty_text_is_an_error(self):
-        result = _run(self.connector.execute({"action": "generate_speech", "text": "   "}, {}))
+        result = _run(self.connector.make_speech({"text": "   "}))
         self.assertEqual(result["status"], "error")
 
     @override_settings(OPENAI_API_KEY=_KEY)
@@ -57,7 +57,7 @@ class TTSConnectorTests(SimpleTestCase):
             return httpx.Response(502, content=b"nope")
 
         with patch.object(httpx.AsyncClient, "post", new=err_post):
-            result = _run(self.connector.execute({"action": "generate_speech", "text": "x"}, {}))
+            result = _run(self.connector.make_speech({"text": "x"}))
         self.assertEqual(result["status"], "error")
 
     @override_settings(OPENAI_API_KEY=_KEY)
@@ -67,7 +67,7 @@ class TTSConnectorTests(SimpleTestCase):
             return httpx.Response(404, json={"error": {"code": "model_not_found"}})
 
         with patch.object(httpx.AsyncClient, "post", new=gone):
-            result = _run(self.connector.execute({"action": "generate_speech", "text": "x"}, {}))
+            result = _run(self.connector.make_speech({"text": "x"}))
         self.assertEqual((result["status"], result["reason"]), ("error", "model_missing"))
         self.assertIn("'gpt-4o-mini-tts'", result["message"])
         for setting in ("TTS_MODEL", "TTS_PROVIDER=openai_compatible", "TTS_URL"):
@@ -84,7 +84,7 @@ class TTSConnectorTests(SimpleTestCase):
             with self.subTest(answers=answers), patch.object(
                 httpx.AsyncClient, "post", new=AsyncMock(side_effect=answers),
             ) as post:
-                result = _run(self.connector.execute({"action": "generate_speech", "text": "x"}, {}))
+                result = _run(self.connector.make_speech({"text": "x"}))
                 self.assertEqual((result["status"], post.await_count), (status, asked))
 
     @override_settings(OPENAI_API_KEY=_KEY)
@@ -93,7 +93,7 @@ class TTSConnectorTests(SimpleTestCase):
             raise httpx.ConnectError("down")
 
         with patch.object(httpx.AsyncClient, "post", new=boom):
-            result = _run(self.connector.execute({"action": "generate_speech", "text": "x"}, {}))
+            result = _run(self.connector.make_speech({"text": "x"}))
         self.assertEqual(result["status"], "error")
 
     @override_settings(
@@ -110,7 +110,7 @@ class TTSConnectorTests(SimpleTestCase):
             return httpx.Response(200, content=b"AUDIO")
 
         with patch.object(httpx.AsyncClient, "post", new=fake_post):
-            result = _run(self.connector.execute({"action": "generate_speech", "text": "hi"}, {}))
+            result = _run(self.connector.make_speech({"text": "hi"}))
         self.assertEqual(result["status"], "success")
         self.assertEqual(captured["url"], "http://localhost:8000/v1/audio/speech")
         self.assertNotIn("authorization", captured["headers"])
@@ -129,7 +129,7 @@ class TTSConnectorTests(SimpleTestCase):
                     "TTS_PROVIDER": provider, "TTS_URL": "http://voice.lan:8000/v1/audio/speech", "TTS_API_KEY": own_key,
                 }), patch.object(httpx.AsyncClient, "post", new=fake_post):
                     sent.clear()
-                    result = _run(self.connector.execute({"action": "generate_speech", "text": "hi"}, {}))
+                    result = _run(self.connector.make_speech({"text": "hi"}))
                     self.assertNotIn(_KEY, str(sent))
                     works = bool(own_key) or provider == "openai_compatible"
                     self.assertEqual((result["status"], len(sent)), ("success", 1) if works else ("error", 0))
@@ -147,7 +147,7 @@ class TTSConnectorTests(SimpleTestCase):
             "TTS_PROVIDER": "openai_compatible", "TTS_URL": "http://localhost:8000/v1/audio/speech",
             "TTS_MODEL": "kokoro", "TTS_VOICE": "amani", "TTS_API_KEY": "", "OPENAI_API_KEY": "",
         }), patch.object(httpx.AsyncClient, "post", new=fake_post):
-            result = _run(self.connector.execute({"action": "generate_speech", "text": "hi"}, {}))
+            result = _run(self.connector.make_speech({"text": "hi"}))
         self.assertEqual(result["status"], "success", result)
         self.assertEqual(
             (sent["url"], sent["model"], sent["voice"]),
@@ -160,15 +160,15 @@ class TTSConnectorTests(SimpleTestCase):
             return httpx.Response(200, content=b"AUDIO")
 
         with patch.object(httpx.AsyncClient, "post", new=fake_post):
-            result = _run(self.connector.execute({"action": "generate_speech", "text": "hi"}, {}))
+            result = _run(self.connector.make_speech({"text": "hi"}))
         self.assertEqual(result["status"], "success")
 
     @override_settings(TTS_PROVIDER="bogus")
     def test_unknown_provider_is_an_error(self):
-        result = _run(self.connector.execute({"action": "generate_speech", "text": "hi"}, {}))
+        result = _run(self.connector.make_speech({"text": "hi"}))
         self.assertEqual(result["status"], "error")
 
     @override_settings(TTS_PROVIDER="openai_compatible", TTS_URL="", OPENAI_API_KEY="")
     def test_compatible_provider_needs_a_url(self):
-        result = _run(self.connector.execute({"action": "generate_speech", "text": "hi"}, {}))
+        result = _run(self.connector.make_speech({"text": "hi"}))
         self.assertEqual(result["status"], "error")

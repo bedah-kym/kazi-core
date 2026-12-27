@@ -94,7 +94,7 @@ each review read only the round's delta.
   and nightly on `main`) counts as either run when it is green on that pushed commit (the round's
   starting head, or its final commit), its log lists this PR's ledger, and the rest of CI is green on
   that commit. Link that run. CI splits the
-  mutations across four shard jobs, so the evidence is the whole run: every shard job and the
+  mutations across shard jobs, so the evidence is the whole run: every shard job and the
   `ledger-gate` job green. A local `--shard I/N` run is never the final run. A mutation from an earlier round that
   now survives is a regression, whatever the new tests say.
 - DON'T change an entry's `rule` or `test`, and never remove an entry, to get the gate green. You may
@@ -110,7 +110,7 @@ each review read only the round's delta.
   branch changes, and fails if a merged ledger was deleted or renamed, or an entry was removed or had
   its rule or test changed. It passes at once when no ledger covers your files, and it sees
   uncommitted changes too. Every CI check green on the PR's current head counts for it: `Ledger gate`
-  runs the same ledgers and mutations across four shards, its shard 1 runs the ledgers' named suites
+  runs the same ledgers and mutations across its shards, its shard 1 runs the ledgers' named suites
   with `--parallel 2`, and `lint-and-test` runs the lint. A green run on an older commit does not
   count. Prefer CI on a small machine: a branch that touches the turn stream reruns most v2 ledgers,
   and on 2026-12-07 the local run took over 30 minutes and timed out where CI takes a few.

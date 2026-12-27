@@ -355,7 +355,9 @@ class KaziAssistant {
             // The server marks only a notice that a turn continues after (the
             // arm confirmation). Keep the indicator for that one; every other
             // saved message clears it as before.
-            const keepThinking = (
+            // A voice note is made during a reply, which goes on after it.
+            const isNote = Boolean(data.message && data.message.spoken_url);
+            const keepThinking = isNote || (
                 data.message && data.message.turn_continues === true
                 && this.isThinking
             );
@@ -373,7 +375,7 @@ class KaziAssistant {
             }
 
             // Morph stream container → saved message with crossfade
-            const streamEl = chatList.querySelector('.ai-stream-container');
+            const streamEl = isNote ? null : chatList.querySelector('.ai-stream-container');
             if (streamEl) {
                 streamEl.classList.add('morphing');
                 setTimeout(() => {
@@ -402,16 +404,9 @@ class KaziAssistant {
         // Handle Kazi voice ready
         if (data.command === 'ai_voice_ready') {
             console.log('AI voice response ready');
-            const roomId = window.currentRoomId || (typeof roomName !== 'undefined' ? roomName : null);
-            const msgContainer = document.querySelector(`[data-message-id="${data.message_id}"] .kazi-message`);
-            if (msgContainer && typeof renderVoiceBubble === 'function') {
-                renderVoiceBubble(msgContainer, {
-                    id: data.message_id,
-                    audio_url: data.audio_url,
-                    has_ai_voice: true,
-                    member: 'kazi'
-                });
-            }
+            const row = document.getElementById(`message-${data.message_id}`);
+            window.KaziSound?.attach(row && row.querySelector('.kazi-message'), data.audio_url);
+            if (!row) window.KaziSound?.keep(data.message_id, data.audio_url);
             return;
         }
     }

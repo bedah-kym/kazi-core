@@ -1354,6 +1354,104 @@
     display: flex;
 }
 
+/* ---------- Playback strip: Kazi's own voice ---------- */
+#chatApp .sound-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: min(420px, 100%);
+    min-width: min(260px, 62vw);
+    margin-bottom: 10px;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--clay-tint);
+}
+
+/* 44 px to touch, 36 px to see */
+#chatApp .sound-play {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 4px solid transparent;
+    border-radius: 50%;
+    background: var(--clay) padding-box;
+    color: #fff;
+    cursor: pointer;
+}
+
+#chatApp .sound-bar {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    cursor: pointer;
+}
+
+#chatApp .sound-bar:disabled {
+    cursor: default;
+}
+
+#chatApp .sound-bar::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--clay-fg) var(--played, 0%), var(--line-strong) var(--played, 0%));
+}
+
+#chatApp .sound-bar::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--clay-fg) var(--played, 0%), var(--line-strong) var(--played, 0%));
+}
+
+#chatApp .sound-bar::-webkit-slider-thumb {
+    width: 4px;
+    height: 4px;
+    background: transparent;
+    appearance: none;
+}
+
+#chatApp .sound-bar::-moz-range-thumb {
+    width: 4px;
+    height: 4px;
+    border: 0;
+    background: transparent;
+}
+
+#chatApp .sound-position,
+#chatApp .sound-speed-chip {
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+    white-space: nowrap;
+}
+
+#chatApp .sound-speed {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+#chatApp .sound-speed-chip {
+    padding: 4px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface);
+}
+
 /* ---------- Composer ---------- */
 #chatApp .kazi-quick-prompts,
 #chatApp .file-preview {

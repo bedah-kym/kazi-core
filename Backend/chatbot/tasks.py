@@ -361,7 +361,7 @@ def generate_voice_response(self, message_id):
             return {"status": "skipped", "reason": "empty_text"}
 
         from orchestration.connectors.tts_connector import TTSConnector
-        speech = async_to_sync(TTSConnector().execute)({"action": "generate_speech", "text": text, "format": "mp3"}, {})
+        speech = async_to_sync(TTSConnector().make_speech)({"text": text, "format": "mp3"})
         if speech["status"] != "success":
             reason = speech.get("reason", "failed")
             if reason in ("not_configured", "model_missing", "limit_reached"):
@@ -369,19 +369,17 @@ def generate_voice_response(self, message_id):
                 return {"status": "skipped", "reason": reason}
             raise RuntimeError(speech["message"])
 
-        # Save audio file
+        from .kazi_messages import kazi_sounds, spoken_fields
+        from .kazi_voice import save_sound
+
         room_id = message.chatroom_set.first().id
-        voice_dir = os.path.join(settings.MEDIA_ROOT, 'ai_speech', str(room_id))
-        os.makedirs(voice_dir, exist_ok=True)
-
-        file_name = f"reply_{message.id}.mp3"
-        file_path = os.path.join(voice_dir, file_name)
-        with open(file_path, "wb") as audio_file:
-            audio_file.write(b64decode(speech["data"]["audio_base64"]))
-
-        message.audio_url = os.path.join('ai_speech', str(room_id), file_name)
+        message.audio_url = save_sound(room_id, b64decode(speech["data"]["audio_base64"]), "mp3")
         message.has_ai_voice = True
-        message.save()
+        try:
+            message.save(update_fields=["audio_url", "has_ai_voice"])
+        except Exception:
+            kazi_sounds.delete(message.audio_url)  # the next try makes a new one
+            raise
 
         # Notify room via WebSocket
         from channels.layers import get_channel_layer
@@ -391,7 +389,7 @@ def generate_voice_response(self, message_id):
             {
                 "type": "ai_voice_ready",
                 "message_id": message.id,
-                "audio_url": message.audio_url
+                "audio_url": spoken_fields(message)["spoken_url"],
             }
         )
 

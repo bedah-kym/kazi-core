@@ -482,6 +482,7 @@
             } else if (owns(savedIds, turnId)) {
                 li.id = 'message-' + savedIds[turnId];
             }
+            if (host.KaziSound) host.KaziSound.drawn(li);
             var content = li.querySelector('.turn-content');
             if (!content) return;
             var hasFinal = turn.final_text !== null && turn.final_text !== undefined;

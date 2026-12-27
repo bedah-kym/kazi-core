@@ -118,7 +118,7 @@
     {
       "id": "585-L11",
       "since": "r1",
-      "rule": "an unreadable .git file does not crash the hook, which would allow the edit",
+      "rule": "an unreadable .git file leaves the project folder's protection in place",
       "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_an_unreadable_git_file_does_not_lift_the_projects_protection",
       "mutation": {
         "file": "../.claude/hooks/protect_paths.py",
@@ -162,8 +162,8 @@
     {
       "id": "585-L15",
       "since": "r2",
-      "rule": "a list that cannot be decoded blocks the edit",
-      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_list_that_cannot_be_decoded_blocks_the_edit",
+      "rule": "a project list that cannot be decoded blocks the edit",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_project_list_that_cannot_be_decoded_blocks_the_edit",
       "mutation": {
         "file": "../.claude/hooks/protect_paths.py",
         "old": "except Exception as exc:  # cannot tell",
@@ -201,6 +201,17 @@
         "file": "../.claude/hooks/protect_paths.py",
         "old": "pattern_file.read_text(encoding=\"utf-8\")",
         "new": "pattern_file.read_text()"
+      }
+    },
+    {
+      "id": "585-L19",
+      "since": "r2",
+      "rule": "a worktree's list that cannot be decoded blocks the edit",
+      "test": "tests.test_protect_paths_hook.ProtectPathsHookTests.test_a_worktree_list_that_cannot_be_decoded_blocks_the_edit",
+      "mutation": {
+        "file": "../.claude/hooks/protect_paths.py",
+        "old": "except Exception as exc:  # cannot tell",
+        "new": "except (OSError, RuntimeError) as exc:  # cannot tell"
       }
     }
   ]

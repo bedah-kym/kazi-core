@@ -124,11 +124,13 @@ class ProtectPathsHookTests(unittest.TestCase):
         self.assert_blocked(plain / WORKFLOW, plain)
         self.assert_allowed(self.main / WORKFLOW, plain)
 
-    def test_a_list_that_cannot_be_decoded_blocks_the_edit(self):
-        for checkout in (self.sibling, self.main):
-            with self.subTest(list_of=checkout.name):
-                (checkout / ".claude" / "protected_paths.txt").write_bytes(b"# \xff\n.github/workflows/*\n")
-                self.assert_blocked_unchecked(checkout / WORKFLOW, self.main)
+    def test_a_project_list_that_cannot_be_decoded_blocks_the_edit(self):
+        (self.main / ".claude" / "protected_paths.txt").write_bytes(b"# \xff\n.github/workflows/*\n")
+        self.assert_blocked_unchecked(self.main / WORKFLOW, self.main)
+
+    def test_a_worktree_list_that_cannot_be_decoded_blocks_the_edit(self):
+        (self.sibling / ".claude" / "protected_paths.txt").write_bytes(b"# \xff\nscripts/gate.py\n")
+        self.assert_blocked_unchecked(self.sibling / "scripts/gate.py", self.main)
 
     def test_a_list_that_cannot_be_read_blocks_the_edit(self):
         own_list = self.sibling / ".claude" / "protected_paths.txt"

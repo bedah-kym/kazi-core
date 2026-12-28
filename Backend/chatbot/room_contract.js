@@ -30,13 +30,13 @@ function open(part) {
     const page = { views, stage, sent: [], asked: [], timers: [], notices: [], errors: [], onScreen: null, samples: null };
     stage.append(views[1], views[2]);
     const sandbox = {
-        URL, AbortController, location: { origin: 'http://test' }, usernameGlobal: 'me', getCookie: () => 'token',
+        URL, Headers, AbortController, location: { origin: 'http://test' }, usernameGlobal: 'me', getCookie: () => 'token',
         console: { log() {}, warn() {}, error: (...args) => page.errors.push(args.map(String).join(' ')) },
         document: { createElement: (tag) => new El(tag), querySelector: (selector) => views[page.onScreen].querySelector(selector) || views[page.onScreen] },
         setTimeout: (fn) => page.timers.push(fn), clearTimeout: (id) => { page.timers[id - 1] = () => {}; },
         fetch: (url, options) => new Promise((resolve, reject) => {
             const answer = (json) => resolve({ ok: true, status: 200, json: async () => json, text: async () => JSON.stringify(json) });
-            const asked = { url: String(url), answer };
+            const asked = { url: String(url), answer, proof: options?.headers?.get?.('X-CSRFToken') === 'token' };
             page.asked.push(asked);
             options?.signal?.addEventListener('abort', () => { asked.cut = true; reject(new Error('aborted')); });
         }),
@@ -53,7 +53,7 @@ function open(part) {
     for (const id of ['1', '2']) page.host.open(id, { view: views[id], name: () => `Room ${id}`, send: (frame) => { page.sent.push({ through: id, ...frame }); return true; } });
     page.finish = async (words) => {
         for (let round = 0; round < 5; round += 1) { // what ends may start more
-            page.asked.splice(0).forEach(({ url, answer }) => { page.urls = [...(page.urls || []), url]; answer({ name: words, text: words, message: words }); });
+            page.asked.splice(0).forEach(({ url, answer, proof }) => { page.unproven = page.unproven || !proof; page.urls = [...(page.urls || []), url]; answer({ name: words, text: words, message: words }); });
             await settle();
             page.timers.forEach((fn, at) => { page.timers[at] = () => {}; fn(); });
             await settle();
@@ -66,11 +66,12 @@ async function broken(part) {
     const found = new Set();
     for (const [mine, other] of [['1', '2'], ['2', '1']]) { // either may be the room that was made last
         const page = open(part), mark = `words-of-${mine}`;
-        const marked = (value) => (typeof value === 'string' ? `${mark} ${value}` : Array.isArray(value) ? value.map(marked)
-            : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, marked(inner)])) : value);
-        const work = () => {
-            Object.entries(page.samples).forEach(([type, frame]) => page.host.hear(mine, type, { ...marked(frame), type }));
-            page.views[mine].all().forEach((el) => { if (['input', 'textarea'].includes(el.tag)) { el.value = `${mark} typed`; el.fire('input'); } el.fire('click'); });
+        const marked = (value, own) => (typeof value === 'string' ? `${own} ${value}` : Array.isArray(value) ? value.map((inner) => marked(inner, own))
+            : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, marked(inner, own)])) : value);
+        const work = (room = mine) => {
+            const own = `words-of-${room}`;
+            Object.entries(page.samples).forEach(([type, frame]) => page.host.hear(room, type, { ...marked(frame, own), type }));
+            page.views[room].all().forEach((el) => { if (['input', 'textarea'].includes(el.tag)) { el.value = `${own} typed`; el.fire('input'); } el.fire('click'); });
         };
         await settle();
         page.show(mine);
@@ -84,8 +85,16 @@ async function broken(part) {
         if (page.stage.kids.length !== 2 || page.stage.words) found.add('it drew outside its room');
         if (page.sent.some((frame) => frame.through !== mine || frame.chatid !== mine)) found.add('it sent to another room');
         if ((page.urls || []).some((url) => !url.startsWith(`http://test/chatbot/api/rooms/${mine}/`))) found.add('it asked outside its room');
+        if (page.unproven && !page.errors.length) found.add('it asked without proof of who asks');
         if (page.notices.some((text) => !text.startsWith(`Room ${mine}: `))) found.add('a notice does not name its room');
         if (page.errors.length) found.add(`it failed: ${page.errors[0]}`);
+        if (!found.size) { // then the other room does the same work: nothing it heard may come from the first
+            const from = [page.sent.length, page.notices.length, (page.urls || []).length];
+            work(other);
+            await page.finish(`words-of-${other}`);
+            const said = JSON.stringify([page.sent.slice(from[0]), page.notices.slice(from[1]), (page.urls || []).slice(from[2])]);
+            if ((page.views[other].print() + said).includes(mark)) found.add('it carried words from one room to another');
+        }
         page.show(mine);
         work();
         const sent = page.sent.length, notices = page.notices.length;

@@ -1,7 +1,8 @@
 // The parts of a chat. Each part is a file in js/rooms/ holding one KaziRooms.module({ name, samples, mount(room) {} }).
 // It is mounted once per room and gets that room, not the one on screen. Work that ends after another chat was opened
-// still draws, sends and speaks in its own room, and stops when access to that room ends. `samples` are frames that
-// make the part do something: chatbot/test_room_modules.py plays them in two rooms.
+// still draws, sends and speaks in its own room, and stops when the server closes that room for this person (4001 and
+// 4003; not while the line is down). `samples` are frames that make the part do something:
+// chatbot/test_room_modules.py plays them in two rooms.
 (function () {
     'use strict';
 
@@ -42,7 +43,9 @@
                 const inside = new URL(`/chatbot/api/rooms/${room.id}/`, window.location.origin).href;
                 const url = new URL(path, inside).href;
                 if (!url.startsWith(inside)) throw new Error(`room.fetch takes a path inside this room, not ${path}`);
-                return fetch(url, { ...options, headers: { 'X-CSRFToken': getCookie('csrftoken'), ...options.headers }, signal });
+                const headers = new Headers(options.headers);
+                headers.set('X-CSRFToken', getCookie('csrftoken'));
+                return fetch(url, { ...options, headers, signal });
             },
             // Gives back a function that calls it off.
             after(ms, fn) {

@@ -47,11 +47,13 @@ class RoomModuleTests(SimpleTestCase):
         bad = {name: source for name, source in _read(EXAMPLES).items() if name != "good"}
         self.assertEqual(self._broken(bad), {
             "asks-the-page": ["it changed another room"],
+            "answers-with-old-words": ["it carried words from one room to another"],
             "climbs-out": ["it drew outside its room"],
             "climbs-out-by-name": ["it drew outside its room"],
             "hidden-share": ["it changed another room"],
             "no-samples": ["it did nothing in this test: give it samples"],
             "other-address": ["it failed: Chat part other-address: Error: room.fetch takes a path inside this room, not ../2/documents/quota/"],
+            "remembers-every-room": ["it carried words from one room to another", "its words are still there after access was lost"],
             "shared-variable": ["it changed another room"],
             "talks-to-the-host": ["it changed another room"],
         })

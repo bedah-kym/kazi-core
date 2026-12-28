@@ -6,6 +6,7 @@
   "chatbot.test_chat_layout",
   "chatbot.test_chat_text_encryption",
   "chatbot.test_text_sinks",
+  "chatbot.test_turn_db_hops",
   "orchestration.test_turn_tool_calls"
  ],
  "entries": [
@@ -27,8 +28,8 @@
    "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_persons_own_contacts_stay_out_of_a_room_with_others",
    "mutation": {
     "file": "chatbot/room_access.py",
-    "old": ".exclude(member__User__username=KAZI_USERNAME)",
-    "new": ""
+    "old": "objects.exclude(\n        member__User__username=KAZI_USERNAME,\n    )",
+    "new": "objects"
    }
   },
   {
@@ -49,8 +50,8 @@
    "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_link_reads_only_what_everyone_in_the_room_may_open",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": " if linked.chatroom_id in open_to_all]",
-    "new": "]"
+    "old": ".filter(chatroom_id__in=open_to_all)",
+    "new": ".all()"
    }
   },
   {
@@ -105,7 +106,7 @@
    "mutation": {
     "file": "chatbot/room_access.py",
     "old": "return set(), set()",
-    "new": "return set(), set(other_ids)"
+    "new": "return set(), set(context.related_rooms.values_list(\"chatroom_id\", flat=True))"
    }
   },
   {
@@ -148,8 +149,8 @@
    "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_more_links_do_not_ask_for_the_people_more_often",
    "mutation": {
     "file": "chatbot/room_access.py",
-    "old": "people = people_in({room_id, *other_ids})",
-    "new": "people = {one: people_in({one})[one] for one in {room_id, *other_ids}}"
+    "old": "people = people_in(context)",
+    "new": "people = {one: people_in(context)[one] for one in people_in(context)}"
    }
   },
   {

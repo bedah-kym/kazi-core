@@ -67,11 +67,8 @@ class ContextManager:
             local_notes = ContextManager._get_ranked_notes(context_obj)
 
             # 3. LINKED ROOM CONTEXT (opt-in, and only what everyone here may open)
-            linked_contexts = list(context_obj.related_rooms.all())
-            here, open_to_all = seen_by_everyone_in(
-                chatroom.id, [linked.chatroom_id for linked in linked_contexts]
-            )
-            linked_contexts = [linked for linked in linked_contexts if linked.chatroom_id in open_to_all]
+            here, open_to_all = seen_by_everyone_in(context_obj)
+            linked_contexts = list(context_obj.related_rooms.filter(chatroom_id__in=open_to_all))
             linked_notes = []
             if linked_contexts:
                 linked_notes = list(

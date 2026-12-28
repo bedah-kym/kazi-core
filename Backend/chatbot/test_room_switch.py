@@ -1090,6 +1090,8 @@ class RoomSwitchTests(TestCase):
         seen = self._reply_to("""await send('hello'); await send('second'); await send('third'); refuse(0); ask(77); await answered(77); box.value += '\\ntyped'; refuse(1); at();
             ask(78); await page.go('2'); await answered(78); await page.go('901'); refuse(2); at();""")
         self.assertEqual(seen, ["Replying to 77\n\nhello\nsecond\ntyped", 77, "Replying to 78\n\nhello\nsecond\nthird\ntyped", 78])
+        seen = self._reply_to("await send('hello'); ask(77); await answered(77); box.value += 'typed'; refuse(0); at();")
+        self.assertEqual(seen, ["Replying to 77\n\nhello\ntyped", 77])
 
     def test_refused_replies_say_once_what_they_answer_and_never_change_what_the_box_answers(self):
         reply = "ask(%d); await answered(%d); box.value += '%s'; await send();"

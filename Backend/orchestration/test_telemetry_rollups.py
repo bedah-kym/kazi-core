@@ -143,6 +143,14 @@ class WatchComputationTests(RollupTestCase):
         self.assertEqual(watch["samples"], 6)
         self.assertEqual(watch["threshold"], rollups.DEFAULT_ERROR_RATE_THRESHOLD)
 
+    def test_no_answer_counts_as_an_error_and_a_failed_command_does_not(self):
+        def rate(status):
+            watches = rollups.compute_watches(
+                [{"event": "action_receipt", "ts": _iso(25), "action": "x", "status": status}] * 6)
+            return next(w for w in watches if w["metric"] == "action_error_rate")["current_value"]
+
+        self.assertEqual((rate("pending"), rate("command_failed"), rate("success")), (1.0, 0.0, 0.0))
+
     def test_error_rate_watch_requires_min_samples(self):
         events = [
             {"event": "action_receipt", "ts": _iso(25), "action": "send_email", "status": "error"},

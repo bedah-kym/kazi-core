@@ -137,6 +137,21 @@ class HandoffTests(TestCase):
         self.assertEqual(completed.stopped_reason, "budget_exhausted")
         self.assertIn("Partial findings", completed.result["summary"])
 
+    def test_a_helper_that_stopped_early_returns_its_partial_work(self):
+        handoff = create_handoff(
+            to_persona_name="Research bot", requested_by=self.user,
+            task="long job", working_scope=["get_weather"],
+        )
+        executor = AsyncMock(return_value={
+            "status": "partial", "stopped_reason": "length_limit",
+            "summary": "Half the findings", "tools_used": [],
+        })
+        completed = async_to_sync(run_handoff)(handoff.id, executor=executor)
+
+        self.assertEqual((completed.status, completed.outcome), ("completed", "partial"))
+        self.assertEqual(completed.stopped_reason, "length_limit")
+        self.assertIn("Half the findings", completed.result["summary"])
+
     def test_executor_crash_fails_with_reason(self):
         handoff = create_handoff(
             to_persona_name="Research bot", requested_by=self.user,

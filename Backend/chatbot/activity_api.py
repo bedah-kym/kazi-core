@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from chatbot.history import DECRYPT_FAILED, decrypt_stored
 from chatbot.models import Chatroom, Message
 from orchestration.action_catalog import resolve_action_alias
-from orchestration.action_receipts import mark_undone
+from orchestration.action_receipts import mark_undone, should_record_receipt
 from orchestration.models import Turn, TurnToolCall
 from orchestration.security_policy import redact_sensitive_text
 from orchestration.tool_calls import decrypt_body, shorten_for_record
@@ -40,6 +40,12 @@ def _is_command(name):
     return resolve_action_alias(name) == "run_command"  # the record keeps the name the model used
 
 
+def _exit_code(row):
+    # From the receipt's own field: what the command printed could claim any code.
+    code = ((row.receipt.result if row.receipt else None) or {}).get("exit_code")
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
+
+
 def _outcome(row):
     if row.provenance == "delegated" and row.receipt is None:
         # A helper's call is recorded without its receipt, and one refused before it ran looks like one that failed.
@@ -47,17 +53,23 @@ def _outcome(row):
             return "error", "Failed or did not run"
         if row.status == "ok" and _is_command(row.name):
             return "pending", "Ran, open it for the result"
+    if row.status == "error" and row.name == "delegate_task":
+        return "error", "Failed or stopped early"
+    code = _exit_code(row) if _is_command(row.name) else None
+    if row.status == "error" and code:
+        return "error", f"Failed, exit code {code}"
     if row.status != "ok":
         return _OUTCOMES.get(row.status, ("pending", "Outcome unknown"))
     if row.receipt is not None and getattr(row.receipt, "undone", False):
         return "cancelled", "Undone"
     if _is_command(row.name):
-        # From the receipt's own field: what the command printed could claim any code.
-        code = ((row.receipt.result if row.receipt else None) or {}).get("exit_code")
-        if not isinstance(code, int) or isinstance(code, bool):
+        if code is None:
             return "pending", "Ran, result not recorded"
         if code != 0:
             return "error", f"Failed, exit code {code}"
+    elif row.receipt is None and row.provenance == "main" and should_record_receipt(resolve_action_alias(row.name)):
+        # It only asked something back, showed an earlier result, or its receipt could not be saved.
+        return "pending", "Ran, no receipt"
     return "success", "Done"
 
 

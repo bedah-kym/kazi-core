@@ -318,7 +318,7 @@ def _action_error_rate_watches(
         if not action:
             continue
         bucket = counts.setdefault(str(action), [0, 0])
-        if event.get("status") in {"error", "failed"}:
+        if event.get("status") in {"error", "failed", "pending"}:
             bucket[1] += 1
         else:
             bucket[0] += 1

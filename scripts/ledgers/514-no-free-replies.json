@@ -234,9 +234,9 @@
       "rule": "Arguments that arrive as an object reach the tool.",
       "test": "orchestration.test_stream_compat.DeepSeekParityTests.test_a_reply_in_an_unusual_shape_is_still_answered_and_charged",
       "mutation": {
-        "file": "orchestration/llm_client.py",
-        "old": "            if not isinstance(args, dict):\n                try:",
-        "new": "            if True:\n                try:"
+        "file": "orchestration/tool_arguments.py",
+        "old": "    if isinstance(raw, dict):\n",
+        "new": "    if False:\n"
       }
     },
     {

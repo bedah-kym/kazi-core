@@ -56,4 +56,5 @@ in a team chat: the owner's Kazi can use the address, the chat shows it blanked,
 
 ## Rollback
 
-Revert the commit. No data change.
+Revert the commit. No data change. A lookup saved before the revert stays in its encrypted record, and the model
+can still read it in the asker's own later turns while it is in the recent history.

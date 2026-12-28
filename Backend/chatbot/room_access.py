@@ -2,7 +2,7 @@
 import logging
 
 from .kazi_messages import KAZI_USERNAME
-from .models import Chatroom, RoomContext
+from .models import Chatroom
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,7 @@ def people_in(context):
     seats = Chatroom.participants.through.objects.exclude(
         member__User__username=KAZI_USERNAME,
     ).values_list("chatroom_id", "member__User_id")
-    linked = RoomContext.objects.filter(related_rooms=context).values("chatroom_id")
+    linked = context.related_rooms.values("chatroom_id")
     people = {context.chatroom_id: set()}
     for room_id, user_id in seats.filter(chatroom_id=context.chatroom_id).union(seats.filter(chatroom_id__in=linked)):
         people.setdefault(room_id, set()).add(user_id)

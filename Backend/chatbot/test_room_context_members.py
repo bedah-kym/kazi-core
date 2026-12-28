@@ -68,6 +68,19 @@ class RoomContextMembersTests(TestCase):
         contacts = self.client.get(reverse("chatbot:room-context", args=[self.own.id])).json()["contacts"]
         self.assertEqual({c["name"]: c["room_id"] for c in contacts}, {"Mary Private": None, "own-contact": self.own.id})
 
+    def test_a_contact_says_whether_it_is_the_readers_own(self):
+        seen = {}
+        for person in (self.alice, self.bob):
+            self.client.force_login(person.User)
+            contact, = self.client.get(reverse("chatbot:room-context", args=[self.team.id])).json()["contacts"]
+            seen[person.User.username] = (contact["name"], contact.get("mine"), "user_id" in contact)
+        self.assertEqual(seen, {"alice": ("team-contact", True, False), "bob": ("team-contact", False, False)})
+
+    def test_a_link_kept_on_one_side_only_is_still_read_there(self):
+        RoomContext.objects.get(chatroom=self.own).related_rooms.add(RoomContext.objects.get(chatroom=self.team))
+        self.assertEqual(self._seen(self.own, self.alice, *self.TEAM), list(self.TEAM))
+        self.assertEqual(self._seen(self.team, self.bob, *self.OWN), [])
+
     def test_an_older_list_of_people_brings_nobodys_own_contacts_back(self):
         Contact.objects.create(user=self.bob.User, name="Ben Private", phone="0711")
         before = list(self.team.participants.select_related("User"))

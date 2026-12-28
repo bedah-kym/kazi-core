@@ -35,6 +35,8 @@ def get_room_context(request, room_id):
 
         # Get context using ContextManager
         context = ContextManager.get_context_for_ai(chatroom, lookback_hours=24)
+        for contact in context.get("contacts", []):
+            contact["mine"] = contact.pop("user_id") == request.user.id
 
         return Response(context, status=status.HTTP_200_OK)
 

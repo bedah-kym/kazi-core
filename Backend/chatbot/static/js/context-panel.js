@@ -14,6 +14,7 @@ class ContextPanel {
         this.runNames = {};
         this.actionBodies = {};
         this.contextData = null;
+        this.ownContacts = []; // the reader's, as last loaded in this room
         this.contactSearchTimeout = null;
         this._abortController = null;
         this._requestGeneration = 0;
@@ -218,7 +219,7 @@ class ContextPanel {
     _getSectionBadge(sectionId) {
         if (!this.contextData) return '';
         if (sectionId === 'contacts') {
-            const count = (this.contextData.contacts || []).length;
+            const count = this._allContacts().length;
             return `<span class="notes-count"${count ? '' : ' hidden'}>${count}</span>`;
         }
         return '';
@@ -275,11 +276,10 @@ class ContextPanel {
             if (!response.ok) throw new Error('Contacts not loaded');
             const own = (await response.json()).contacts || [];
             if (gen !== this._requestGeneration) return;
-            const ids = new Set(own.map((contact) => contact.id));
-            const others = (this.contextData?.contacts || []).filter((contact) => !ids.has(contact.id));
-            const contacts = own.concat(others.map((contact) => ({ ...contact, byOthers: true })));
+            this.ownContacts = own;
+            const contacts = this._allContacts();
             contentEl.innerHTML = this._renderContactsContent(contacts);
-            this._countContacts(contacts.length);
+            this._countContacts();
         } catch (err) {
             if (err.name === 'AbortError') return;
             console.error('Contacts load error:', err);
@@ -287,9 +287,15 @@ class ContextPanel {
         }
     }
 
-    _countContacts(count) {
+    _allContacts() {
+        const ids = new Set(this.ownContacts.map((contact) => contact.id));
+        return this.ownContacts.concat((this.contextData?.contacts || []).filter((contact) => !ids.has(contact.id)));
+    }
+
+    _countContacts() {
         const badge = this.panel.querySelector('[data-toggle-section="contacts"] .notes-count');
         if (!badge) return;
+        const count = this._allContacts().length;
         badge.textContent = count;
         badge.hidden = !count;
     }
@@ -325,7 +331,7 @@ class ContextPanel {
                         <div class="contact-item-name">${this.escapeHtml(c.name)}${globalIcon}</div>
                         <div class="contact-item-info">${this.escapeHtml(info)}</div>
                     </div>
-                    ${c.byOthers ? '' : `<div class="contact-item-actions">
+                    ${c.mine === false ? '' : `<div class="contact-item-actions">
                         <button class="btn btn-sm btn-link contact-action-btn" data-delete-contact="${c.id}" title="Delete">
                             <i class="fas fa-trash-alt"></i>
                         </button>
@@ -432,18 +438,19 @@ class ContextPanel {
     }
 
     async deleteContact(contactId) {
+        const roomId = this.roomId;
         try {
             const response = await fetch(`/chatbot/api/contacts/${contactId}/`, {
                 method: 'DELETE',
                 headers: { 'X-CSRFToken': this.getCookie('csrftoken') },
             });
-            if (response.ok) {
+            if (response.ok && roomId === this.roomId) {
                 const el = this.panel.querySelector(`[data-contact-id="${contactId}"]`);
                 if (el) el.remove();
-                const left = (this.contextData?.contacts || []).filter((contact) => String(contact.id) !== String(contactId));
-                if (this.contextData) this.contextData.contacts = left;
-                const badge = this.panel.querySelector('[data-toggle-section="contacts"] .notes-count');
-                this._countContacts(Math.max(0, Number(badge?.textContent || 1) - 1));
+                const stays = (contact) => String(contact.id) !== String(contactId);
+                this.ownContacts = this.ownContacts.filter(stays);
+                if (this.contextData?.contacts) this.contextData.contacts = this.contextData.contacts.filter(stays);
+                this._countContacts();
             }
         } catch (err) {
             console.error('Error deleting contact:', err);
@@ -1322,6 +1329,7 @@ class ContextPanel {
 
         // Full state reset
         this.contextData = null;
+        this.ownContacts = [];
         this.contextFailed = false;
         this.activity = null;
         this.openActions.clear();

@@ -174,6 +174,7 @@ class ContextManager:
                             "email": c.email,
                             "phone": c.phone,
                             "room_id": c.room_id,
+                            "user_id": c.user_id,
                         }
                         for c in contacts
                     ]

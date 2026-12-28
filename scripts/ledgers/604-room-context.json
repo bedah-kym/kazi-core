@@ -215,8 +215,8 @@
    "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_contact_list_holds_your_own_and_the_rooms_without_a_double",
    "mutation": {
     "file": "chatbot/static/js/context-panel.js",
-    "old": "            this._countContacts(contacts.length);\n",
-    "new": ""
+    "old": "            contentEl.innerHTML = this._renderContactsContent(contacts);\n            this._countContacts();\n",
+    "new": "            contentEl.innerHTML = this._renderContactsContent(contacts);\n"
    }
   },
   {
@@ -237,7 +237,7 @@
    "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_deleted_contact_does_not_come_back",
    "mutation": {
     "file": "chatbot/static/js/context-panel.js",
-    "old": "if (this.contextData) this.contextData.contacts = left;",
+    "old": "if (this.contextData?.contacts) this.contextData.contacts = this.contextData.contacts.filter(stays);",
     "new": ""
    }
   },
@@ -248,8 +248,8 @@
    "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_contact_list_holds_your_own_and_the_rooms_without_a_double",
    "mutation": {
     "file": "chatbot/static/js/context-panel.js",
-    "old": "byOthers: true",
-    "new": "byOthers: false"
+    "old": "c.mine === false ? ''",
+    "new": "false ? ''"
    }
   },
   {
@@ -338,6 +338,61 @@
     "file": "orchestration/contact_tools.py",
     "old": "results.append({\"name\": full_name})",
     "new": "results.append({\"name\": full_name, \"email\": u.email})"
+   }
+  },
+  {
+   "id": "R31",
+   "since": "r3",
+   "rule": "A link kept on one side only is still read there.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_link_kept_on_one_side_only_is_still_read_there",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": "context.related_rooms.values(\"chatroom_id\")",
+    "new": "type(context).objects.filter(related_rooms=context).values(\"chatroom_id\")"
+   }
+  },
+  {
+   "id": "R32",
+   "since": "r3",
+   "rule": "A contact says whether it is the reader's own.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_contact_says_whether_it_is_the_readers_own",
+   "mutation": {
+    "file": "chatbot/context_api.py",
+    "old": "contact.pop(\"user_id\") == request.user.id",
+    "new": "bool(contact.pop(\"user_id\"))"
+   }
+  },
+  {
+   "id": "R33",
+   "since": "r3",
+   "rule": "A folded contact list keeps its count.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_folded_contact_list_keeps_its_count_in_this_room_only",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "            this.ownContacts = own;\n            const contacts = this._allContacts();\n",
+    "new": "            const contacts = own.concat(this._allContacts());\n"
+   }
+  },
+  {
+   "id": "R34",
+   "since": "r3",
+   "rule": "Another room does not take over the contact count.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_folded_contact_list_keeps_its_count_in_this_room_only",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "        this.ownContacts = [];\n        this.contextFailed = false;\n",
+    "new": "        this.contextFailed = false;\n"
+   }
+  },
+  {
+   "id": "R35",
+   "since": "r3",
+   "rule": "A late delete leaves another room's count.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_late_delete_leaves_another_rooms_count",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "if (response.ok && roomId === this.roomId) {\n                const el",
+    "new": "if (response.ok) {\n                const el"
    }
   }
  ]

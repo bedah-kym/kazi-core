@@ -197,17 +197,32 @@ class DetailsColumnTests(SimpleTestCase):
     def test_the_contact_list_holds_your_own_and_the_rooms_without_a_double(self):
         seen = self._run("""const panel = window.contextPanel, box = {}, badge = {}; panel.escapeHtml = String;
             panel.panel = { querySelector: (s) => (s === '[data-toggle-section="contacts"] .notes-count' ? badge : null) };
-            panel.contextData = { contacts: [{ id: 2, name: 'Team Tom', room_id: 901 }, { id: 3, name: 'Bobs Ben', room_id: 901 }] };
+            panel.contextData = { contacts: [{ id: 2, name: 'Team Tom', room_id: 901, mine: true }, { id: 3, name: 'Bobs Ben', room_id: 901, mine: false }, { id: 4, name: 'Own Zoe', room_id: 901, mine: true }] };
             global.fetch = async (url) => { return { ok: true, json: async () => ({ contacts: url.includes('search') ? [] : [{ id: 1, name: 'Own Mary', room_id: null }, { id: 2, name: 'Team Tom', room_id: 901 }] }) }; };
             return (async () => { await panel._loadContactsSection(box);
-                return [['Own Mary', 'Team Tom', 'Bobs Ben'].map((name) => box.innerHTML.split(name).length - 1), box.innerHTML.split('fa-globe').length - 1,
-                    badge.textContent, badge.hidden, [1, 2, 3].map((id) => box.innerHTML.includes(`data-delete-contact="${id}"`))]; })();""")
-        self.assertEqual(seen, [[1, 1, 1], 1, 3, False, [True, True, False]])
+                return [['Own Mary', 'Team Tom', 'Bobs Ben', 'Own Zoe'].map((name) => box.innerHTML.split(name).length - 1), box.innerHTML.split('fa-globe').length - 1,
+                    badge.textContent, badge.hidden, [1, 2, 3, 4].map((id) => box.innerHTML.includes(`data-delete-contact="${id}"`))]; })();""")
+        self.assertEqual(seen, [[1, 1, 1, 1], 1, 4, False, [True, True, False, True]])
 
     def test_the_contact_count_has_its_place_before_the_list_is_there(self):
         seen = self._run("""const panel = window.contextPanel; const count = (contacts) => { panel.contextData = { contacts }; return panel._getSectionBadge('contacts'); };
             return [count(undefined), count([{}, {}])];""")
         self.assertEqual(seen, ['<span class="notes-count" hidden>0</span>', '<span class="notes-count">2</span>'])
+
+    def test_a_folded_contact_list_keeps_its_count_in_this_room_only(self):
+        seen = self._run("""const panel = window.contextPanel; panel.escapeHtml = String; panel.panel = { querySelector: () => null, dataset: {} }; panel.contextData = {};
+            global.fetch = async () => ({ ok: true, json: async () => ({ contacts: [{ id: 1, name: 'Own Mary', room_id: null }] }) });
+            return (async () => { await panel._loadContactsSection({}); panel.contextData = {}; const folded = panel._getSectionBadge('contacts');
+                panel.updateRoom(902); panel.contextData = {}; return [folded, panel._getSectionBadge('contacts')]; })();""")
+        self.assertEqual(seen, ['<span class="notes-count">1</span>', '<span class="notes-count" hidden>0</span>'])
+
+    def test_a_late_delete_leaves_another_rooms_count(self):
+        seen = self._run("""const panel = window.contextPanel, badge = { textContent: '1' }; let answer;
+            panel.panel = { querySelector: (s) => (s.startsWith('[data-toggle') ? badge : null), dataset: {} }; panel.contextData = { contacts: [{ id: 1 }] };
+            panel.getCookie = () => ''; global.fetch = () => new Promise((resolve) => { answer = resolve; });
+            return (async () => { const late = panel.deleteContact('1'); panel.updateRoom(902); panel.contextData = { contacts: [{ id: 9 }] };
+                answer({ ok: true }); await late; return [badge.textContent, !!badge.hidden, panel.contextData.contacts.length]; })();""")
+        self.assertEqual(seen, ["1", False, 1])
 
     def test_a_contact_list_that_does_not_load_says_so(self):
         seen = self._run("""const panel = window.contextPanel, box = {}; panel.escapeHtml = String; panel.panel = { querySelector: () => null }; panel.contextData = {}; console.error = () => {};

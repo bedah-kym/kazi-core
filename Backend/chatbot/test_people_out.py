@@ -88,13 +88,13 @@ class PeopleOutCase(StreamV2TestCase):
             time.sleep(0.02)
         self.fail(f"it never waited: {done}")
 
-    def _removal_during(self, module, step, act):
+    def _removal_during(self, module, step, act, remove=None):
         """Start a removal right after ``step`` of ``act``; it has to wait for ``act``."""
         real, removals = getattr(module, step), []
 
         def then_remove(*args, **kwargs):
             result = real(*args, **kwargs)
-            finish, done = self._start(self._go)
+            finish, done = self._start(remove or self._go)
             removals.append(finish)
             self._wait_until_blocked(done)
             return result
@@ -414,6 +414,12 @@ class ThingsSwitchedOnTests(PeopleOutCase):
     @needs_row_locks
     def test_a_removal_waits_for_a_website_that_is_being_allowed_and_ends_it(self):
         self.assertEqual(self._removal_during(host_grants, "_receipt", self._allow), "mine.example.com")
+        self.assertEqual(host_grants.active_hosts(self.team.id), [])
+
+    @needs_row_locks
+    def test_deleting_the_member_waits_for_a_website_that_is_being_allowed_and_ends_it(self):
+        allowed = self._removal_during(host_grants, "_receipt", self._allow, remove=self.member.delete)
+        self.assertEqual(allowed, "mine.example.com")
         self.assertEqual(host_grants.active_hosts(self.team.id), [])
 
     @needs_row_locks

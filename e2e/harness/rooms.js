@@ -648,6 +648,49 @@ check('voice: the words can be checked, corrected and sent, or tried again, on a
     }
 });
 
+check('parts: the typing sign shows in the room where someone types, and goes', async (browser) => {
+    const page = await open(browser, TEAM);
+    await go(page, AI);
+    const signs = () => page.evaluate((rooms) => rooms.map((id) => document.querySelector(`#room-container-${id} .typing-indicator`).checkVisibility()), [TEAM, AI]);
+    const types = (room) => page.evaluate((id) => window.KaziRooms.hear(id, 'typing', { from: 'sam' }), room);
+    assert.deepStrictEqual(await signs(), [false, false]);
+    await types(TEAM);
+    assert.deepStrictEqual(await signs(), [false, false]); // that room is not on screen
+    await types(AI);
+    assert.deepStrictEqual(await signs(), [false, true]);
+    assert.strictEqual(await page.locator(`#room-container-${AI} .typing-indicator`).textContent(), 'sam');
+    await page.waitForFunction((id) => !document.querySelector(`#room-container-${id} .typing-indicator`).checkVisibility(), AI, { timeout: 5000 });
+});
+
+check('reply: the quoted words go above the draft of the room they were asked in', async (browser) => {
+    const page = await open(browser, AI);
+    const reply = () => page.evaluate(() => {
+        const row = [...document.querySelectorAll('.message-actions-btn')].filter((el) => el.closest('.room-view').style.display !== 'none').pop();
+        return window.messageActions.replyToMessage(row.dataset.messageId, 'What Kazi said');
+    });
+    const box = () => page.inputValue('#chat-message-input');
+    await page.fill('#chat-message-input', 'my own words');
+    await reply();
+    const quoted = await box();
+    assert.match(quoted, /^Replying to [^]*What Kazi said[^]*\n\nmy own words$/);
+    const release = await page.evaluateHandle(() => { // the answer comes when another room is on screen
+        const real = window.fetch;
+        let go;
+        const gate = new Promise((resolve) => { go = resolve; });
+        window.fetch = async (url, options) => { const answer = await real(url, options); if (String(url).includes('/reply/')) await gate; return answer; };
+        return go;
+    });
+    const asked = reply();
+    await go(page, TEAM);
+    await release.evaluate((run) => run());
+    await asked;
+    assert.strictEqual(await box(), '');
+    await go(page, AI);
+    assert.strictEqual(await box(), quoted); // the new quote took the place of the first
+    await page.fill('#chat-message-input', '');
+    assert.strictEqual(await page.evaluate(() => window.replyToMessageId), null);
+});
+
 check('sign out: another tab says so once, and its link leads back to the room', async (browser) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));

@@ -322,9 +322,9 @@
       "rule": "A reply that is ready after a switch leaves another room's message box alone.",
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_reply_answer_leaves_another_rooms_message_box_alone",
       "mutation": {
-        "file": "chatbot/static/js/message-actions.js",
-        "old": "            if (roomId !== window.currentRoomId) return;",
-        "new": ""
+        "file": "chatbot/static/js/main.js",
+        "old": "    if (room !== String(window.currentRoomId)) {\n        const draft = ",
+        "new": "    if (false) {\n        const draft = "
       }
     },
     {

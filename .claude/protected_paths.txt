@@ -21,4 +21,5 @@ docker-compose*.yml
 .claude/protected_paths.txt
 .claude/hooks/*
 scripts/boundary_baseline.json
+scripts/room_globals_baseline.json
 scripts/gate.py

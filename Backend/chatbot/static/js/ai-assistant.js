@@ -24,6 +24,10 @@ class KaziAssistant {
         console.log('Kazi AI Assistant initialized');
         this.setupAutocomplete();
         this.setupQuickPrompts();
+        document.addEventListener('kazi:room-changed', () => { // they were about the last room's words
+            this.hideAutocomplete();
+            document.querySelector('.kazi-quick-prompts')?.classList.remove('active');
+        });
         // this.listenForAIMessages(); // Handled via main.js handleMessage callback
     }
 

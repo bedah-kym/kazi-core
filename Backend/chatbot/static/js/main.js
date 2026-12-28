@@ -318,13 +318,6 @@ function getOrCreateRoomUI(roomId) {
         ul.id = `messages-room-${roomId}`;
         ul.className = 'list-unstyled mb-0';
 
-        // Create Typing Indicator specific to this room
-        const typingDiv = document.createElement('div');
-        typingDiv.className = 'typing-indicator';
-        typingDiv.id = `typing-indicator-${roomId}`;
-        typingDiv.style.display = 'none';
-        typingDiv.innerHTML = '<em class="user-name"></em><span></span><span></span><span></span>';
-
         // Create history loader (shown when loading older messages)
         const historyLoader = document.createElement('div');
         historyLoader.id = `history-loader-${roomId}`;
@@ -343,7 +336,6 @@ function getOrCreateRoomUI(roomId) {
         ul.appendChild(historyLoader);
 
         roomDiv.appendChild(ul);
-        roomDiv.appendChild(typingDiv);
         container.appendChild(roomDiv);
 
         // Setup infinite scroll observer after DOM is ready
@@ -367,6 +359,7 @@ function activateRoomUI(roomId) {
     // Show target room
     const target = getOrCreateRoomUI(roomId);
     if (target) target.style.display = 'block';
+    window.KaziRooms?.show(roomId);
 
     const room = activeRooms[roomId];
     if (room) {
@@ -388,16 +381,6 @@ function activateRoomUI(roomId) {
     if (window.notificationCenter && typeof window.notificationCenter.markRoomRead === 'function') {
         window.notificationCenter.markRoomRead(roomId);
     }
-}
-
-function showTypingIndicator(data, roomId) {
-    if (!data || data.from === usernameGlobal) return;
-    const indicator = document.getElementById(`typing-indicator-${roomId}`);
-    if (!indicator) return;
-    const nameEl = indicator.querySelector('.user-name');
-    if (nameEl) nameEl.textContent = data.from;
-    indicator.style.display = 'flex';
-    setTimeout(() => indicator.style.display = 'none', 3000);
 }
 
 function applyVoiceTranscript(data) {
@@ -829,7 +812,7 @@ function handleV2Frame(data, roomId) {
         handlePresenceUpdate(Object.assign({ command: type }, data));
         return;
     }
-    if (type === 'typing') { showTypingIndicator(data, roomId); return; }
+    if (type === 'typing') return; // js/rooms/typing-sign.js
     if (type === 'user_quotas') {
         if (typeof updateQuotaUI === 'function') updateQuotaUI(data.quotas);
         return;
@@ -959,6 +942,15 @@ function connectToChat(roomId) {
         });
     }
 
+    window.KaziRooms?.open(roomId, {
+        view: getOrCreateRoomUI(roomId),
+        name: () => document.querySelector(`#room-li-${roomId} .room-name`)?.textContent || 'Another chat',
+        send: (frame) => {
+            const line = activeRooms[roomId].socket; // a later connection may have taken this one's place
+            return line.readyState === WebSocket.OPEN && line.send(JSON.stringify({ from: window.usernameGlobal, ...frame })) !== false;
+        },
+    });
+
     // Initialize chat connection
     socket.onopen = function () {
         console.log('✅ WebSocket connection established for room ' + roomId);
@@ -987,6 +979,7 @@ function connectToChat(roomId) {
             container: document.getElementById(`messages-room-${roomId}`),
             document: document,
         })) {
+            if (activeRooms[roomId] === roomRecord) window.KaziRooms?.close(roomId); // else another line has the room now
             return;
         }
         console.error(`❌ Chat socket closed for room ${roomId}`);
@@ -997,15 +990,13 @@ function connectToChat(roomId) {
         const data = JSON.parse(e.data);
         const rId = roomId;
         const room = activeRooms[rId];
+        // A room that was opened again while offline has two lines for a while. Its parts hear one.
+        if (room === roomRecord) window.KaziRooms?.hear(rId, data.v === 2 ? data.type : data.command, data);
         if (data && data.v === 2 && room && room.turnSession) {
             handleV2Frame(data, rId);
             return;
         }
 
-        if (data.command === 'typing' && data.from !== usernameGlobal) {
-            showTypingIndicator(data, rId);
-            return;
-        }
         if (data.command === 'presence_snapshot' || data.command === 'presence') {
             handlePresenceUpdate(data);
             return;
@@ -1710,6 +1701,10 @@ if (chatInput) {
 
     chatInput.addEventListener('input', function () {
         if (!chatInput.value) backInTheBox = '';
+        if (quoted ? !chatInput.value.includes(quoted.trimEnd()) : !chatInput.value) { // nothing shows any more what it would answer
+            window.replyToMessageId = null;
+            quoted = '';
+        }
         autoGrowInput();
         const socket = getCurrentSocket();
         if (socket && socket.readyState === WebSocket.OPEN) {
@@ -1838,14 +1833,33 @@ function settleAfterReconnect(roomId, page) {
 }
 
 const wordsBack = []; // refused, and waiting for their room to be on screen
-let backInTheBox = ''; // the top of the text box: the next refused message goes under it, and above what was typed since
+// The text box holds, from the top: the quote, the messages that came back, what was typed since. Each may be missing.
+let quoted = ''; // the words that say which message it answers
+let backInTheBox = '';
 
-function giveWordsBack(words) {
-    const box = document.querySelector('#chat-message-input');
-    const above = box.value.startsWith(backInTheBox) ? backInTheBox : '';
-    const typed = box.value.slice(above.length).replace(/^\n/, '');
-    backInTheBox = [above, words].filter(Boolean).join('\n');
-    fillTheBox([backInTheBox, typed].filter(Boolean).join('\n'));
+function splitAtQuote(words, quote) {
+    const line = quote.trimEnd();
+    const end = line && words.includes(line) ? words.indexOf(line) + line.length : 0;
+    return [words.slice(0, end), end ? words.slice(end).replace(/^\n+/, '') : words];
+}
+
+function giveWordsBack(words, replyTo = null, quote = '') {
+    let [top, rest] = splitAtQuote(document.querySelector('#chat-message-input').value, quoted);
+    if (replyTo && [null, replyTo].includes(window.replyToMessageId || null)) {
+        window.replyToMessageId = replyTo;
+        const [theirs, own] = splitAtQuote(words, quote);
+        if (!top && theirs) [top, words, quoted] = [theirs, own, quote];
+        else if (quote === quoted && theirs === quote.trimEnd()) words = own; // it is there already
+    }
+    let end = 0;
+    if (backInTheBox) { // the next one goes under it, also when it was edited, and never into a line
+        const at = rest.indexOf(backInTheBox);
+        end = at < 0 ? rest.split('\n', backInTheBox.split('\n').length).join('\n').length : at + backInTheBox.length;
+        end += rest.slice(end).split('\n', 1)[0].length;
+    }
+    backInTheBox = [rest.slice(0, end), words].filter(Boolean).join('\n');
+    const under = [backInTheBox, rest.slice(end).replace(/^\n/, '')].filter(Boolean).join('\n');
+    fillTheBox(top ? `${top}\n\n${under}` : under);
 }
 
 function fillTheBox(words) {
@@ -1860,7 +1874,7 @@ const drafts = new Map(); // room id -> what its text box held when another room
 // There is one text box on the page, lent to the room on screen: words written for one room never reach another.
 function lendTheBox(from, to) {
     const words = document.querySelector('#chat-message-input').value;
-    if (words) drafts.set(from, { words, replyTo: window.replyToMessageId, backInTheBox });
+    if (words || window.replyToMessageId) drafts.set(from, { words, replyTo: window.replyToMessageId, backInTheBox, quoted });
     emptyTheBox();
     const draft = drafts.get(to);
     if (!draft) return;
@@ -1868,9 +1882,30 @@ function lendTheBox(from, to) {
     fillTheBox(draft.words);
     backInTheBox = draft.backInTheBox;
     window.replyToMessageId = draft.replyTo;
+    quoted = draft.quoted;
+}
+
+// The quote goes above what is written in the room it was asked for, in place of the last one. That room may be off the screen by now.
+function answerMessage(room, messageId, quote) {
+    quote = quote.replace(/\r\n?/g, '\n'); // as the text box keeps it
+    const under = (words, last) => {
+        const [top, rest] = splitAtQuote(words, last);
+        return top.slice(0, -last.trimEnd().length || 0) + quote + rest; // @kazi may stand before the quote
+    };
+    if (room !== String(window.currentRoomId)) {
+        const draft = drafts.get(room) || { words: '', quoted: '', backInTheBox: '' };
+        drafts.set(room, { ...draft, words: under(draft.words, draft.quoted), replyTo: messageId, quoted: quote });
+        return;
+    }
+    const box = document.querySelector('#chat-message-input');
+    fillTheBox(under(box.value, quoted));
+    quoted = quote;
+    window.replyToMessageId = messageId;
+    box.focus();
 }
 
 function emptyTheBox() {
+    quoted = '';
     backInTheBox = '';
     fillTheBox('');
     window.replyToMessageId = null;
@@ -1879,14 +1914,13 @@ function emptyTheBox() {
 function showWordsBack() {
     wordsBack.filter((back) => back.room === String(window.currentRoomId)).forEach((back) => {
         wordsBack.splice(wordsBack.indexOf(back), 1);
-        giveWordsBack(back.words);
-        window.replyToMessageId = window.replyToMessageId || back.replyTo;
+        giveWordsBack(back.words, back.replyTo, back.quote);
     });
 }
 
-function refuseWords(room, words, replyTo, why) {
+function refuseWords(room, words, replyTo, quote, why) {
     const place = room === String(window.currentRoomId) ? 'back in the text box' : 'waiting in the chat you wrote it in';
-    wordsBack.push({ room, words, replyTo });
+    wordsBack.push({ room, words, replyTo, quote });
     showWordsBack();
     window.messageActions?.showToast(`${why} Your message is ${place}.`, 'error'); // last: it stands above the grown text box
 }
@@ -1903,7 +1937,8 @@ if (chatSubmit) {
         } else if (message) {
             const room = String(window.currentRoomId);
             const replyTo = window.replyToMessageId || null;
-            if (sendMessageTo(room, message, replyTo, (why) => refuseWords(room, message, replyTo, why))) {
+            const quote = quoted;
+            if (sendMessageTo(room, message, replyTo, (why) => refuseWords(room, message, replyTo, quote, why))) {
                 emptyTheBox();
             } else {
                 console.error('Socket not ready for room:', room);
@@ -1962,12 +1997,13 @@ function showWaitingPicture() {
     if (status) status.textContent = waiting.sending ? 'Sending…' : waiting.problem;
     content.textContent = '';
     content.appendChild(waiting.image);
-    if (!waiting.sending && waiting.words) giveBackPictureWords(waiting);
+    if (!waiting.sending && (waiting.words || waiting.replyTo)) giveBackPictureWords(waiting);
 }
 
 function giveBackPictureWords(waiting) {
-    giveWordsBack(waiting.words);
+    giveWordsBack(waiting.words, waiting.replyTo, waiting.quote);
     waiting.words = '';
+    waiting.replyTo = null; // the text box has it now
 }
 
 function refusePicture(room, waiting, why) {
@@ -1992,8 +2028,7 @@ function removeWaitingPicture() {
     if (!waiting) return;
     waitingPictures.delete(room);
     waiting.sending?.abort();
-    if (waiting.words) giveBackPictureWords(waiting);
-    window.replyToMessageId = window.replyToMessageId || waiting.replyTo || null;
+    if (waiting.words || waiting.replyTo) giveBackPictureWords(waiting);
     showPictureBack(room);
     document.querySelector('#chat-message-input')?.focus();
 }
@@ -2003,7 +2038,8 @@ async function sendWaitingPicture() {
     const waiting = waitingPictures.get(room);
     if (waiting.sending) return;
     waiting.words = document.querySelector('#chat-message-input').value.trim();
-    waiting.replyTo = window.replyToMessageId || waiting.replyTo || null;
+    waiting.replyTo = window.replyToMessageId || null;
+    waiting.quote = quoted;
     waiting.sending = new AbortController();
     emptyTheBox();
     showWaitingPicture();

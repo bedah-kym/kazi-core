@@ -63,6 +63,7 @@ Backend/
   chatbot/                 # WebSocket consumers, room memory, encryption
     inbound.py             # Saves a message and its queued Turn
     turn_runner.py         # Claims Turns and runs them, one per person and room
+    static/js/rooms/       # Parts of the chat page, one file each; room-host.js hands every part its own room
     stream_protocol.py     # The turn-stream frames (docs/contracts/turn-stream.md)
   notifications/           # Unified in-app / email / WhatsApp routing
   workflows/               # Durable execution (Temporal) + human-gated runtime (M3-1..M3-5)
@@ -221,6 +222,8 @@ bash e2e/harness/run.sh --check
 HARNESS_STEPS=contrast HARNESS_ONLY=wallet HARNESS_SHOTS=1 bash e2e/harness/run.sh   # one page, with pictures in e2e/harness/out/shots
 ```
 A new page goes into `PAGES` in `e2e/harness/seed_pages.py`, with rows for its statuses; the run stops until it is there.
+
+A new part of the chat page is one file in `Backend/chatbot/static/js/rooms/`, loaded in `chatbase.html` (copy `typing-sign.js`). It uses the `room` it is given, never the room on screen. Three checks find it by themselves: `chatbot.test_room_modules`, `node e2e/harness/lint-rooms.js` (needs `npm install --no-save --prefix e2e eslint@10.17.0`), and `python scripts/check_room_globals.py`, which counts what the older scripts still ask and may only go down.
 
 **Test design** (non-negotiable 9; full rules in [`docs/golden-principles/tests-and-evals.md`](docs/golden-principles/tests-and-evals.md)):
 - Show each new test failing without the change, for the right reason (the assertion, not an import or setup error), and paste that failure in the PR. For a feature, break the guarded line to show it.

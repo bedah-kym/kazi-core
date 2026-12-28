@@ -68,7 +68,7 @@ class NotificationService:
         (e.g. reminder delivery manages its own external channels and
         dispatches the notification in-app only).
 
-        ``email_body`` replaces *body* in the email. Pass it whenever *body* holds
+        ``email_body`` replaces *body* in the email and on WhatsApp. Pass it whenever *body* holds
         text a person wrote: that text stays in the app.
         """
         prefs = NotificationService._get_channel_prefs(user, event_type)
@@ -113,13 +113,11 @@ class NotificationService:
             try:
                 from notifications.tasks import deliver_notification_whatsapp
 
-                deliver_notification_whatsapp.delay(
-                    notification.id if notification else None,
-                    user.id,
-                    event_type,
-                    title,
-                    body,
+                whatsapp_args = (
+                    notification.id if notification else None, user.id, event_type, title,
+                    body if email_body is None else email_body,
                 )
+                transaction.on_commit(lambda: deliver_notification_whatsapp.delay(*whatsapp_args), robust=True)
             except Exception as exc:
                 logger.warning("Failed to queue notification whatsapp: %s", exc)
 

@@ -5,7 +5,8 @@ from asgiref.sync import async_to_sync
 from unittest.mock import AsyncMock, patch, MagicMock
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.db import transaction
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from chatbot.models import Chatroom, Member, Message
@@ -137,6 +138,54 @@ class WhatsAppDeliveryTaskTests(TestCase):
         self.assertEqual(params["phone_number"], "+254712345678")
         notification.refresh_from_db()
         self.assertTrue(notification.delivered_whatsapp)
+
+    def _deliver(self, client):
+        """Run the task against the real connector, with only Twilio's client replaced."""
+        from notifications.models import Notification
+        from notifications.tasks import deliver_notification_whatsapp
+
+        notification = Notification.objects.create(
+            user=self.user, event_type="workflow.approval", title="Approval", body="Hi",
+        )
+        with patch(
+            "orchestration.connectors.whatsapp_connector.WhatsAppConnector.__init__",
+            lambda connector: connector.__dict__.update(client=client, provider="twilio", from_number="whatsapp:+100"),
+        ):
+            deliver_notification_whatsapp.run(notification.id, self.user.id, "workflow.approval", "Approval", "Hi")
+        notification.refresh_from_db()
+        return notification.delivered_whatsapp
+
+    def test_the_message_reaches_twilio(self):
+        client = MagicMock()
+
+        self.assertTrue(self._deliver(client))
+        sent = client.messages.create.call_args.kwargs
+        self.assertEqual((sent["to"], sent["body"]), ("whatsapp:+254712345678", "*Approval*\nHi"))
+
+    def test_a_deactivated_person_gets_no_message(self):
+        client = MagicMock()
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+
+        self.assertFalse(self._deliver(client))
+        client.messages.create.assert_not_called()
+
+    def test_only_saved_changes_are_sent_and_private_text_stays_in_the_app(self):
+        channels = {"email": False, "whatsapp": True}
+        with patch("notifications.tasks.deliver_notification_whatsapp.delay") as delay, \
+                self.captureOnCommitCallbacks(execute=True):
+            with self.assertRaises(RuntimeError), transaction.atomic():
+                NotificationService.notify(self.user, "system.info", "Rolled back", "x", channels=channels)
+                raise RuntimeError("the change failed")
+            NotificationService.notify(self.user, "system.info", "Plain", "500 KES", channels=channels)
+            NotificationService.notify(self.user, "system.info", "Reminder", "my salary", channels=channels,
+                                       email_body="Open Kazi to see it.")
+
+        self.assertEqual([call.args[3:] for call in delay.call_args_list],
+                         [("Plain", "500 KES"), ("Reminder", "Open Kazi to see it.")])
+
+    @override_settings(DEBUG=True)
+    def test_a_simulated_send_is_not_a_delivery(self):
+        self.assertFalse(self._deliver(None))
 
 
 class NotificationCenterViewTests(TestCase):

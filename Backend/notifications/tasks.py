@@ -62,7 +62,8 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, ti
 
         User = get_user_model()
         user = User.objects.select_related("profile").filter(id=user_id).first()
-        if not user:
+        if not user or not user.is_active:
+            logger.info("User %s is inactive: no WhatsApp notification", user_id)
             return
 
         profile = user.profile
@@ -89,11 +90,12 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, ti
             "action": "send_whatsapp",
             "phone_number": str(phone),
             "message": message_text,
-        })
-        if result.get("status") in ("success", "sent"):
-            _mark_delivered(notification_id, "delivered_whatsapp")
-        else:
-            logger.info("WhatsApp notification for user %s failed: %s", user_id, result.get("message"))
+        }, {})
+        # The demo's simulated send is not a delivery.
+        if result.get("status") not in ("success", "sent") or result.get("mock"):
+            logger.info("WhatsApp notification for user %s not sent: %s", user_id, result.get("message") or "simulated")
+            return
+        _mark_delivered(notification_id, "delivered_whatsapp")
 
     except Exception as exc:
         logger.error("deliver_notification_whatsapp failed: %s", exc, exc_info=True)

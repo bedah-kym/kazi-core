@@ -20,11 +20,14 @@ from django.utils import timezone
 
 import chatbot.routing
 from chatbot import tasks as chatbot_tasks, turn_runner
+from chatbot.consumers import ChatConsumer
+from chatbot.history import decrypt_stored
 from chatbot.kazi_messages import get_kazi_member
 from chatbot.models import Chatroom, Member, Reminder
 from chatbot.stream_v2_testkit import StreamV2TestCase, _ForceUser, _response, _text, _tool
 from notifications.models import Notification
 from orchestration import agent_loop, turns as turns_mod
+from orchestration.coordinator import STOP_LEFT_REPLY_LINE
 from orchestration.models import ActionReceipt, ShellHostGrant, Turn
 from orchestration.shell import autopilot, host_grants
 from workflows.models import Persona, WorkflowApprovalRecord
@@ -127,6 +130,10 @@ class WorkEndsTests(PeopleOutCase):
         self.assertEqual(self._states(), [("cancelled", "user_cancel")])
         self.execute_tool.assert_not_called()
         self.assertEqual(len(self.llm.calls), 1)
+        [saved] = self.team.chats.filter(member=get_kazi_member())
+        reply, _payload = decrypt_stored(self.team, saved)
+        self.assertIn(STOP_LEFT_REPLY_LINE.strip(), reply)
+        self.assertNotIn("you stopped", reply)
 
     def test_a_yes_at_the_same_moment_does_not_run_the_action(self):
         async def scenario():
@@ -142,6 +149,8 @@ class WorkEndsTests(PeopleOutCase):
         self._run(scenario())
         self.assertFalse(Seat.objects.filter(member=self.member, chatroom=self.team).exists())
         self.execute_tool.assert_not_called()
+        self.assertEqual({s for s, _ in self._states()}, {"cancelled"})
+        self.assertEqual(WorkflowApprovalRecord.objects.get(room_id=self.team.id).status, "cancelled")
 
     def _yes_with_removal_after(self, module, step):
         """Say yes, and take the person out right after ``step`` has been saved."""
@@ -176,6 +185,7 @@ class WorkEndsTests(PeopleOutCase):
         self.assertEqual(record.status, "approved")
         self.assertIn(("cancelled", "user_cancel"), self._states())
         self.assertEqual(len(self.llm.calls), 1)
+        self.execute_tool.assert_not_called()
 
     @skipUnless(connection.vendor == "postgresql", "needs Postgres row locks")
     def test_a_removal_waits_for_a_yes_that_is_being_saved(self):
@@ -235,14 +245,30 @@ class WorkEndsTests(PeopleOutCase):
         self.assertTrue(self.team.participants.filter(pk=self.member.pk).exists())
         self.assertEqual(self._states(), [("queued", None)])
 
-    def test_a_failure_after_the_change_undoes_nothing(self):
+    def test_a_failure_after_the_change_undoes_nothing_and_the_rest_goes_on(self):
         self._create_turn("queued", room=self.team)
+        host_grants.grant(self.user.id, self.team.id, "mine.example.com")
         with ExitStack() as stack:
             for name in ("clear_loop_state", "broadcast_terminal", "disarm"):
                 stack.enter_context(patch(f"chatbot.room_people.{name}", side_effect=ConnectionError("down")))
             self._go()
         self.assertFalse(self.team.participants.filter(pk=self.member.pk).exists())
         self.assertEqual(self._states(), [("cancelled", "user_cancel")])
+        # The receipt is the last step of all.
+        self.assertTrue(ActionReceipt.objects.filter(action=host_grants.REVOKE_ACTION).exists())
+
+    def test_deleting_the_member_ends_their_work_in_every_room(self):
+        self._create_turn("queued", room=self.team)
+        self._create_turn("queued")
+        self._create_turn("queued", user=self.other, room=self.team)
+        host_grants.grant(self.user.id, self.team.id, "mine.example.com")
+        self.member.delete()
+        self.assertEqual(
+            set(Turn.objects.filter(user=self.user).values_list("state", "end_reason")),
+            {("cancelled", "user_cancel")},
+        )
+        self.assertEqual(self._states(self.other), [("queued", None)])
+        self.assertEqual(host_grants.active_hosts(self.team.id), [])
 
     def test_someone_with_a_second_seat_is_not_out(self):
         self.team.participants.add(Member.objects.create(User=self.user))
@@ -272,7 +298,7 @@ class NothingStartsTests(PeopleOutCase):
         self._run(scenario())
 
     def test_a_turn_for_someone_who_is_out_never_starts(self):
-        """The row goes without the signal, as it does when their Member row is deleted."""
+        """The last net: the row is taken out below everything that ends their work."""
         self._run_one_queued(Seat.objects.filter(member=self.member, chatroom=self.team).delete)
         self.assertEqual(self._states(), [("failed", "not_in_room")])
         self.assertEqual(self.llm.calls, [])
@@ -315,6 +341,15 @@ class ThingsSwitchedOnTests(PeopleOutCase):
         self._go()
         self.assertFalse(autopilot.is_armed(self.user.id, self.team.id))
         self.assertTrue(autopilot.is_armed(self.user.id, self.room.id))
+
+    def test_autopilot_that_could_not_be_ended_does_not_wait_for_their_return(self):
+        with patch.object(autopilot, "can_arm", return_value=True):
+            autopilot.arm(self.user.id, self.team.id)
+        with patch("chatbot.room_people.disarm", side_effect=DatabaseError("no")):
+            self._go()
+        self.assertTrue(autopilot.is_armed(self.user.id, self.team.id))
+        self.team.participants.add(self.member)
+        self.assertFalse(autopilot.is_armed(self.user.id, self.team.id))
 
 
 class LaterTests(PeopleOutCase):
@@ -376,6 +411,8 @@ class LineWasDownTests(PeopleOutCase):
             comm = WebsocketCommunicator(app, f"/ws/chat/{self.team.id}/", subprotocols=protocols)
             accepted, chosen = await comm.connect(timeout=5)
             sent = []
+            if not accepted:
+                return accepted, None, sent, chosen
             if talk:
                 await comm.send_json_to({
                     "command": "new_message", "from": self.user.username,
@@ -386,6 +423,7 @@ class LineWasDownTests(PeopleOutCase):
                 if output["type"] == "websocket.close":
                     break
                 sent.append(output)
+            await comm.receive_nothing(timeout=0.2)
             await comm.disconnect()
             return accepted, chosen, sent, output.get("code")
 
@@ -399,8 +437,9 @@ class LineWasDownTests(PeopleOutCase):
 
     def test_it_is_told_nothing_else_and_can_say_nothing(self):
         self._go()
-        with patch("chatbot.presence.connect") as online:
+        with patch("chatbot.presence.connect") as online, patch.object(ChatConsumer, "receive") as heard:
             self.assertEqual(self._knock(["kazi.v2"], talk=True), (True, "kazi.v2", [], 4003))
         online.assert_not_called()
+        heard.assert_not_called()
         self.assertEqual(self.team.chats.count(), 0)
         self.assertEqual(self._states(), [])

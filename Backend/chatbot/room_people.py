@@ -1,7 +1,6 @@
 """What Kazi does for a person in a room ends with their place in it (#608)."""
 import logging
 from dataclasses import dataclass, field
-from functools import partial
 from typing import Any, Dict, List, Optional
 
 from django.db import transaction
@@ -29,9 +28,6 @@ class _Ended:
     waiting: List[Any] = field(default_factory=list)
     pauses: Dict[Any, Optional[dict]] = field(default_factory=dict)
 
-    def __bool__(self):
-        return bool(self.running or self.waiting or self.pauses)
-
 
 def people_left(room_id, user_ids, member_ids) -> None:
     """End everything these people had going in the room.
@@ -43,15 +39,25 @@ def people_left(room_id, user_ids, member_ids) -> None:
         ended = _stop_turns(room_id, user_id)
         hosts = host_grants.end_all_from(user_id, room_id)
         Persona.objects.filter(room_id=room_id, user_id=user_id).update(room=None)
-        transaction.on_commit(partial(_after_leaving, room_id, user_id, ended, hosts), robust=True)
+        _once_saved(_after_leaving, room_id, user_id, ended, hosts)
 
 
 def people_joined(room_id, user_ids, member_ids) -> None:
     """Nobody comes back to old work: a run can pause just after its person went."""
     for user_id in _without_another_seat(room_id, user_ids, member_ids):
-        ended = _stop_turns(room_id, user_id)
-        if ended:
-            transaction.on_commit(partial(_tell, room_id, user_id, ended), robust=True)
+        _once_saved(_after_leaving, room_id, user_id, _stop_turns(room_id, user_id), [])
+
+
+def person_deleted(member) -> None:
+    """Deleting a Member takes its seats without telling anyone, so ask first."""
+    rooms = Seat.objects.filter(member=member).values_list("chatroom_id", flat=True)
+    for room_id in list(rooms):
+        people_left(room_id, [member.User_id], [member.pk])
+
+
+def _once_saved(step, *args) -> None:
+    # A lambda, not a partial: Django's error log reads the hook's __qualname__.
+    transaction.on_commit(lambda: step(*args), robust=True)
 
 
 def _without_another_seat(room_id, user_ids, member_ids):
@@ -67,7 +73,7 @@ def _stop_turns(room_id, user_id) -> _Ended:
     with transaction.atomic():
         # Running before paused: a "yes" locks them in this order too.
         turns = list(
-            Turn.objects.select_for_update()
+            Turn.objects.select_for_update(no_key=True)
             .filter(room_id=room_id, user_id=user_id, state__in=("running", "queued", "paused"))
             .order_by("-state", "pk")
         )
@@ -107,7 +113,7 @@ def _tell(room_id, user_id, ended) -> None:
         ))
     for turn_id, state in ended.pauses.items():
         if state:
-            _try(record_held_calls_not_run, turn_id, room_id, loop_state_from_payload(state), "the person left the room")
+            _try(_record_not_run, turn_id, room_id, state)
         approval_id = str((state or {}).get("approval_short_id") or "")
         _try(
             emit_terminal, turn_id, room_id, "turn.cancelled", reason=USER_CANCEL, partial=False,
@@ -116,6 +122,10 @@ def _tell(room_id, user_id, ended) -> None:
             }] if approval_id else [],
         )
     _try(clear_loop_state, room_id, user_id)
+
+
+def _record_not_run(turn_id, room_id, state) -> None:
+    record_held_calls_not_run(turn_id, room_id, loop_state_from_payload(state), "the person left the room")
 
 
 def _try(step, *args, **kwargs) -> None:

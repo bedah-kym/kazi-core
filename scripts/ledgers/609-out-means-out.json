@@ -103,7 +103,7 @@
    "id": "P09",
    "since": "r1",
    "rule": "A cache or message failure after the change undoes nothing and stops no later step.",
-   "test": "chatbot.test_people_out.WorkEndsTests.test_a_failure_after_the_change_undoes_nothing",
+   "test": "chatbot.test_people_out.WorkEndsTests.test_a_failure_after_the_change_undoes_nothing_and_the_rest_goes_on",
    "mutation": {
     "file": "chatbot/room_people.py",
     "old": "    except Exception:\n        logger.warning(\"%s failed",
@@ -128,8 +128,8 @@
    "test": "chatbot.test_people_out.WorkEndsTests.test_a_pause_that_came_too_late_does_not_wait_for_their_return",
    "mutation": {
     "file": "chatbot/signals.py",
-    "old": "(people_left if action == \"post_remove\" else people_joined)(instance.id, user_ids, pk_set)",
-    "new": "action == \"post_remove\" and people_left(instance.id, user_ids, pk_set)"
+    "old": "        people_joined(instance.id, user_ids, pk_set)\n",
+    "new": "        assert people_joined\n"
    }
   },
   {
@@ -248,9 +248,42 @@
    "rule": "That connection is told nothing else and can say nothing.",
    "test": "chatbot.test_people_out.LineWasDownTests.test_it_is_told_nothing_else_and_can_say_nothing",
    "mutation": {
-    "file": "chatbot/consumers.py",
-    "old": "            await self.refuse(4003)\n            return\n",
-    "new": "            await self.accept(subprotocol=(self.scope.get(\"subprotocols\") or [None])[0])\n"
+    "file": "users/socket_login.py",
+    "old": "        self._login_over = True\n        offered",
+    "new": "        offered"
+   }
+  },
+  {
+   "id": "P23",
+   "since": "r1",
+   "rule": "The words saved after a removal do not say that the person stopped the turn.",
+   "test": "chatbot.test_people_out.WorkEndsTests.test_a_running_answer_stops_before_its_next_step",
+   "mutation": {
+    "file": "orchestration/coordinator.py",
+    "old": "            if not await sync_to_async(is_here)(room_id, user_id):\n",
+    "new": "            if False:\n"
+   }
+  },
+  {
+   "id": "P24",
+   "since": "r1",
+   "rule": "Deleting a member ends their work in every room they were in.",
+   "test": "chatbot.test_people_out.WorkEndsTests.test_deleting_the_member_ends_their_work_in_every_room",
+   "mutation": {
+    "file": "chatbot/signals.py",
+    "old": "    person_deleted(instance)\n",
+    "new": "    assert person_deleted\n"
+   }
+  },
+  {
+   "id": "P25",
+   "since": "r1",
+   "rule": "Autopilot that could not be ended when its person went is off when they come back.",
+   "test": "chatbot.test_people_out.ThingsSwitchedOnTests.test_autopilot_that_could_not_be_ended_does_not_wait_for_their_return",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "_after_leaving, room_id, user_id, _stop_turns(room_id, user_id), [])",
+    "new": "_tell, room_id, user_id, _stop_turns(room_id, user_id))"
    }
   }
  ]

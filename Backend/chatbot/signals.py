@@ -5,7 +5,7 @@ import logging
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models.signals import m2m_changed, post_delete, post_save, pre_save
+from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
 from chatbot.models import Chatroom, Member
@@ -74,10 +74,7 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
     from orchestration.security_policy import invalidate_room_access_cache
 
     user_ids = list(Member.objects.filter(id__in=pk_set or set()).values_list("User_id", flat=True))
-    if user_ids and not kwargs.get("reverse"):
-        from chatbot.room_people import people_joined, people_left
-
-        (people_left if action == "post_remove" else people_joined)(instance.id, user_ids, pk_set)
+    # The person's work ends last: closing their pages must not wait for it.
     if action == "post_remove":
         # A stable cache key can be repopulated by a beat after a commit-time
         # delete; the epoch bump makes every answer read pre-commit unreachable.
@@ -86,12 +83,27 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
             _after_commit(instance.id, {
                 "type": "membership_revoked", "user_ids": user_ids,
             })
+            if not kwargs.get("reverse"):
+                from chatbot.room_people import people_left
+
+                people_left(instance.id, user_ids, pk_set)
         return
     invalidate_room_access_cache(user_ids, [instance.id])
     transaction.on_commit(
         lambda: invalidate_room_access_cache(user_ids, [instance.id]),
         robust=True,
     )
+    if user_ids and not kwargs.get("reverse"):
+        from chatbot.room_people import people_joined
+
+        people_joined(instance.id, user_ids, pk_set)
+
+
+@receiver(pre_delete, sender=Member)
+def _end_work_of_a_deleted_member(sender, instance, **kwargs):
+    from chatbot.room_people import person_deleted
+
+    person_deleted(instance)
 
 
 @receiver(post_delete, sender=Member)

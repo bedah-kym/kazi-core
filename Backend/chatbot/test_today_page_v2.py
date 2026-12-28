@@ -625,6 +625,14 @@ function runViewCases() {
             ['tool.result', { call_id: 'c1', status: 'ok', duration_ms: null }],
             ['turn.completed', { final_message_id: null, final_text: '', end_reason: 'finished' }]]
             .forEach(([type, more], seq) => e.feed([{ v: 2, type, turn_id: 't-none', seq, ...more }]));
+        // drawn only once it was done, as after a reconnect
+        const late = setup();
+        late.feed([['turn.started', { request_message_id: 1, model: 'm', user: 'alice', persona: null }],
+            ['tool.started', { call_id: 'c1', name: 'create_note', kind: 'tool', summary: '' }],
+            ['tool.result', { call_id: 'c1', status: 'ok', duration_ms: null }],
+            ['turn.completed', { final_message_id: 9, final_text: 'Noted.', end_reason: 'finished' }]]
+            .map(([type, more], seq) => ({ v: 2, type, turn_id: 't-late', seq, ...more })));
+        result.kept_steps.late = late.list.querySelector('.turn-content').childNodes.map((el) => [el.className, el.textContent]);
         result.kept_steps.empty = e.list.querySelector('.turn-content').childNodes.map((el) => [el.className, el.textContent]);
     }
 
@@ -2599,6 +2607,7 @@ class TodayPageNodeTests(SimpleTestCase):
             "saved": "1 step: run command, exit 7run commandFailed, exit code 7",
             "unread": "2 steps, 1 failed: delegate task, web searchdelegate taskFailed or stopped earlyweb search",
             "none": [None, None],
+            "late": [["kazi-tool-timeline", "1 step: create notecreate note"], ["turn-answer", "Noted."]],
             "empty": [["kazi-tool-timeline", "1 step: create notecreate note"], ["turn-ending", "Kazi finished without a reply."]],
         })
 

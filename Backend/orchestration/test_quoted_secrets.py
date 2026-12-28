@@ -5,10 +5,13 @@ import json
 import random
 import re
 import time
+import tracemalloc
 
 from django.test import SimpleTestCase
 
 from orchestration.security_policy import (
+    _ALL_RULES,
+    _pattern_finds,
     _PII_EMAIL_RE,
     _PII_PHONE_RE,
     _SECRET_PATTERNS,
@@ -270,6 +273,17 @@ class QuotedSecretTests(SimpleTestCase):
                 for at in range(len(mark) - 3):
                     if mark[at:at + 4] in after and mark[at:at + 4] not in before:
                         self.fail(f"{text!r} shows {mark!r}: {after!r}")
+
+    def test_the_memory_grows_with_what_is_found_and_not_with_the_text(self):
+        text = "password=hunter2 " + "word " * 200_000
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        self.assertEqual(len(list(_pattern_finds(text, _ALL_RULES))), 1)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 6 * len(text))  # two copies of the text; a map of it took 80
+
+    def test_a_find_that_cuts_a_label_keeps_its_place_in_the_text(self):
+        rules = [(re.compile("b+"), "<LAB>"), (re.compile("a<L"), "[one two]"), (re.compile(r"two\]AB"), "#"), (re.compile(">c"), "!")]
+        self.assertEqual(list(_pattern_finds("..abbbbc..", rules)), [(3, 7, "<LAB>"), (2, 7, "[one two]"), (2, 7, "#"), (3, 8, "!")])
 
     def test_secrets_only_keeps_the_people(self):
         text = f"password={VALUE} for joe@example.com, 0712 345 678"

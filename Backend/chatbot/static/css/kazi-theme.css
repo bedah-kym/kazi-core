@@ -28,6 +28,10 @@ body {
     transition: background-color 0.3s, color 0.3s;
 }
 
+code {
+    font-size: max(var(--text-meta), 0.875em);
+}
+
 a {
     color: inherit;
 }

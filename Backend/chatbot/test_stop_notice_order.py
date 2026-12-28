@@ -359,7 +359,9 @@ class StopNoticeOrderTests(StreamV2TestCase):
                 release_dependency.set()
                 reply_gate.release.set()
                 provider.go.set()
-            await self.runner.drain(timeout=15)
+                # Also after a failure (#591): a turn left running is cancelled with the loop, and its last
+                # database call then waits for a thread that takes no more work.
+                await self.runner.drain(timeout=15)
             self.assertEqual(
                 await sync_to_async(self._notice_texts)(), [STOP_NOTICE],
             )

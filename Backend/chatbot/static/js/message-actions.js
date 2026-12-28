@@ -484,8 +484,16 @@ class MessageActions {
         toast.appendChild(messageEl);
 
         toast.popover = 'manual'; // over an open dialog, and still there once that closes
+        document.querySelectorAll('.action-toast').forEach((other) => other.textContent === message && other.remove());
         document.body.appendChild(toast);
         toast.showPopover?.();
+        // Above the text box and what waits there, as they are now: the notice is often about just that.
+        const chat = document.getElementById('chat-rooms-container')?.getBoundingClientRect();
+        let bottom = chat?.height ? window.innerHeight - chat.bottom + 12 : 20;
+        document.querySelectorAll('.action-toast').forEach((shown) => {
+            shown.style.bottom = `${bottom}px`;
+            bottom += shown.offsetHeight + 8;
+        });
 
         setTimeout(() => {
             toast.remove();

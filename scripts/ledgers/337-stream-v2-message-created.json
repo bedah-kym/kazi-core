@@ -74,8 +74,8 @@
       "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_gets_its_echo_exactly_once",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "    async def _echo_to_socket(self, message, message_json) -> None:\n        \"\"\"Send one saved human message to this socket only (the door sends the room group).\"\"\"\n        if getattr(self, \"stream_protocol\", 1) != 2:",
-        "new": "    async def _echo_to_socket(self, message, message_json) -> None:\n        \"\"\"Send one saved human message to this socket only (the door sends the room group).\"\"\"\n        if True:"
+        "old": "    async def _echo_to_socket(self, message, message_json, client_id=None) -> None:\n        \"\"\"Send one saved human message to this socket only (the door sends the room group).\"\"\"\n        if getattr(self, \"stream_protocol\", 1) != 2:",
+        "new": "    async def _echo_to_socket(self, message, message_json, client_id=None) -> None:\n        \"\"\"Send one saved human message to this socket only (the door sends the room group).\"\"\"\n        if True:"
       }
     },
     {
@@ -158,8 +158,8 @@
       "test": "chatbot.test_stream_v2_message_created.EchoTests.test_a_v2_sender_that_could_not_join_the_v2_group_still_gets_its_echo",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "        frame = message_created_frame(message_json, message.turn_id)\n        # Direct, never through the layer: a full channel drops a group\n        # message silently, so a group send that returns is no receipt.\n        await self._send_v2_frames([frame])\n\n    async def _echo_new_message",
-        "new": "        frame = message_created_frame(message_json, message.turn_id)\n        # Direct, never through the layer: a full channel drops a group\n        # message silently, so a group send that returns is no receipt.\n        pass\n\n    async def _echo_new_message"
+        "old": "        frame = message_created_frame(message_json, message.turn_id)\n        if client_id:\n            frame[\"client_id\"] = client_id\n        # Direct, never through the layer: a full channel drops a group\n        # message silently, so a group send that returns is no receipt.\n        await self._send_v2_frames([frame])\n\n    async def _echo_new_message",
+        "new": "        frame = message_created_frame(message_json, message.turn_id)\n        if client_id:\n            frame[\"client_id\"] = client_id\n        # Direct, never through the layer: a full channel drops a group\n        # message silently, so a group send that returns is no receipt.\n        pass\n\n    async def _echo_new_message"
       }
     },
     {

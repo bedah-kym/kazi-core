@@ -1,6 +1,7 @@
 """TB-1 (#368): one inbound door, ``chatbot.inbound.submit_user_message``."""
 from __future__ import annotations
 
+import base64
 import json
 import threading
 from contextlib import nullcontext
@@ -13,6 +14,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import transaction
 from django.test import override_settings
+from django.utils import timezone
 
 import chatbot.routing
 from chatbot.history import decrypt_stored, get_history_rows, message_to_dict
@@ -637,6 +639,113 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         self.assertEqual(errors[0].get("code"), "server_error")
         self.assertNotIn(secret, json.dumps(frames))
         self.assertNotIn(secret, "\n".join(log_output))
+
+    def _answers(self, text="hi", client_id="m1", ctx=None):
+        """What the sender's socket is told about one message that names itself, and all that another one of theirs gets."""
+        async def scenario():
+            comm, _chosen = await self._connect(hello=True)
+            other, _chosen = await self._connect(hello=True)
+            with ctx if ctx is not None else nullcontext():
+                await comm.send_json_to({
+                    "command": "new_message", "from": self.user.username, "message": text,
+                    "chatid": str(self.room.id), "client_id": client_id,
+                })
+                own = await self._drain(comm, done=lambda seen: any(f.get("type") in ("error", "message.created") for f in seen))
+                own += await self._drain(comm)
+            await self.runner.drain(timeout=10)
+            return own, await self._drain(other)
+
+        own, other = self._run(scenario())
+        return [{key: f[key] for key in ("type", "code", "client_id", "saved") if key in f}
+                for f in own if f.get("type") in ("error", "message.created")], other
+
+    def test_a_refusal_names_the_message_and_says_it_was_not_saved(self):
+        refused = {"type": "error", "client_id": "m1", "saved": False}
+        self.assertEqual(self._answers(text="   ")[0], [{**refused, "code": "invalid_content"}])
+        broken = patch.object(Message.objects, "create", side_effect=RuntimeError("down"))
+        self.assertEqual(self._answers(ctx=broken)[0], [{**refused, "code": "server_error"}])
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+
+    def test_an_error_after_the_message_was_saved_says_so(self):
+        broken = patch("chatbot.inbound._buffer_message_for_moderation", side_effect=RuntimeError("down"))
+        self.assertEqual(self._answers(ctx=broken)[0], [{"type": "error", "code": "server_error", "client_id": "m1", "saved": True}])
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 1)
+
+    def test_only_the_socket_that_sent_a_message_is_told_its_id(self):
+        self.llm.queue(_response([_text("Hello.")]))
+        own, other = self._answers()
+        self.assertEqual(own[0], {"type": "message.created", "client_id": "m1"})
+        self.assertIn(("message.created", "hi"), [(f.get("type"), (f.get("message") or {}).get("content")) for f in other])
+        self.assertNotIn("client_id", json.dumps(other))
+
+    def test_a_v1_socket_is_never_told_an_id(self):
+        async def scenario():
+            comm, _chosen = await self._connect(hello=False)
+            for text in ("hi", "   "):
+                await comm.send_json_to({"command": "new_message", "from": self.user.username, "message": text,
+                                         "chatid": str(self.room.id), "client_id": "m1"})
+            seen = await self._drain(comm, done=lambda frames: any("Invalid message content" in json.dumps(f) for f in frames))
+            await self.runner.drain(timeout=10)
+            return seen
+
+        self.llm.queue(_response([_text("Hello.")]))
+        seen = json.dumps(self._run(scenario()))
+        self.assertIn('"command": "new_message"', seen)
+        self.assertIn("Invalid message content", seen)
+        self.assertNotIn("client_id", seen)
+        self.assertNotIn('"saved"', seen)
+        self.assertEqual(self._answers(text="   ")[0][0]["client_id"], "m1")  # a v2 socket is told
+
+    def test_an_id_that_is_not_one_is_left_out(self):
+        for good in ("a" * 64, "A-b_9"):
+            with self.subTest(good=good):
+                self.assertEqual(self._answers(text="   ", client_id=good)[0][0]["client_id"], good)
+        for strange in ("a" * 65, "<b>", "m1\n", 7, ["m1"], ""):
+            with self.subTest(strange=strange):
+                self.assertEqual(self._answers(text="   ", client_id=strange)[0], [{"type": "error", "code": "invalid_content"}])
+
+    def _answering(self, target_room, ids):
+        """Text, a file and a voice note that answer a message of ``target_room``: the frames, the rows and the stored files."""
+        data = base64.b64encode(b"some bytes").decode()
+        kinds = {"new_message": {"message": "hi"}, "file_message": {"file_name": "a.txt", "file_data": data},
+                 "voice_message": {"file_name": "a.webm", "file_data": data}}
+
+        def _earlier():
+            message = Message.objects.create(member=self.member, content=encrypt_for_room(target_room, "earlier"), timestamp=timezone.now())
+            target_room.chats.add(message)
+            return message.id
+
+        async def scenario():
+            earlier = await sync_to_async(_earlier)()
+            seen = []
+            for reply_to in ids(earlier):
+                for command, more in kinds.items():
+                    comm, _chosen = await self._connect(hello=True)
+                    await comm.send_json_to({"command": command, "from": self.user.username, "chatid": str(self.room.id),
+                                             "reply_to": reply_to, **more})
+                    frames = await self._drain(comm, done=lambda got: any(f.get("type") in ("error", "message.created") for f in got))
+                    seen.append((command, [f.get("code") or (f["message"]["parent_id"] == earlier)
+                                           for f in frames if f.get("type") in ("error", "message.created")][:1]))
+            await self.runner.drain(timeout=10)
+            return seen
+
+        self.llm.queue(_response([_text("Hello.")]))
+        with patch("chatbot.consumers.default_storage.save", return_value="stored") as stored, patch("chatbot.voice_notes.listen"):
+            seen = self._run(scenario())
+        return seen, Message.objects.filter(member=self.member).count() - 1, stored.call_count
+
+    def test_a_message_never_answers_one_from_another_room(self):
+        elsewhere = Chatroom.objects.create()
+        elsewhere.participants.add(self.member)  # the sender may read both rooms, and still the link stays out
+        with patch("chatbot.consumers.ChatConsumer.check_rate_limit", AsyncMock(return_value=True)):
+            seen, rows, stored = self._answering(elsewhere, lambda earlier: (earlier, earlier + 1000))
+        self.assertEqual(seen, [(kind, ["server_error"]) for kind in ("new_message", "file_message", "voice_message")] * 2)
+        self.assertEqual((rows, stored), (0, 0))
+
+    def test_a_message_answers_one_from_its_own_room(self):
+        seen, rows, stored = self._answering(self.room, lambda earlier: (earlier,))
+        self.assertEqual(seen, [(kind, [True]) for kind in ("new_message", "file_message", "voice_message")])
+        self.assertEqual((rows, stored), (3, 2))
 
     def test_sockets_on_7_and_007_receive_room_7_events(self):
         async def scenario():

@@ -497,6 +497,8 @@ function handleMessagesFrame(data, roomId, wasNear) {
     const room = activeRooms[roomId];
     const restore = room && room.scrollRestoreData;
     const request = consumeMessagesRequest(room, data);
+    if (request?.kind === 'latest') settleAfterReconnect(roomId, data);
+    noteNewest(roomId, data.messages || []);
     let isHistoryLoad = Boolean(room && room.isLoadingHistory);
     let staleOlder = false;
     if (request && request.kind === 'older') {
@@ -707,6 +709,8 @@ function placeDayLabels(list) {
 function handleMessageCreated(data, roomId, wasNear) {
     if (!data || !data.message) return;
     const owned = data.message.member === (window.usernameGlobal || username);
+    if (notSavedYet.delete(data.client_id)) cannotBeOlderThan(roomId, data.message.id);
+    noteNewest(roomId, [data.message]);
     createMessage(data.message, roomId);
     if (data.message.spoken_url) { // made while the reply is still being written: it stands above it, as after a reload
         const room = activeRooms[roomId];
@@ -810,6 +814,7 @@ function handleV2Frame(data, roomId) {
     const result = room.turnSession.feed(data);
     room.turnState = room.turnSession.getState();
     if (type === 'session.ready') {
+        room.namesMessages = data.protocol === 2; // a v1 answer never says which message it is about
         if (room.awaitingReconnect) {
             room.awaitingReconnect = false;
             FetchMessages(roomId);
@@ -839,7 +844,8 @@ function handleV2Frame(data, roomId) {
     if (type === 'error') {
         if (data.code === 'fetch_failed') handleFailedFetch(roomId);
         console.error('Error from server:', data.message || data.code, data.code);
-        if (data.code !== 'fetch_failed' && !data.turn_id) window.voiceCheck?.refused(roomId, data.message);
+        if (data.client_id) answerNotSaved(roomId, data);
+        else if (data.code !== 'fetch_failed' && !data.turn_id) window.voiceCheck?.refused(roomId, data.message);
         if (window.kaziAssistant) window.kaziAssistant.hideAIThinking();
         if (result && result.dropTurn && room.turnView) {
             room.turnView.removeTurn(result.dropTurn);
@@ -970,6 +976,7 @@ function connectToChat(roomId) {
 
     socket.onclose = function (e) {
         roomRecord.pendingFetches = [];
+        notSavedYet.forEach((sent) => { if (sent.room === String(roomId)) sent.unheard = true; });
         roomRecord.isLoadingHistory = false;
         roomRecord.scrollRestoreData = null;
         if (roomRecord.turnSession) {
@@ -1080,8 +1087,8 @@ function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     if (!fromHistory) window.history.pushState(null, '', `/chatbot/home/${roomId}/`);
 
     // 3. Multi-Room Switch
+    lendTheBox(String(window.currentRoomId), String(roomId));
     window.currentRoomId = roomId;
-    window.replyToMessageId = null; // it named a message in the last room
     document.getElementById('exportChatLink').setAttribute('href', `/chatbot/rooms/${roomId}/export/`);
     // The model picker, the meeting button, the search and the invite form follow the room through this.
     document.dispatchEvent(new CustomEvent('kazi:room-changed'));
@@ -1702,6 +1709,7 @@ if (chatInput) {
     };
 
     chatInput.addEventListener('input', function () {
+        if (!chatInput.value) backInTheBox = '';
         autoGrowInput();
         const socket = getCurrentSocket();
         if (socket && socket.readyState === WebSocket.OPEN) {
@@ -1772,6 +1780,117 @@ document.addEventListener('click', function (e) {
     });
 });
 
+// What was sent, by the id we gave it, until the server says that it was saved.
+const notSavedYet = new Map();
+let sentSoFar = 0;
+const BLANK_ENDS = /^[\s\x1c-\x1f\x85]+|[\s\x1c-\x1f\x85]+$/g; // what the server strips before it saves; trim() keeps a few
+
+function noteNewest(roomId, messages) {
+    const room = activeRooms[roomId];
+    if (room) room.newestMsgId = Math.max(room.newestMsgId || 0, ...messages.map((message) => Number(message.id) || 0));
+}
+
+// False when there is no connection, or it was closing and dropped the message. `giveBack` gets the reason of a refusal.
+function sendMessageTo(room, message, replyTo, giveBack) {
+    const socket = activeRooms[room]?.socket;
+    const clientId = `m${++sentSoFar}`;
+    if (socket?.readyState !== WebSocket.OPEN || socket.send(JSON.stringify({
+        message,
+        from: window.usernameGlobal,
+        command: 'new_message',
+        chatid: room,
+        reply_to: replyTo,
+        client_id: clientId
+    })) === false) return false;
+    if (activeRooms[room].namesMessages) {
+        notSavedYet.set(clientId, { room: String(room), message: message.replace(BLANK_ENDS, ''), replyTo, after: activeRooms[room].newestMsgId || 0, giveBack });
+    }
+    return true;
+}
+
+// The server takes one message at a time, so what still waits for an answer is newer than what it just told us.
+function cannotBeOlderThan(roomId, id) {
+    notSavedYet.forEach((sent) => { if (sent.room === String(roomId) && !sent.unheard) sent.after = Math.max(sent.after, Number(id) || 0); });
+}
+
+function answerNotSaved(roomId, error) {
+    const sent = notSavedYet.get(error.client_id);
+    if (!sent) return;
+    notSavedYet.delete(error.client_id);
+    if (error.saved) reloadRoomMessages(roomId); // it is in the chat, and what came after it failed
+    else sent.giveBack(`Not sent. ${error.message}`);
+}
+
+// The connection was lost before an answer came: the newest messages tell what was saved.
+function settleAfterReconnect(roomId, page) {
+    const messages = page.messages || [];
+    const mine = messages.filter((message) => message.member === window.usernameGlobal);
+    notSavedYet.forEach((sent, clientId) => {
+        if (!sent.unheard || sent.room !== String(roomId)) return;
+        notSavedYet.delete(clientId);
+        const at = mine.findIndex((message) => Number(message.id) > sent.after && message.content === sent.message
+            && Number(message.parent_id || 0) === Number(sent.replyTo || 0));
+        if (at >= 0) mine.splice(at, 1);
+        else if (page.has_more && Number(page.oldest_id) > sent.after) sent.giveBack('The connection was lost. Look further up in the chat before you send this again: it may be there.');
+        else sent.giveBack('Not sent. The connection was lost.');
+    });
+    messages.forEach((message) => cannotBeOlderThan(roomId, message.id));
+}
+
+const wordsBack = []; // refused, and waiting for their room to be on screen
+let backInTheBox = ''; // the top of the text box: the next refused message goes under it, and above what was typed since
+
+function giveWordsBack(words) {
+    const box = document.querySelector('#chat-message-input');
+    const above = box.value.startsWith(backInTheBox) ? backInTheBox : '';
+    const typed = box.value.slice(above.length).replace(/^\n/, '');
+    backInTheBox = [above, words].filter(Boolean).join('\n');
+    fillTheBox([backInTheBox, typed].filter(Boolean).join('\n'));
+}
+
+function fillTheBox(words) {
+    const box = document.querySelector('#chat-message-input');
+    box.value = words;
+    box.style.height = 'auto';
+    if (words) box.style.height = Math.min(box.scrollHeight, 180) + 'px';
+}
+
+const drafts = new Map(); // room id -> what its text box held when another room was opened
+
+// There is one text box on the page, lent to the room on screen: words written for one room never reach another.
+function lendTheBox(from, to) {
+    const words = document.querySelector('#chat-message-input').value;
+    if (words) drafts.set(from, { words, replyTo: window.replyToMessageId, backInTheBox });
+    emptyTheBox();
+    const draft = drafts.get(to);
+    if (!draft) return;
+    drafts.delete(to);
+    fillTheBox(draft.words);
+    backInTheBox = draft.backInTheBox;
+    window.replyToMessageId = draft.replyTo;
+}
+
+function emptyTheBox() {
+    backInTheBox = '';
+    fillTheBox('');
+    window.replyToMessageId = null;
+}
+
+function showWordsBack() {
+    wordsBack.filter((back) => back.room === String(window.currentRoomId)).forEach((back) => {
+        wordsBack.splice(wordsBack.indexOf(back), 1);
+        giveWordsBack(back.words);
+        window.replyToMessageId = window.replyToMessageId || back.replyTo;
+    });
+}
+
+function refuseWords(room, words, replyTo, why) {
+    const place = room === String(window.currentRoomId) ? 'back in the text box' : 'waiting in the chat you wrote it in';
+    wordsBack.push({ room, words, replyTo });
+    showWordsBack();
+    window.messageActions?.showToast(`${why} Your message is ${place}.`, 'error'); // last: it stands above the grown text box
+}
+
 // FIX: Submit button now uses current socket
 const chatSubmit = document.querySelector('#chat-message-submit');
 if (chatSubmit) {
@@ -1782,27 +1901,12 @@ if (chatSubmit) {
         if (waitingPictures.has(String(window.currentRoomId))) {
             sendWaitingPicture();
         } else if (message) {
-            const socket = getCurrentSocket();
-            if (socket && socket.readyState === WebSocket.OPEN) {
-                // INSTANT THINKING: Disabled to prevent ordering race condition (Bubble appearing before User Msg)
-                // if (message.toLowerCase().includes('@kazi') && window.kaziAssistant) {
-                //     window.kaziAssistant.showAIThinking();
-                // }
-
-                socket.send(JSON.stringify({
-                    'message': message,
-                    'from': window.usernameGlobal,
-                    'command': 'new_message',
-                    "chatid": window.currentRoomId,
-                    "reply_to": window.replyToMessageId || null
-                }));
-                if (messageInputDom) {
-                    messageInputDom.value = '';
-                    messageInputDom.style.height = 'auto';
-                }
-                window.replyToMessageId = null;
+            const room = String(window.currentRoomId);
+            const replyTo = window.replyToMessageId || null;
+            if (sendMessageTo(room, message, replyTo, (why) => refuseWords(room, message, replyTo, why))) {
+                emptyTheBox();
             } else {
-                console.error('Socket not ready for room:', window.currentRoomId);
+                console.error('Socket not ready for room:', room);
             }
         }
     });
@@ -1811,6 +1915,8 @@ if (chatSubmit) {
 // File handling
 const MAX_MESSAGE = 5000; // chatbot/inbound.py refuses a longer one
 const waitingPictures = new Map(); // room id -> the picture that Send takes along with the words
+const picturesBack = []; // refused, and waiting until no other picture waits in their room
+const filesOnTheirWay = []; // in every room; each has its own row above the text box, with a button that cancels it
 
 async function uploadFile(file, uploadRoomId, signal) {
     const formData = new FormData();
@@ -1856,15 +1962,28 @@ function showWaitingPicture() {
     if (status) status.textContent = waiting.sending ? 'Sending…' : waiting.problem;
     content.textContent = '';
     content.appendChild(waiting.image);
-    if (!waiting.sending && waiting.words) giveWordsBack(waiting);
+    if (!waiting.sending && waiting.words) giveBackPictureWords(waiting);
 }
 
-function giveWordsBack(waiting) {
-    const box = document.querySelector('#chat-message-input');
-    box.value = [waiting.words, box.value].filter(Boolean).join('\n');
+function giveBackPictureWords(waiting) {
+    giveWordsBack(waiting.words);
     waiting.words = '';
-    box.style.height = 'auto';
-    box.style.height = Math.min(box.scrollHeight, 180) + 'px';
+}
+
+function refusePicture(room, waiting, why) {
+    waiting.problem = why;
+    const later = waitingPictures.has(room);
+    picturesBack.push({ room, waiting });
+    showPictureBack(room);
+    if (later || room !== String(window.currentRoomId)) {
+        window.messageActions?.showToast(`${why} Your picture ${later ? 'comes back after the one that waits now' : 'is waiting in the chat you sent it to'}.`, 'error');
+    }
+}
+
+function showPictureBack(room) {
+    const at = waitingPictures.has(room) ? -1 : picturesBack.findIndex((back) => back.room === room);
+    if (at >= 0) waitingPictures.set(room, picturesBack.splice(at, 1)[0].waiting);
+    showWaitingPicture();
 }
 
 function removeWaitingPicture() {
@@ -1873,9 +1992,9 @@ function removeWaitingPicture() {
     if (!waiting) return;
     waitingPictures.delete(room);
     waiting.sending?.abort();
-    if (waiting.words) giveWordsBack(waiting);
+    if (waiting.words) giveBackPictureWords(waiting);
     window.replyToMessageId = window.replyToMessageId || waiting.replyTo || null;
-    showWaitingPicture();
+    showPictureBack(room);
     document.querySelector('#chat-message-input')?.focus();
 }
 
@@ -1883,29 +2002,19 @@ async function sendWaitingPicture() {
     const room = String(window.currentRoomId);
     const waiting = waitingPictures.get(room);
     if (waiting.sending) return;
-    const box = document.querySelector('#chat-message-input');
-    waiting.words = box.value.trim();
+    waiting.words = document.querySelector('#chat-message-input').value.trim();
     waiting.replyTo = window.replyToMessageId || waiting.replyTo || null;
     waiting.sending = new AbortController();
-    box.value = '';
-    box.style.height = 'auto';
-    window.replyToMessageId = null;
+    emptyTheBox();
     showWaitingPicture();
     try {
         waiting.content = waiting.content || await uploadFile(waiting.file, room, waiting.sending.signal);
         if (waitingPictures.get(room) !== waiting) return; // removed while it was on its way
         // The words come first: in a group chat Kazi answers only when @kazi opens the message.
         const message = [waiting.words, waiting.content].filter(Boolean).join('\n\n');
-        const socket = activeRooms[room]?.socket;
         if ([...message].length > MAX_MESSAGE) { // an emoji counts as one, as it does there
             waiting.problem = 'Too long to send with a picture. Shorten your message.';
-        } else if (socket?.readyState !== WebSocket.OPEN || socket.send(JSON.stringify({
-            message,
-            from: window.usernameGlobal,
-            command: 'new_message',
-            chatid: room,
-            reply_to: waiting.replyTo
-        })) === false) { // false: it was closing, and dropped the message
+        } else if (!sendMessageTo(room, message, waiting.replyTo, (why) => refusePicture(room, waiting, why))) {
             waiting.problem = 'No connection. Try again.';
         } else {
             waitingPictures.delete(room);
@@ -1915,7 +2024,58 @@ async function sendWaitingPicture() {
         waiting.problem = error.shown || "Couldn't send the picture. Try again.";
     }
     waiting.sending = null;
-    showWaitingPicture();
+    showPictureBack(room);
+}
+
+function showFilesOnTheirWay() {
+    const here = filesOnTheirWay.filter((file) => file.room === String(window.currentRoomId));
+    document.querySelector('.files-on-their-way')?.replaceChildren(...here.map((file) => file.row));
+}
+
+function forgetFile(onItsWay) {
+    const at = filesOnTheirWay.indexOf(onItsWay);
+    if (at >= 0) filesOnTheirWay.splice(at, 1);
+    showFilesOnTheirWay();
+}
+
+async function sendFile(file) {
+    // The upload may finish after the reader has moved to another room.
+    const uploadRoomId = String(window.currentRoomId);
+    const uploadReplyTo = window.replyToMessageId || null;
+    const row = document.querySelector('#fileOnItsWay').content.firstElementChild.cloneNode(true);
+    const status = row.querySelector('.file-status');
+    const onItsWay = { room: uploadRoomId, row };
+    const sending = new AbortController();
+    row.querySelector('.file-name').textContent = file.name;
+    status.textContent = 'Sending…';
+    row.querySelector('.cancel-file').addEventListener('click', () => {
+        sending.abort();
+        forgetFile(onItsWay);
+        document.querySelector('#chat-message-input')?.focus();
+    });
+    filesOnTheirWay.push(onItsWay);
+    showFilesOnTheirWay();
+    try {
+        const content = await uploadFile(file, uploadRoomId, sending.signal);
+        if (sending.signal.aborted) return;
+        const refused = (why) => {
+            status.textContent = `${why} Choose the file again.`;
+            filesOnTheirWay.push(onItsWay);
+            showFilesOnTheirWay();
+            wordsBack.push({ room: uploadRoomId, words: '', replyTo: uploadReplyTo });
+            showWordsBack();
+        };
+        if (!sendMessageTo(uploadRoomId, content, uploadReplyTo, refused)) {
+            status.textContent = 'Not sent: no connection. Choose the file again.';
+            return;
+        }
+        if (window.replyToMessageId === uploadReplyTo) window.replyToMessageId = null;
+        forgetFile(onItsWay);
+    } catch (error) {
+        if (sending.signal.aborted) return;
+        console.error('Error uploading file:', error);
+        status.textContent = `Not sent: ${error.shown || 'the upload failed. Choose the file again.'}`;
+    }
 }
 
 function initPictureDrop() {
@@ -1946,86 +2106,21 @@ function initPictureDrop() {
 
 function initFileHandlers() {
     initPictureDrop();
-    document.addEventListener('kazi:room-changed', showWaitingPicture);
+    document.addEventListener('kazi:room-changed', () => { showWaitingPicture(); showFilesOnTheirWay(); showWordsBack(); });
     const uploadBtn = document.querySelector('#upload');
     const fileInputEl = document.querySelector('#fileInput');
     if (uploadBtn) uploadBtn.addEventListener('click', () => fileInputEl?.click());
     if (!fileInputEl) return;
-    let sendingFile = null;
 
     fileInputEl.addEventListener('change', function (event) {
         const file = event.target.files[0];
         if (!file) return;
-        if (file.type.startsWith('image/')) {
-            waitWithPicture(file);
-            event.target.value = ''; // the same picture can be chosen again after it was removed
-            return;
-        }
-
-        // A waiting picture keeps the card: hidden, it would still go out with Send.
-        const filePreview = waitingPictures.has(String(window.currentRoomId)) ? null : document.querySelector('.file-preview');
-        const previewContent = filePreview?.querySelector('.preview-content');
-        const fileName = filePreview?.querySelector('.file-name');
-        const progressBar = filePreview?.querySelector('.upload-progress-bar');
-        const status = filePreview?.querySelector('.picture-status');
-
-        if (fileName) fileName.textContent = file.name;
-        if (status) status.textContent = '';
-        if (previewContent) previewContent.innerHTML = '';
-        if (progressBar) progressBar.style.width = '0%';
-        filePreview?.classList.remove('is-picture');
-        if (filePreview) filePreview.style.display = 'block';
-        if (previewContent) previewContent.innerHTML = `<i class="fas fa-file fa-3x"></i>`;
-
-        // The upload may finish after the reader has moved to another room.
-        const uploadRoomId = window.currentRoomId;
-        const uploadReplyTo = window.replyToMessageId || null;
-
-        let progress = 0;
-        const progressInterval = setInterval(() => {
-            progress += 10;
-            if (progressBar) progressBar.style.width = `${progress}%`;
-            if (progress >= 100) {
-                clearInterval(progressInterval);
-                setTimeout(() => {
-                    if (filePreview && !filePreview.classList.contains('is-picture')) filePreview.style.display = 'none';
-                    showWaitingPicture();
-                }, 500);
-            }
-        }, 200);
-
-        const sending = sendingFile = new AbortController();
-        uploadFile(file, uploadRoomId, sending.signal)
-            .then(content => {
-                if (sending.signal.aborted) return;
-                const socket = activeRooms[uploadRoomId]?.socket;
-                if (socket && socket.readyState === WebSocket.OPEN) {
-                    const currentUname = window.usernameGlobal || (typeof username !== 'undefined' ? username : null);
-
-                    socket.send(JSON.stringify({
-                        message: content,
-                        from: currentUname,
-                        command: 'new_message',
-                        chatid: uploadRoomId,
-                        reply_to: uploadReplyTo
-                    }));
-                    if (window.replyToMessageId === uploadReplyTo) window.replyToMessageId = null;
-                }
-            })
-            .catch(error => console.error('Error uploading file:', error));
+        if (file.type.startsWith('image/')) waitWithPicture(file);
+        else sendFile(file);
+        event.target.value = ''; // the same one can be chosen again after it was removed
     });
 
-    const closePreview = document.querySelector('.close-preview');
-    if (closePreview) {
-        closePreview.addEventListener('click', function () {
-            const fp = document.querySelector('.file-preview');
-            if (fp?.classList.contains('is-picture')) return removeWaitingPicture();
-            sendingFile?.abort();
-            if (fp) fp.style.display = 'none';
-            const fi = document.querySelector('#fileInput');
-            if (fi) fi.value = '';
-        });
-    }
+    document.querySelector('.close-preview')?.addEventListener('click', removeWaitingPicture);
 }
 
 // PRESENCE MANAGEMENT SYSTEM

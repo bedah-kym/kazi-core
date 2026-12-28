@@ -380,6 +380,17 @@ async def answer_saved_message(room_id, user, message, text) -> InboundResult:
     return await _route_to_kazi(room, user, message, None, text, is_kazi_chat(members), get_channel_layer())
 
 
+async def reply_is_in_room(room_id, reply_to) -> bool:
+    """A message answers only one of its own room, so a link never leads into another one. A failed lookup is a no."""
+    if reply_to is None:
+        return True
+    try:
+        return await sync_to_async(Message.objects.filter(id=reply_to, chatroom__id=room_id).exists)()
+    except Exception as exc:
+        logger.error("Reply lookup failed: %s", type(exc).__name__)
+        return False
+
+
 async def submit_user_message(
     room, user, text, *, via, reply_to=None, within_txn=None,
 ) -> InboundResult:
@@ -445,6 +456,10 @@ async def submit_user_message(
         return InboundResult("not_authorized")
 
     is_ai_room = is_kazi_chat(room_members)
+
+    if not await reply_is_in_room(room_obj.id, reply_to):
+        logger.warning("Refused a message that answers one outside its room")
+        return InboundResult("server_error")
 
     try:
         encrypted = await sync_to_async(_prepare_encrypted_payload)(

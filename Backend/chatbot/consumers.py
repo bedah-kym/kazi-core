@@ -6,6 +6,7 @@ import json
 import random
 import re
 import traceback
+from functools import partial
 from time import monotonic
 from asgiref.sync import sync_to_async
 from django.utils import timezone
@@ -90,14 +91,23 @@ V2_ERROR_MESSAGES = {
 }
 
 
-def _v2_error_frame(code, turn_id=None) -> dict:
+CLIENT_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _client_id(data):
+    """The id the page made for its message, so an answer can name it. Anything else is as if there were none."""
+    value = data.get("client_id")
+    return value if isinstance(value, str) and CLIENT_ID_RE.fullmatch(value) else None
+
+
+def _v2_error_frame(code, turn_id=None, about=None) -> dict:
     if code not in V2_ERROR_MESSAGES:
         logger.warning("Unknown v2 error code %r was sent as server_error", code)
         code = "server_error"
     frame = {"v": 2, "type": "error", "code": code, "message": V2_ERROR_MESSAGES[code]}
     if turn_id:
         frame["turn_id"] = str(turn_id)
-    return frame
+    return {**frame, **(about or {})}
 
 
 def _resync_state(turn_id):
@@ -153,7 +163,7 @@ def _replay_reaches_tail(frames, last_seq, state, stream_seq):
 _V2_KEEPS_COMMAND = frozenset({"ai_message_saved"})
 
 
-def _v2_frame(payload, code=None) -> dict:
+def _v2_frame(payload, code=None, about=None) -> dict:
     """The one place a v1-shaped frame becomes a v2 frame.
 
     A refusal passes its ``code`` and becomes an ``error``; a frame with a
@@ -161,7 +171,7 @@ def _v2_frame(payload, code=None) -> dict:
     is a bug and fails closed as ``server_error``.
     """
     if code is not None:
-        return _v2_error_frame(code)
+        return _v2_error_frame(code, about=about)
     command = payload.get("command")
     if not command:
         logger.warning("An untyped frame was turned into server_error for a v2 socket")
@@ -1345,6 +1355,8 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             unregister_live_turn(result.turn_id)
 
     async def new_message(self, data):
+        client_id = _client_id(data)
+        about = {"client_id": client_id, "saved": False} if client_id else {}
         try:
             logger.info(
                 "=== NEW MESSAGE START === room=%r chars=%s",
@@ -1357,7 +1369,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid sender.",
                     'timestamp': str(timezone.now())
-                }, code="invalid_sender")
+                }, code="invalid_sender", about=about)
                 return
 
             member_user = self.scope.get("user")
@@ -1367,7 +1379,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                     'member': 'security system',
                     'content': "Invalid room.",
                     'timestamp': str(timezone.now())
-                }, code="invalid_room")
+                }, code="invalid_room", about=about)
                 return
 
             from .inbound import bind_transport, submit_user_message
@@ -1375,7 +1387,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             with bind_transport(
                 channel_layer=self.channel_layer,
                 channel_name=getattr(self, "channel_name", None),
-                socket_echo=self._echo_to_socket,
+                socket_echo=partial(self._echo_to_socket, client_id=client_id),
             ):
                 result = await submit_user_message(
                     self.room_name,
@@ -1385,8 +1397,10 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                     reply_to=data.get('reply_to'),
                 )
 
+            if about:
+                about["saved"] = result.committed
             if result.code != "success":
-                await self._send_inbound_refusal(result.code)
+                await self._send_inbound_refusal(result.code, about)
         except Exception as e:
             logger.error("Error in new_message: %s", type(e).__name__)
             logger.error(
@@ -1397,9 +1411,9 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 'member': 'security system',
                 'content': "Error processing message",
                 'timestamp': str(timezone.now())
-            }, code="server_error")
+            }, code="server_error", about=about)
 
-    async def _send_inbound_refusal(self, code):
+    async def _send_inbound_refusal(self, code, about=None):
         texts = {
             "invalid_sender": "Invalid sender.",
             "user_not_found": "User not found.",
@@ -1421,9 +1435,9 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             'timestamp': str(timezone.now()),
         }
         if code == "muted":
-            await self.send_message(message, code=code)
+            await self.send_message(message, code=code, about=about)
         else:
-            await self.send_chat_message(message, code=code)
+            await self.send_chat_message(message, code=code, about=about)
 
     async def file_message(self, data):
         try:
@@ -1528,6 +1542,13 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 }, code="not_authorized")
                 return
 
+            from .inbound import reply_is_in_room
+
+            if not await reply_is_in_room(current_chat.id, data.get('reply_to')):
+                logger.warning("Refused a message that answers one outside its room")
+                await self._send_inbound_refusal("server_error")
+                return
+
             upload_name = f"chat_uploads/{current_chat.id}/{uuid.uuid4().hex}{ext}"
             file_path = default_storage.save(upload_name, ContentFile(file_bytes))
             file_url = default_storage.url(file_path)
@@ -1623,7 +1644,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 }, code="rate_limited")
                 return
 
-            from .inbound import _user_is_muted
+            from .inbound import _user_is_muted, reply_is_in_room
 
             if await sync_to_async(_user_is_muted)(member_user, room_id):
                 await self._send_inbound_refusal("muted")
@@ -1689,6 +1710,11 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                     'content': "Not authorized for this chat.",
                     'timestamp': str(timezone.now())
                 }, code="not_authorized")
+                return
+
+            if not await reply_is_in_room(current_chat.id, data.get('reply_to')):
+                logger.warning("Refused a message that answers one outside its room")
+                await self._send_inbound_refusal("server_error")
                 return
 
             file_path = default_storage.save(
@@ -1807,17 +1833,17 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             "transcript": event["transcript"]
         })
 
-    async def send_message(self, message, code=None):
-        """Send a v1-shaped frame; a v2 socket gets it typed (``code`` marks a refusal)."""
+    async def send_message(self, message, code=None, about=None):
+        """Send a v1-shaped frame; a v2 socket gets it typed (``code`` marks a refusal, ``about`` the message refused)."""
         if getattr(self, "stream_protocol", 1) == 2:
-            message = _v2_frame(message, code)
+            message = _v2_frame(message, code, about)
         await self.send(text_data=json.dumps(message))
 
-    async def send_chat_message(self, message, code=None):
+    async def send_chat_message(self, message, code=None, about=None):
         """Helper to send message to group"""
-        await self.send_message(message, code=code)
+        await self.send_message(message, code=code, about=about)
 
-    async def _echo_to_socket(self, message, message_json) -> None:
+    async def _echo_to_socket(self, message, message_json, client_id=None) -> None:
         """Send one saved human message to this socket only (the door sends the room group)."""
         if getattr(self, "stream_protocol", 1) != 2:
             await self.send_chat_message({
@@ -1826,6 +1852,8 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             })
             return
         frame = message_created_frame(message_json, message.turn_id)
+        if client_id:
+            frame["client_id"] = client_id
         # Direct, never through the layer: a full channel drops a group
         # message silently, so a group send that returns is no receipt.
         await self._send_v2_frames([frame])

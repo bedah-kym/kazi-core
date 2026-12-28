@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A message the server refuses comes back to the text box**, with the reason, in the chat it was written in. Before, it was gone. After a lost connection, only what was not saved comes back (#597).
+- A file on its way has its own line above the text box, with a button that cancels it, also while a picture waits. A file that could not be sent says why (#601).
+- Each chat keeps its own draft, with the message it answers. A draft no longer follows into the next chat, and a message can only answer one from its own chat (#597).
+- Hiding secrets in a very long text needs far less memory: about 2 MB instead of 81 MB for a million characters with one secret (#590).
+- When OpenAI refuses a picture, the voice note sent with it still reaches the model as sound (#592).
+- Every page now brings its own copy of Bootstrap and Font Awesome. Before, a page lost its layout and its icons when another site (jsdelivr or cdnjs) was slow, blocked or down (#593).
 - **Kazi can look at the pictures you send.** A picture now waits above the text box, so you can write your question and send both as one message; you can also paste or drop one. The picture goes to the provider of the chat's model, when that model can see. `PICTURES_TO_MODEL=false` turns it off (#575).
 - **A new layout for the chat**: on a wide screen (1360 px and up) the details are a column beside the conversation, which stays open or closed as you left it in that browser; on smaller screens they are a sheet. On a phone the list of chats fills the screen, with a back arrow to it. The message box and the newest message stay in view when the keyboard opens. A line of text now stops at about 65 characters, and a table or code may be wider (#567).
 - **One navigation on the chat and every page**: a sidebar, a rail of icons on a tablet, and a bar at the bottom on a phone. Inbox is now one item for approvals and notifications, and an approval counts once. The bell in the top bar of the pages and the links to them in the chat's More menu are gone. The guided tour now points at things you can see, on a phone too. The list of chats stands on the same wall as the conversation (#565).

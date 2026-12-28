@@ -165,7 +165,7 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_invalid_sender",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "}, code=\"invalid_sender\")\n                return\n\n            member_user = self.scope.get(\"user\")",
+        "old": "}, code=\"invalid_sender\", about=about)\n                return\n\n            member_user = self.scope.get(\"user\")",
         "new": "})\n                return\n\n            member_user = self.scope.get(\"user\")"
       }
     },
@@ -187,8 +187,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_new_message_invalid_room",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "            room_id = data.get('chatid')\n            if str(room_id) != str(self.room_name):\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid room.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_room\")\n                return\n\n            from .inbound import bind_transport, submit_user_message",
-        "new": "            room_id = data.get('chatid')\n            if False:\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid room.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_room\")\n                return\n\n            from .inbound import bind_transport, submit_user_message"
+        "old": "            room_id = data.get('chatid')\n            if str(room_id) != str(self.room_name):\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid room.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_room\", about=about)\n                return\n\n            from .inbound import bind_transport, submit_user_message",
+        "new": "            room_id = data.get('chatid')\n            if False:\n                await self.send_chat_message({\n                    'member': 'security system',\n                    'content': \"Invalid room.\",\n                    'timestamp': str(timezone.now())\n                }, code=\"invalid_room\", about=about)\n                return\n\n            from .inbound import bind_transport, submit_user_message"
       }
     },
     {
@@ -385,8 +385,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_not_authorized",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "}, code=\"not_authorized\")\n                return\n\n            upload_name = f\"chat_uploads/",
-        "new": "})\n                return\n\n            upload_name = f\"chat_uploads/"
+        "old": "}, code=\"not_authorized\")\n                return\n\n            from .inbound import reply_is_in_room\n",
+        "new": "})\n                return\n\n            from .inbound import reply_is_in_room\n"
       }
     },
     {
@@ -484,8 +484,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_not_authorized",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "}, code=\"not_authorized\")\n                return\n\n            file_path = default_storage.save(",
-        "new": "})\n                return\n\n            file_path = default_storage.save("
+        "old": "}, code=\"not_authorized\")\n                return\n\n            if not await reply_is_in_room(",
+        "new": "})\n                return\n\n            if not await reply_is_in_room("
       }
     },
     {
@@ -517,8 +517,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t8_no_v2_frame_in_a_whole_session_lacks_v",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code)",
-        "new": "        if False:\n            message = _v2_frame(message, code)"
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code, about)",
+        "new": "        if False:\n            message = _v2_frame(message, code, about)"
       }
     },
     {
@@ -528,8 +528,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t9_a_v1_session_is_byte_identical",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code)",
-        "new": "        if True:\n            message = _v2_frame(message, code)"
+        "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code, about)",
+        "new": "        if True:\n            message = _v2_frame(message, code, about)"
       }
     },
     {

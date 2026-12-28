@@ -368,9 +368,10 @@ check('attach: a file goes to the room it was attached in and does not scroll an
     assert.ok(await top() <= reading, 'the reader stays where they were');
 });
 
+const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 check('attach: a picture waits above the text box and goes out with the words, on a phone and a laptop', async (browser) => {
     const page = await open(browser, AI);
-    const picture = { name: `${'a long name '.repeat(12)}.png`, mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
+    const picture = { name: `${'a long name '.repeat(12)}.png`, mimeType: 'image/png', buffer: DOT };
     const card = () => page.evaluate(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
         const [all, x, words] = ['.file-preview', '.close-preview', '.input-group'].map(box);
@@ -391,6 +392,91 @@ check('attach: a picture waits above the text box and goes out with the words, o
         await page.waitForFunction(() => window.sent.length, null, { timeout: 5000 });
         assert.deepStrictEqual(await page.evaluate(() => window.sent), [[AI, AI, 'what is this?\n\nthe attached file']]);
         assert.strictEqual((await card()).shown, false);
+    }
+});
+
+check('attach: a file can be cancelled while a picture waits, on a phone and a laptop', async (browser) => {
+    const page = await open(browser, AI);
+    const row = page.locator('.file-on-its-way');
+    await page.evaluate(() => {
+        const upload = window.uploadFile;
+        window.uploadsEnded = 0;
+        window.uploadFile = (...args) => upload(...args).finally(() => { window.uploadsEnded += 1; });
+    });
+    let uploads = 0;
+    for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+        await page.setViewportSize(size);
+        await page.setInputFiles('#fileInput', { name: 'dot.png', mimeType: 'image/png', buffer: DOT });
+        const release = page.hold('upload');
+        await page.setInputFiles('#fileInput', { name: `${'a long name '.repeat(12)}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from('a') });
+        await row.waitFor({ timeout: 5000 });
+        const seen = await page.evaluate(() => {
+            const [file, x, card, words] = ['.file-on-its-way', '.cancel-file', '.file-preview', '.input-group'].map((s) => document.querySelector(s).getBoundingClientRect());
+            return { above: file.bottom <= card.top && card.bottom <= words.top, inside: file.left >= 0 && file.right <= window.innerWidth && x.right <= file.right, low: file.height < 100, finger: x.width >= 24 && x.height >= 24 };
+        });
+        assert.deepStrictEqual(seen, { above: true, inside: true, low: true, finger: true });
+        await page.click('.cancel-file');
+        await row.waitFor({ state: 'detached', timeout: 5000 });
+        release();
+        uploads += 1;
+        await page.waitForFunction((ended) => window.uploadsEnded === ended, uploads, { timeout: 5000 });
+        assert.deepStrictEqual(await page.evaluate(() => window.sent), []);
+        assert.strictEqual(await page.locator('.close-preview').isVisible(), true, 'the picture still waits');
+        await page.click('.close-preview');
+    }
+});
+
+check('draft: each room keeps its own words and the message they answer', async (browser) => {
+    const page = await open(browser, AI);
+    const box = page.locator('#chat-message-input');
+    await box.fill('for Kazi\nonly');
+    await page.evaluate(() => { window.replyToMessageId = 77; });
+    const tall = (await box.boundingBox()).height;
+    await go(page, TEAM);
+    assert.deepStrictEqual([await box.inputValue(), await page.evaluate(() => window.replyToMessageId)], ['', null]);
+    assert.ok((await box.boundingBox()).height < tall, 'the empty box is low again');
+    await box.fill('for the team');
+    await go(page, AI);
+    assert.deepStrictEqual([await box.inputValue(), await page.evaluate(() => window.replyToMessageId)], ['for Kazi\nonly', 77]);
+    assert.strictEqual((await box.boundingBox()).height, tall);
+    await page.goBack();
+    await onScreen(page, TEAM);
+    assert.strictEqual(await box.inputValue(), 'for the team');
+});
+
+check('notice: it stands above the text box and what waits there, on a phone and a laptop', async (browser) => {
+    const page = await open(browser, AI);
+    for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+        await page.setViewportSize(size);
+        await page.setInputFiles('#fileInput', { name: 'dot.png', mimeType: 'image/png', buffer: DOT });
+        const seen = await page.evaluate(() => {
+            const say = (text) => window.messageActions.showToast(text, 'error');
+            const places = () => {
+                const all = [...document.querySelectorAll('.action-toast')];
+                all.forEach((el) => el.getAnimations().forEach((move) => move.finish())); // where they come to rest
+                const boxes = all.map((el) => el.getBoundingClientRect());
+                const card = document.querySelector('.file-preview').getBoundingClientRect();
+                return {
+                    count: all.length,
+                    apart: boxes.every((box, i) => !i || box.bottom <= boxes[i - 1].top),
+                    above: boxes.every((box) => box.height > 0 && box.bottom <= card.top),
+                    inside: boxes.every((box) => box.top >= 0 && box.left >= 0 && box.right <= window.innerWidth),
+                };
+            };
+            say('Your picture is too large.');
+            const one = places();
+            giveWordsBack('one line\n'.repeat(8)); // the text box grows while the first notice is still there
+            say('Not sent. The connection was lost. Your message is back in the text box.');
+            const grown = places();
+            for (let i = 0; i < 12; i++) say(i % 2 ? 'Your picture is too large.' : 'Not sent. The connection was lost. Your message is back in the text box.');
+            const repeated = places();
+            document.querySelectorAll('.action-toast').forEach((el) => el.remove());
+            return { one, grown, repeated };
+        });
+        const good = { apart: true, above: true, inside: true };
+        assert.deepStrictEqual(seen, { one: { count: 1, ...good }, grown: { count: 2, ...good }, repeated: { count: 2, ...good } });
+        await page.click('.close-preview');
+        await page.fill('#chat-message-input', '');
     }
 });
 

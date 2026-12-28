@@ -28,7 +28,8 @@ from chatbot.kazi_messages import encrypt_content_for_room
 from chatbot.models import Chatroom, Message
 from chatbot.pictures import TurnPictures, _Picture, recent_pictures, with_pictures
 from chatbot.test_voice_note_reply import VoiceNoteCase
-from chatbot.test_voice_sound import KEYS, Provider, call, finished, said, sse
+from chatbot.test_voice_sound import ASTRA, KEYS, SOUND, Provider, call, finished, said, sounds, sse
+from chatbot.voice_sound import VOICE_NOTE_TYPE, TurnSound
 from orchestration import model_catalog, turns
 from orchestration.agent_loop import _conversation_tainted
 from orchestration.llm_client import LLMClient, _read_hourly_usage
@@ -212,7 +213,7 @@ class ModelTests(SimpleTestCase):
         marked = [replace(info, sees=True) if info.model == "claude-sonnet-4-6" else info for info in CATALOG]
         self.enterContext(patch.object(model_catalog, "CATALOG", marked))
 
-    def _ask(self, network, provider, model=None, stream=True, read=("red",), until=None):
+    def _ask(self, network, provider, model=None, stream=True, read=("red",), until=None, sound=None):
         messages = [{"role": "user", "content": "Earlier"}, {"role": "assistant", "content": "Yes"}, {
             "role": "user", "content": with_pictures("What is this?", [7]) + [{"type": "text", "text": "NOTE"}]}]
         self.pictures = TurnPictures.behind(messages, 1, 5)
@@ -220,11 +221,13 @@ class ModelTests(SimpleTestCase):
             _Picture(f"{colour}.png", base64.b64encode(png(colour, kind="JPEG")).decode(), 100) for colour in read]
         self.pictures._tokens = 100 * len(read)
         self.messages = messages
+        if sound:
+            messages[-1]["content"].insert(0, {"type": VOICE_NOTE_TYPE, "message_id": 42})
 
         async def ask():
             async with httpx.AsyncClient(transport=httpx.MockTransport(network)) as http:
                 with patch("orchestration.llm_client._get_http_client", return_value=http):
-                    asked = {"messages": messages, "system": "sys", "provider": provider, "model": model, "pictures": self.pictures,
+                    asked = {"messages": messages, "system": "sys", "provider": provider, "model": model, "pictures": self.pictures, "sound": sound,
                              "tools": [{"name": "t", "description": "d", "input_schema": {"type": "object", "properties": {}}}]}
                     if not stream:
                         return await LLMClient().create_message(**asked)
@@ -291,6 +294,36 @@ class ModelTests(SimpleTestCase):
                 self.assertIn(REFUSED, json.dumps(self.messages))
                 self.assertNotIn("message_ids", json.dumps(self.messages))
                 self.assertFalse(self.pictures.shown)
+
+    def _refuse(self, stream, *answers):
+        """How many pictures and recordings each request had, when a voice note comes with a picture."""
+        sound = TurnSound(1, 5, 42)
+        sound._url, sound._read = SOUND, True
+        network = Provider(*answers)
+        self._ask(network, "openai", ASTRA, stream, sound=sound)
+        return [(len(shown(body)), len(sounds(body))) for body in network.bodies()]
+
+    def test_a_refused_picture_leaves_the_recording_in(self):
+        for stream in STREAMED:
+            for status, code in ((400, "invalid_image"), (400, None), (413, None)):
+                with self.subTest(stream=stream, status=status, code=code):
+                    refused = httpx.Response(status, json={"error": {"type": "invalid_request_error", "code": code}})
+                    self.assertEqual(self._refuse(stream, refused, answer("openai", stream)), [(1, 1), (0, 1)])
+                    self.assertIn(REFUSED, json.dumps(self.messages))
+
+    def test_a_refused_recording_leaves_the_picture_in(self):
+        for stream in STREAMED:
+            for code, left in (("invalid_audio_data", (1, 0)), ("invalid_image", (0, 1))):
+                with self.subTest(stream=stream, code=code):
+                    refused = httpx.Response(400, json={"error": {"type": "invalid_request_error", "code": code}})
+                    self.assertEqual(self._refuse(stream, refused, answer("openai", stream)), [(1, 1), left])
+                    self.assertEqual(self.pictures.shown, left == (1, 0))
+
+    def test_a_picture_and_a_recording_that_are_both_refused_leave_the_words(self):
+        for stream in STREAMED:
+            with self.subTest(stream=stream):
+                refused = httpx.Response(400, json={"error": {"type": "invalid_request_error"}})
+                self.assertEqual(self._refuse(stream, refused, refused, answer("openai", stream)), [(1, 1), (0, 1), (0, 0)])
 
     def test_pictures_are_given_up_only_when_the_model_answers_without_them(self):
         keys = {"DEEPSEEK_API_KEY": "fake-token", "ANTHROPIC_API_KEY": "fake-token", "DEEPSEEK_MODEL": BLIND,

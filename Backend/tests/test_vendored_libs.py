@@ -39,11 +39,9 @@ COMPRESSED_STORAGE = {
 }
 
 EXEMPT_EXTERNAL_HOSTS = {"assets.calendly.com"}
-ALLOWED_CDN_URLS = (
-    re.compile(r"^https://cdn\.jsdelivr\.net/npm/bootstrap@5\.3\.0/"),
-    re.compile(r"^https://cdnjs\.cloudflare\.com/ajax/libs/font-awesome/6\.4\.0/"),
-)
 VENDORED_ASSETS = (
+    "vendor/bootstrap-5.3.0/bootstrap.min.css",
+    "vendor/fontawesome-6.4.0/css/all.min.css",
     "vendor/wavesurfer-7.12.12/wavesurfer.min.js",
     "vendor/highlight.js-11.9.0/atom-one-dark.min.css",
     "vendor/driver.js-1.0.1/driver.css",
@@ -286,11 +284,8 @@ def _rendered_outside_offenders(html):
         if not _is_outside_url(url):
             continue
         host = urlparse(url).hostname
-        if host == "unpkg.com":
+        if host in {"unpkg.com", "cdn.jsdelivr.net", "cdnjs.cloudflare.com"}:
             offenders.append(f"{kind} {url}")
-        elif host in {"cdn.jsdelivr.net", "cdnjs.cloudflare.com"}:
-            if not any(pattern.search(url) for pattern in ALLOWED_CDN_URLS):
-                offenders.append(f"{kind} {url}")
     return offenders
 
 
@@ -390,6 +385,17 @@ class OutsideAssetVersionTests(SimpleTestCase):
             _rendered_outside_offenders(unpkg),
             ["script //unpkg.com/wavesurfer.js@7/wavesurfer.min.js"],
         )
+
+
+class OwnStyleFileTests(SimpleTestCase):
+    def test_no_page_asks_another_site_for_bootstrap_or_font_awesome(self):
+        offenders = [
+            f"{template.relative_to(BACKEND).as_posix()} {url}"
+            for template in sorted(BACKEND.glob("**/templates/**/*.html"))
+            for _, url in _asset_urls(template.read_text(encoding="utf-8"))
+            if _is_outside_url(url) and re.search(r"bootstrap|font-?awesome", url, re.I)
+        ]
+        self.assertEqual(offenders, [])
 
 
 class LocalAssetIntegrityTests(SimpleTestCase):

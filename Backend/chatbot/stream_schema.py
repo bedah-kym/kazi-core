@@ -144,7 +144,7 @@ SCHEMAS = {
     "turn.expired": _frame("turn.expired", ["reason"], {"reason": _STR}),
     "error": {
         **_frame("error", ["code", "message"], {
-            "code": _STR, "message": _STR, "turn_id": _STR,
+            "code": _STR, "message": _STR, "turn_id": _STR, "client_id": _STR, "saved": _BOOL,
         }, header=()),
         "not": {
             "required": ["seq"],
@@ -188,7 +188,7 @@ SCHEMAS = {
         "command": {"const": "ai_message_saved"}, "message": _MED["items"],
     }, header=()),
     "message.created": _frame("message.created", ["message"], {
-        "message": _MSG_TURN["items"],
+        "message": _MSG_TURN["items"], "client_id": _STR,
     }, header=()),
 }
 

@@ -9,7 +9,8 @@
     "notifications.tests",
     "chatbot.test_activity",
     "workflows.test_handoffs",
-    "orchestration.test_telemetry_rollups"
+    "orchestration.test_telemetry_rollups",
+    "orchestration.test_initiative"
   ],
   "entries": [
     {
@@ -263,6 +264,61 @@
         "file": "notifications/services.py",
         "old": "transaction.on_commit(lambda: deliver_notification_whatsapp.delay(*whatsapp_args), robust=True)",
         "new": "deliver_notification_whatsapp.delay(*whatsapp_args)"
+      }
+    },
+    {
+      "id": "T24",
+      "since": "r2",
+      "rule": "WhatsApp is off until the person turns it on.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_only_a_person_who_turned_whatsapp_on_gets_it",
+      "mutation": {
+        "file": "orchestration/user_preferences.py",
+        "old": "\"workflow.approval\": {\"in_app\": True, \"email\": True, \"whatsapp\": False}",
+        "new": "\"workflow.approval\": {\"in_app\": True, \"email\": True, \"whatsapp\": True}"
+      }
+    },
+    {
+      "id": "T25",
+      "since": "r2",
+      "rule": "Turning WhatsApp off stops a message that is still waiting.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_turning_whatsapp_off_stops_a_message_that_is_still_waiting",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "if not NotificationService._get_channel_prefs(user, event_type).get(\"whatsapp\"):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "T26",
+      "since": "r2",
+      "rule": "A title that a person wrote never goes to WhatsApp.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_a_title_a_person_wrote_stays_in_the_app",
+      "mutation": {
+        "file": "notifications/services.py",
+        "old": "user.id, event_type,\n                    body if email_body is None else email_body,",
+        "new": "user.id, event_type,\n                    title + (body if email_body is None else email_body),"
+      }
+    },
+    {
+      "id": "T27",
+      "since": "r2",
+      "rule": "A WhatsApp job queued by the version before is not sent.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_a_job_queued_by_the_version_before_is_not_sent",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "def deliver_notification_whatsapp(self, notification_id, user_id, event_type, body):",
+        "new": "def deliver_notification_whatsapp(self, notification_id, user_id, event_type, body, *old):"
+      }
+    },
+    {
+      "id": "T28",
+      "since": "r2",
+      "rule": "A command that fails under an approved rule does not count against the shell.",
+      "test": "orchestration.test_initiative.ExecuteRuleTests.test_a_failed_command_does_not_count_against_the_shell",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "outcome.update(outcome.pop(\"data\"))",
+        "new": "pass"
       }
     }
   ]

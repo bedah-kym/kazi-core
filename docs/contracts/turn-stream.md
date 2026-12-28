@@ -436,6 +436,9 @@ turn follows it. Two exceptions get no terminal:
 
 Something the client sent was refused, or the server has a problem it can
 report. It has no `seq`. `turn_id` is present when the error is about a turn.
+When it answers a `new_message` that had a `client_id`, it has that `client_id`
+and `saved`: `false` means the message was not saved, so the client can offer it
+again; `true` means it was saved and something after that failed.
 `message` is fixed server text for its `code`. It never repeats client input or an exception's text. In 2.0 it replaces v1's command-less system frame for every refusal and server error in this table. A code a client does not know is still an error; clients must accept new codes.
 
 | `code` | When | `message` |
@@ -526,6 +529,8 @@ A message was saved in the room and no turn's terminal names it. `message` has t
 - **Kazi messages outside a turn:** reminders, idle nudges, `@admin` acknowledgements, out-of-turn notices, and a voice note Kazi made, which can arrive while its turn runs. `turn_id` is null.
 - **Never:** a turn's own reply, and a message the server refused (see `error`).
 
+When a `new_message` had a `client_id`, the frame that its own socket gets has the same `client_id` beside `message`. No other socket gets it.
+
 If the room's channel is unavailable, the sender still gets its own `message.created`; other sockets may miss it until they reload. v1 is unchanged: a v1 sender gets its own `new_message` echo, other v1 sockets get none, and Kazi messages arrive as `ai_message_saved`.
 
 ## Client commands
@@ -533,6 +538,18 @@ If the room's channel is unavailable, the sender still gets its own `message.cre
 ### `hello`
 
 See *Choosing a protocol*.
+
+### `new_message`
+
+```json
+{"command": "new_message", "from": "amina", "chatid": "12", "message": "…", "reply_to": null, "client_id": "m7"}
+```
+
+Sends a text message, in the shape v1 has. `client_id` is optional: 1 to 64
+letters, digits, `-` or `_`, made by the client and used once in a page. A value
+of any other form is ignored. The answer on this socket is one `message.created`
+or one `error` with the same `client_id`. If the socket closes before the answer,
+the client reads the newest messages to learn whether it was saved.
 
 ### `turn.cancel`
 

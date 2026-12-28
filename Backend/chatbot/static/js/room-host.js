@@ -2,7 +2,8 @@
 // It is mounted once per room and gets that room, not the one on screen. Work that ends after another chat was opened
 // still draws, sends and speaks in its own room, and stops when the server closes that room for this person (4001 and
 // 4003; not while the line is down). `samples` are frames that make the part do something:
-// chatbot/test_room_modules.py plays them in two rooms.
+// chatbot/test_room_modules.py plays them in two rooms, with the room's own mark in every text. Name in `fixed` the
+// fields that choose what the part does ({ status: 'ready' } -> fixed: ['status']): those stay as they are.
 (function () {
     'use strict';
 

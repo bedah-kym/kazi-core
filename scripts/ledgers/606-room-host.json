@@ -250,7 +250,7 @@
    "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "            window.KaziRooms?.close(roomId);\n",
+    "old": "            if (activeRooms[roomId] === roomRecord) window.KaziRooms?.close(roomId); // else another line has the room now\n",
     "new": ""
    }
   },
@@ -461,6 +461,90 @@
     "file": "chatbot/static/js/room-host.js",
     "old": "                headers.set('X-CSRFToken', getCookie('csrftoken'));\n",
     "new": ""
+   }
+  },
+  {
+   "id": "P42",
+   "since": "r2",
+   "rule": "Only the last Reply that was picked in a room counts.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_only_the_last_reply_that_was_picked_in_a_room_counts",
+   "mutation": {
+    "file": "chatbot/static/js/message-actions.js",
+    "old": "if (lastReplyAsked.get(roomId) === asked) answerMessage(",
+    "new": "answerMessage("
+   }
+  },
+  {
+   "id": "P43",
+   "since": "r2",
+   "rule": "Each room has its own last Reply.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_only_the_last_reply_that_was_picked_in_a_room_counts",
+   "mutation": [
+    {
+     "file": "chatbot/static/js/message-actions.js",
+     "old": "lastReplyAsked.set(roomId, asked);",
+     "new": "lastReplyAsked.set('any', asked);"
+    },
+    {
+     "file": "chatbot/static/js/message-actions.js",
+     "old": "lastReplyAsked.get(roomId) === asked",
+     "new": "lastReplyAsked.get('any') === asked"
+    }
+   ]
+  },
+  {
+   "id": "P44",
+   "since": "r2",
+   "rule": "A line that was replaced does not close the parts of the one that took its place.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "if (activeRooms[roomId] === roomRecord) window.KaziRooms?.close(roomId);",
+    "new": "window.KaziRooms?.close(roomId);"
+   }
+  },
+  {
+   "id": "P45",
+   "since": "r2",
+   "rule": "The test of a part leaves the fields that choose as they are.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_ordinary_ways_to_work_are_not_refused",
+   "mutation": {
+    "file": "chatbot/room_contract.js",
+    "old": "page.fixed.includes(key) ? inner : marked(inner, own)",
+    "new": "marked(inner, own)"
+   }
+  },
+  {
+   "id": "P46",
+   "since": "r2",
+   "rule": "The test of a part sees work that comes later.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_ordinary_ways_to_work_are_not_refused",
+   "mutation": {
+    "file": "chatbot/room_contract.js",
+    "old": "            await settle();\n            page.look();\n            page.timers",
+    "new": "            await settle();\n            page.timers"
+   }
+  },
+  {
+   "id": "P47",
+   "since": "r2",
+   "rule": "The test of a part takes a notice as work.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_ordinary_ways_to_work_are_not_refused",
+   "mutation": {
+    "file": "chatbot/room_contract.js",
+    "old": " && !page.notices.length; };",
+    "new": "; };"
+   }
+  },
+  {
+   "id": "P48",
+   "since": "r2",
+   "rule": "The test of a part takes a notice without a name while its room is on screen.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_ordinary_ways_to_work_are_not_refused",
+   "mutation": {
+    "file": "chatbot/room_contract.js",
+    "old": "shown !== mine && !text.startsWith(",
+    "new": "!text.startsWith("
    }
   }
  ]

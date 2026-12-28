@@ -27,7 +27,7 @@ const settle = () => new Promise((resolve) => setImmediate(() => setImmediate(re
 
 function open(part) {
     const views = { 1: new El('div'), 2: new El('div') }, stage = new El('main');
-    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], errors: [], onScreen: null, samples: null };
+    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], errors: [], onScreen: null, samples: null, fixed: [], look() {} };
     stage.append(views[1], views[2]);
     const sandbox = {
         URL, Headers, AbortController, location: { origin: 'http://test' }, usernameGlobal: 'me', getCookie: () => 'token',
@@ -40,13 +40,13 @@ function open(part) {
             page.asked.push(asked);
             options?.signal?.addEventListener('abort', () => { asked.cut = true; reject(new Error('aborted')); });
         }),
-        messageActions: { showToast: (text) => page.notices.push(text) },
+        messageActions: { showToast: (text) => page.notices.push({ text, shown: page.onScreen }) },
     };
     sandbox.window = sandbox;
     vm.createContext(sandbox);
     vm.runInContext(input.host, sandbox);
     const { module } = sandbox.KaziRooms;
-    sandbox.KaziRooms.module = (made) => { page.samples = made.samples || {}; module(made); };
+    sandbox.KaziRooms.module = (made) => { page.samples = made.samples || {}; page.fixed = made.fixed || []; module(made); };
     vm.runInContext(part, sandbox);
     page.host = sandbox.KaziRooms;
     page.show = (id) => { page.onScreen = id; page.host.show(id); };
@@ -55,8 +55,10 @@ function open(part) {
         for (let round = 0; round < 5; round += 1) { // what ends may start more
             page.asked.splice(0).forEach(({ url, answer, proof }) => { page.unproven = page.unproven || !proof; page.urls = [...(page.urls || []), url]; answer({ name: words, text: words, message: words }); });
             await settle();
+            page.look();
             page.timers.forEach((fn, at) => { page.timers[at] = () => {}; fn(); });
             await settle();
+            page.look();
         }
     };
     return page;
@@ -67,7 +69,7 @@ async function broken(part) {
     for (const [mine, other] of [['1', '2'], ['2', '1']]) { // either may be the room that was made last
         const page = open(part), mark = `words-of-${mine}`;
         const marked = (value, own) => (typeof value === 'string' ? `${own} ${value}` : Array.isArray(value) ? value.map((inner) => marked(inner, own))
-            : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, marked(inner, own)])) : value);
+            : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, page.fixed.includes(key) ? inner : marked(inner, own)])) : value);
         const work = (room = mine) => {
             const own = `words-of-${room}`;
             Object.entries(page.samples).forEach(([type, frame]) => page.host.hear(room, type, { ...marked(frame, own), type }));
@@ -76,17 +78,19 @@ async function broken(part) {
         await settle();
         page.show(mine);
         const before = page.views[other].print(), blank = page.stage.print();
+        let idle = true; // until it draws, sends, asks or speaks, at once or later
+        page.look = () => { idle = idle && page.stage.print() === blank && !page.sent.length && !page.asked.length && !page.notices.length; };
         work();
-        const idle = page.stage.print() === blank && !page.sent.length && !page.asked.length;
+        page.look();
         page.show(other); // with everything still under way
         await page.finish(mark);
-        if (idle && !page.errors.length) found.add('it did nothing in this test: give it samples');
+        if (idle && !page.errors.length) found.add('it did nothing in this test: give it samples, and name in `fixed` the fields that choose what it does');
         if (page.views[other].print() !== before) found.add('it changed another room');
         if (page.stage.kids.length !== 2 || page.stage.words) found.add('it drew outside its room');
         if (page.sent.some((frame) => frame.through !== mine || frame.chatid !== mine)) found.add('it sent to another room');
         if ((page.urls || []).some((url) => !url.startsWith(`http://test/chatbot/api/rooms/${mine}/`))) found.add('it asked outside its room');
         if (page.unproven && !page.errors.length) found.add('it asked without proof of who asks');
-        if (page.notices.some((text) => !text.startsWith(`Room ${mine}: `))) found.add('a notice does not name its room');
+        if (page.notices.some(({ text, shown }) => shown !== mine && !text.startsWith(`Room ${mine}: `))) found.add('a notice does not name its room');
         if (page.errors.length) found.add(`it failed: ${page.errors[0]}`);
         if (!found.size) { // then the other room does the same work: nothing it heard may come from the first
             const from = [page.sent.length, page.notices.length, (page.urls || []).length];

@@ -16,6 +16,7 @@ from tests.turn_store_node import run_node
 
 HERE = Path(__file__).resolve().parent
 JS = HERE / "static" / "js"
+NOTHING = "it did nothing in this test: give it samples, and name in `fixed` the fields that choose what it does"
 EXAMPLES = HERE.parents[1] / "e2e" / "harness" / "fixtures" / "rooms"
 
 
@@ -43,6 +44,23 @@ class RoomModuleTests(SimpleTestCase):
     def test_a_part_that_uses_everything_a_room_gives_keeps_to_it(self):
         self.assertEqual(self._broken({"good": _read(EXAMPLES)["good"]}), {"good": []})
 
+    def test_ordinary_ways_to_work_are_not_refused(self):
+        part = "KaziRooms.module({ name: '%s', samples: { made: { status: 'ready', text: 'hello' } }, %s mount(room) { room.on('made', async ({ status, text }) => { %s }); } });"
+        draw = "room.root.append(room.el('p', '', text));"
+        ways = {
+            "chooses-by-a-field": ("fixed: ['status'],", "if (status === 'ready') " + draw),
+            "draws-a-moment-later": ("", "await Promise.resolve(); " + draw),
+            "draws-after-a-while": ("", "room.after(1, () => { " + draw + " });"),
+            "shows-and-hides": ("", "await Promise.resolve(); room.root.hidden = true; room.after(1, () => { room.root.hidden = false; });"),
+            "speaks-at-once": ("", "room.say(text);"),
+            "speaks-later": ("", "room.after(1, () => room.say(text));"),
+        }
+        self.assertEqual(self._broken({name: part % (name, *way) for name, way in ways.items()}), {name: [] for name in ways})
+
+    def test_a_field_that_chooses_and_is_not_named_is_told(self):
+        part = "KaziRooms.module({ name: 'silent', samples: { made: { status: 'ready' } }, mount(room) { room.on('made', ({ status }) => { if (status === 'ready') room.root.append('x'); }); } });"
+        self.assertEqual(self._broken({"silent": part}), {"silent": [NOTHING]})
+
     def test_each_bad_example_is_refused_for_its_own_reason(self):
         bad = {name: source for name, source in _read(EXAMPLES).items() if name != "good"}
         self.assertEqual(self._broken(bad), {
@@ -51,7 +69,7 @@ class RoomModuleTests(SimpleTestCase):
             "climbs-out": ["it drew outside its room"],
             "climbs-out-by-name": ["it drew outside its room"],
             "hidden-share": ["it changed another room"],
-            "no-samples": ["it did nothing in this test: give it samples"],
+            "no-samples": [NOTHING],
             "other-address": ["it failed: Chat part other-address: Error: room.fetch takes a path inside this room, not ../2/documents/quota/"],
             "remembers-every-room": ["it carried words from one room to another", "its words are still there after access was lost"],
             "shared-variable": ["it changed another room"],

@@ -19,6 +19,12 @@ async function open(browser, path, { width = 1280, height = 800, theme = 'light'
         localStorage.setItem('kazi_tour_seen', 'true');
         localStorage.setItem('kazi-theme', t);
     }, theme);
+    // Only this server answers, so a slow or missing outside file cannot change a measure (#594).
+    await context.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.host === new URL(base).host || url.protocol === 'data:' || url.protocol === 'blob:') return route.continue();
+        return route.abort('blockedbyclient');
+    });
     const page = await context.newPage();
     page.asked = [];
     page.on('request', (r) => page.asked.push(r.url()));

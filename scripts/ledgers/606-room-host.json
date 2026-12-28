@@ -1,0 +1,467 @@
+{
+ "pr": 606,
+ "branch": "feat/room-host",
+ "suites": [
+  "chatbot.test_room_modules",
+  "chatbot.test_room_switch",
+  "chatbot.test_today_page_v2",
+  "chatbot.test_inbound_door",
+  "chatbot.test_text_sinks",
+  "chatbot.test_render_paths",
+  "chatbot.test_client_access_close",
+  "tests.test_room_globals"
+ ],
+ "entries": [
+  {
+   "id": "P01",
+   "since": "r1",
+   "rule": "The @ popup goes when another room is opened.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_at_popup_and_the_quick_actions_go_when_the_room_changes",
+   "mutation": {
+    "file": "chatbot/static/js/ai-assistant.js",
+    "old": "            this.hideAutocomplete();\n            document.querySelector(",
+    "new": "            document.querySelector("
+   }
+  },
+  {
+   "id": "P02",
+   "since": "r1",
+   "rule": "The quick actions go when another room is opened.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_at_popup_and_the_quick_actions_go_when_the_room_changes",
+   "mutation": {
+    "file": "chatbot/static/js/ai-assistant.js",
+    "old": "            document.querySelector('.kazi-quick-prompts')?.classList.remove('active');\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P03",
+   "since": "r1",
+   "rule": "A refused message goes under a line that was added to, not into it.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_message_refused_after_an_edit_goes_under_the_edited_line",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        end += rest.slice(end).split('\\n', 1)[0].length;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P04",
+   "since": "r1",
+   "rule": "An emptied text box lets go of the message it answered.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_clearing_the_box_lets_go_of_the_message_it_answered",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "includes(quoted.trimEnd()) : !chatInput.value) {",
+    "new": "includes(quoted.trimEnd()) : false) {"
+   }
+  },
+  {
+   "id": "P05",
+   "since": "r1",
+   "rule": "A refused file's message to answer is kept over a switch, also without words.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_file_chosen_again_after_a_switch_answers_the_same_message",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (words || window.replyToMessageId) drafts.set(",
+    "new": "    if (words) drafts.set("
+   }
+  },
+  {
+   "id": "P06",
+   "since": "r1",
+   "rule": "Reply puts the quote above what was written.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_reply_puts_the_quoted_words_above_the_draft",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": " + quote + rest; // @kazi",
+    "new": " + quote; // @kazi"
+   }
+  },
+  {
+   "id": "P07",
+   "since": "r1",
+   "rule": "A second Reply takes the place of the first quote.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_second_reply_takes_the_place_of_the_first",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "const [top, rest] = splitAtQuote(words, last);",
+    "new": "const [top, rest] = ['', words];"
+   }
+  },
+  {
+   "id": "P08",
+   "since": "r1",
+   "rule": "The quote is still known after another room was open.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_second_reply_takes_the_place_of_the_first",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    quoted = draft.quoted;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P09",
+   "since": "r1",
+   "rule": "A Reply that is answered late goes to the draft of its own room.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_late_reply_answer_goes_to_the_draft_of_its_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        drafts.set(room, { ...draft, words: under(draft.words, draft.quoted), replyTo: messageId, quoted: quote });\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P10",
+   "since": "r1",
+   "rule": "An upload window that was still waiting does not open over the next room.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_upload_window_still_waiting_does_not_open_over_the_next_room",
+   "mutation": {
+    "file": "chatbot/static/js/message-actions.js",
+    "old": "        document.addEventListener('kazi:room-changed', () => this.closeUploadModal());\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P11",
+   "since": "r1",
+   "rule": "A message is refused when the one it answers cannot be looked up.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_message_is_refused_when_the_one_it_answers_cannot_be_looked_up",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "        logger.error(\"Reply lookup failed: %s\", type(exc).__name__)\n        return False",
+    "new": "        logger.error(\"Reply lookup failed: %s\", type(exc).__name__)\n        return True"
+   }
+  },
+  {
+   "id": "P12",
+   "since": "r1",
+   "rule": "A part hears only its own room.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_every_part_keeps_to_its_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "rooms.get(String(id))?.heard.get(type)?.forEach((fn) => fn(frame));",
+    "new": "rooms.forEach((room) => room.heard.get(type)?.forEach((fn) => fn(frame)));"
+   }
+  },
+  {
+   "id": "P13",
+   "since": "r1",
+   "rule": "A part draws only in its own room.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_every_part_keeps_to_its_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "        room.view.append(root);",
+    "new": "        [...rooms.values()][0].view.append(root);"
+   }
+  },
+  {
+   "id": "P14",
+   "since": "r1",
+   "rule": "What a part sends names its own room, whatever the part wrote or the page shows.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_a_part_that_uses_everything_a_room_gives_keeps_to_it",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "room.send({ ...frame, chatid: room.id })",
+    "new": "room.send({ ...frame, chatid: onScreen })"
+   }
+  },
+  {
+   "id": "P15",
+   "since": "r1",
+   "rule": "A notice of a part names its room when that is not on screen.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_a_part_that_uses_everything_a_room_gives_keeps_to_it",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "onScreen === room.id ? text : `${room.name()}: ${text}`",
+    "new": "text"
+   }
+  },
+  {
+   "id": "P16",
+   "since": "r1",
+   "rule": "A part asks only inside its own room's address.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_each_bad_example_is_refused_for_its_own_reason",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "            if (!url.startsWith(inside)) throw",
+    "new": "            if (false) throw"
+   }
+  },
+  {
+   "id": "P17",
+   "since": "r1",
+   "rule": "What a part asked is cut when access to its room ends.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_a_part_that_uses_everything_a_room_gives_keeps_to_it",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "{ ...options, headers, signal }",
+    "new": "{ ...options, headers }"
+   }
+  },
+  {
+   "id": "P18",
+   "since": "r1",
+   "rule": "What a part drew goes when access to its room ends.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_a_part_that_uses_everything_a_room_gives_keeps_to_it",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "            room.roots.forEach((root) => root.remove());\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P19",
+   "since": "r1",
+   "rule": "Nothing is sent for a room after access to it ended.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "return !signal.aborted && room.send(",
+    "new": "return room.send("
+   }
+  },
+  {
+   "id": "P20",
+   "since": "r1",
+   "rule": "A room that is opened again gets new parts.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "            rooms.delete(room.id);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P21",
+   "since": "r1",
+   "rule": "One part that fails does not stop the others.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "const run = (fn) => async (...args) => {",
+    "new": "const run = (fn) => (...args) => { return fn(...args);"
+   }
+  },
+  {
+   "id": "P22",
+   "since": "r1",
+   "rule": "The page closes a room's parts when the server ends access.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "            window.KaziRooms?.close(roomId);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P23",
+   "since": "r1",
+   "rule": "A part is told when its message did not go out.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "            return line.readyState === WebSocket.OPEN && line.send(",
+    "new": "            return line.send("
+   }
+  },
+  {
+   "id": "P24",
+   "since": "r1",
+   "rule": "Parts hear the frames of an old (v1) connection too.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "data.v === 2 ? data.type : data.command, data)",
+    "new": "data.type, data)"
+   }
+  },
+  {
+   "id": "P25",
+   "since": "r1",
+   "rule": "Your own typing shows no sign.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/typing-sign.js",
+    "old": "            if (from === room.me) return;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P26",
+   "since": "r1",
+   "rule": "The typing sign stays until three seconds after the last key.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_typing_sign_stays_until_three_seconds_after_the_last_key",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/typing-sign.js",
+    "old": "            keep();\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P27",
+   "since": "r1",
+   "rule": "A part that does nothing in its test is refused.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_each_bad_example_is_refused_for_its_own_reason",
+   "mutation": {
+    "file": "chatbot/room_contract.js",
+    "old": "if (idle && !page.errors.length)",
+    "new": "if (false)"
+   }
+  },
+  {
+   "id": "P28",
+   "since": "r1",
+   "rule": "A new use of the room on screen fails.",
+   "test": "tests.test_room_globals.RoomGlobalsTests.test_a_new_use_fails_in_a_script_and_in_a_page",
+   "mutation": {
+    "file": "../scripts/check_room_globals.py",
+    "old": "        if have > may:",
+    "new": "        if False:"
+   }
+  },
+  {
+   "id": "P29",
+   "since": "r1",
+   "rule": "Updating the list never lets a new use in.",
+   "test": "tests.test_room_globals.RoomGlobalsTests.test_updating_the_list_never_lets_a_new_use_in",
+   "mutation": {
+    "file": "../scripts/check_room_globals.py",
+    "old": "min(have, allowed[name])",
+    "new": "have"
+   }
+  },
+  {
+   "id": "P30",
+   "since": "r1",
+   "rule": "A box that lost its quote lets go of the message it answered.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_box_that_lost_its_quote_lets_go_of_the_message_it_answered",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (quoted ? !chatInput.value.includes(quoted.trimEnd()) : !chatInput.value) {",
+    "new": "        if (!chatInput.value) {"
+   }
+  },
+  {
+   "id": "P31",
+   "since": "r1",
+   "rule": "What stands before a quote stays when another takes its place.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_box_that_lost_its_quote_lets_go_of_the_message_it_answered",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "return top.slice(0, -last.trimEnd().length || 0) + quote",
+    "new": "return quote"
+   }
+  },
+  {
+   "id": "P32",
+   "since": "r1",
+   "rule": "A picture that failed leaves the message it answered to the text box.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_clearing_the_box_beside_a_refused_picture_lets_go_of_the_message_it_answered",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    waiting.replyTo = null; // the text box has it now\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P33",
+   "since": "r1",
+   "rule": "A quote that came back is known as a quote.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_reply_after_a_refusal_takes_the_place_of_the_quote_that_came_back",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "[top, words, quoted] = [theirs, own, quote];",
+    "new": "[top, words] = [theirs, own];"
+   }
+  },
+  {
+   "id": "P34",
+   "since": "r1",
+   "rule": "A picture's quote comes back with its words.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_reply_after_a_refusal_takes_the_place_of_the_quote_that_came_back",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    waiting.quote = quoted;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P35",
+   "since": "r1",
+   "rule": "A refused message goes under the quote.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refusal_after_reply_goes_under_the_quote_and_what_came_back_before",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "splitAtQuote(document.querySelector('#chat-message-input').value, quoted)",
+    "new": "['', document.querySelector('#chat-message-input').value]"
+   }
+  },
+  {
+   "id": "P36",
+   "since": "r1",
+   "rule": "Two refused replies to one message show one quote.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_refused_replies_say_once_what_they_answer_and_never_change_what_the_box_answers",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        else if (quote === quoted && theirs === quote.trimEnd()) words = own; // it is there already\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P37",
+   "since": "r1",
+   "rule": "A refused reply does not change which message the box answers.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_refused_replies_say_once_what_they_answer_and_never_change_what_the_box_answers",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (replyTo && [null, replyTo].includes(window.replyToMessageId || null)) {",
+    "new": "    if (replyTo) {"
+   }
+  },
+  {
+   "id": "P38",
+   "since": "r1",
+   "rule": "A quote with other line ends is still known.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_quote_with_other_line_ends_is_still_known",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    quote = quote.replace(/\\r\\n?/g, '\\n'); // as the text box keeps it\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P39",
+   "since": "r1",
+   "rule": "A room with two lines hears one.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (room === roomRecord) window.KaziRooms",
+    "new": "        window.KaziRooms"
+   }
+  },
+  {
+   "id": "P40",
+   "since": "r1",
+   "rule": "A part that carries words from one room to the next is refused.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_each_bad_example_is_refused_for_its_own_reason",
+   "mutation": {
+    "file": "chatbot/room_contract.js",
+    "old": "if ((page.views[other].print() + said).includes(mark))",
+    "new": "if (false)"
+   }
+  },
+  {
+   "id": "P41",
+   "since": "r1",
+   "rule": "What a part asks proves who asks.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_a_part_that_uses_everything_a_room_gives_keeps_to_it",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "                headers.set('X-CSRFToken', getCookie('csrftoken'));\n",
+    "new": ""
+   }
+  }
+ ]
+}

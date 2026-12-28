@@ -1,0 +1,269 @@
+{
+  "pr": 607,
+  "branch": "fix/413-results-say-what-happened",
+  "suites": [
+    "orchestration.test_results_say_what_happened",
+    "orchestration.test_agent_loop_retry",
+    "orchestration.test_turn_tool_calls",
+    "orchestration.test_sub_agent_parity",
+    "notifications.tests",
+    "chatbot.test_activity",
+    "workflows.test_handoffs",
+    "orchestration.test_telemetry_rollups"
+  ],
+  "entries": [
+    {
+      "id": "T01",
+      "since": "r1",
+      "rule": "A command that ends with an error is a failure in the result, the turn record and the receipt.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_a_failed_command_is_a_failure_everywhere",
+      "mutation": {
+        "file": "orchestration/tool_executor.py",
+        "old": "if action == \"run_command\" and command_failed(result):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "T02",
+      "since": "r1",
+      "rule": "Failing commands never block the shell.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_failing_commands_never_block_the_shell",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": " == \"error\" and not _command_ran_and_failed(tool_name, result):",
+        "new": " == \"error\":"
+      }
+    },
+    {
+      "id": "T03",
+      "since": "r1",
+      "rule": "The same failing command may run again without a limit.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_the_same_failing_command_can_run_again_and_again",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": " == \"error\" and not _command_ran_and_failed(tool_name, result):",
+        "new": " == \"error\":"
+      }
+    },
+    {
+      "id": "T04",
+      "since": "r1",
+      "rule": "A message that was sent is not sent again by the same call later in the turn, whatever word the tool uses for success.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_the_same_message_is_sent_once",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "\"ok\", \"completed\", \"sent\"})",
+        "new": "\"ok\", \"completed\"})"
+      }
+    },
+    {
+      "id": "T05",
+      "since": "r1",
+      "rule": "A message that the tool says was sent has a success receipt.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_a_sent_message_has_a_success_receipt",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "    if landed(result):\n        return \"success\"\n",
+        "new": "    if result.get(\"status\") == \"success\":\n        return \"success\"\n"
+      }
+    },
+    {
+      "id": "T06",
+      "since": "r1",
+      "rule": "A tool that only asked a question back leaves no receipt.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_a_tool_that_only_asked_has_no_receipt",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "        if status is None:\n            return None\n        action_def",
+        "new": "        status = status or \"error\"\n        action_def"
+      }
+    },
+    {
+      "id": "T07",
+      "since": "r1",
+      "rule": "A repeat, a blocked service and a used-up retry leave no receipt.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_a_repeat_adds_no_second_receipt",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                    ) if ran else None",
+        "new": "                    )"
+      }
+    },
+    {
+      "id": "T08",
+      "since": "r1",
+      "rule": "A call the loop held back is recorded as not run.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_a_call_that_was_held_back_did_not_run",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "\"not_run\": not ran and not result.get(\"repeated\"),",
+        "new": "\"not_run\": False,"
+      }
+    },
+    {
+      "id": "T09",
+      "since": "r1",
+      "rule": "An approved call the turn could not start leaves no receipt.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_an_approved_call_the_turn_could_not_start_has_no_receipt",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                    not_run = True\n",
+        "new": "                    not_run = False\n"
+      }
+    },
+    {
+      "id": "T10",
+      "since": "r1",
+      "rule": "An approved tool cannot claim that it did not run.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_an_approved_tool_cannot_say_that_it_did_not_run",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                \"not_run\": not_run,\n",
+        "new": "                \"not_run\": bool(result.get(\"not_run\")),\n"
+      }
+    },
+    {
+      "id": "T11",
+      "since": "r1",
+      "rule": "A call with no answer in time is recorded as unknown, not as failed.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_no_answer_in_time_is_not_known",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            \"status\": \"error\",\n            \"outcome_unknown\": True,\n            \"message\": f\"Tool",
+        "new": "            \"status\": \"error\",\n            \"message\": f\"Tool"
+      }
+    },
+    {
+      "id": "T12",
+      "since": "r1",
+      "rule": "A call whose arguments cannot be read never runs, for Kazi and for a helper.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_a_call_with_unreadable_arguments_never_runs",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "        if _has_unreadable_arguments(tc):\n            denied",
+        "new": "        if False:\n            denied"
+      }
+    },
+    {
+      "id": "T13",
+      "since": "r1",
+      "rule": "Every provider marks arguments it cannot read.",
+      "test": "orchestration.test_results_say_what_happened.UnreadableArgumentsTests.test_every_provider_marks_what_it_cannot_read",
+      "mutation": {
+        "file": "orchestration/tool_arguments.py",
+        "old": "    except (ValueError, TypeError, RecursionError):\n        return {UNREADABLE_ARGUMENTS: True}",
+        "new": "    except (ValueError, TypeError, RecursionError):\n        return {}"
+      }
+    },
+    {
+      "id": "T14",
+      "since": "r1",
+      "rule": "A helper that stopped early is not a success, and its work is kept.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_a_helper_that_stopped_early_is_not_a_success",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "\"partial\" if stopped_reason else \"success\"",
+        "new": "\"success\""
+      }
+    },
+    {
+      "id": "T15",
+      "since": "r1",
+      "rule": "A handoff keeps the work of a helper that stopped early.",
+      "test": "workflows.test_handoffs.HandoffTests.test_a_helper_that_stopped_early_returns_its_partial_work",
+      "mutation": {
+        "file": "workflows/handoffs.py",
+        "old": "not in (\"success\", \"partial\")",
+        "new": "!= \"success\""
+      }
+    },
+    {
+      "id": "T16",
+      "since": "r1",
+      "rule": "A WhatsApp notification reaches the service.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_the_message_reaches_twilio",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "            \"message\": message_text,\n        }, {})",
+        "new": "            \"message\": message_text,\n        })"
+      }
+    },
+    {
+      "id": "T17",
+      "since": "r1",
+      "rule": "A simulated WhatsApp send is not a delivery.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_a_simulated_send_is_not_a_delivery",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "not in (\"success\", \"sent\") or result.get(\"mock\"):",
+        "new": "not in (\"success\", \"sent\"):"
+      }
+    },
+    {
+      "id": "T18",
+      "since": "r1",
+      "rule": "Activity never says Done for an action that left no receipt.",
+      "test": "chatbot.test_activity.ActivityTests.test_an_action_without_a_receipt_is_not_done",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "return \"pending\", \"Ran, no receipt\"",
+        "new": "return \"success\", \"Done\""
+      }
+    },
+    {
+      "id": "T19",
+      "since": "r1",
+      "rule": "Only a clear success makes a success receipt; an unknown word reads as not sure.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_only_a_clear_answer_makes_a_success_receipt",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "in (\"error\", \"policy_stopped\") else \"pending\"",
+        "new": "in (\"error\", \"policy_stopped\") else \"success\""
+      }
+    },
+    {
+      "id": "T20",
+      "since": "r1",
+      "rule": "No answer in time is unknown for a helper's call too.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_no_answer_to_a_helper_is_not_known_either",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "\"outcome_unknown\" if result.get(\"outcome_unknown\") else result.get(\"status\"),",
+        "new": "result.get(\"status\"),"
+      }
+    },
+    {
+      "id": "T21",
+      "since": "r1",
+      "rule": "The error watch does not blame the shell for a command that failed by itself.",
+      "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_the_error_watch_hears_of_a_broken_shell_only",
+      "mutation": {
+        "file": "orchestration/action_receipts.py",
+        "old": "\"command_failed\" if failed_by_itself else status",
+        "new": "status"
+      }
+    },
+    {
+      "id": "T22",
+      "since": "r1",
+      "rule": "A deactivated person gets no WhatsApp notification.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_a_deactivated_person_gets_no_message",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "        if not user or not user.is_active:\n            logger.info(\"User %s is inactive: no",
+        "new": "        if not user:\n            logger.info(\"User %s is inactive: no"
+      }
+    },
+    {
+      "id": "T23",
+      "since": "r1",
+      "rule": "Private text never goes to WhatsApp, and a change that rolls back sends nothing.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_only_saved_changes_are_sent_and_private_text_stays_in_the_app",
+      "mutation": {
+        "file": "notifications/services.py",
+        "old": "transaction.on_commit(lambda: deliver_notification_whatsapp.delay(*whatsapp_args), robust=True)",
+        "new": "deliver_notification_whatsapp.delay(*whatsapp_args)"
+      }
+    }
+  ]
+}

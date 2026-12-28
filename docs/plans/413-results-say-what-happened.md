@@ -1,5 +1,5 @@
 # Plan: #413 A result says what really happened
-Status: design approved by the maintainer on 28 December 2026; the changes to protected files wait for their own OK.
+Status: design approved by the maintainer on 28 December 2026, the changes to protected files too.
 
 ## Goal
 The tool's result, the turn record, the receipt and what Kazi does next all agree on what happened.
@@ -37,7 +37,7 @@ No new action. WhatsApp notifications start to work: outside-world, only to acti
 
 ## Verification (executable)
 - `python Backend/manage.py test orchestration.test_results_say_what_happened`, first on the old code, then on the new.
-- Ledger: `scripts/ledgers/<pr>-results-say-what-happened.json`.
+- Ledger: `scripts/ledgers/607-results-say-what-happened.json`.
 - Failure paths: a failed command, a broken shell, a service that is down, no answer in time, a lost start marker, broken arguments.
 - Injection cases: a tool that claims it did not run is still recorded as run.
 

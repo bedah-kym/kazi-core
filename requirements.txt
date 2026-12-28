@@ -76,7 +76,7 @@ pypdf>=6.19.0
 # Security hardening
 django-axes>=6.0.0
 django-ratelimit>=4.1.0
-django-csp>=3.8.0
+django-csp>=4.0
 django-auditlog>=3.0.0
 bleach>=6.4.0
 pycryptodome>=3.17.0

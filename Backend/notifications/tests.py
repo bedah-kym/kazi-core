@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from chatbot.models import Chatroom, Member, Message
 from chatbot.transcript import BOT_USERNAME
+from notifications import tasks
 from notifications.services import NotificationService
 from orchestration.user_preferences import _normalize_notify_matrix
 
@@ -114,7 +115,10 @@ class WhatsAppDeliveryTaskTests(TestCase):
             username="wauser", email="wa@example.com", password="pass"  # nosec B106 — test fixture — fake credential
         )
         profile = cls.user.profile
-        profile.notification_preferences = {"phone_number": "+254712345678"}
+        profile.notification_preferences = {
+            "phone_number": "+254712345678",
+            "notify_matrix": {"workflow.approval": {"whatsapp": True}},
+        }
         profile.save()
 
     @patch(
@@ -130,7 +134,7 @@ class WhatsAppDeliveryTaskTests(TestCase):
         )
         mock_execute.return_value = {"status": "sent"}
 
-        deliver_notification_whatsapp.run(notification.id, self.user.id, "workflow.approval", "Approval", "Hi")
+        deliver_notification_whatsapp.run(notification.id, self.user.id, "workflow.approval", "Hi")
 
         mock_execute.assert_called_once()
         params = mock_execute.call_args[0][0]
@@ -151,7 +155,7 @@ class WhatsAppDeliveryTaskTests(TestCase):
             "orchestration.connectors.whatsapp_connector.WhatsAppConnector.__init__",
             lambda connector: connector.__dict__.update(client=client, provider="twilio", from_number="whatsapp:+100"),
         ):
-            deliver_notification_whatsapp.run(notification.id, self.user.id, "workflow.approval", "Approval", "Hi")
+            deliver_notification_whatsapp.run(notification.id, self.user.id, "workflow.approval", "Hi")
         notification.refresh_from_db()
         return notification.delivered_whatsapp
 
@@ -160,7 +164,7 @@ class WhatsAppDeliveryTaskTests(TestCase):
 
         self.assertTrue(self._deliver(client))
         sent = client.messages.create.call_args.kwargs
-        self.assertEqual((sent["to"], sent["body"]), ("whatsapp:+254712345678", "*Approval*\nHi"))
+        self.assertEqual((sent["to"], sent["body"]), ("whatsapp:+254712345678", "*Workflow Approval Requested*\nHi"))
 
     def test_a_deactivated_person_gets_no_message(self):
         client = MagicMock()
@@ -181,7 +185,60 @@ class WhatsAppDeliveryTaskTests(TestCase):
                                        email_body="Open Kazi to see it.")
 
         self.assertEqual([call.args[3:] for call in delay.call_args_list],
-                         [("Plain", "500 KES"), ("Reminder", "Open Kazi to see it.")])
+                         [("500 KES",), ("Open Kazi to see it.",)])
+
+    def _choose(self, matrix):
+        profile = self.user.profile
+        profile.notification_preferences = {"phone_number": "+254712345678", "notify_matrix": matrix}
+        profile.save()
+
+    def test_only_a_person_who_turned_whatsapp_on_gets_it(self):
+        with patch("notifications.tasks.deliver_notification_whatsapp.delay") as delay, \
+                patch("notifications.tasks.deliver_notification_email.delay"):
+            for matrix in ({}, {"workflow.approval": {"email": True}}, {"workflow.approval": {"whatsapp": True}}):
+                self._choose(matrix)
+                with self.captureOnCommitCallbacks(execute=True):
+                    NotificationService.notify(User.objects.get(pk=self.user.pk), "workflow.approval", "Approve?", str(matrix))
+                    NotificationService.notify(User.objects.get(pk=self.user.pk), "payment.error", "Failed", str(matrix))
+
+        self.assertEqual([(call.args[2], call.args[-1]) for call in delay.call_args_list],
+                         [("workflow.approval", "{'workflow.approval': {'whatsapp': True}}")])
+
+    def test_turning_whatsapp_off_stops_a_message_that_is_still_waiting(self):
+        client = MagicMock()
+        self._choose({"workflow.approval": {"whatsapp": False}})
+
+        self.assertFalse(self._deliver(client))
+        client.messages.create.assert_not_called()
+
+    def test_a_title_a_person_wrote_stays_in_the_app(self):
+        client = MagicMock()
+        with patch(
+            "orchestration.connectors.whatsapp_connector.WhatsAppConnector.__init__",
+            lambda connector: connector.__dict__.update(client=client, provider="twilio", from_number="whatsapp:+100"),
+        ), patch("notifications.tasks.deliver_notification_email.delay"), patch(
+            "notifications.tasks.deliver_notification_whatsapp.delay",
+            lambda *args: tasks.deliver_notification_whatsapp.run(*args),
+        ), self.captureOnCommitCallbacks(execute=True):
+            NotificationService.notify(self.user, "workflow.approval", "Approve: Pay Asha her salary", "step 2",
+                                       email_body="Open Kazi to see the details.")
+
+        self.assertEqual(client.messages.create.call_args.kwargs["body"],
+                         "*Workflow Approval Requested*\nOpen Kazi to see the details.")
+
+    def test_a_job_queued_by_the_version_before_is_not_sent(self):
+        # That version queued the text as written, and before the change was saved.
+        client = MagicMock()
+        with patch(
+            "orchestration.connectors.whatsapp_connector.WhatsAppConnector.__init__",
+            lambda connector: connector.__dict__.update(client=client, provider="twilio", from_number="whatsapp:+100"),
+        ):
+            job = tasks.deliver_notification_whatsapp.apply(
+                args=(None, self.user.id, "workflow.approval", "@admin from asha", "private words"), throw=False,
+            )
+
+        self.assertIsInstance(job.result, TypeError)
+        client.messages.create.assert_not_called()
 
     @override_settings(DEBUG=True)
     def test_a_simulated_send_is_not_a_delivery(self):

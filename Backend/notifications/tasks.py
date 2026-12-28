@@ -55,8 +55,12 @@ def deliver_notification_email(self, notification_id, user_id, event_type, title
 
 
 @shared_task(bind=True, max_retries=2, default_retry_delay=30, ignore_result=True)
-def deliver_notification_whatsapp(self, notification_id, user_id, event_type, title, body):
-    """Send notification via WhatsApp using existing WhatsAppConnector."""
+def deliver_notification_whatsapp(self, notification_id, user_id, event_type, body):
+    """Send notification via WhatsApp using existing WhatsAppConnector.
+
+    Before #607 the job also carried a title, and text that was not cleared to leave the app.
+    A job like that still in the queue does not fit this signature, so it fails unsent.
+    """
     try:
         from django.contrib.auth import get_user_model
 
@@ -64,6 +68,14 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, ti
         user = User.objects.select_related("profile").filter(id=user_id).first()
         if not user or not user.is_active:
             logger.info("User %s is inactive: no WhatsApp notification", user_id)
+            return
+
+        from notifications.models import Notification
+        from notifications.services import NotificationService
+
+        # Asked again here: the person may have turned it off while the job waited.
+        if not NotificationService._get_channel_prefs(user, event_type).get("whatsapp"):
+            logger.info("User %s has WhatsApp off for %s", user_id, event_type)
             return
 
         profile = user.profile
@@ -79,7 +91,8 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, ti
             logger.info("No phone number for user %s — skipping WhatsApp notification", user_id)
             return
 
-        message_text = f"*{title}*\n{body}" if body else title
+        heading = dict(Notification.EVENT_TYPES).get(event_type, "Kazi notification")
+        message_text = f"*{heading}*\n{body}" if body else heading
 
         from orchestration.connectors.whatsapp_connector import WhatsAppConnector
 

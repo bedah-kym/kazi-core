@@ -543,7 +543,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_card_stays_until_the_note_is_in_the_chat",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "        if (data.code !== 'fetch_failed' && !data.turn_id) window.voiceCheck?.refused(roomId, data.message);\n",
+    "old": "        else if (data.code !== 'fetch_failed' && !data.turn_id) window.voiceCheck?.refused(roomId, data.message);\n",
     "new": ""
    }
   },

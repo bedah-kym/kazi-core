@@ -1454,6 +1454,7 @@
 
 /* ---------- Composer ---------- */
 #chatApp .kazi-quick-prompts,
+#chatApp .file-on-its-way,
 #chatApp .file-preview {
     width: calc(100% - 48px);
     max-width: 880px;
@@ -1479,6 +1480,34 @@
 #chatApp .file-preview {
     display: none;
     order: 2;
+}
+
+#chatApp .files-on-their-way {
+    order: 2;
+}
+
+/* A file that is being sent: its name, how it goes, and a button that cancels it. */
+#chatApp .file-on-its-way {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+}
+
+#chatApp .file-on-its-way > div {
+    flex: 1;
+    min-width: 0;
+}
+
+#chatApp .file-square {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: var(--fill-2);
+    color: var(--ink-2);
 }
 
 #chatApp .chat-message {
@@ -1551,10 +1580,7 @@
     min-height: 64px;
 }
 
-#chatApp .file-preview.is-picture .upload-progress {
-    display: none;
-}
-
+#chatApp .file-status,
 #chatApp .picture-status {
     color: var(--ink-2);
 }
@@ -1584,20 +1610,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-#chatApp .upload-progress {
-    height: 4px;
-    margin: 0;
-    overflow: hidden;
-    border-radius: 999px;
-    background: var(--fill-2);
-}
-
-#chatApp .upload-progress-bar {
-    height: 100%;
-    background: var(--clay-fg);
-    transition: width 200ms ease;
 }
 
 #chatApp .chat-message {
@@ -2219,6 +2231,7 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     }
 
     #chatApp .kazi-quick-prompts,
+    #chatApp .file-on-its-way,
     #chatApp .file-preview {
         width: calc(100% - 20px);
     }

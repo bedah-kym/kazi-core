@@ -534,7 +534,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_is_never_sent_and_the_words_stay",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    waiting.sending?.abort();\n    if (waiting.words) giveWordsBack(waiting);\n",
+    "old": "    waiting.sending?.abort();\n    if (waiting.words) giveBackPictureWords(waiting);\n",
     "new": "    waiting.sending?.abort();\n"
    }
   },
@@ -545,7 +545,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_that_could_not_be_sent_stays_with_its_words",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    if (!waiting.sending && waiting.words) giveWordsBack(waiting);",
+    "old": "    if (!waiting.sending && waiting.words) giveBackPictureWords(waiting);",
     "new": ""
    }
   },
@@ -578,8 +578,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_waiting_picture_stays_in_its_room",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    document.addEventListener('kazi:room-changed', showWaitingPicture);\n",
-    "new": ""
+    "old": "() => { showWaitingPicture(); showFilesOnTheirWay();",
+    "new": "() => { showFilesOnTheirWay();"
    }
   },
   {
@@ -622,8 +622,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_the_closing_connection_dropped_is_kept",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "        })) === false) {",
-    "new": "        })) === 0) {"
+    "old": "    })) === false) return false;",
+    "new": "    })) === 0) return false;"
    }
   },
   {
@@ -644,7 +644,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_file_is_never_sent",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "            sendingFile?.abort();\n",
+    "old": "        sending.abort();\n",
     "new": ""
    }
   },
@@ -655,8 +655,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_files_card_does_not_show_what_was_said_about_a_picture",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "        if (status) status.textContent = '';\n",
-    "new": ""
+    "old": "    status.textContent = 'Sending…';\n",
+    "new": "    status.textContent = document.querySelector('.file-preview').querySelector('.picture-status').textContent;\n"
    }
   },
   {
@@ -677,8 +677,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_another_file_does_not_hide_a_waiting_picture",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "waitingPictures.has(String(window.currentRoomId)) ? null : document.querySelector('.file-preview')",
-    "new": "document.querySelector('.file-preview')"
+    "old": "        else sendFile(file);\n",
+    "new": "        else {\n            sendFile(file);\n            document.querySelector('.file-preview').style.display = 'none';\n        }\n"
    }
   },
   {

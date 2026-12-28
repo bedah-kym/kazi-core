@@ -1,0 +1,248 @@
+{
+ "pr": 602,
+ "branch": "fix/593-594-597-chat-bugs",
+ "suites": [
+  "chatbot.test_room_switch",
+  "chatbot.test_inbound_door",
+  "chatbot.test_stream_v2_typed_frames",
+  "chatbot.test_stream_contract",
+  "chatbot.test_pictures",
+  "chatbot.test_voice_sound",
+  "chatbot.test_stop_notice_order",
+  "tests.test_vendored_libs",
+  "tests.test_csp"
+ ],
+ "entries": [
+  {
+   "id": "B01",
+   "since": "r1",
+   "rule": "No page asks another site for Bootstrap or Font Awesome.",
+   "test": "tests.test_vendored_libs.OwnStyleFileTests.test_no_page_asks_another_site_for_bootstrap_or_font_awesome",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "<link href=\"{% static 'vendor/bootstrap-5.3.0/bootstrap.min.css' %}\" rel=\"stylesheet\">",
+    "new": "<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css\">"
+   }
+  },
+  {
+   "id": "B02",
+   "since": "r1",
+   "rule": "A file can be cancelled while a picture waits, and the picture stays.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_file_can_be_cancelled_while_a_picture_waits",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        sending.abort();\n        forgetFile(onItsWay);\n",
+    "new": "        forgetFile(onItsWay);\n        removeWaitingPicture();\n"
+   }
+  },
+  {
+   "id": "B03",
+   "since": "r1",
+   "rule": "A file can be cancelled until its message has gone out.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_file_can_be_cancelled_for_as_long_as_it_is_on_its_way",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (sending.signal.aborted) return;\n        const refused",
+    "new": "        const refused"
+   }
+  },
+  {
+   "id": "B04",
+   "since": "r1",
+   "rule": "Each file on its way has its own cancel.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_each_of_two_files_has_its_own_cancel",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (at >= 0) filesOnTheirWay.splice(at, 1);",
+    "new": "    if (at >= 0) filesOnTheirWay.length = 0;"
+   }
+  },
+  {
+   "id": "B05",
+   "since": "r1",
+   "rule": "A file on its way is shown in the room it was chosen in.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_file_on_its_way_is_shown_in_its_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "filesOnTheirWay.filter((file) => file.room === String(window.currentRoomId))",
+    "new": "filesOnTheirWay.filter(() => true)"
+   }
+  },
+  {
+   "id": "B06",
+   "since": "r1",
+   "rule": "A file that could not be sent stays in view and says why.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_file_that_could_not_be_sent_says_why",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        status.textContent = `Not sent: ${error.shown || 'the upload failed. Choose the file again.'}`;",
+    "new": "        forgetFile(onItsWay);"
+   }
+  },
+  {
+   "id": "B07",
+   "since": "r1",
+   "rule": "A refusal names the message and says that it was not saved.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_refusal_names_the_message_and_says_it_was_not_saved",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "await self._send_inbound_refusal(result.code, about)",
+    "new": "await self._send_inbound_refusal(result.code)"
+   }
+  },
+  {
+   "id": "B08",
+   "since": "r1",
+   "rule": "An error after the message was saved says that it was.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_an_error_after_the_message_was_saved_says_so",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "                about[\"saved\"] = result.committed\n",
+    "new": "                about[\"saved\"] = False\n"
+   }
+  },
+  {
+   "id": "B09",
+   "since": "r1",
+   "rule": "Only the socket that sent a message is told its id.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_only_the_socket_that_sent_a_message_is_told_its_id",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "            frame[\"client_id\"] = client_id\n",
+    "new": "            message_json[\"client_id\"] = frame[\"client_id\"] = client_id\n            frame.pop(\"client_id\")\n"
+   }
+  },
+  {
+   "id": "B10",
+   "since": "r1",
+   "rule": "An id that is not one is never sent back.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_an_id_that_is_not_one_is_left_out",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "CLIENT_ID_RE.fullmatch(value)",
+    "new": "CLIENT_ID_RE.match(value)"
+   }
+  },
+  {
+   "id": "B11",
+   "since": "r1",
+   "rule": "A refused message comes back to the text box with what it answered, and the reason is said.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_message_comes_back_with_its_reply_and_the_reason",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    wordsBack.push({ room, words, replyTo });\n",
+    "new": "    wordsBack.push({ room, words });\n"
+   }
+  },
+  {
+   "id": "B12",
+   "since": "r1",
+   "rule": "A refused message comes back in the room it was written in.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_message_waits_for_its_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "wordsBack.filter((back) => back.room === String(window.currentRoomId))",
+    "new": "wordsBack.filter(() => true)"
+   }
+  },
+  {
+   "id": "B13",
+   "since": "r1",
+   "rule": "A refused picture comes back with its words, and is not uploaded again.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_picture_comes_back_with_its_words_and_reply",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    waitingPictures.set(room, waiting);\n    showWaitingPicture();\n}\n\nfunction removeWaitingPicture",
+    "new": "    showWaitingPicture();\n}\n\nfunction removeWaitingPicture"
+   }
+  },
+  {
+   "id": "B14",
+   "since": "r1",
+   "rule": "A refused picture does not take the place of the one chosen after it.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_picture_does_not_take_the_place_of_the_next_one",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (waitingPictures.has(room)) return refuseWords(room, waiting.words, waiting.replyTo, why); // the next one has its place\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B15",
+   "since": "r1",
+   "rule": "A refused file says so, with the reason.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_file_says_so",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "            filesOnTheirWay.push(onItsWay);\n            showFilesOnTheirWay();\n        };",
+    "new": "        };"
+   }
+  },
+  {
+   "id": "B16",
+   "since": "r1",
+   "rule": "A message that was saved is not offered again.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_message_that_was_saved_is_not_offered_again",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (error.saved) reloadRoomMessages(roomId);",
+    "new": "    if (!error.saved) reloadRoomMessages(roomId);"
+   }
+  },
+  {
+   "id": "B17",
+   "since": "r1",
+   "rule": "After a lost connection only what was not saved comes back, also when the same words were said before.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_after_a_lost_connection_only_what_was_not_saved_comes_back",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "Number(message.id) > sent.after && message.content === sent.message",
+    "new": "message.content === sent.message"
+   }
+  },
+  {
+   "id": "B18",
+   "since": "r1",
+   "rule": "A refused text message says nothing about a voice note.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_message_says_nothing_about_a_voice_note",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (data.client_id) answerNotSaved(roomId, data);\n        else if (data.code",
+    "new": "        if (data.client_id) answerNotSaved(roomId, data);\n        if (data.code"
+   }
+  },
+  {
+   "id": "B19",
+   "since": "r1",
+   "rule": "A refused picture leaves the recording in.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_refused_picture_leaves_the_recording_in",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "        if showing and \"audio\" not in exc.code:\n            raise exc\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B20",
+   "since": "r1",
+   "rule": "A refused recording leaves the picture in.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_refused_recording_leaves_the_picture_in",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "if showing and \"audio\" not in exc.code:",
+    "new": "if showing:"
+   }
+  },
+  {
+   "id": "B21",
+   "since": "r1",
+   "rule": "When the picture and the recording are both refused, the words still go.",
+   "test": "chatbot.test_pictures.ModelTests.test_a_picture_and_a_recording_that_are_both_refused_leave_the_words",
+   "mutation": {
+    "file": "orchestration/llm_client.py",
+    "old": "if showing and \"audio\" not in exc.code:",
+    "new": "if \"audio\" not in exc.code:"
+   }
+  }
+ ]
+}

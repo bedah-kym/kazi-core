@@ -35,7 +35,8 @@ class El {
     removeAttribute(k) { delete this.attrs[k]; }
     querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
     querySelectorAll() { return []; }
-    replaceChildren() {} remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } scrollIntoView() {}
+    get content() { return { firstElementChild: { cloneNode: () => new El() } }; } // of a <template>
+    replaceChildren(...els) { this.childNodes = els; } remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } scrollIntoView() {}
     contains(el) { return el === this; } closest() { return null; } matches() { return false; } hidePopover() {} showPopover() {} open = false;
     showModal() { this.open = true; dialogs.add(this); } close() { this.open = false; dialogs.delete(this); log.closed += 1; }
 }
@@ -76,7 +77,7 @@ const answer = async (part, json, status = 200) => {
 const labels = [new El()], menus = [new El()];
 lists['.model-selector-label'] = labels; lists['.model-selector-menu'] = menus;
 const page = {
-    id: (id) => document.getElementById(id), run, settle, answer, asked, log, lists, timers, El,
+    id: (id) => document.getElementById(id), sandbox, run, settle, answer, asked, log, lists, timers, El,
     // `#room-li-<id>` as the page draws it, then the click on it.
     go: async (id, peer = '') => {
         const row = page.id(`room-li-${id}`);
@@ -799,6 +800,8 @@ class RoomSwitchTests(TestCase):
             const uploads = () => page.asked.filter((r) => r.url === '/uploads/'), remove = () => page.run("document.querySelector('.close-preview')").dispatchEvent({ type: 'click' });
             const card_ = () => [card.style.display !== 'none' && card.classList.contains('is-picture'), at('.file-name').textContent, at('.picture-status').textContent];
             const note = (...seen) => page.run('notes').push(...seen);
+            const rows = () => page.run("document.querySelector('.files-on-their-way')").childNodes, cancel = (at) => rows()[at].querySelector('.cancel-file').dispatchEvent({ type: 'click' });
+            const files = () => rows().map((row) => [row.querySelector('.file-name').textContent, row.querySelector('.file-status').textContent]);
             %s return [page.run('frames'), ...page.run('notes')];""" % steps)
 
     def test_a_picture_waits_and_goes_out_with_the_words_as_one_message(self):
@@ -839,14 +842,41 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [[["901", "901", "look", 77]], True])
 
     def test_a_removed_file_is_never_sent(self):
-        seen = self._picture("""pick('a.pdf', 'application/pdf'); remove(); note(card.style.display); await page.answer('/uploads/', { content: 'the file' });
-            pick('b.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the next' });""")
-        self.assertEqual(seen, [[["901", "901", "the next", None]], "none"])
+        seen = self._picture("""pick('a.pdf', 'application/pdf'); cancel(0); note(files()); await page.answer('/uploads/', { content: 'the file' });
+            pick('b.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the next' }); note(files());""")
+        self.assertEqual(seen, [[["901", "901", "the next", None]], [], []])
+
+    def test_a_file_can_be_cancelled_while_a_picture_waits(self):
+        seen = self._picture("""pick('a.png'); pick('b.pdf', 'application/pdf'); note(files()); cancel(0); note(files(), card_());
+            await page.answer('/uploads/', { content: 'the file' }); await send('look'); await page.answer('/uploads/', { content: '![a]' });""")
+        self.assertEqual(seen, [[["901", "901", "look\n\n![a]", None]], [["b.pdf", "Sending…"]], [], [True, "a.png", ""]])
+
+    def test_a_file_can_be_cancelled_for_as_long_as_it_is_on_its_way(self):
+        seen = self._picture("""pick('slow.pdf', 'application/pdf'); page.timers.forEach((fn) => fn()); await page.settle(); note(files());
+            cancel(0); await page.answer('/uploads/', { content: 'the file' });""")
+        self.assertEqual(seen, [[], [["slow.pdf", "Sending…"]]])
+
+    def test_each_of_two_files_has_its_own_cancel(self):
+        seen = self._picture("""pick('a.pdf', 'application/pdf'); pick('b.pdf', 'application/pdf'); cancel(0); note(files());
+            await page.answer('/uploads/', { content: 'file a' }); await page.answer('/uploads/', { content: 'file b' }); note(files());""")
+        self.assertEqual(seen, [[["901", "901", "file b", None]], [["b.pdf", "Sending…"]], []])
+
+    def test_a_file_on_its_way_is_shown_in_its_own_room(self):
+        seen = self._picture("""pick('a.pdf', 'application/pdf'); await page.go('2'); note(files()); await page.go('901'); note(files());
+            cancel(0); await page.answer('/uploads/', { content: 'the file' });""")
+        self.assertEqual(seen, [[], [], [["a.pdf", "Sending…"]]])
+
+    def test_a_file_that_could_not_be_sent_says_why(self):
+        seen = self._picture("""pick('a.pdf', 'application/pdf'); await page.answer('/uploads/', { error: 'File too large.' }, 413); note(files()); cancel(0); note(files());
+            pick('b.pdf', 'application/pdf'); uploads()[1].done = true; uploads()[1].reject(new Error('offline')); await page.settle(); note(files()); cancel(0);
+            page.run("activeRooms['901'].socket.send = () => false"); pick('c.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the file' }); note(files());""")
+        self.assertEqual(seen, [[], [["a.pdf", "Not sent: File too large."]], [], [["b.pdf", "Not sent: the upload failed. Choose the file again."]],
+                                [["c.pdf", "Not sent: no connection. Choose the file again."]]])
 
     def test_a_files_card_does_not_show_what_was_said_about_a_picture(self):
         seen = self._picture("""pick('a.png'); await send(); await page.answer('/uploads/', { error: 'File too large.' }, 413); remove();
-            pick('b.pdf', 'application/pdf'); note(card_());""")
-        self.assertEqual(seen, [[], [False, "b.pdf", ""]])
+            pick('b.pdf', 'application/pdf'); note(card_()[0], files());""")
+        self.assertEqual(seen, [[], False, [["b.pdf", "Sending…"]]])
 
     def test_words_too_long_beside_a_picture_are_kept(self):
         seen = self._picture("""pick('a.png'); await send('x'.repeat(4995)); await page.answer('/uploads/', { content: '![a]' });
@@ -884,6 +914,67 @@ class RoomSwitchTests(TestCase):
             drop([file('new.png')]); note(card_()[1], stopped); drop([file('a.pdf', 'application/pdf')]); note(card_()[1], stopped, page.run('toasts'), uploads().length);""")
         self.assertEqual(seen, [[], False, 0, "shot.png", 1, "new.png", 2, "new.png", 3,
                                 ["Only pictures can be dropped here. Use the paperclip for other files."], 0])
+
+    def _refused(self, steps):
+        """Real sockets and frames: what went out as [room, words, message it answers], then whatever the steps note down."""
+        return self._run("""page.run(`window.frames = []; window.notes = []; window.toasts = []; window.reloads = []; messageActions = { showToast: (text) => toasts.push(text) };
+                window.FileReader = class { readAsDataURL(file) { this.onload({ target: { result: 'data:' + file.name } }); } }; usernameGlobal = 'me'; createMessage = () => {};
+                ReconnectingWebSocket = class { constructor(url) { this.readyState = 1; this.room = url.split('/').at(-2); } send(frame) { const f = JSON.parse(frame); if (f.command === 'new_message') frames.push(f); } };
+                for (const id of ['901', '2']) { connectToChat(id); activeRooms[id].socket.onopen(); }
+                reloadRoomMessages = (id) => reloads.push(id); initFileHandlers();`);
+            const box = page.id('chat-message-input'), card = page.run("document.querySelector('.file-preview')"), frames = page.run('frames');
+            const pick = (name, type = 'image/png') => { page.id('fileInput').files = [{ name, type }]; page.id('fileInput').dispatchEvent({ type: 'change' }); };
+            const send = async (words) => { if (words !== undefined) box.value = words; page.id('chat-message-submit').dispatchEvent({ type: 'click' }); await page.settle(); };
+            const hear = (room, frame) => { page.sandbox.heard = JSON.stringify({ v: 2, ...frame }); page.run(`activeRooms['${room}'].socket.onmessage({ data: heard })`); };
+            const refuse = (at, more = {}) => hear(frames[at].chatid, { type: 'error', code: 'rate_limited', message: 'Too many.', client_id: frames[at].client_id, saved: false, ...more });
+            const saved = (at, id) => hear(frames[at].chatid, { type: 'message.created', message: { id, member: 'me', content: frames[at].message }, client_id: frames[at].client_id });
+            const messages = (room, list) => hear(room, { type: 'messages', messages: list, has_more: false, oldest_id: list.length ? list[0].id : null });
+            const reconnect = (room) => { page.run(`activeRooms['${room}'].socket.onclose({ code: 1006 }); activeRooms['${room}'].socket.onopen()`); hear(room, { type: 'session.ready', protocol: 2, resumable: false }); };
+            const files = () => page.run("document.querySelector('.files-on-their-way')").childNodes.map((row) => [row.querySelector('.file-name').textContent, row.querySelector('.file-status').textContent]);
+            const shown = () => [card.style.display !== 'none' && card.classList.contains('is-picture'), card.querySelector('.picture-status').textContent], reply = () => page.run('replyToMessageId');
+            const note = (...seen) => page.run('notes').push(...seen);
+            %s return [frames.map((f) => [f.chatid, f.message, f.reply_to]), ...page.run('notes')];""" % steps, extra=("turn-store.js", "turn-view.js"))
+
+    def test_a_refused_message_comes_back_with_its_reply_and_the_reason(self):
+        seen = self._refused("""page.run('replyToMessageId = 77'); await send('my words'); note(box.value, reply()); box.value = 'more'; refuse(0);
+            note(box.value, reply(), page.run('toasts')); await send(); saved(1, 5); refuse(1); note(box.value);""")
+        self.assertEqual(seen, [[["901", "my words", 77], ["901", "my words\nmore", 77]], "", None, "my words\nmore", 77,
+                                ["Not sent. Too many. Your message is back in the text box."], ""])
+
+    def test_a_refused_message_waits_for_its_own_room(self):
+        seen = self._refused("""await send('for 901'); await page.go('2'); box.value = 'for 2'; refuse(0); note(box.value); box.value = '';
+            await page.go('901'); note(box.value); await page.go('2'); await page.go('901'); note(box.value);""")
+        self.assertEqual(seen, [[["901", "for 901", None]], "for 2", "for 901", "for 901"])
+
+    def test_a_refused_picture_comes_back_with_its_words_and_reply(self):
+        seen = self._refused("""page.run('replyToMessageId = 77'); pick('a.png'); await send('look'); await page.answer('/uploads/', { content: '![a]' }); note(shown()); refuse(0);
+            note(shown(), box.value); await send(); note(page.asked.filter((r) => r.url === '/uploads/').length, shown()[0], box.value);""")
+        self.assertEqual(seen, [[["901", "look\n\n![a]", 77]] * 2, [False, "Sending…"], [True, "Not sent. Too many."], "look", 1, False, ""])
+
+    def test_a_refused_picture_does_not_take_the_place_of_the_next_one(self):
+        seen = self._refused("""pick('a.png'); await send('look'); await page.answer('/uploads/', { content: '![a]' }); pick('b.png'); refuse(0);
+            note(card.querySelector('.file-name').textContent, box.value);""")
+        self.assertEqual(seen[1:], ["b.png", "look"])
+
+    def test_a_refused_file_says_so(self):
+        seen = self._refused("""pick('a.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the file' }); note(files()); refuse(0); note(files());""")
+        self.assertEqual(seen[1:], [[], [["a.pdf", "Not sent: Too many. Choose the file again."]]])
+
+    def test_a_message_that_was_saved_is_not_offered_again(self):
+        seen = self._refused("""await send('one'); refuse(0, { code: 'server_error', saved: true }); note(box.value, page.run('reloads'), page.run('toasts'));""")
+        self.assertEqual(seen[1:], ["", ["901"], []])
+
+    def test_after_a_lost_connection_only_what_was_not_saved_comes_back(self):
+        # 'again' was said before (4), and is said twice more: one of these was saved (6).
+        seen = self._refused("""messages('901', [{ id: 4, member: 'me', content: 'again' }]); await send('again'); await send('again'); await send('kept'); reconnect('901');
+            note(box.value); messages('901', [{ id: 4, member: 'me', content: 'again' }, { id: 5, member: 'kazi', content: 'again' }, { id: 6, member: 'me', content: 'again' }, { id: 7, member: 'me', content: 'kept' }]);
+            note(box.value, page.run('toasts')); messages('901', []); note(box.value);""")
+        self.assertEqual(seen[1:], ["", "again", ["Not sent. The connection was lost. Your message is back in the text box."], "again"])
+
+    def test_a_refused_message_says_nothing_about_a_voice_note(self):
+        seen = self._refused("""page.run("window.said = []; window.voiceCheck = { refused: (room, why) => said.push(why), answered() {} }"); await send('one'); refuse(0);
+            hear('901', { type: 'error', code: 'muted', message: 'Muted.' }); note(page.run('said'));""")
+        self.assertEqual(seen[1:], [["Muted."]])
 
     def test_a_voice_note_is_played_from_the_uploads_address(self):
         seen = self._run("""page.run(`played = []; WaveSurfer = { create: (o) => { played.push(o.url); return { on() {} }; } };

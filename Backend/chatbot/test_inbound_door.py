@@ -638,6 +638,47 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         self.assertNotIn(secret, json.dumps(frames))
         self.assertNotIn(secret, "\n".join(log_output))
 
+    def _answers(self, text="hi", client_id="m1", ctx=None):
+        """What the sender's socket and another one of theirs get for one message that names itself."""
+        async def scenario():
+            comm, _chosen = await self._connect(hello=True)
+            other, _chosen = await self._connect(hello=True)
+            with ctx if ctx is not None else nullcontext():
+                await comm.send_json_to({
+                    "command": "new_message", "from": self.user.username, "message": text,
+                    "chatid": str(self.room.id), "client_id": client_id,
+                })
+                own = await self._drain(comm, done=lambda seen: any(f.get("type") in ("error", "message.created") for f in seen))
+                own += await self._drain(comm)
+            await self.runner.drain(timeout=10)
+            return own, await self._drain(other)
+
+        return [[{key: f[key] for key in ("type", "code", "client_id", "saved") if key in f}
+                 for f in frames if f.get("type") in ("error", "message.created")] for frames in self._run(scenario())]
+
+    def test_a_refusal_names_the_message_and_says_it_was_not_saved(self):
+        refused = {"type": "error", "client_id": "m1", "saved": False}
+        self.assertEqual(self._answers(text="   ")[0], [{**refused, "code": "invalid_content"}])
+        broken = patch.object(Message.objects, "create", side_effect=RuntimeError("down"))
+        self.assertEqual(self._answers(ctx=broken)[0], [{**refused, "code": "server_error"}])
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 0)
+
+    def test_an_error_after_the_message_was_saved_says_so(self):
+        broken = patch("chatbot.inbound._buffer_message_for_moderation", side_effect=RuntimeError("down"))
+        self.assertEqual(self._answers(ctx=broken)[0], [{"type": "error", "code": "server_error", "client_id": "m1", "saved": True}])
+        self.assertEqual(Message.objects.filter(member=self.member).count(), 1)
+
+    def test_only_the_socket_that_sent_a_message_is_told_its_id(self):
+        self.llm.queue(_response([_text("Hello.")]))
+        own, other = self._answers()
+        self.assertEqual(own[0], {"type": "message.created", "client_id": "m1"})
+        self.assertEqual(other[0], {"type": "message.created"})
+
+    def test_an_id_that_is_not_one_is_left_out(self):
+        for strange in ("a" * 65, "<b>", "m1\n", 7, ["m1"], ""):
+            with self.subTest(strange=strange):
+                self.assertEqual(self._answers(text="   ", client_id=strange)[0], [{"type": "error", "code": "invalid_content"}])
+
     def test_sockets_on_7_and_007_receive_room_7_events(self):
         async def scenario():
             def _open(user, path):

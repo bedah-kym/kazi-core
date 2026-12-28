@@ -191,8 +191,8 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_attached_file_goes_to_the_room_it_was_attached_in",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "activeRooms[uploadRoomId]?.socket",
-        "new": "getCurrentSocket()"
+        "old": "sendMessageTo(uploadRoomId, content",
+        "new": "sendMessageTo(String(window.currentRoomId), content"
       }
     },
     {
@@ -202,8 +202,8 @@
       "test": "chatbot.test_room_switch.RoomSwitchTests.test_an_attached_file_goes_to_the_room_it_was_attached_in",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "reply_to: uploadReplyTo",
-        "new": "reply_to: window.replyToMessageId"
+        "old": "content, uploadReplyTo, refused)",
+        "new": "content, window.replyToMessageId, refused)"
       }
     },
     {

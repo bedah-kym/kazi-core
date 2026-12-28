@@ -289,6 +289,20 @@
             <!-- One .room-view per open room is added here by main.js -->
             <div class="chat-history" id="chat-rooms-container"></div>
 
+            <div class="files-on-their-way"></div>
+            <template id="fileOnItsWay">
+                <div class="file-on-its-way">
+                    <span class="file-square">{% include "brand/icon.html" with name="paperclip" only %}</span>
+                    <div>
+                        <div class="file-name"></div>
+                        <div class="file-status" role="status"></div>
+                    </div>
+                    <button class="icon-btn cancel-file" type="button" title="Cancel" aria-label="Cancel this file">
+                        {% include "brand/icon.html" with name="x" only %}
+                    </button>
+                </div>
+            </template>
+
             <div class="file-preview">
                 <div class="preview-content"></div>
                 <div class="file-info">
@@ -296,12 +310,9 @@
                         <div class="file-name"></div>
                         <div class="picture-status" role="status"></div>
                     </div>
-                    <button class="icon-btn close-preview" type="button" title="Remove" aria-label="Remove the attached file">
+                    <button class="icon-btn close-preview" type="button" title="Remove" aria-label="Remove the picture">
                         {% include "brand/icon.html" with name="x" only %}
                     </button>
-                </div>
-                <div class="upload-progress">
-                    <div class="upload-progress-bar"></div>
                 </div>
             </div>
 

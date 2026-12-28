@@ -136,10 +136,7 @@ async def execute_lookup_contact(
                         u = member.User
                         full_name = u.get_full_name() or u.username
                         if name.lower() in full_name.lower():
-                            results.append({
-                                "name": full_name,
-                                "email": u.email or "",
-                            })
+                            results.append({"name": full_name})  # a sign-in email is not a contact
                             if len(results) >= 5:
                                 break
             except Chatroom.DoesNotExist:

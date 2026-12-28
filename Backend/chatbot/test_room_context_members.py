@@ -84,6 +84,10 @@ class RoomContextMembersTests(TestCase):
             found[person.User.username] = answer["results"]
         self.assertEqual(found, {"alice": [{"name": "Mary Private", "phone": "0700"}], "bob": []})
 
+    def test_someone_in_the_chat_is_found_by_name_only(self):
+        answer = async_to_sync(execute_lookup_contact)({"name": "bob"}, {"user_id": self.alice.User_id, "room_id": self.team.id})
+        self.assertEqual(answer["results"], [{"name": "bob"}])
+
     def test_a_link_reads_only_what_everyone_in_the_room_may_open(self):
         self._link(self.own, self.team)
         self.assertEqual(self._seen(self.team, self.bob, *self.OWN, *self.TEAM), list(self.TEAM))

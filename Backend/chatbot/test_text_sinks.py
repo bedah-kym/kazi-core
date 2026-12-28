@@ -2125,7 +2125,7 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "this._renderContactList(contacts)"): (
         "contact names and details are escaped by this.escapeHtml; ids are server integers"
     ),
-    ("static/js/context-panel.js", "this.contextData.contacts.length"): (
+    ("static/js/context-panel.js", "count"): (
         "a number"
     ),
     ("static/js/context-panel.js", "this.getNoteIcon(note.type)"): (

@@ -4,7 +4,9 @@
  "suites": [
   "chatbot.test_room_context_members",
   "chatbot.test_chat_layout",
-  "chatbot.test_chat_text_encryption"
+  "chatbot.test_chat_text_encryption",
+  "chatbot.test_text_sinks",
+  "orchestration.test_turn_tool_calls"
  ],
  "entries": [
   {
@@ -247,6 +249,94 @@
     "file": "chatbot/static/js/context-panel.js",
     "old": "byOthers: true",
     "new": "byOthers: false"
+   }
+  },
+  {
+   "id": "R23",
+   "since": "r2",
+   "rule": "The model reads the contact it looked up.",
+   "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_the_model_reads_the_contact_it_looked_up",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "if tool_name == \"lookup_contact\":",
+    "new": "if tool_name == \"\":"
+   }
+  },
+  {
+   "id": "R24",
+   "since": "r2",
+   "rule": "What the model writes in the chat keeps emails and phones blanked after a lookup.",
+   "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_a_looked_up_contact_stays_blanked_in_the_chat",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "text = redact_sensitive_text(_extract_text(content_blocks))",
+    "new": "text = _extract_text(content_blocks)"
+   }
+  },
+  {
+   "id": "R25",
+   "since": "r2",
+   "rule": "A looked-up contact is replayed only to the person who asked.",
+   "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_a_looked_up_contact_is_replayed_only_to_the_asker",
+   "mutation": {
+    "file": "chatbot/transcript.py",
+    "old": "        and extra.get(\"by\") == viewer_user_id\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "R26",
+   "since": "r2",
+   "rule": "A looked-up contact is blanked in the Activity panel.",
+   "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_a_looked_up_contact_is_blanked_in_activity",
+   "mutation": {
+    "file": "chatbot/activity_api.py",
+    "old": "shorten_for_record(redact_sensitive_text(text), MAX_BODY)",
+    "new": "shorten_for_record(text, MAX_BODY)"
+   }
+  },
+  {
+   "id": "R27",
+   "since": "r2",
+   "rule": "A looked-up contact still loses secrets.",
+   "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_a_looked_up_contact_still_loses_secrets_and_instructions",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "redact=redact_secrets)",
+    "new": "redact=str)"
+   }
+  },
+  {
+   "id": "R28",
+   "since": "r2",
+   "rule": "Every other tool's answer keeps emails and phones blanked.",
+   "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_every_other_tools_answer_is_still_blanked",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "if tool_name == \"lookup_contact\":",
+    "new": "if tool_name:"
+   }
+  },
+  {
+   "id": "R29",
+   "since": "r2",
+   "rule": "A looked-up contact still loses instructions.",
+   "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_a_looked_up_contact_still_loses_secrets_and_instructions",
+   "mutation": {
+    "file": "orchestration/agent_loop.py",
+    "old": "result_json = pattern.sub(\"[FILTERED]\", result_json)",
+    "new": "pass"
+   }
+  },
+  {
+   "id": "R30",
+   "since": "r2",
+   "rule": "Someone in the chat who is no contact is found by name only.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_someone_in_the_chat_is_found_by_name_only",
+   "mutation": {
+    "file": "orchestration/contact_tools.py",
+    "old": "results.append({\"name\": full_name})",
+    "new": "results.append({\"name\": full_name, \"email\": u.email})"
    }
   }
  ]

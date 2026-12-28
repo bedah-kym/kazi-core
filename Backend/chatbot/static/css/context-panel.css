@@ -123,6 +123,10 @@
     border-radius: 9999px;
 }
 
+.notes-count[hidden] {
+    display: none;
+}
+
 /* Note Card */
 .note-card {
     background: hsl(var(--card));

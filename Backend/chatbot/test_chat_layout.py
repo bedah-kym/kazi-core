@@ -194,6 +194,34 @@ class DetailsColumnTests(SimpleTestCase):
                 box.innerHTML.includes('Try Again'), box.innerHTML.includes('No notes')];""")
         self.assertEqual(seen, [True, False, True, False])
 
+    def test_the_contact_list_holds_your_own_and_the_rooms_without_a_double(self):
+        seen = self._run("""const panel = window.contextPanel, box = {}, badge = {}; panel.escapeHtml = String;
+            panel.panel = { querySelector: (s) => (s === '[data-toggle-section="contacts"] .notes-count' ? badge : null) };
+            panel.contextData = { contacts: [{ id: 2, name: 'Team Tom', room_id: 901 }, { id: 3, name: 'Bobs Ben', room_id: 901 }] };
+            global.fetch = async (url) => { return { ok: true, json: async () => ({ contacts: url.includes('search') ? [] : [{ id: 1, name: 'Own Mary', room_id: null }, { id: 2, name: 'Team Tom', room_id: 901 }] }) }; };
+            return (async () => { await panel._loadContactsSection(box);
+                return [['Own Mary', 'Team Tom', 'Bobs Ben'].map((name) => box.innerHTML.split(name).length - 1), box.innerHTML.split('fa-globe').length - 1,
+                    badge.textContent, badge.hidden, [1, 2, 3].map((id) => box.innerHTML.includes(`data-delete-contact="${id}"`))]; })();""")
+        self.assertEqual(seen, [[1, 1, 1], 1, 3, False, [True, True, False]])
+
+    def test_the_contact_count_has_its_place_before_the_list_is_there(self):
+        seen = self._run("""const panel = window.contextPanel; const count = (contacts) => { panel.contextData = { contacts }; return panel._getSectionBadge('contacts'); };
+            return [count(undefined), count([{}, {}])];""")
+        self.assertEqual(seen, ['<span class="notes-count" hidden>0</span>', '<span class="notes-count">2</span>'])
+
+    def test_a_contact_list_that_does_not_load_says_so(self):
+        seen = self._run("""const panel = window.contextPanel, box = {}; panel.escapeHtml = String; panel.panel = { querySelector: () => null }; panel.contextData = {}; console.error = () => {};
+            const after = async (answer) => { global.fetch = answer; await panel._loadContactsSection(box); return [box.innerHTML.includes('Could not load'), box.innerHTML.includes('No contacts yet')]; };
+            return (async () => [await after(async () => ({ ok: false })), await after(async () => { throw new Error('gone'); })])();""")
+        self.assertEqual(seen, [[True, False], [True, False]])
+
+    def test_a_deleted_contact_does_not_come_back(self):
+        seen = self._run("""const panel = window.contextPanel; let gone = 0; const badge = { textContent: '2' };
+            panel.panel = { querySelector: (s) => (s.startsWith('[data-toggle') ? badge : { remove() { gone += 1; } }) }; panel.contextData = { contacts: [{ id: 1 }, { id: 2 }] };
+            panel.getCookie = () => ''; global.fetch = async () => ({ ok: true }); return (async () => { await panel.deleteContact('2');
+                return [gone, panel.contextData.contacts.map((c) => c.id), Number(badge.textContent)]; })();""")
+        self.assertEqual(seen, [1, [1], 1])
+
     def test_a_folded_section_loads_again_after_another_tab_was_shown(self):
         seen = self._run("""const panel = window.contextPanel, loaded = [], part = { classList: { contains: () => false, toggle() {} } };
             panel._loadSectionState = panel._saveSectionState = panel._loadNotesSection = () => {}; panel.panel = { querySelector: () => part };

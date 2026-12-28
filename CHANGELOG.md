@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A room's context is scoped to its members. Kazi uses a linked room when everyone in the chat is in that room too, and finds a contact you saved for all rooms when you ask for it by name. Links you made stay (#227).
 - **A message the server refuses comes back to the text box**, with the reason, in the chat it was written in. Before, it was gone. After a lost connection, only what was not saved comes back (#597).
 - A file on its way has its own line above the text box, with a button that cancels it, also while a picture waits. A file that could not be sent says why (#601).
 - Each chat keeps its own draft, with the message it answers. A draft no longer follows into the next chat, and a message can only answer one from its own chat (#597).

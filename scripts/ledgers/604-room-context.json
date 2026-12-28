@@ -1,0 +1,253 @@
+{
+ "pr": 604,
+ "branch": "fix/room-context-members",
+ "suites": [
+  "chatbot.test_room_context_members",
+  "chatbot.test_chat_layout",
+  "chatbot.test_chat_text_encryption"
+ ],
+ "entries": [
+  {
+   "id": "R01",
+   "since": "r1",
+   "rule": "In a room with others, a contact saved in no room stays out.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_persons_own_contacts_stay_out_of_a_room_with_others",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": " if len(here) == 1 else Q(room=chatroom),",
+    "new": ","
+   }
+  },
+  {
+   "id": "R02",
+   "since": "r1",
+   "rule": "Kazi does not count as a person, so your own room keeps your own contacts.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_persons_own_contacts_stay_out_of_a_room_with_others",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": ".exclude(member__User__username=KAZI_USERNAME)",
+    "new": ""
+   }
+  },
+  {
+   "id": "R03",
+   "since": "r1",
+   "rule": "Kazi finds the asker's own contact by name, and nobody else's.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_kazi_still_finds_the_askers_own_contact_by_name",
+   "mutation": {
+    "file": "orchestration/contact_tools.py",
+    "old": "Contact.objects.filter(user_id=user_id, name__icontains=name)",
+    "new": "Contact.objects.filter(name__icontains=name)"
+   }
+  },
+  {
+   "id": "R04",
+   "since": "r1",
+   "rule": "A linked room is read only when everyone here can open it.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_link_reads_only_what_everyone_in_the_room_may_open",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": " if linked.chatroom_id in open_to_all]",
+    "new": "]"
+   }
+  },
+  {
+   "id": "R05",
+   "since": "r1",
+   "rule": "Two rooms of one person read each other.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_two_rooms_of_one_person_read_each_other",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": "if here and here <= there}",
+    "new": "if here and here < there}"
+   }
+  },
+  {
+   "id": "R06",
+   "since": "r1",
+   "rule": "One person who cannot open the linked room makes the link quiet, until they can.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_link_goes_quiet_and_comes_back_with_the_people",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": "here <= there}",
+    "new": "here & there}"
+   }
+  },
+  {
+   "id": "R07",
+   "since": "r1",
+   "rule": "After someone leaves a linked room, neither room reads the other.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_after_someone_leaves_neither_room_reads_the_other",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": "here <= there}",
+    "new": "here}"
+   }
+  },
+  {
+   "id": "R08",
+   "since": "r1",
+   "rule": "A room without people reads no linked room.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_room_without_people_reads_no_link",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": "if here and here <= there}",
+    "new": "if here <= there}"
+   }
+  },
+  {
+   "id": "R09",
+   "since": "r1",
+   "rule": "When the people cannot be read, no linked room is read.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_when_the_people_cannot_be_read_only_the_rooms_own_things_are_there",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": "return set(), set()",
+    "new": "return set(), set(other_ids)"
+   }
+  },
+  {
+   "id": "R10",
+   "since": "r1",
+   "rule": "When the people cannot be read, a person's own contacts stay out.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_when_the_people_cannot_be_read_only_the_rooms_own_things_are_there",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "if len(here) == 1 else",
+    "new": "if len(here) <= 1 else"
+   }
+  },
+  {
+   "id": "R11",
+   "since": "r1",
+   "rule": "A link is listed only for people who are in both rooms.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_link_is_shown_only_to_people_of_both_rooms",
+   "mutation": {
+    "file": "chatbot/linked_rooms_api.py",
+    "old": ".filter(\n            chatroom__participants__User=request.user\n        ).select_related",
+    "new": ".select_related"
+   }
+  },
+  {
+   "id": "R12",
+   "since": "r1",
+   "rule": "Only someone in both rooms can end a link, and a missing room looks the same.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_link_is_ended_only_by_someone_in_both_rooms",
+   "mutation": {
+    "file": "chatbot/linked_rooms_api.py",
+    "old": "for needed in (room_id, target_room_id):",
+    "new": "for needed in (room_id,):"
+   }
+  },
+  {
+   "id": "R13",
+   "since": "r1",
+   "rule": "The people of all linked rooms are read at once.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_more_links_do_not_ask_for_the_people_more_often",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": "people = people_in({room_id, *other_ids})",
+    "new": "people = {one: people_in({one})[one] for one in {room_id, *other_ids}}"
+   }
+  },
+  {
+   "id": "R14",
+   "since": "r1",
+   "rule": "The contact list in the panel holds the reader's own contacts.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_contact_list_holds_your_own_and_the_rooms_without_a_double",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "/chatbot/api/contacts/?room_id=${this.roomId}`",
+    "new": "/chatbot/api/contacts/search/?room_id=${this.roomId}&q=`"
+   }
+  },
+  {
+   "id": "R15",
+   "since": "r1",
+   "rule": "The contact list in the panel holds the contacts others saved in the room, once each.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_contact_list_holds_your_own_and_the_rooms_without_a_double",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": ".filter((contact) => !ids.has(contact.id))",
+    "new": ""
+   }
+  },
+  {
+   "id": "R16",
+   "since": "r1",
+   "rule": "Contacts belong to the people who are in the room now, not to an older list.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_an_older_list_of_people_brings_nobodys_own_contacts_back",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "owners = here or {m.User_id for m in participants}",
+    "new": "owners = {m.User_id for m in participants}"
+   }
+  },
+  {
+   "id": "R17",
+   "since": "r1",
+   "rule": "A contact says which room it was saved in.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_a_contact_says_which_room_it_was_saved_in",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "                            \"room_id\": c.room_id,\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "R18",
+   "since": "r1",
+   "rule": "The contact count has its place before the list is there.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_contact_count_has_its_place_before_the_list_is_there",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "if (sectionId === 'contacts') {\n            const count",
+    "new": "if (sectionId === 'contacts' && this.contextData.contacts) {\n            const count"
+   }
+  },
+  {
+   "id": "R19",
+   "since": "r1",
+   "rule": "The contact count is the number of contacts in the list.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_contact_list_holds_your_own_and_the_rooms_without_a_double",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "            this._countContacts(contacts.length);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "R20",
+   "since": "r1",
+   "rule": "A contact list that does not load says so.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_contact_list_that_does_not_load_says_so",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "'<div class=\"receipts-empty\">Could not load contacts.</div>'",
+    "new": "this._renderContactsContent([])"
+   }
+  },
+  {
+   "id": "R21",
+   "since": "r1",
+   "rule": "A deleted contact does not come back.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_deleted_contact_does_not_come_back",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "if (this.contextData) this.contextData.contacts = left;",
+    "new": ""
+   }
+  },
+  {
+   "id": "R22",
+   "since": "r1",
+   "rule": "Only your own contacts can be deleted from the list.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_contact_list_holds_your_own_and_the_rooms_without_a_double",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "byOthers: true",
+    "new": "byOthers: false"
+   }
+  }
+ ]
+}

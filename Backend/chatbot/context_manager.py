@@ -19,6 +19,7 @@ from .models import (
     Contact,
     is_legacy_pinned_preview,
 )
+from .room_access import seen_by_everyone_in
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +66,12 @@ class ContextManager:
             # 2. Get Ranked Local Notes
             local_notes = ContextManager._get_ranked_notes(context_obj)
 
-            # 3. LINKED ROOM CONTEXT (opt-in only)
+            # 3. LINKED ROOM CONTEXT (opt-in, and only what everyone here may open)
             linked_contexts = list(context_obj.related_rooms.all())
+            here, open_to_all = seen_by_everyone_in(
+                chatroom.id, [linked.chatroom_id for linked in linked_contexts]
+            )
+            linked_contexts = [linked for linked in linked_contexts if linked.chatroom_id in open_to_all]
             linked_notes = []
             if linked_contexts:
                 linked_notes = list(
@@ -144,15 +149,14 @@ class ContextManager:
                 if linked_summaries:
                     context_data['linked_room_summaries'] = linked_summaries
 
-            # 4. Get User Contacts (top 15 by recency)
+            # 4. Contacts (top 15 by recency). A person's own ones show only when nobody else is here.
             if participants is None:
                 participants = chatroom.participants.select_related("User")
             try:
-                participant_users = [m.User for m in participants]
+                owners = here or {m.User_id for m in participants}
                 contacts = list(Contact.objects.filter(
-                    user__in=participant_users
-                ).filter(
-                    Q(room__isnull=True) | Q(room=chatroom)
+                    Q(room__isnull=True) | Q(room=chatroom) if len(here) == 1 else Q(room=chatroom),
+                    user__in=owners,
                 ).order_by('-updated_at')[:15])
 
                 # Include contacts from linked rooms
@@ -160,7 +164,7 @@ class ContextManager:
                     linked_chatroom_ids = [lc.chatroom_id for lc in linked_contexts]
                     existing_ids = [c.id for c in contacts]
                     linked_contacts = Contact.objects.filter(
-                        user__in=participant_users,
+                        user__in=owners,
                         room_id__in=linked_chatroom_ids,
                     ).exclude(id__in=existing_ids).order_by('-updated_at')[:10]
                     contacts.extend(linked_contacts)
@@ -172,6 +176,7 @@ class ContextManager:
                             "name": c.name,
                             "email": c.email,
                             "phone": c.phone,
+                            "room_id": c.room_id,
                         }
                         for c in contacts
                     ]

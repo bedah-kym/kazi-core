@@ -192,11 +192,14 @@ class WorkEndsTests(PeopleOutCase):
         placeholder = self._create_turn("running", room=self.team)
         paused = self._create_turn("paused", room=self.team, pause_kind="approval")
         removed = threading.Event()
+        errors = []
 
         def remove():
             try:
                 self._go()
                 removed.set()
+            except Exception as exc:
+                errors.append(exc)
             finally:
                 connection.close()
 
@@ -204,26 +207,28 @@ class WorkEndsTests(PeopleOutCase):
         with transaction.atomic():
             self.assertIsNotNone(turns_mod.continue_pause(placeholder, paused))
             thread.start()
-            self._wait_until_blocked()
+            self._wait_until_blocked(errors)
             self.assertFalse(removed.is_set())
         thread.join(15)
+        self.assertEqual(errors, [])
         self.assertTrue(removed.is_set())
         paused.refresh_from_db()
         self.assertEqual(paused.state, "running")
         self.assertIsNotNone(paused.cancel_requested_at)
 
-    def _wait_until_blocked(self):
+    def _wait_until_blocked(self, errors):
+        """pg_locks is live; pg_stat_activity is frozen for the whole transaction."""
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT count(*) FROM pg_stat_activity "
-                    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                    "SELECT count(*) FROM pg_locks "
+                    "WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
                 )
                 if cursor.fetchone()[0]:
                     return
             time.sleep(0.02)
-        self.fail("the removal never waited for the yes")
+        self.fail(f"the removal never waited for the yes: {errors}")
 
     def test_the_work_of_the_others_goes_on(self):
         for state in ("queued", "paused", "running"):

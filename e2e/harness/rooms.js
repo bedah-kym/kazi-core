@@ -425,19 +425,31 @@ check('notice: it stands above the text box and what waits there, on a phone and
         await page.setViewportSize(size);
         await page.setInputFiles('#fileInput', { name: 'dot.png', mimeType: 'image/png', buffer: DOT });
         const seen = await page.evaluate(() => {
-            giveWordsBack('one line\n'.repeat(8));
-            window.messageActions.showToast('Not sent. The connection was lost. Your message is back in the text box.', 'error');
-            document.querySelector('.action-toast').getAnimations().forEach((move) => move.finish()); // where it comes to rest
-            const [toast, card] = ['.action-toast', '.file-preview'].map((s) => document.querySelector(s).getBoundingClientRect());
-            window.messageActions.showToast('Not sent. The connection was lost. Your message is back in the text box.', 'error');
-            window.messageActions.showToast('Another notice');
-            const all = [...document.querySelectorAll('.action-toast')];
-            all.forEach((el) => el.getAnimations().forEach((move) => move.finish()));
-            const [first, second] = all.map((el) => el.getBoundingClientRect());
-            all.forEach((el) => el.remove());
-            return { count: all.length, apart: second.bottom <= first.top, above: toast.bottom <= card.top, inside: toast.top >= 0 && toast.left >= 0 && toast.right <= window.innerWidth, shown: toast.height > 0 };
+            const say = (text) => window.messageActions.showToast(text, 'error');
+            const places = () => {
+                const all = [...document.querySelectorAll('.action-toast')];
+                all.forEach((el) => el.getAnimations().forEach((move) => move.finish())); // where they come to rest
+                const boxes = all.map((el) => el.getBoundingClientRect());
+                const card = document.querySelector('.file-preview').getBoundingClientRect();
+                return {
+                    count: all.length,
+                    apart: boxes.every((box, i) => !i || box.bottom <= boxes[i - 1].top),
+                    above: boxes.every((box) => box.height > 0 && box.bottom <= card.top),
+                    inside: boxes.every((box) => box.top >= 0 && box.left >= 0 && box.right <= window.innerWidth),
+                };
+            };
+            say('Your picture is too large.');
+            const one = places();
+            giveWordsBack('one line\n'.repeat(8)); // the text box grows while the first notice is still there
+            say('Not sent. The connection was lost. Your message is back in the text box.');
+            const grown = places();
+            for (let i = 0; i < 12; i++) say(i % 2 ? 'Your picture is too large.' : 'Not sent. The connection was lost. Your message is back in the text box.');
+            const repeated = places();
+            document.querySelectorAll('.action-toast').forEach((el) => el.remove());
+            return { one, grown, repeated };
         });
-        assert.deepStrictEqual(seen, { count: 2, apart: true, above: true, inside: true, shown: true });
+        const good = { apart: true, above: true, inside: true };
+        assert.deepStrictEqual(seen, { one: { count: 1, ...good }, grown: { count: 2, ...good }, repeated: { count: 2, ...good } });
         await page.click('.close-preview');
         await page.fill('#chat-message-input', '');
     }

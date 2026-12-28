@@ -10,10 +10,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from chatbot.history import DECRYPT_FAILED, decrypt_stored
-from chatbot.message_steps import exit_code, stopped_early
+from chatbot.message_steps import exit_code, no_receipt, stopped_early
 from chatbot.models import Chatroom, Message
 from orchestration.action_catalog import resolve_action_alias
-from orchestration.action_receipts import mark_undone, should_record_receipt
+from orchestration.action_receipts import mark_undone
 from orchestration.models import Turn, TurnToolCall
 from orchestration.security_policy import redact_sensitive_text
 from orchestration.tool_calls import decrypt_body, shorten_for_record
@@ -28,7 +28,7 @@ _OUTCOMES = {
     "error": ("error", "Failed"),
     "denied": ("cancelled", "Not allowed, did not run"),
     "skipped": ("cancelled", "Did not run"),
-    "declined": ("cancelled", "You said no, did not run"),
+    "declined": ("cancelled", "Declined, did not run"),
     "expired": ("cancelled", "Waited too long, did not run"),
     "superseded": ("cancelled", "Replaced by a newer request, did not run"),
     "budget_skipped": ("cancelled", "Did not run: the turn's budget was used up"),
@@ -63,7 +63,7 @@ def _outcome(room, row):
             return "pending", "Ran, result not recorded"
         if code != 0:
             return "error", f"Failed, exit code {code}"
-    elif row.receipt is None and row.provenance == "main" and should_record_receipt(resolve_action_alias(row.name)):
+    elif no_receipt(row):
         # It only asked something back, showed an earlier result, or its receipt could not be saved.
         return "pending", "Ran, no receipt"
     return "success", "Done"

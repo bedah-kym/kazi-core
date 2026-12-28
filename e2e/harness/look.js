@@ -238,7 +238,7 @@ for (const theme of ['light', 'dark']) {
                 red: red(document.querySelector('.kazi-steps-line .kazi-step-icon')),
                 steps: [...document.querySelectorAll('.kazi-step')].map((el) => [red(el.querySelector('.kazi-step-icon')), el.checkVisibility()]) };
         });
-        assert.deepStrictEqual(await seen(), { line: '4 steps, 1 failed, 1 stopped early, 1 did not run', inView: true, fits: true, red: true,
+        assert.deepStrictEqual(await seen(), { line: '4 steps, 1 failed, 1 stopped, 1 did not run', inView: true, fits: true, red: true,
             steps: [[true, false], [true, false], [false, false], [false, false]] });
         await page.click('.kazi-steps-line');
         assert.deepStrictEqual((await seen()).steps, [[true, true], [true, true], [false, true], [false, true]]);

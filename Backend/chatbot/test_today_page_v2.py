@@ -576,7 +576,7 @@ function runViewCases() {
                 request_message_id: 1, model: 'm', user: 'alice', persona: null }]);
             let seq = 0;
             steps.forEach(([name, ended, parent], n) => t.feed([
-                { v: 2, type: 'tool.started', turn_id: 't-ends', seq: ++seq, call_id: 'c' + n, name, kind: 'tool', summary: '',
+                { v: 2, type: 'tool.started', turn_id: 't-ends', seq: ++seq, call_id: 'c' + n, name, kind: name === 'run_command' ? 'shell' : 'tool', summary: '',
                     ...(parent ? { parent_call_id: parent } : {}) },
                 { v: 2, type: 'tool.result', turn_id: 't-ends', seq: ++seq, call_id: 'c' + n, duration_ms: null, ...ended }]));
             const line = t.list.querySelector('.kazi-steps-line');
@@ -594,6 +594,9 @@ function runViewCases() {
                 ['delegate_task', { status: 'error', stopped_early: true }], ['send_email', { status: 'declined' }],
                 ['send_email', { status: 'outcome_unknown' }], ['create_note', { status: 'ok' }]]),
             odd: draw([['create_note', { status: 'constructor' }]]),
+            unsure: draw([['run_command', { status: 'ok' }], ['set_reminder', { status: 'ok', no_receipt: true }],
+                ['delegate_task', { status: 'ok' }], ['run_command', { status: 'ok' }, 'c2'], ['web_search', { status: 'ok' }, 'c2']]),
+            blocked: draw([['send_email', { status: 'policy_stopped' }], ['delegate_task', { status: 'ok' }], ['web_search', { status: 'error' }, 'c1']]),
         };
         result.step_words = Object.fromEntries((input.statuses || []).map((status) => [
             status, draw([['create_note', { status }]]).steps[0]]));
@@ -613,6 +616,8 @@ function runViewCases() {
         const saved = t.sandbox.KaziTurnView.savedSteps([{ call_id: 'c1', name: 'run_command', kind: 'shell', status: 'error', exit_code: 7 }]);
         result.kept_steps = { order: content.childNodes.map((el) => el.className), same: content.childNodes[0] === box, open: box.open,
             live: box.textContent, saved: saved.textContent,
+            unread: t.sandbox.KaziTurnView.savedSteps([{ name: 'delegate_task', kind: 'delegate', status: 'error', stopped_early: null },
+                { name: 'web_search', kind: 'provider', status: 'ok' }]).textContent,
             none: [t.sandbox.KaziTurnView.savedSteps([]), t.sandbox.KaziTurnView.savedSteps(undefined)] };
         const e = setup();
         [['turn.started', { request_message_id: 1, model: 'm', user: 'alice', persona: null }],
@@ -632,6 +637,18 @@ function runViewCases() {
             reason_code: 'error', partial: false }]);
         return t.list.querySelector('.turn-content').textContent;
     });
+    // the same when it stopped in or after a step: the steps alone do not say so
+    result.stopped_in_a_step = ['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.superseded', 'turn.expired'].map((type) =>
+        [false, true].map((done) => {
+            const t = setup();
+            t.feed([{ v: 2, type: 'turn.started', turn_id: 't-mid', seq: 0, request_message_id: 1, model: 'm', user: 'alice', persona: null },
+                { v: 2, type: 'tool.started', turn_id: 't-mid', seq: 1, call_id: 'c1', name: 'get_weather', kind: 'tool', summary: '' },
+                ...(done ? [{ v: 2, type: 'tool.result', turn_id: 't-mid', seq: 2, call_id: 'c1', status: 'ok', duration_ms: null }] : []),
+                { v: 2, type, turn_id: 't-mid', seq: done ? 3 : 2, final_message_id: null, end_reason: 'finished', reason: 'x',
+                    reason_code: 'error', partial: false }]);
+            return [t.list.querySelector('.kazi-steps-line').textContent,
+                ...t.list.querySelector('.turn-content').childNodes.slice(1).map((el) => el.textContent)];
+        }));
     {
         const t = setup();
         t.feed([{ v: 2, type: 'turn.started', turn_id: 't-empty', seq: 0,
@@ -2580,6 +2597,7 @@ class TodayPageNodeTests(SimpleTestCase):
             "order": ["kazi-tool-timeline", "turn-answer"], "same": True, "open": True,
             "live": "1 step: run command, exit 72srun commandFailed, exit code 71600 ms",
             "saved": "1 step: run command, exit 7run commandFailed, exit code 7",
+            "unread": "2 steps, 1 failed: delegate task, web searchdelegate taskFailed or stopped earlyweb search",
             "none": [None, None],
             "empty": [["kazi-tool-timeline", "1 step: create notecreate note"], ["turn-ending", "Kazi finished without a reply."]],
         })
@@ -2603,12 +2621,30 @@ class TodayPageNodeTests(SimpleTestCase):
             "steps": [["error", "delegate task | Stopped early"]]})
         self.assertEqual(ends["inside"]["steps"][1], ["error", "web search | Failed or did not run"])
         self.assertEqual(ends["many"]["line"], (
-            "6 steps, 2 failed, 1 stopped early, 1 did not run, 1 unknown: "
+            "6 steps, 2 failed, 1 stopped, 1 did not run, 1 unclear: "
             "run command, run command, delegate task, send email, send email, create note"))
         self.assertEqual(ends["many"]["mark"], red)
         self.assertEqual(ends["odd"], {
             "line": "1 step: create note, outcome unknown", "mark": unsure,
             "steps": [["pending", "create note | Outcome unknown"]]})
+
+    def test_a_step_with_nothing_to_prove_it_is_not_shown_as_done(self):
+        unsure = self._view()["step_ends"]["unsure"]
+        self.assertEqual(unsure["line"], (
+            "5 steps, 3 unclear: run command, set reminder, delegate task, run command, web search"))
+        self.assertEqual(unsure["steps"], [
+            ["pending", "run command | Ran, result not recorded"], ["pending", "set reminder | Ran, no receipt"],
+            ["success", "delegate task"], ["pending", "run command | Ran, result not recorded"], ["success", "web search"]])
+
+    def test_a_step_that_was_blocked_is_not_counted_as_failed(self):
+        self.assertEqual(self._view()["step_ends"]["blocked"]["line"], (
+            "3 steps, 1 stopped, 1 unclear: send email, delegate task, web search"))
+
+    def test_a_turn_that_stopped_in_or_after_a_step_says_how_it_ended(self):
+        steps = ["1 step: get weather, outcome unknown"], ["1 step: get weather"]
+        self.assertEqual(self._view()["stopped_in_a_step"], [[[*step, ending] for step in steps] for ending in (
+            "Kazi finished without a reply.", "Kazi could not finish this.", "Stopped.",
+            "Replaced by a newer request.", "This waited too long and was closed.")])
 
     def test_a_step_and_activity_use_the_same_words(self):
         words = self._view()["step_words"]

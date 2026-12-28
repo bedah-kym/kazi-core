@@ -582,7 +582,7 @@ def _edge_frame_corpus():
                 {"op": "reduce", "frame": {
                     "v": 2, "type": "tool.result", "turn_id": "t1",
                     "seq": 2, "call_id": "c2", "status": "error",
-                    "duration_ms": 5, "stopped_early": True,
+                    "duration_ms": 5, "stopped_early": True, "no_receipt": True,
                 }},
             ],
         },

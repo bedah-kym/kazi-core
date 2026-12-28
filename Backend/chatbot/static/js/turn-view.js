@@ -82,7 +82,7 @@
         error: ['error', 'Failed'],
         denied: ['cancelled', 'Not allowed, did not run'],
         skipped: ['cancelled', 'Did not run'],
-        declined: ['cancelled', 'You said no, did not run'],
+        declined: ['cancelled', 'Declined, did not run'],
         expired: ['cancelled', 'Waited too long, did not run'],
         superseded: ['cancelled', 'Replaced by a newer request, did not run'],
         budget_skipped: ['cancelled', "Did not run: the turn's budget was used up"],
@@ -100,13 +100,17 @@
 
     function outcome(tool) {
         if (tool.status === null || tool.status === undefined) {
-            return tool.closed === true ? ['', ''] : ['running', 'In progress…'];
+            return tool.closed === true ? OUTCOMES.outcome_unknown : ['running', 'In progress…'];
         }
         if (Number.isInteger(tool.exit_code) && tool.exit_code !== 0) {
             return ['error', 'Failed, exit code ' + tool.exit_code];
         }
         if (tool.stopped_early === true) return ['error', 'Stopped early'];
-        if (tool.status === 'ok') return ['success', ''];
+        if (tool.stopped_early === null) return ['error', 'Failed or stopped early'];
+        if (tool.status === 'ok') {
+            if (tool.kind === 'shell' && !Number.isInteger(tool.exit_code)) return ['pending', 'Ran, result not recorded'];
+            return tool.no_receipt === true ? ['pending', 'Ran, no receipt'] : ['success', ''];
+        }
         // A helper's own call that was refused looks like one that failed.
         if (tool.status === 'error' && tool.parent_call_id) return ['error', 'Failed or did not run'];
         return owns(OUTCOMES, tool.status) ? OUTCOMES[tool.status] : OUTCOMES.outcome_unknown;
@@ -119,12 +123,12 @@
             var said = ends[0][1].replace('Failed, exit code', 'exit');
             return '1 step: ' + names + (said ? ', ' + said.charAt(0).toLowerCase() + said.slice(1) : '');
         }
-        var counts = { failed: 0, 'stopped early': 0, 'did not run': 0, unknown: 0 };
+        // The same groups as Activity's.
+        var counts = { failed: 0, stopped: 0, 'did not run': 0, unclear: 0 };
         ends.forEach(function (end) {
-            if (end[1] === 'Stopped early') counts['stopped early'] += 1;
-            else if (end[0] === 'error') counts.failed += 1;
+            if (end[0] === 'pending' || end[1] === 'Failed or did not run') counts.unclear += 1;
+            else if (end[0] === 'error') counts[end[1].indexOf('Failed') === 0 ? 'failed' : 'stopped'] += 1;
             else if (end[0] === 'cancelled') counts['did not run'] += 1;
-            else if (end[0] === 'pending') counts.unknown += 1;
         });
         return tools.length + ' steps' + Object.keys(counts).map(function (word) {
             return counts[word] ? ', ' + counts[word] + ' ' + word : '';
@@ -555,7 +559,6 @@
             Array.prototype.slice.call(content.childNodes).forEach(function (node) {
                 if (node !== fold.box) content.removeChild(node);
             });
-            var silent = hasFinal && !normalizeText(turn.final_text) && !isCutOff(turn);
             if (hasFinal) renderTools(content, turn, fold);
             if (hasFinal && !normalizeText(turn.final_text)) {
                 // No words: the ending below says so.
@@ -569,11 +572,13 @@
             } else {
                 drawStretch(content, turn, fold);
             }
-            if (isCutOff(turn) && content.childNodes.length) {
+            // Steps alone are not a reply.
+            var silent = !Array.prototype.some.call(content.childNodes, function (node) { return node !== fold.box; });
+            if (isCutOff(turn) && !silent) {
                 content.appendChild(make('div', 'turn-cutoff', 'Reply cut off.'));
             }
-            // A turn never just goes quiet: with nothing to show, its row says how it ended.
-            if (turn.terminal && !turn.awaiting_reload && (silent || !content.childNodes.length)) {
+            // A turn never just goes quiet: with no reply to show, its row says how it ended.
+            if (turn.terminal && !turn.awaiting_reload && silent) {
                 content.appendChild(make('div', 'turn-ending', ENDINGS[turn.terminal.type]));
             }
             if (writing && !content.childNodes.length) content.appendChild(workingDots());

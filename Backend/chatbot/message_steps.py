@@ -10,7 +10,7 @@ from orchestration.models import TurnToolCall
 from orchestration.tool_calls import decrypt_body
 
 from .models import Chatroom
-from .stream_protocol import tool_kind
+from .stream_protocol import leaves_receipt, tool_kind
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,11 @@ def exit_code(row):
     # From the receipt's own field: what the command printed could claim any code.
     code = ((row.receipt.result if row.receipt else None) or {}).get("exit_code")
     return code if tool_kind(row.name) == "shell" and isinstance(code, int) and not isinstance(code, bool) else None
+
+
+def no_receipt(row):
+    """An action that should leave a receipt and left none: it only asked something back, or its receipt was not saved."""
+    return row.status == "ok" and row.receipt is None and row.provenance == "main" and leaves_receipt(row.name)
 
 
 def stopped_early(room, row):
@@ -38,8 +43,11 @@ def _step(room, row):
         step["parent_call_id"] = row.parent_call_id
     if exit_code(row) is not None:
         step["exit_code"] = exit_code(row)
-    if stopped_early(room, row):
-        step["stopped_early"] = True
+    if no_receipt(row):
+        step["no_receipt"] = True
+    early = stopped_early(room, row)
+    if early is not False:
+        step["stopped_early"] = early
     return step
 
 
@@ -57,7 +65,8 @@ def steps_for_messages(room, message_ids):
     ids = [message_id for message_id in message_ids if message_id is not None]
     steps = defaultdict(list)
     if ids:
-        for row in TurnToolCall.objects.filter(message_id__in=ids).select_related("receipt").order_by("message_id", "seq"):
+        rows = TurnToolCall.objects.filter(message_id__in=ids).select_related("receipt").order_by("message_id", "seq")
+        for row in rows.defer("input_enc", "receipt__params", "receipt__undo_params"):
             steps[row.message_id].append(_step(room, row))
     return {message_id: _helpers_calls_below(found) for message_id, found in steps.items()}
 

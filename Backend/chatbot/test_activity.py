@@ -50,7 +50,7 @@ class ActivityTests(TestCase):
     def test_a_helper_that_stopped_early_is_not_one_that_failed(self):
         partial = {"status": "partial", "stopped_reason": "max_tool_calls", "summary": "half"}
         self._call(name="delegate_task", given={"task": "a"}, result=partial, shown=json.dumps(partial))
-        failed = {"status": "error", "message": 'It said {"status": "partial"}.'}
+        failed = {"status": "error", "message": "no", "data": {"status": "partial"}}
         self._call(name="delegate_task", given={"task": "b"}, result=failed, shown=json.dumps(failed))
         self.assertEqual(self._lines(), [
             ("delegate task: b", "error", "Failed"), ("delegate task: a", "error", "Stopped early")])
@@ -83,6 +83,30 @@ class ActivityTests(TestCase):
         steps = steps_for_messages(self.room, [reply.id])[reply.id]
         self.assertEqual([(step["call_id"], step.get("parent_call_id", "")) for step in steps], [
             ("a", ""), ("same", ""), ("same", "same"), ("s2", "same"), ("same", ""), ("lost", "gone")])
+
+    def test_a_saved_step_is_only_as_sure_as_activity(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())
+        self._call(name="set_reminder", given={"content": "a"})
+        self._call(name="set_reminder", given={"content": "b"}, receipt={})
+        self._call(name="run_shell", given={"command": "d"})
+        self._call(name="get_weather", given={"city": "e"})
+        partial = {"status": "partial", "summary": "half"}
+        self._call(name="delegate_task", given={"task": "f"}, result=partial, shown=json.dumps(partial))
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+        TurnToolCall.objects.filter(name="delegate_task").update(shown_enc="not readable")
+        self.assertEqual([outcome for _, _, outcome in self._lines()][::-1], [
+            "Ran, no receipt", "Done", "Ran, result not recorded", "Done", "Failed or stopped early"])
+        plain = {"call_id", "name", "kind", "status"}
+        self.assertEqual([{k: v for k, v in step.items() if k not in plain} for step in steps_for_messages(self.room, [reply.id])[reply.id]], [
+            {"no_receipt": True}, {}, {}, {}, {"stopped_early": None}])
+
+    def test_the_steps_are_read_without_what_the_tools_were_given(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())
+        self._call(receipt={"exit_code": 0})
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+        with CaptureQueriesContext(connection) as queries:
+            steps_for_messages(self.room, [reply.id])
+        self.assertEqual([word for word in ("input_enc", '"params"', "undo_params") if word in queries[0]["sql"]], [])
 
     def test_an_opened_command_shows_its_own_words_and_not_the_wrapper(self):
         shown = {"status": "success", "message": "Command exited with code 7.",

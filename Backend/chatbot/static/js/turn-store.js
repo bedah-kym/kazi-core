@@ -189,6 +189,7 @@
                 tool.duration_ms = field(frame, 'duration_ms');
                 if (owns(frame, 'exit_code')) tool.exit_code = frame.exit_code;
                 if (owns(frame, 'stopped_early')) tool.stopped_early = frame.stopped_early;
+                if (owns(frame, 'no_receipt')) tool.no_receipt = frame.no_receipt;
             }
         } else if (kind === 'approval.requested') {
             approvalId = field(frame, 'approval_id');

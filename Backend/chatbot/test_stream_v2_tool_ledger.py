@@ -700,6 +700,21 @@ class ToolLedgerAdapterTests(SimpleTestCase):
             with self.subTest(name=name, result=result):
                 self.assertNotIn("stopped_early", self._result_frame(name, result))
 
+    def test_an_action_that_left_no_receipt_says_so_and_nothing_else_does(self):
+        asked = {"status": "needs_clarification", "message": OUTPUT_MARKER}
+        frame = self._result_frame("set_reminder", asked)
+        self.assertEqual((frame["status"], frame.get("no_receipt")), ("ok", True))
+        self.assertNotIn(OUTPUT_MARKER, json.dumps(frame))
+        for name, result, data in (
+            ("set_reminder", {"status": "success"}, {"receipt_id": 4}),
+            ("set_reminder", {"status": "error"}, {}),
+            ("set_reminder", {"status": "declined"}, {"not_run": True}),
+            ("get_weather", {"status": "success"}, {}),
+            ("run_command", {"status": "success", "data": {"exit_code": 0}}, {}),
+        ):
+            with self.subTest(name=name, result=result):
+                self.assertNotIn("no_receipt", self._result_frame(name, result, **data))
+
     def test_a_secret_in_a_not_run_reason_is_redacted(self):
         data = _non_run_event(
             {"id": "n1", "name": "run_command", "input": {"command": "ls"}},

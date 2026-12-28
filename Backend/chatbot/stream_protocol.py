@@ -320,6 +320,14 @@ def delegated_pairs(
     return pairs
 
 
+def leaves_receipt(name: str) -> bool:
+    """Whether this action is one that leaves a receipt. A command says how it ended by its exit code."""
+    from orchestration.action_catalog import resolve_action_alias
+    from orchestration.action_receipts import should_record_receipt
+
+    return tool_kind(name) != "shell" and should_record_receipt(resolve_action_alias(name))
+
+
 def _ending_fields(name: str, result: Any) -> Dict[str, Any]:
     """How a call that ran ended: a command's exit code, or a helper that stopped early."""
     result = result if isinstance(result, dict) else {}
@@ -356,7 +364,10 @@ def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, 
         receipt_id=data.get("receipt_id"), not_run_reason=reason,
     )
     if not reason:
-        fields.update(_ending_fields(str(data.get("name") or ""), result))
+        name = str(data.get("name") or "")
+        fields.update(_ending_fields(name, result))
+        if status == "ok" and data.get("receipt_id") is None and leaves_receipt(name):
+            fields["no_receipt"] = True
     return fields
 
 

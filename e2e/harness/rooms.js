@@ -419,6 +419,25 @@ check('attach: a file can be cancelled while a picture waits, on a phone and a l
     }
 });
 
+check('notice: it stands above the text box and what waits there, on a phone and a laptop', async (browser) => {
+    const page = await open(browser, AI);
+    for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+        await page.setViewportSize(size);
+        await page.setInputFiles('#fileInput', { name: 'dot.png', mimeType: 'image/png', buffer: DOT });
+        const seen = await page.evaluate(() => {
+            giveWordsBack('one line\n'.repeat(8));
+            window.messageActions.showToast('Not sent. The connection was lost. Your message is back in the text box.', 'error');
+            document.querySelector('.action-toast').getAnimations().forEach((move) => move.finish()); // where it comes to rest
+            const [toast, card] = ['.action-toast', '.file-preview'].map((s) => document.querySelector(s).getBoundingClientRect());
+            document.querySelector('.action-toast').remove();
+            return { above: toast.bottom <= card.top, inside: toast.top >= 0 && toast.left >= 0 && toast.right <= window.innerWidth, shown: toast.height > 0 };
+        });
+        assert.deepStrictEqual(seen, { above: true, inside: true, shown: true });
+        await page.click('.close-preview');
+        await page.fill('#chat-message-input', '');
+    }
+});
+
 check('voice: a note goes to the room it was started in, says so, and Cancel sends nothing', async (browser) => {
     const page = await open(browser, AI);
     await page.evaluate(() => {

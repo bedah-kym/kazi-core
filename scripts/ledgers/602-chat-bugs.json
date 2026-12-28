@@ -152,8 +152,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_picture_comes_back_with_its_words_and_reply",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    waitingPictures.set(room, waiting);\n    showWaitingPicture();\n}\n\nfunction removeWaitingPicture",
-    "new": "    showWaitingPicture();\n}\n\nfunction removeWaitingPicture"
+    "old": "    picturesBack.push({ room, waiting });\n",
+    "new": ""
    }
   },
   {
@@ -163,8 +163,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_picture_does_not_take_the_place_of_the_next_one",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    if (waitingPictures.has(room)) return refuseWords(room, waiting.words, waiting.replyTo, why); // the next one has its place\n",
-    "new": ""
+    "old": "const at = waitingPictures.has(room) ? -1 : picturesBack",
+    "new": "const at = picturesBack"
    }
   },
   {
@@ -174,8 +174,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_file_says_so",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "            filesOnTheirWay.push(onItsWay);\n            showFilesOnTheirWay();\n        };",
-    "new": "        };"
+    "old": "            filesOnTheirWay.push(onItsWay);\n            showFilesOnTheirWay();\n            wordsBack",
+    "new": "            wordsBack"
    }
   },
   {
@@ -242,6 +242,94 @@
     "file": "orchestration/llm_client.py",
     "old": "if showing and \"audio\" not in exc.code:",
     "new": "if \"audio\" not in exc.code:"
+   }
+  },
+  {
+   "id": "B22",
+   "since": "r2",
+   "rule": "Refused messages come back in the order they were written, above what was typed since.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_refused_messages_come_back_in_the_order_they_were_written",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "box.value.startsWith(backInTheBox) ? backInTheBox : ''",
+    "new": "''"
+   }
+  },
+  {
+   "id": "B23",
+   "since": "r2",
+   "rule": "A refused picture waits in the room it was sent to, and that is said.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_picture_waits_for_its_own_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (later || room !== String(window.currentRoomId)) {",
+    "new": "    if (later) {"
+   }
+  },
+  {
+   "id": "B24",
+   "since": "r2",
+   "rule": "A refused file gives the message it answered back.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_file_says_so",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "            wordsBack.push({ room: uploadRoomId, words: '', replyTo: uploadReplyTo });\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B25",
+   "since": "r2",
+   "rule": "The same words saved before do not hide a lost message: what still waits is newer than what the server just told.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_same_words_that_were_saved_before_do_not_hide_a_lost_message",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "if (notSavedYet.delete(data.client_id)) cannotBeOlderThan(roomId, data.message.id);",
+    "new": "notSavedYet.delete(data.client_id);"
+   }
+  },
+  {
+   "id": "B26",
+   "since": "r2",
+   "rule": "The same words in the first page of a room do not hide a lost message.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_same_words_that_were_saved_before_do_not_hide_a_lost_message",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    messages.forEach((message) => cannotBeOlderThan(roomId, message.id));\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B27",
+   "since": "r2",
+   "rule": "When the newest messages do not reach back far enough, the page says that the message may be there.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_message_that_may_be_further_up_comes_back_with_a_warning",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "if (page.has_more && Number(page.oldest_id) > sent.after)",
+    "new": "if (page.has_more && false)"
+   }
+  },
+  {
+   "id": "B28",
+   "since": "r2",
+   "rule": "On a v1 socket no message is offered again.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_on_a_v1_socket_nothing_is_offered_again",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (activeRooms[room].namesMessages) {",
+    "new": "    if (activeRooms[room]) {"
+   }
+  },
+  {
+   "id": "B29",
+   "since": "r2",
+   "rule": "A v1 socket is never told an id.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_v1_socket_is_never_told_an_id",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code, about)\n",
+    "new": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code, about)\n        message = {**message, **(about or {})}\n"
    }
   }
  ]

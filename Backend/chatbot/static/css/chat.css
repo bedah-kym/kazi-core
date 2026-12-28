@@ -1608,6 +1608,8 @@
 
 #chatApp .file-name {
     overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: var(--text-secondary);
     text-overflow: ellipsis;
     white-space: nowrap;
 }

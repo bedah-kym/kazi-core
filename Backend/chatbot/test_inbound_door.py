@@ -674,6 +674,23 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         self.assertEqual(own[0], {"type": "message.created", "client_id": "m1"})
         self.assertEqual(other[0], {"type": "message.created"})
 
+    def test_a_v1_socket_is_never_told_an_id(self):
+        async def scenario():
+            comm, _chosen = await self._connect(hello=False)
+            for text in ("hi", "   "):
+                await comm.send_json_to({"command": "new_message", "from": self.user.username, "message": text,
+                                         "chatid": str(self.room.id), "client_id": "m1"})
+            seen = await self._drain(comm, done=lambda frames: any("Invalid message content" in json.dumps(f) for f in frames))
+            await self.runner.drain(timeout=10)
+            return seen
+
+        self.llm.queue(_response([_text("Hello.")]))
+        seen = json.dumps(self._run(scenario()))
+        self.assertIn('"command": "new_message"', seen)
+        self.assertIn("Invalid message content", seen)
+        self.assertNotIn("client_id", seen)
+        self.assertNotIn('"saved"', seen)
+
     def test_an_id_that_is_not_one_is_left_out(self):
         for strange in ("a" * 65, "<b>", "m1\n", 7, ["m1"], ""):
             with self.subTest(strange=strange):

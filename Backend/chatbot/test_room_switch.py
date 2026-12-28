@@ -915,7 +915,7 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [[], False, 0, "shot.png", 1, "new.png", 2, "new.png", 3,
                                 ["Only pictures can be dropped here. Use the paperclip for other files."], 0])
 
-    def _refused(self, steps):
+    def _refused(self, steps, protocol=2):
         """Real sockets and frames: what went out as [room, words, message it answers], then whatever the steps note down."""
         return self._run("""page.run(`window.frames = []; window.notes = []; window.toasts = []; window.reloads = []; messageActions = { showToast: (text) => toasts.push(text) };
                 window.FileReader = class { readAsDataURL(file) { this.onload({ target: { result: 'data:' + file.name } }); } }; usernameGlobal = 'me'; createMessage = () => {};
@@ -928,12 +928,13 @@ class RoomSwitchTests(TestCase):
             const hear = (room, frame) => { page.sandbox.heard = JSON.stringify({ v: 2, ...frame }); page.run(`activeRooms['${room}'].socket.onmessage({ data: heard })`); };
             const refuse = (at, more = {}) => hear(frames[at].chatid, { type: 'error', code: 'rate_limited', message: 'Too many.', client_id: frames[at].client_id, saved: false, ...more });
             const saved = (at, id) => hear(frames[at].chatid, { type: 'message.created', message: { id, member: 'me', content: frames[at].message }, client_id: frames[at].client_id });
-            const messages = (room, list) => hear(room, { type: 'messages', messages: list, has_more: false, oldest_id: list.length ? list[0].id : null });
-            const reconnect = (room) => { page.run(`activeRooms['${room}'].socket.onclose({ code: 1006 }); activeRooms['${room}'].socket.onopen()`); hear(room, { type: 'session.ready', protocol: 2, resumable: false }); };
+            const messages = (room, list, more = false) => hear(room, { type: 'messages', messages: list, has_more: more, oldest_id: list.length ? list[0].id : null });
+            const ready = (room) => hear(room, { type: 'session.ready', protocol: %d, resumable: false }); ready('901'); ready('2');
+            const reconnect = (room) => { page.run(`activeRooms['${room}'].socket.onclose({ code: 1006 }); activeRooms['${room}'].socket.onopen()`); ready(room); };
             const files = () => page.run("document.querySelector('.files-on-their-way')").childNodes.map((row) => [row.querySelector('.file-name').textContent, row.querySelector('.file-status').textContent]);
             const shown = () => [card.style.display !== 'none' && card.classList.contains('is-picture'), card.querySelector('.picture-status').textContent], reply = () => page.run('replyToMessageId');
             const note = (...seen) => page.run('notes').push(...seen);
-            %s return [frames.map((f) => [f.chatid, f.message, f.reply_to]), ...page.run('notes')];""" % steps, extra=("turn-store.js", "turn-view.js"))
+            %s return [frames.map((f) => [f.chatid, f.message, f.reply_to]), ...page.run('notes')];""" % (protocol, steps), extra=("turn-store.js", "turn-view.js"))
 
     def test_a_refused_message_comes_back_with_its_reply_and_the_reason(self):
         seen = self._refused("""page.run('replyToMessageId = 77'); await send('my words'); note(box.value, reply()); box.value = 'more'; refuse(0);
@@ -942,9 +943,15 @@ class RoomSwitchTests(TestCase):
                                 ["Not sent. Too many. Your message is back in the text box."], ""])
 
     def test_a_refused_message_waits_for_its_own_room(self):
-        seen = self._refused("""await send('for 901'); await page.go('2'); box.value = 'for 2'; refuse(0); note(box.value); box.value = '';
+        seen = self._refused("""await send('for 901'); await page.go('2'); box.value = 'for 2'; refuse(0); note(box.value, page.run('toasts')); box.value = '';
             await page.go('901'); note(box.value); await page.go('2'); await page.go('901'); note(box.value);""")
-        self.assertEqual(seen, [[["901", "for 901", None]], "for 2", "for 901", "for 901"])
+        self.assertEqual(seen, [[["901", "for 901", None]], "for 2", ["Not sent. Too many. Your message is waiting in the chat you wrote it in."],
+                                "for 901", "for 901"])
+
+    def test_refused_messages_come_back_in_the_order_they_were_written(self):
+        for lost in ("refuse(0); refuse(1);", "reconnect('901'); messages('901', []);", "await page.go('2'); refuse(0); refuse(1); await page.go('901');"):
+            with self.subTest(lost=lost):
+                self.assertEqual(self._refused("await send('first'); await send('second'); box.value = 'typed since'; %s note(box.value);" % lost)[1:], ["first\nsecond\ntyped since"])
 
     def test_a_refused_picture_comes_back_with_its_words_and_reply(self):
         seen = self._refused("""page.run('replyToMessageId = 77'); pick('a.png'); await send('look'); await page.answer('/uploads/', { content: '![a]' }); note(shown()); refuse(0);
@@ -953,12 +960,20 @@ class RoomSwitchTests(TestCase):
 
     def test_a_refused_picture_does_not_take_the_place_of_the_next_one(self):
         seen = self._refused("""pick('a.png'); await send('look'); await page.answer('/uploads/', { content: '![a]' }); pick('b.png'); refuse(0);
-            note(card.querySelector('.file-name').textContent, box.value);""")
-        self.assertEqual(seen[1:], ["b.png", "look"])
+            const name = () => card.querySelector('.file-name').textContent;
+            note(name(), box.value, page.run('toasts')); page.run('removeWaitingPicture()'); note(name(), shown(), box.value); await send(); note(shown()[0]);""")
+        self.assertEqual(seen, [[["901", "look\n\n![a]", None]] * 2, "b.png", "", ["Not sent. Too many. Your picture comes back after the one that waits now."],
+                                "a.png", [True, "Not sent. Too many."], "look", False])
+
+    def test_a_refused_picture_waits_for_its_own_room(self):
+        seen = self._refused("""pick('a.png'); await send('look'); await page.answer('/uploads/', { content: '![a]' }); await page.go('2'); refuse(0);
+            note(shown()[0], box.value, page.run('toasts')); await page.go('901'); note(shown(), box.value);""")
+        self.assertEqual(seen[1:], [False, "", ["Not sent. Too many. Your picture is waiting in the chat you sent it to."], [True, "Not sent. Too many."], "look"])
 
     def test_a_refused_file_says_so(self):
-        seen = self._refused("""pick('a.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the file' }); note(files()); refuse(0); note(files());""")
-        self.assertEqual(seen[1:], [[], [["a.pdf", "Not sent: Too many. Choose the file again."]]])
+        seen = self._refused("""page.run('replyToMessageId = 77'); pick('a.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the file' }); note(files(), reply());
+            refuse(0); note(files(), reply(), box.value);""")
+        self.assertEqual(seen, [[["901", "the file", 77]], [], None, [["a.pdf", "Not sent. Too many. Choose the file again."]], 77, ""])
 
     def test_a_message_that_was_saved_is_not_offered_again(self):
         seen = self._refused("""await send('one'); refuse(0, { code: 'server_error', saved: true }); note(box.value, page.run('reloads'), page.run('toasts'));""")
@@ -970,6 +985,21 @@ class RoomSwitchTests(TestCase):
             note(box.value); messages('901', [{ id: 4, member: 'me', content: 'again' }, { id: 5, member: 'kazi', content: 'again' }, { id: 6, member: 'me', content: 'again' }, { id: 7, member: 'me', content: 'kept' }]);
             note(box.value, page.run('toasts')); messages('901', []); note(box.value);""")
         self.assertEqual(seen[1:], ["", "again", ["Not sent. The connection was lost. Your message is back in the text box."], "again"])
+
+    def test_the_same_words_that_were_saved_before_do_not_hide_a_lost_message(self):
+        for before in ("await send('ok'); await send('ok'); saved(0, 201);", "await send('ok'); messages('901', [{ id: 201, member: 'me', content: 'ok' }]);"):
+            with self.subTest(before=before):
+                self.assertEqual(self._refused(before + "reconnect('901'); messages('901', [{ id: 201, member: 'me', content: 'ok' }]); note(box.value);")[1:], ["ok"])
+
+    def test_a_message_that_may_be_further_up_comes_back_with_a_warning(self):
+        page = "messages('901', Array.from({ length: 20 }, (_, i) => ({ id: %d + i, member: 'ann', content: 'news' })), true);"
+        seen = self._refused(page % 10 + "await send('mine'); reconnect('901');" + page % 40 + "note(box.value, page.run('toasts'));")
+        self.assertEqual(seen[1:], ["mine", ["The connection was lost. Look further up in the chat before you send this again: it may be there. Your message is back in the text box."]])
+        seen = self._refused(page % 10 + "await send('mine'); reconnect('901');" + page % 29 + "note(box.value, page.run('toasts'));")
+        self.assertEqual(seen[1:], ["mine", ["Not sent. The connection was lost. Your message is back in the text box."]])
+
+    def test_on_a_v1_socket_nothing_is_offered_again(self):
+        self.assertEqual(self._refused("await send('one'); reconnect('901'); messages('901', []); note(box.value, page.run('toasts'), page.run('notSavedYet.size'));", protocol=1)[1:], ["", [], 0])
 
     def test_a_refused_message_says_nothing_about_a_voice_note(self):
         seen = self._refused("""page.run("window.said = []; window.voiceCheck = { refused: (room, why) => said.push(why), answered() {} }"); await send('one'); refuse(0);

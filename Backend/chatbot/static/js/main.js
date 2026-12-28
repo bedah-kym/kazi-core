@@ -497,7 +497,7 @@ function handleMessagesFrame(data, roomId, wasNear) {
     const room = activeRooms[roomId];
     const restore = room && room.scrollRestoreData;
     const request = consumeMessagesRequest(room, data);
-    if (request?.kind === 'latest') settleAfterReconnect(roomId, data.messages || []);
+    if (request?.kind === 'latest') settleAfterReconnect(roomId, data);
     noteNewest(roomId, data.messages || []);
     let isHistoryLoad = Boolean(room && room.isLoadingHistory);
     let staleOlder = false;
@@ -709,7 +709,7 @@ function placeDayLabels(list) {
 function handleMessageCreated(data, roomId, wasNear) {
     if (!data || !data.message) return;
     const owned = data.message.member === (window.usernameGlobal || username);
-    notSavedYet.delete(data.client_id);
+    if (notSavedYet.delete(data.client_id)) cannotBeOlderThan(roomId, data.message.id);
     noteNewest(roomId, [data.message]);
     createMessage(data.message, roomId);
     if (data.message.spoken_url) { // made while the reply is still being written: it stands above it, as after a reload
@@ -814,6 +814,7 @@ function handleV2Frame(data, roomId) {
     const result = room.turnSession.feed(data);
     room.turnState = room.turnSession.getState();
     if (type === 'session.ready') {
+        room.namesMessages = data.protocol === 2; // a v1 answer never says which message it is about
         if (room.awaitingReconnect) {
             room.awaitingReconnect = false;
             FetchMessages(roomId);
@@ -1799,8 +1800,15 @@ function sendMessageTo(room, message, replyTo, giveBack) {
         reply_to: replyTo,
         client_id: clientId
     })) === false) return false;
-    notSavedYet.set(clientId, { room: String(room), message, after: activeRooms[room].newestMsgId || 0, giveBack });
+    if (activeRooms[room].namesMessages) {
+        notSavedYet.set(clientId, { room: String(room), message, after: activeRooms[room].newestMsgId || 0, giveBack });
+    }
     return true;
+}
+
+// The server takes one message at a time, so what still waits for an answer is newer than what it just told us.
+function cannotBeOlderThan(roomId, id) {
+    notSavedYet.forEach((sent) => { if (sent.room === String(roomId) && !sent.unheard) sent.after = Math.max(sent.after, Number(id) || 0); });
 }
 
 function answerNotSaved(roomId, error) {
@@ -1808,26 +1816,33 @@ function answerNotSaved(roomId, error) {
     if (!sent) return;
     notSavedYet.delete(error.client_id);
     if (error.saved) reloadRoomMessages(roomId); // it is in the chat, and what came after it failed
-    else sent.giveBack(error.message);
+    else sent.giveBack(`Not sent. ${error.message}`);
 }
 
 // The connection was lost before an answer came: the newest messages tell what was saved.
-function settleAfterReconnect(roomId, messages) {
+function settleAfterReconnect(roomId, page) {
+    const messages = page.messages || [];
     const mine = messages.filter((message) => message.member === window.usernameGlobal);
     notSavedYet.forEach((sent, clientId) => {
         if (!sent.unheard || sent.room !== String(roomId)) return;
         notSavedYet.delete(clientId);
         const at = mine.findIndex((message) => Number(message.id) > sent.after && message.content === sent.message);
         if (at >= 0) mine.splice(at, 1);
-        else sent.giveBack('The connection was lost.');
+        else if (page.has_more && Number(page.oldest_id) > sent.after) sent.giveBack('The connection was lost. Look further up in the chat before you send this again: it may be there.');
+        else sent.giveBack('Not sent. The connection was lost.');
     });
+    messages.forEach((message) => cannotBeOlderThan(roomId, message.id));
 }
 
 const wordsBack = []; // refused, and waiting for their room to be on screen
+let backInTheBox = ''; // the top of the text box: the next refused message goes under it, and above what was typed since
 
 function giveWordsBack(words) {
     const box = document.querySelector('#chat-message-input');
-    box.value = [words, box.value].filter(Boolean).join('\n');
+    const above = box.value.startsWith(backInTheBox) ? backInTheBox : '';
+    const typed = box.value.slice(above.length).replace(/^\n/, '');
+    backInTheBox = [above, words].filter(Boolean).join('\n');
+    box.value = [backInTheBox, typed].filter(Boolean).join('\n');
     box.style.height = 'auto';
     box.style.height = Math.min(box.scrollHeight, 180) + 'px';
 }
@@ -1841,9 +1856,10 @@ function showWordsBack() {
 }
 
 function refuseWords(room, words, replyTo, why) {
-    window.messageActions?.showToast(`Not sent. ${why} Your message is back in the text box.`, 'error');
+    const place = room === String(window.currentRoomId) ? 'back in the text box' : 'waiting in the chat you wrote it in';
     wordsBack.push({ room, words, replyTo });
     showWordsBack();
+    window.messageActions?.showToast(`${why} Your message is ${place}.`, 'error'); // last: it stands above the grown text box
 }
 
 // FIX: Submit button now uses current socket
@@ -1872,6 +1888,7 @@ if (chatSubmit) {
 // File handling
 const MAX_MESSAGE = 5000; // chatbot/inbound.py refuses a longer one
 const waitingPictures = new Map(); // room id -> the picture that Send takes along with the words
+const picturesBack = []; // refused, and waiting until no other picture waits in their room
 const filesOnTheirWay = []; // in every room; each has its own row above the text box, with a button that cancels it
 
 async function uploadFile(file, uploadRoomId, signal) {
@@ -1927,9 +1944,18 @@ function giveBackPictureWords(waiting) {
 }
 
 function refusePicture(room, waiting, why) {
-    if (waitingPictures.has(room)) return refuseWords(room, waiting.words, waiting.replyTo, why); // the next one has its place
-    waiting.problem = `Not sent. ${why}`;
-    waitingPictures.set(room, waiting);
+    waiting.problem = why;
+    const later = waitingPictures.has(room);
+    picturesBack.push({ room, waiting });
+    showPictureBack(room);
+    if (later || room !== String(window.currentRoomId)) {
+        window.messageActions?.showToast(`${why} Your picture ${later ? 'comes back after the one that waits now' : 'is waiting in the chat you sent it to'}.`, 'error');
+    }
+}
+
+function showPictureBack(room) {
+    const at = waitingPictures.has(room) ? -1 : picturesBack.findIndex((back) => back.room === room);
+    if (at >= 0) waitingPictures.set(room, picturesBack.splice(at, 1)[0].waiting);
     showWaitingPicture();
 }
 
@@ -1941,7 +1967,7 @@ function removeWaitingPicture() {
     waiting.sending?.abort();
     if (waiting.words) giveBackPictureWords(waiting);
     window.replyToMessageId = window.replyToMessageId || waiting.replyTo || null;
-    showWaitingPicture();
+    showPictureBack(room);
     document.querySelector('#chat-message-input')?.focus();
 }
 
@@ -1974,7 +2000,7 @@ async function sendWaitingPicture() {
         waiting.problem = error.shown || "Couldn't send the picture. Try again.";
     }
     waiting.sending = null;
-    showWaitingPicture();
+    showPictureBack(room);
 }
 
 function showFilesOnTheirWay() {
@@ -2009,9 +2035,11 @@ async function sendFile(file) {
         const content = await uploadFile(file, uploadRoomId, sending.signal);
         if (sending.signal.aborted) return;
         const refused = (why) => {
-            status.textContent = `Not sent: ${why} Choose the file again.`;
+            status.textContent = `${why} Choose the file again.`;
             filesOnTheirWay.push(onItsWay);
             showFilesOnTheirWay();
+            wordsBack.push({ room: uploadRoomId, words: '', replyTo: uploadReplyTo });
+            showWordsBack();
         };
         if (!sendMessageTo(uploadRoomId, content, uploadReplyTo, refused)) {
             status.textContent = 'Not sent: no connection. Choose the file again.';

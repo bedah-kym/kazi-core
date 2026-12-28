@@ -7,12 +7,19 @@ from .models import Chatroom
 logger = logging.getLogger(__name__)
 
 
-def is_here(room_id, user_id):
-    """Is this person in the room, with an account that is on? When it cannot be read: no."""
+def is_here(room_id, user_id, *, hold=False):
+    """Is this person in the room, with an account that is on? When it cannot be read: no.
+
+    With ``hold``, inside a transaction, nobody can take them out until it ends.
+    Use it for a write that is only right while they are here.
+    """
     try:
-        return Chatroom.participants.through.objects.filter(
+        seats = Chatroom.participants.through.objects.filter(
             chatroom_id=room_id, member__User_id=user_id, member__User__is_active=True,
-        ).exists()
+        )
+        if hold:
+            return bool(list(seats.select_for_update(no_key=True, of=("self",)).order_by("pk")))
+        return seats.exists()
     except Exception:
         logger.exception("Whether someone is in room %s could not be read", room_id)
         return False

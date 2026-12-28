@@ -8,7 +8,9 @@
   "chatbot.test_socket_login",
   "chatbot.test_reminder_missed_policy",
   "orchestration.test_reminder_delivery_policy",
-  "chatbot.test_stop_cancels"
+  "chatbot.test_stop_cancels",
+  "orchestration.test_shell_autonomy",
+  "workflows.test_shell_autonomy_ui"
  ],
  "entries": [
   {
@@ -51,8 +53,8 @@
    "test": "chatbot.test_people_out.WorkEndsTests.test_a_held_call_is_recorded_as_not_run",
    "mutation": {
     "file": "chatbot/room_people.py",
-    "old": "        if state:\n",
-    "new": "        if False:\n"
+    "old": "            if ended.pauses.get(turn.pk):\n",
+    "new": "            if False:\n"
    }
   },
   {
@@ -183,7 +185,7 @@
    "test": "chatbot.test_people_out.ThingsSwitchedOnTests.test_autopilot_ends",
    "mutation": {
     "file": "chatbot/room_people.py",
-    "old": "    _try(disarm, user_id, room_id, reason=\"left_room\")\n",
+    "old": "    _try(end_old_window, user_id, room_id)\n",
     "new": ""
    }
   },
@@ -194,8 +196,8 @@
    "test": "chatbot.test_people_out.LaterTests.test_a_reminder_of_someone_who_is_out_reaches_them_and_not_the_room",
    "mutation": {
     "file": "chatbot/tasks.py",
-    "old": "return reminder.room if reminder.room_id and is_here(reminder.room_id, reminder.user_id) else None",
-    "new": "return reminder.room"
+    "old": "        if not is_here(room.pk, user_id, hold=True):\n",
+    "new": "        if False:\n"
    }
   },
   {
@@ -205,8 +207,8 @@
    "test": "chatbot.test_people_out.LaterTests.test_a_retry_after_they_went_still_reaches_them",
    "mutation": {
     "file": "chatbot/tasks.py",
-    "old": "if create_notification or (reminder.room_id and not room):",
-    "new": "if create_notification:"
+    "old": "(create_notification or bool(reminder.room_id)) and _notify",
+    "new": "create_notification and _notify"
    }
   },
   {
@@ -227,7 +229,7 @@
    "test": "chatbot.test_people_out.LaterTests.test_no_nudge_for_someone_who_is_out",
    "mutation": {
     "file": "chatbot/tasks.py",
-    "old": "        if not is_here(room_id, user_id):\n",
+    "old": "        if not is_here(room.pk, user_id, hold=True):\n",
     "new": "        if False:\n"
    }
   },
@@ -271,7 +273,7 @@
    "test": "chatbot.test_people_out.WorkEndsTests.test_deleting_the_member_ends_their_work_in_every_room",
    "mutation": {
     "file": "chatbot/signals.py",
-    "old": "    person_deleted(instance)\n",
+    "old": "    instance._kazi_still_seated = person_deleted(instance)\n",
     "new": "    assert person_deleted\n"
    }
   },
@@ -281,9 +283,108 @@
    "rule": "Autopilot that could not be ended when its person went is off when they come back.",
    "test": "chatbot.test_people_out.ThingsSwitchedOnTests.test_autopilot_that_could_not_be_ended_does_not_wait_for_their_return",
    "mutation": {
+    "file": "orchestration/shell/autopilot.py",
+    "old": "    return entry_is_armed(entry) and _is_from_this_stay(user_id, room_id, entry)\n",
+    "new": "    return entry_is_armed(entry)\n"
+   }
+  },
+  {
+   "id": "P26",
+   "since": "r2",
+   "rule": "Deleting two members of one person in one go ends their work too.",
+   "test": "chatbot.test_people_out.WorkEndsTests.test_deleting_both_members_of_one_person_at_once_ends_their_work",
+   "mutation": {
+    "file": "chatbot/signals.py",
+    "old": "        people_left(room_id, [instance.User_id], [])\n",
+    "new": "        assert people_left\n"
+   }
+  },
+  {
+   "id": "P27",
+   "since": "r2",
+   "rule": "A website is not allowed by someone who went after the first look.",
+   "test": "chatbot.test_people_out.ThingsSwitchedOnTests.test_a_website_is_not_allowed_by_someone_who_went_after_the_first_look",
+   "mutation": {
+    "file": "orchestration/shell/host_grants.py",
+    "old": "            if not is_here(room_id, user_id, hold=True):\n",
+    "new": "            if False:\n"
+   }
+  },
+  {
+   "id": "P28",
+   "since": "r2",
+   "rule": "The record that a held call did not run is saved together with the cancel.",
+   "test": "chatbot.test_people_out.WorkEndsTests.test_a_held_call_is_recorded_also_when_nothing_after_the_change_runs",
+   "mutation": {
     "file": "chatbot/room_people.py",
-    "old": "_after_leaving, room_id, user_id, _stop_turns(room_id, user_id), [])",
-    "new": "_tell, room_id, user_id, _stop_turns(room_id, user_id))"
+    "old": "                _try(_record_not_run, turn.pk, room_id, ended.pauses[turn.pk])\n",
+    "new": "                pass\n"
+   }
+  },
+  {
+   "id": "P29",
+   "since": "r2",
+   "rule": "A held call that cannot be recorded keeps nobody in the room.",
+   "test": "chatbot.test_people_out.WorkEndsTests.test_a_held_call_that_cannot_be_recorded_keeps_nobody_in_the_room",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "                _try(_record_not_run, turn.pk,",
+    "new": "                _record_not_run(turn.pk,"
+   }
+  },
+  {
+   "id": "P30",
+   "since": "r2",
+   "rule": "Autopilot switched on after coming back outlives a late ending of the old one.",
+   "test": "chatbot.test_people_out.ThingsSwitchedOnTests.test_autopilot_switched_on_after_coming_back_outlives_a_late_ending",
+   "mutation": {
+    "file": "orchestration/shell/autopilot.py",
+    "old": "reason=\"left_room\", only_old=True)",
+    "new": "reason=\"left_room\")"
+   }
+  },
+  {
+   "id": "P31",
+   "since": "r2",
+   "rule": "A retry after the person went does not notify them twice.",
+   "test": "chatbot.test_people_out.LaterTests.test_a_retry_after_they_went_does_not_notify_them_twice",
+   "mutation": {
+    "file": "chatbot/tasks.py",
+    "old": "    if reminder.room_id and _keep_earlier_notification(reminder):\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "P32",
+   "since": "r2",
+   "rule": "Only a notification of this delivery counts as one.",
+   "test": "chatbot.test_people_out.LaterTests.test_a_notification_from_before_its_time_is_not_this_delivery",
+   "mutation": {
+    "file": "chatbot/tasks.py",
+    "old": "            created_at__gte=reminder.scheduled_time,\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "P33",
+   "since": "r2",
+   "rule": "The log names where a reminder went, also when the person came back since.",
+   "test": "chatbot.test_people_out.LaterTests.test_the_log_names_where_it_went_also_when_they_came_back_since",
+   "mutation": {
+    "file": "chatbot/tasks.py",
+    "old": "delivered_on or _channel_now(reminder)",
+    "new": "_channel_now(reminder)"
+   }
+  },
+  {
+   "id": "P34",
+   "since": "r2",
+   "rule": "The log names what failed, also when the person went since.",
+   "test": "chatbot.test_people_out.LaterTests.test_the_log_names_what_failed_also_when_they_went_since",
+   "mutation": {
+    "file": "chatbot/tasks.py",
+    "old": "failed_on or _channel_now(reminder)",
+    "new": "_channel_now(reminder)"
    }
   }
  ]

@@ -312,7 +312,7 @@ class WorkEndsTests(PeopleOutCase):
         self._create_turn("queued", room=self.team)
         host_grants.grant(self.user.id, self.team.id, "mine.example.com")
         with ExitStack() as stack:
-            for name in ("clear_loop_state", "broadcast_terminal", "disarm"):
+            for name in ("clear_loop_state", "broadcast_terminal", "end_old_window"):
                 stack.enter_context(patch(f"chatbot.room_people.{name}", side_effect=ConnectionError("down")))
             self._go()
         self.assertFalse(self.team.participants.filter(pk=self.member.pk).exists())
@@ -538,12 +538,13 @@ class LaterTests(PeopleOutCase):
     def test_the_log_names_what_failed_also_when_they_went_since(self):
         reminder = self._due(priority="high", via_email=True)
 
-        def fails_and_goes(*_args, **_kwargs):
+        def gone_before_the_retry(_retries):
             self._go()
             Reminder.objects.filter(pk=reminder.pk).update(scheduled_time=timezone.now() - timedelta(days=30))
-            raise KaziMessageError("no key")
+            return 0
 
-        with patch.object(chatbot_tasks, "persist_kazi_message", side_effect=fails_and_goes):
+        with patch.object(chatbot_tasks, "persist_kazi_message", side_effect=KaziMessageError("no key")), \
+             patch.object(chatbot_tasks, "_reminder_retry_delay", gone_before_the_retry):
             chatbot_tasks.send_reminder.apply(args=(reminder.pk,))
         reminder.refresh_from_db()
         self.assertEqual(

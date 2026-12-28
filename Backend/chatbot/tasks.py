@@ -1,6 +1,7 @@
 from celery import shared_task
 from django.utils import timezone
 from django.core.cache import cache
+from django.db import transaction
 import logging
 import json
 import math
@@ -27,6 +28,7 @@ from .kazi_messages import (
     ORIGIN_NUDGE,
     ORIGIN_REMINDER,
     KaziMessageError,
+    broadcast_kazi_message,
     encrypt_content_for_room,
     encrypt_for_room,
     persist_kazi_message,
@@ -659,20 +661,29 @@ def _reminder_room(reminder: Reminder) -> Optional[Chatroom]:
     return reminder.room if reminder.room_id and is_here(reminder.room_id, reminder.user_id) else None
 
 
-def _deliver_reminder_to_chat(reminder: Reminder) -> bool:
+def _post_while_here(room: Chatroom, user_id: int, content: str, origin: str) -> bool:
+    """Post in the room for a person who is in it. False, and nothing posted, once they are out.
+
+    A removal waits until the message is saved, so the room never gets it after they went.
+    """
+    with transaction.atomic():
+        if not is_here(room.pk, user_id, hold=True):
+            return False
+        message = persist_kazi_message(room, content=content, origin=origin, broadcast=False)
+    broadcast_kazi_message(room, message, content)
+    return True
+
+
+def _deliver_reminder_to_chat(reminder: Reminder) -> Optional[bool]:
+    """Whether it was posted, or None when its owner is not in the room."""
     room = reminder.room
     if not room:
-        return False
+        return None
     try:
-        # The persisted Message is the delivery: the helper's realtime push is
-        # best effort, so a push failure cannot make the row retry and post a
+        # The persisted Message is the delivery: the realtime push is best
+        # effort, so a push failure cannot make the row retry and post a
         # duplicate into the room.
-        persist_kazi_message(
-            room,
-            content=f"Reminder: {reminder.content}",
-            origin=ORIGIN_REMINDER,
-        )
-        return True
+        return _post_while_here(room, reminder.user_id, f"Reminder: {reminder.content}", ORIGIN_REMINDER) or None
     except KaziMessageError:
         return False
     except Exception as exc:
@@ -711,29 +722,48 @@ def _deliver_reminder(reminder: Reminder, create_notification: bool = True) -> T
     Extra channels are delivered separately so a failure there cannot take a
     chat delivery down with it.
     """
-    notification_created = False
-    room = _reminder_room(reminder)
-    if create_notification or (reminder.room_id and not room):
-        try:
-            from notifications.services import NotificationService
-            NotificationService.notify(
-                user=reminder.user,
-                event_type="reminder.due",
-                title="Reminder",
-                body=reminder.content,
-                severity="warning" if reminder.priority == "high" else "info",
-                related_reminder=reminder,
-                related_room=room,
-                channels={"in_app": True, "email": False, "whatsapp": False},
-            )
-        except Exception:
-            logger.exception("Reminder in-app notification failed")
-        else:
-            notification_created = True
+    posted = _deliver_reminder_to_chat(reminder) if reminder.room_id else None
+    if posted is not None:
+        if create_notification:
+            _notify_reminder(reminder, reminder.room)
+        return posted, "chat"
+    if reminder.room_id and _keep_earlier_notification(reminder):
+        return True, "in_app"
+    told = (create_notification or bool(reminder.room_id)) and _notify_reminder(reminder, None)
+    return told, "in_app"
 
-    if room:
-        return _deliver_reminder_to_chat(reminder), "chat"
-    return notification_created, "in_app"
+
+def _notify_reminder(reminder: Reminder, room: Optional[Chatroom]) -> bool:
+    try:
+        from notifications.services import NotificationService
+        NotificationService.notify(
+            user=reminder.user,
+            event_type="reminder.due",
+            title="Reminder",
+            body=reminder.content,
+            severity="warning" if reminder.priority == "high" else "info",
+            related_reminder=reminder,
+            related_room=room,
+            channels={"in_app": True, "email": False, "whatsapp": False},
+        )
+        return True
+    except Exception:
+        logger.exception("Reminder in-app notification failed")
+        return False
+
+
+def _keep_earlier_notification(reminder: Reminder) -> bool:
+    """An attempt before its owner went may have notified them: keep that one, without the room."""
+    from notifications.models import Notification
+
+    try:
+        return bool(Notification.objects.filter(
+            user_id=reminder.user_id, event_type="reminder.due", related_reminder=reminder,
+            created_at__gte=reminder.scheduled_time,
+        ).update(related_room=None))
+    except Exception:
+        logger.exception("Earlier reminder notification not read")
+        return False
 
 
 def _extra_channels_for_reminder(reminder: Reminder) -> list:
@@ -762,8 +792,13 @@ def _send_extra_channel(reminder: Reminder, channel: str) -> bool:
     return False
 
 
-def _delivery_base_label(reminder: Reminder) -> str:
-    return "in chat" if _reminder_room(reminder) else "in-app"
+def _channel_now(reminder: Reminder) -> str:
+    """For a job queued before attempts carried their channel."""
+    return "chat" if _reminder_room(reminder) else "in_app"
+
+
+def _delivery_base_label(channel: str) -> str:
+    return "in chat" if channel == "chat" else "in-app"
 
 
 def _append_reminder_error(reminder: Reminder, message: str) -> None:
@@ -773,7 +808,7 @@ def _append_reminder_error(reminder: Reminder, message: str) -> None:
     reminder.error_log = combined
 
 
-def _dispatch_extra_channels(reminder: Reminder):
+def _dispatch_extra_channels(reminder: Reminder, delivered_on: str):
     """Queue extra channels after the base delivery has been recorded.
 
     The task re-checks readiness at fire time; this only decides whether
@@ -792,14 +827,14 @@ def _dispatch_extra_channels(reminder: Reminder):
         or getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False)
     ):
         return deliver_reminder_extra_channels.apply(
-            args=(reminder.id, channels, False)
+            args=(reminder.id, channels, False), kwargs={"delivered_on": delivered_on}
         )
-    return deliver_reminder_extra_channels.delay(reminder.id, channels)
+    return deliver_reminder_extra_channels.delay(reminder.id, channels, delivered_on=delivered_on)
 
 
 @shared_task(bind=True, max_retries=REMINDER_URGENT_MAX_RETRIES, ignore_result=True)
 def deliver_reminder_extra_channels(
-    self, reminder_id: int, channels=None, allow_retries=True
+    self, reminder_id: int, channels=None, allow_retries=True, delivered_on=None
 ):
     """Deliver email/WhatsApp/Telegram after the room already has the reminder.
 
@@ -866,7 +901,7 @@ def deliver_reminder_extra_channels(
             )
         else:
             details.append(f"{channel} {reasons[channel]}")
-    details.append(f"delivered {_delivery_base_label(reminder)}")
+    details.append(f"delivered {_delivery_base_label(delivered_on or _channel_now(reminder))}")
     _append_reminder_error(reminder, "; ".join(details))
     return {"status": "failed", "channels": failed, "attempts": attempts}
 
@@ -939,7 +974,7 @@ def _finalize_failed_delivery(reminder: Reminder, attempts: int, channel: str) -
 
 
 def _handle_stale_reminder(
-    reminder: Reminder, retries: int, *, now, claim_held: bool = False
+    reminder: Reminder, retries: int, *, now, claim_held: bool = False, failed_on: Optional[str] = None
 ) -> Dict[str, Any]:
     """Apply the missed policy to a stale reminder at the task's seam.
 
@@ -948,7 +983,7 @@ def _handle_stale_reminder(
     being reported as missed.
     """
     if retries > 0:
-        channel = "chat" if _reminder_room(reminder) else "in_app"
+        channel = failed_on or _channel_now(reminder)
         _finalize_failed_delivery(reminder, retries + 1, channel)
         _release_reminder_claim(reminder.id)
         return {"status": "dead_letter", "channel": channel}
@@ -959,7 +994,8 @@ def _handle_stale_reminder(
 
 
 @shared_task(bind=True, max_retries=REMINDER_URGENT_MAX_RETRIES, ignore_result=True)
-def send_reminder(self, reminder_id: int):
+def send_reminder(self, reminder_id: int, failed_on: Optional[str] = None):
+    """``failed_on`` is the channel of the attempt before a retry: the owner may have left or come back since."""
     reminder = Reminder.objects.filter(id=reminder_id).select_related('user').first()
     if not reminder:
         return {"status": "skipped", "reason": "not_found"}
@@ -980,7 +1016,7 @@ def send_reminder(self, reminder_id: int):
 
     if _is_reminder_stale(scheduled_time, now):
         return _handle_stale_reminder(
-            reminder, self.request.retries, now=now
+            reminder, self.request.retries, now=now, failed_on=failed_on
         )
 
     if self.request.retries == 0 and not _claim_reminder_delivery(reminder_id):
@@ -1013,7 +1049,7 @@ def send_reminder(self, reminder_id: int):
         return {"status": "rescheduled", "run_at": fresh_scheduled.isoformat()}
     if _is_reminder_stale(fresh_scheduled, now):
         return _handle_stale_reminder(
-            fresh, self.request.retries, now=now, claim_held=True
+            fresh, self.request.retries, now=now, claim_held=True, failed_on=failed_on
         )
 
     reminder = fresh
@@ -1030,7 +1066,7 @@ def send_reminder(self, reminder_id: int):
             error_log='',
         )
         try:
-            _dispatch_extra_channels(reminder)
+            _dispatch_extra_channels(reminder, channel)
         except Exception as exc:
             logger.warning(
                 "Reminder extra channel dispatch failed for %s",
@@ -1047,7 +1083,7 @@ def send_reminder(self, reminder_id: int):
                 # error_log reaches the user and the model (list_reminders);
                 # a broker error can name hosts, so only the class is kept.
                 f"{label} not queued: {type(exc).__name__}; "
-                f"delivered {_delivery_base_label(reminder)}",
+                f"delivered {_delivery_base_label(channel)}",
             )
         _release_reminder_claim(reminder_id)
         return {"status": "sent", "channel": channel}
@@ -1065,6 +1101,7 @@ def send_reminder(self, reminder_id: int):
         raise self.retry(
             exc=RuntimeError(f"reminder {reminder.id} delivery failed on {channel}"),
             countdown=countdown,
+            kwargs={"failed_on": channel},
         )
 
     _finalize_failed_delivery(reminder, self.request.retries + 1, channel)
@@ -1874,8 +1911,6 @@ def send_idle_nudge(self, room_id: int, user_id: int, scheduled_at_iso: str):
         room = Chatroom.objects.filter(id=room_id).first()
         if not user or not room:
             return {"status": "skipped", "reason": "missing_user_or_room"}
-        if not is_here(room_id, user_id):
-            return {"status": "skipped", "reason": "not_in_room"}
         if not _proactive_allowed(user):
             return {"status": "skipped", "reason": "disabled"}
 
@@ -1911,7 +1946,9 @@ def send_idle_nudge(self, room_id: int, user_id: int, scheduled_at_iso: str):
             return {"status": "skipped", "reason": "dismissed"}
 
         try:
-            persist_kazi_message(room, content=message_text, origin=ORIGIN_NUDGE)
+            if not _post_while_here(room, user_id, message_text, ORIGIN_NUDGE):
+                cache.delete(f"proactive:pending:{room_id}:{user_id}")
+                return {"status": "skipped", "reason": "not_in_room"}
         except KaziMessageError:
             cache.delete(f"proactive:pending:{room_id}:{user_id}")
             return {"status": "skipped", "reason": "encryption_failed"}

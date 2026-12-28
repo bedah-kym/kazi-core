@@ -103,7 +103,15 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
 def _end_work_of_a_deleted_member(sender, instance, **kwargs):
     from chatbot.room_people import person_deleted
 
-    person_deleted(instance)
+    instance._kazi_still_seated = person_deleted(instance)
+
+
+@receiver(post_delete, sender=Member)
+def _end_work_after_a_deleted_member(sender, instance, **kwargs):
+    from chatbot.room_people import people_left
+
+    for room_id in getattr(instance, "_kazi_still_seated", ()):
+        people_left(room_id, [instance.User_id], [])
 
 
 @receiver(post_delete, sender=Member)

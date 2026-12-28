@@ -9,7 +9,7 @@ from django.utils import timezone
 from orchestration.agent_loop import AGENT_LOOP_APPROVAL_KIND, clear_loop_state, loop_state_from_payload
 from orchestration.models import Turn
 from orchestration.shell import host_grants
-from orchestration.shell.autopilot import disarm
+from orchestration.shell.autopilot import end_old_window
 from orchestration.stream_seq import broadcast_terminal, build_terminal_frame, emit_terminal
 from orchestration.turn_leases import request_cancel
 from orchestration.turns import USER_CANCEL, get_turn_paused_state, transition
@@ -48,11 +48,19 @@ def people_joined(room_id, user_ids, member_ids) -> None:
         _once_saved(_after_leaving, room_id, user_id, _stop_turns(room_id, user_id), [])
 
 
-def person_deleted(member) -> None:
-    """Deleting a Member takes its seats without telling anyone, so ask first."""
-    rooms = Seat.objects.filter(member=member).values_list("chatroom_id", flat=True)
-    for room_id in list(rooms):
-        people_left(room_id, [member.User_id], [member.pk])
+def person_deleted(member) -> List[Any]:
+    """Deleting a Member takes its seats without telling anyone, so ask first.
+
+    Returns the rooms where the person has another seat. That one may be going in
+    the same delete, so ask ``people_left`` again once the rows are gone.
+    """
+    still_seated = []
+    for room_id in list(Seat.objects.filter(member=member).values_list("chatroom_id", flat=True)):
+        if _without_another_seat(room_id, [member.User_id], [member.pk]):
+            people_left(room_id, [member.User_id], [member.pk])
+        else:
+            still_seated.append(room_id)
+    return still_seated
 
 
 def _once_saved(step, *args) -> None:
@@ -90,6 +98,8 @@ def _stop_turns(room_id, user_id) -> _Ended:
                 str(turn.pk), turn.version, "cancelled", from_state=turn.state, end_reason=USER_CANCEL,
             ):
                 raise RuntimeError("a turn moved while its person was leaving the room")
+            if ended.pauses.get(turn.pk):
+                _try(_record_not_run, turn.pk, room_id, ended.pauses[turn.pk])
         WorkflowApprovalRecord.objects.filter(
             kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, requested_by_id=user_id, status="pending",
         ).update(status="cancelled", reviewed_at=timezone.now())
@@ -98,7 +108,7 @@ def _stop_turns(room_id, user_id) -> _Ended:
 
 def _after_leaving(room_id, user_id, ended, hosts) -> None:
     _tell(room_id, user_id, ended)
-    _try(disarm, user_id, room_id, reason="left_room")
+    _try(end_old_window, user_id, room_id)
     _try(host_grants.record_ended, user_id, room_id, hosts)
 
 
@@ -112,8 +122,6 @@ def _tell(room_id, user_id, ended) -> None:
             turn_id, "turn.cancelled", 0, reason=USER_CANCEL, partial=False,
         ))
     for turn_id, state in ended.pauses.items():
-        if state:
-            _try(_record_not_run, turn_id, room_id, state)
         approval_id = str((state or {}).get("approval_short_id") or "")
         _try(
             emit_terminal, turn_id, room_id, "turn.cancelled", reason=USER_CANCEL, partial=False,
@@ -125,7 +133,12 @@ def _tell(room_id, user_id, ended) -> None:
 
 
 def _record_not_run(turn_id, room_id, state) -> None:
-    record_held_calls_not_run(turn_id, room_id, loop_state_from_payload(state), "the person left the room")
+    """Saved with the cancel, which drops the saved calls: nothing could write this later.
+
+    In its own savepoint, because calls that cannot be read must not keep someone in the room.
+    """
+    with transaction.atomic():
+        record_held_calls_not_run(turn_id, room_id, loop_state_from_payload(state), "the person left the room")
 
 
 def _try(step, *args, **kwargs) -> None:

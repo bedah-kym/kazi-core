@@ -126,6 +126,7 @@ def grant(user_id: Optional[int], room_id: Any, host: Any, *, days: Optional[int
     """
     from django.db import transaction
 
+    from chatbot.room_access import is_here
     from orchestration.models import ShellHostGrant
 
     if denial_reason(user_id, room_id, host):
@@ -136,6 +137,9 @@ def grant(user_id: Optional[int], room_id: Any, host: Any, *, days: Optional[int
         lifetime = min(lifetime, _int_setting("SHELL_HOST_GRANT_MAX_DAYS", 365))
         expires_at = timezone.now() + timedelta(days=lifetime)
         with transaction.atomic():
+            # A removal ends their approvals, so this one is saved before it or not at all.
+            if not is_here(room_id, user_id, hold=True):
+                return None
             active_grants(room_id).filter(host=name).update(revoked_at=timezone.now(), revoked_by_id=user_id)
             ShellHostGrant.objects.create(
                 room_id=room_id, host=name, created_by_id=user_id, expires_at=expires_at,

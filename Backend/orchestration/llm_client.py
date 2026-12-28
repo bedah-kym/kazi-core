@@ -36,6 +36,7 @@ from orchestration.llm_openai import (
     text_from_result,
 )
 from orchestration.model_catalog import available_models, find_model
+from orchestration.tool_arguments import UNREADABLE_ARGUMENTS, parse_tool_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -752,17 +753,11 @@ class LLMClient:
         used_call_ids = set() if used_call_ids is None else used_call_ids
         for idx, tc in enumerate(tool_calls):
             fn = tc.get("function", {}) or {}
-            args = fn.get("arguments")
-            if not isinstance(args, dict):
-                try:
-                    args = json.loads(args or "{}")
-                except Exception:
-                    args = {}
             blocks.append({
                 "type": "tool_use",
                 "id": self._unused_call_id(tc.get("id") or f"call_{idx}", used_call_ids),
                 "name": fn.get("name"),
-                "input": args,
+                "input": parse_tool_arguments(fn.get("arguments")),
             })
         if finish == "length":
             # A cut-off response is a length stop even if it carries tool
@@ -2228,15 +2223,9 @@ class LLMClient:
                     block = blocks.get(idx)
                     if block is not None and block.get("type") in ("tool_use", "server_tool_use"):
                         raw_json = accumulated_json.pop(idx, "")
-                        if raw_json.strip():
-                            try:
-                                parsed_input = json.loads(raw_json)
-                            except Exception:
-                                parsed_input = {}
-                        else:
-                            parsed_input = {}
-                        if not isinstance(parsed_input, dict):
-                            parsed_input = {}
+                        parsed_input = parse_tool_arguments(raw_json)
+                        if block.get("type") == "server_tool_use" and UNREADABLE_ARGUMENTS in parsed_input:
+                            parsed_input = {}  # the provider ran it already, and gets this block back
                         block["input"] = parsed_input
                         if block.get("type") == "tool_use":
                             yield {

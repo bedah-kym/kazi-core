@@ -278,9 +278,9 @@
    "rule": "Anthropic tool_use blocks with empty or missing input_json_delta rebuild input as an empty object.",
    "test": "orchestration.test_stream_parity.AnthropicParityTests.test_tool_use_empty_and_missing_json_deltas_give_empty_input",
    "mutation": {
-    "file": "orchestration/llm_client.py",
-    "old": "                        if raw_json.strip():\n                            try:\n                                parsed_input = json.loads(raw_json)\n                            except Exception:\n                                parsed_input = {}\n                        else:\n                            parsed_input = {}",
-    "new": "                        if raw_json.strip():\n                            try:\n                                parsed_input = json.loads(raw_json)\n                            except Exception:\n                                parsed_input = {}\n                        else:\n                            parsed_input = {\"\": \"\"}"
+    "file": "orchestration/tool_arguments.py",
+    "old": "raw.strip()):\n        return {}",
+    "new": "raw.strip()):\n        return {\"\": \"\"}"
    }
   },
   {

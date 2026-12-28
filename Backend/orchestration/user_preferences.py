@@ -79,17 +79,18 @@ def _normalize_approval_overrides(value: Any) -> Dict[str, str]:
 
 
 # The one list of events: what is sent by default, and what the Settings page lets a person turn off.
+# WhatsApp stays off here: it goes only to people who turned it on themselves.
 _DEFAULT_NOTIFY_MATRIX: Dict[str, Dict[str, bool]] = {
     "payment.deposit": {"in_app": True, "email": True, "whatsapp": False},
     "payment.withdrawal": {"in_app": True, "email": True, "whatsapp": False},
     "payment.invoice": {"in_app": True, "email": True, "whatsapp": False},
-    "payment.error": {"in_app": True, "email": True, "whatsapp": True},
+    "payment.error": {"in_app": True, "email": True, "whatsapp": False},
     "reminder.due": {"in_app": True, "email": True, "whatsapp": False},
     "message.unread": {"in_app": True, "email": False, "whatsapp": False},
     "message.mention": {"in_app": True, "email": True, "whatsapp": False},
     "system.info": {"in_app": True, "email": False, "whatsapp": False},
     "system.warning": {"in_app": True, "email": True, "whatsapp": False},
-    "workflow.approval": {"in_app": True, "email": True, "whatsapp": True},
+    "workflow.approval": {"in_app": True, "email": True, "whatsapp": False},
     "workflow.failed": {"in_app": True, "email": True, "whatsapp": False},
     "workflow.deferred": {"in_app": True, "email": True, "whatsapp": False},
     "workflow.routine_checkin": {"in_app": True, "email": True, "whatsapp": False},

@@ -567,7 +567,7 @@ class SubAgentBudgetTests(_AgentLoopTestBase):
         )
         result, mock_exec, create_message, mock_record = self._run(llm_return_value=response)
 
-        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["status"], "partial")
         self.assertEqual(result["tool_calls"], 3)
         self.assertEqual(result["stopped_reason"], "max_tool_calls")
         self.assertEqual(mock_exec.await_count, 3)

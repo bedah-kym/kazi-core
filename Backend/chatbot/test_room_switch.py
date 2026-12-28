@@ -121,6 +121,8 @@ class RoomSwitchTests(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_user("room-switch", "room-switch@example.com", "fake-pass")
         member, _ = Member.objects.get_or_create(User=user)
+        # The new user's own first room takes the next free number, and late in a full run that can be FIRST.
+        Chatroom.objects.filter(pk=FIRST).delete()
         self.room = Chatroom.objects.create(pk=FIRST)
         self.room.participants.add(member)
         self.client.force_login(user)

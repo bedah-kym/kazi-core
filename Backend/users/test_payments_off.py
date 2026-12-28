@@ -1,6 +1,7 @@
 """#535: while PAYMENTS_ENABLED is off, no tool, page or button offers payments, and nothing saved is lost."""
 import json
 import os
+import re
 import sys
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
@@ -14,6 +15,7 @@ from Backend.settings import _payments_enabled
 from chatbot.models import Chatroom, Member
 from chatbot.tasks import _build_nudge_message
 from notifications.models import Notification
+from notifications.services import NotificationService
 from orchestration.agent_loop import resume_after_confirmation, run_agent_loop
 from orchestration.connector_registry import reset_registry
 from orchestration.eval.loop_runner import evaluate_loop_scenario
@@ -243,6 +245,28 @@ class SavedChoiceTests(TestCase):
         self.assertEqual({key: value for key, value in saved.items() if key.startswith("payment.")},
                          {"payment.invoice": invoice})
         self.assertEqual(saved["reminder.due"], {"in_app": False, "email": True, "whatsapp": False})
+
+    @off
+    def test_a_whatsapp_tick_saved_by_the_old_page_does_not_count(self):
+        # The old page showed WhatsApp ticked before anybody chose it, and any save stored that tick.
+        ticked = {"in_app": True, "email": True, "whatsapp": True}
+        old = {"notify_matrix": {"workflow.approval": dict(ticked), "payment.error": dict(ticked)}}
+
+        def on_whatsapp():
+            user = get_user_model().objects.get(pk=self.user.pk)
+            return [event for event in old["notify_matrix"]
+                    if NotificationService._get_channel_prefs(user, event)["whatsapp"]]
+
+        def shown():
+            page = self.client.get(self.url).content.decode()
+            box = re.search(r'<input[^>]*name="notif__workflow.approval__whatsapp"[^>]*>', page).group()
+            return "checked" in box
+
+        self._save(old, section="capabilities", capability_mode="custom")
+        self.assertEqual((on_whatsapp(), shown()), ([], False))
+        self._save(old, section="notifications", **{"notif__workflow.approval__whatsapp": "on"})
+        # Only the tick that was made now counts, not the hidden one for payments.
+        self.assertEqual((on_whatsapp(), shown()), (["workflow.approval"], True))
 
     @on
     def test_the_switch_and_the_notices_are_saved_as_before_when_on(self):

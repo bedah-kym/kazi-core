@@ -19,6 +19,7 @@ from orchestration.initiative import (
     promote_rule,
     propose_action,
 )
+from orchestration.models import ActionReceipt
 from workflows.models import WorkflowApprovalRecord
 
 
@@ -101,6 +102,19 @@ class ExecuteRuleTests(TransactionTestCase):
         self.assertEqual(result["status"], "success")
         self.assertTrue(execute.called)
         self.assertTrue(receipt.called)
+
+    @override_settings(PROACTIVE_BUDGET_PER_DAY=2)
+    def test_a_failed_command_does_not_count_against_the_shell(self):
+        promote_rule(self.user.id, {"action": "run_command", "room_id": None})
+        failed = {"status": "error", "message": "exit 7", "data": {"exit_code": 7, "stderr": "no such file"}}
+        with patch("orchestration.tool_executor.execute_tool", new=AsyncMock(return_value=failed)), \
+                patch("orchestration.action_receipts.record_event") as record:
+            _run(execute_approved_rule(user_id=self.user.id, room_id=None, action="run_command", params={"command": "x"}))
+
+        self.assertEqual([call.args[1]["status"] for call in record.call_args_list if call.args[0] == "action_receipt"],
+                         ["command_failed"])
+        receipt = ActionReceipt.objects.get(user=self.user, action="run_command")
+        self.assertEqual((receipt.status, receipt.result["exit_code"]), ("error", 7))
 
     @override_settings(PROACTIVE_BUDGET_PER_DAY=0)
     def test_budget_exhausted_refuses(self):

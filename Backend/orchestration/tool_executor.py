@@ -166,6 +166,9 @@ async def execute_tool(
         result = {"status": "success", "data": result}
     if "status" not in result:
         result["status"] = "success"
+    from orchestration.tool_calls import command_failed
+    if action == "run_command" and command_failed(result):
+        result = {**result, "status": "error"}
 
     return result
 

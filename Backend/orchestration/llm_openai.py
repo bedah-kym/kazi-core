@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
+from orchestration.tool_arguments import parse_tool_arguments
+
 PROVIDER_STATE_TYPE = "provider_state"
 VOICE_NOTE_TYPE = "voice_note"  # stands in a turn for the recording of a voice note (#534)
 PICTURES_TYPE = "pictures"  # stands in a turn for the pictures people sent (#575)
@@ -118,16 +120,6 @@ def _as_text(value: Any) -> str:
         return json.dumps(value, default=str)
     except (TypeError, ValueError):
         return str(value)
-
-
-def _parse_arguments(raw: Any) -> Dict[str, Any]:
-    if isinstance(raw, dict):
-        return raw
-    try:
-        parsed = json.loads(raw or "{}")
-    except (json.JSONDecodeError, TypeError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
 
 
 def _content_type(role: str) -> str:
@@ -433,7 +425,7 @@ def parse_responses_body(
                 "type": "tool_use",
                 "id": str(item.get("call_id") or item.get("id") or ""),
                 "name": item.get("name"),
-                "input": _parse_arguments(item.get("arguments")),
+                "input": parse_tool_arguments(item.get("arguments")),
             })
         elif item_type == "refusal":
             refusal = True
@@ -562,7 +554,7 @@ async def iter_responses_stream(
                 "type": "tool_use_end",
                 "id": call_id,
                 "name": name,
-                "input": _parse_arguments(item.get("arguments")),
+                "input": parse_tool_arguments(item.get("arguments")),
             }
 
     provider_state = next(

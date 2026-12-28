@@ -37,7 +37,7 @@ class El {
     querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
     querySelectorAll() { return []; }
     get content() { return { firstElementChild: { cloneNode: () => new El() } }; } // of a <template>
-    replaceChildren(...els) { this.childNodes = els; } remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } scrollIntoView() {}
+    replaceChildren(...els) { this.childNodes = els; } remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } append() {} scrollIntoView() {}
     contains(el) { return el === this; } closest() { return null; } matches() { return false; } hidePopover() {} showPopover() {} open = false;
     showModal() { this.open = true; dialogs.add(this); } close() { this.open = false; dialogs.delete(this); log.closed += 1; }
 }
@@ -1037,6 +1037,59 @@ class RoomSwitchTests(TestCase):
         seen = self._refused(page % 10 + "await send('mine'); reconnect('901');" + page % 29 + "note(box.value, page.run('toasts'));")
         self.assertEqual(seen[1:], ["mine", ["Not sent. The connection was lost. Your message is back in the text box."]])
 
+    def test_a_message_refused_after_an_edit_goes_under_the_edited_line(self):
+        seen = self._refused("""await send('hello'); await send('second'); refuse(0); box.value = 'hello world'; refuse(1); note(box.value);
+            box.value = 'hello world\\nsecond\\nmore'; await page.go('2'); await page.go('901'); note(box.value);""")
+        self.assertEqual(seen[1:], ["hello world\nsecond", "hello world\nsecond\nmore"])
+
+    def test_clearing_the_box_lets_go_of_the_message_it_answered(self):
+        seen = self._refused("""page.run('replyToMessageId = 77'); box.value = 'no'; box.dispatchEvent({ type: 'input' }); note(reply());
+            box.value = ''; box.dispatchEvent({ type: 'input' }); note(reply()); await send('something else');""")
+        self.assertEqual(seen, [[["901", "something else", None]], 77, None])
+
+    def test_a_refused_file_chosen_again_after_a_switch_answers_the_same_message(self):
+        seen = self._refused("""page.run('replyToMessageId = 77'); pick('a.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the file' }); refuse(0);
+            await page.go('2'); note(reply()); await page.go('901'); note(reply(), box.value);
+            pick('a.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the file' });""")
+        self.assertEqual(seen, [[["901", "the file", 77]] * 2, None, 77, ""])
+
+    def _reply_to(self, steps):
+        """What the box holds and which message it answers, after `steps`. `ask(id)` picks Reply on a message, `answered(id)` is the server's answer."""
+        return self._refused("""const at = () => note(box.value, reply());
+            const ask = (id) => { page.run(`MessageActions.prototype.replyToMessage.call(messageActions, ${id}, 'text')`); };
+            const answered = (id) => page.answer(`messages/${id}/reply`, { reply_prefix: `Replying to ${id}\\n\\n` });""" + steps)[1:]
+
+    def test_reply_puts_the_quoted_words_above_the_draft(self):
+        self.assertEqual(self._reply_to("box.value = 'my words'; ask(77); await answered(77); at();"), ["Replying to 77\n\nmy words", 77])
+
+    def test_a_second_reply_takes_the_place_of_the_first(self):
+        seen = self._reply_to("box.value = 'my words'; ask(77); await answered(77); await page.go('2'); await page.go('901'); ask(78); await answered(78); at();")
+        self.assertEqual(seen, ["Replying to 78\n\nmy words", 78])
+
+    def test_a_late_reply_answer_goes_to_the_draft_of_its_own_room(self):
+        seen = self._reply_to("""box.value = 'for 901'; ask(77); await page.go('2'); box.value = 'for 2'; await answered(77); at(); await page.go('901'); at();
+            ask(78); await page.go('2'); await page.go('901'); await answered(78); at();""")
+        self.assertEqual(seen, ["for 2", None, "Replying to 77\n\nfor 901", 77, "Replying to 78\n\nfor 901", 78])
+
+    def test_the_typing_sign_stays_until_three_seconds_after_the_last_key(self):
+        seen = self._run("""const made = [], create = page.run('document').createElement; page.run('document').createElement = (tag) => { made.push(create(tag)); return made.at(-1); };
+            page.run("KaziRooms.open('2', { view: new (document.body.constructor)() })"); const sign = made.find((el) => el.className === 'typing-indicator'), first = page.timers.length;
+            const types = () => page.run("KaziRooms.hear('2', 'typing', { from: 'sam' })"), shown = [sign.style.display]; types(); types();
+            for (const at of [first, first + 1]) { page.timers[at](); shown.push(sign.style.display); } return shown;""", extra=("room-host.js", "rooms/typing-sign.js"))
+        self.assertEqual(seen, ["none", "flex", "none"])
+
+    def test_the_at_popup_and_the_quick_actions_go_when_the_room_changes(self):
+        seen = self._run("""const popup = page.run("document.querySelector('.kazi-autocomplete')"), panel = page.run("document.querySelector('.kazi-quick-prompts')");
+            page.run("new KaziAssistant('me')"); panel.classList.add('active'); const before = [!!popup.gone, panel.classList.contains('active')];
+            await page.go('2'); return [before, [!!popup.gone, panel.classList.contains('active')]];""", extra=("ai-assistant.js",))
+        self.assertEqual(seen, [[False, True], [True, False]])
+
+    def test_an_upload_window_still_waiting_does_not_open_over_the_next_room(self):
+        seen = self._run("""const shown = () => page.run('messageActions.uploadModal').open;
+            await page.answer('rooms/901/documents/quota', {}, 500); page.run('messageActions.openUploadModal()'); await page.go('2');
+            await page.answer('rooms/901/documents/quota', {}, 500); return shown();""", boot=["new MessageActions"])
+        self.assertIs(seen, False)
+
     def test_on_a_v1_socket_nothing_is_offered_again(self):
         self.assertEqual(self._refused("await send('one'); reconnect('901'); messages('901', []); note(box.value, page.run('toasts'), page.run('notSavedYet.size'));", protocol=1)[1:], ["", [], 0])
 
@@ -1069,7 +1122,7 @@ class RoomSwitchTests(TestCase):
         scenario = """page.run("MessageActions.prototype.replyToMessage.call({ closeDropdown() {}, showToast() {} }, 77, 'text')");
             const box = page.id('chat-message-input'); box.value = 'my words'; %s
             await page.answer('rooms/901/messages/77/reply', { reply_prefix: '> text' }); return [box.value, page.run('replyToMessageId')];"""
-        self.assertEqual(self._run(scenario % ""), ["> text", 77])
+        self.assertEqual(self._run(scenario % ""), ["> textmy words", 77])
         self.assertEqual(self._run(scenario % "await page.go('2'); box.value = 'my words';"), ["my words", None])
 
     def test_the_room_already_on_screen_is_not_switched_to(self):

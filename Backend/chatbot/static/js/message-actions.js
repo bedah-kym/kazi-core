@@ -16,6 +16,7 @@ class MessageActions {
 
         // Fetch initial quota
         this.fetchQuota();
+        document.addEventListener('kazi:room-changed', () => this.closeUploadModal());
 
         // Delegated click handling for message action buttons and menu items.
         // Using delegation avoids attaching listeners per-message and prevents
@@ -144,7 +145,7 @@ class MessageActions {
      * Reply to message
      */
     async replyToMessage(messageId, messageContent) {
-        const roomId = window.currentRoomId;
+        const roomId = String(window.currentRoomId || '');
         if (!roomId) return;
 
         try {
@@ -160,16 +161,9 @@ class MessageActions {
             });
 
             const data = await response.json();
-            if (roomId !== window.currentRoomId) return; // the message box is another room's now
 
             if (response.ok) {
-                // Pre-fill input with reply
-                const input = document.getElementById('chat-message-input');
-                if (input) {
-                    input.value = data.reply_prefix;
-                    input.focus();
-                }
-                window.replyToMessageId = messageId;
+                answerMessage(roomId, messageId, data.reply_prefix);
             } else {
                 this.showToast(data.error || 'Failed to create reply', 'error');
             }

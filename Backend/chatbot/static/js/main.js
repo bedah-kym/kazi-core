@@ -1700,6 +1700,7 @@ if (chatInput) {
 
     chatInput.addEventListener('input', function () {
         if (!chatInput.value) backInTheBox = '';
+        if (!chatInput.value) window.replyToMessageId = null; // the quoted words went too, so nothing shows what it would answer
         autoGrowInput();
         const socket = getCurrentSocket();
         if (socket && socket.readyState === WebSocket.OPEN) {
@@ -1832,7 +1833,8 @@ let backInTheBox = ''; // the top of the text box: the next refused message goes
 
 function giveWordsBack(words) {
     const box = document.querySelector('#chat-message-input');
-    const above = box.value.startsWith(backInTheBox) ? backInTheBox : '';
+    let above = box.value.startsWith(backInTheBox) ? backInTheBox : '';
+    if (above) above += box.value.slice(above.length).split('\n', 1)[0]; // a line that was added to stays whole
     const typed = box.value.slice(above.length).replace(/^\n/, '');
     backInTheBox = [above, words].filter(Boolean).join('\n');
     fillTheBox([backInTheBox, typed].filter(Boolean).join('\n'));
@@ -1846,11 +1848,12 @@ function fillTheBox(words) {
 }
 
 const drafts = new Map(); // room id -> what its text box held when another room was opened
+let quoted = ''; // the words at the top of the text box that say which message it answers
 
 // There is one text box on the page, lent to the room on screen: words written for one room never reach another.
 function lendTheBox(from, to) {
     const words = document.querySelector('#chat-message-input').value;
-    if (words) drafts.set(from, { words, replyTo: window.replyToMessageId, backInTheBox });
+    if (words || window.replyToMessageId) drafts.set(from, { words, replyTo: window.replyToMessageId, backInTheBox, quoted });
     emptyTheBox();
     const draft = drafts.get(to);
     if (!draft) return;
@@ -1858,9 +1861,26 @@ function lendTheBox(from, to) {
     fillTheBox(draft.words);
     backInTheBox = draft.backInTheBox;
     window.replyToMessageId = draft.replyTo;
+    quoted = draft.quoted;
+}
+
+// The quote goes above what is written in the room it was asked for, in place of the last one. That room may be off the screen by now.
+function answerMessage(room, messageId, quote) {
+    const under = (words, last) => quote + (words.startsWith(last) ? words.slice(last.length) : words);
+    if (room !== String(window.currentRoomId)) {
+        const draft = drafts.get(room) || { words: '', quoted: '' };
+        drafts.set(room, { words: under(draft.words, draft.quoted), replyTo: messageId, backInTheBox: '', quoted: quote });
+        return;
+    }
+    const box = document.querySelector('#chat-message-input');
+    fillTheBox(under(box.value, quoted));
+    quoted = quote;
+    window.replyToMessageId = messageId;
+    box.focus();
 }
 
 function emptyTheBox() {
+    quoted = '';
     backInTheBox = '';
     fillTheBox('');
     window.replyToMessageId = null;

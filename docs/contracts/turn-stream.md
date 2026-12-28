@@ -445,7 +445,7 @@ again; `true` means it was saved and something after that failed.
 |---|---|---|
 | `cancel_denied` | `turn.cancel` was refused (not yours, unknown, malformed). `turn_id` present when it parsed. | That turn cannot be cancelled. |
 | `turn_ended` | `turn.cancel` named a turn that already ended. `turn_id` present. | That turn has already ended. |
-| `server_error` | An unexpected error while handling a command. | Something went wrong on our side. Please try again. |
+| `server_error` | An unexpected error while handling a command, or a `reply_to` that is not a message of this room. | Something went wrong on our side. Please try again. |
 | `unknown_command` | The `command` is not one the server knows. | That command is not supported. |
 | `fetch_failed` | `fetch_messages` could not load messages. | Messages could not be loaded. |
 | `invalid_sender` | `from` is not the socket's user. | The sender does not match this connection. |

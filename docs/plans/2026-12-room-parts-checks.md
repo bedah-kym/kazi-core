@@ -1,6 +1,6 @@
 # Plan: the checks for chat parts run in CI
 
-Status: draft, waiting for the maintainer's OK. Part of #603. None of this is applied yet.
+Status: applied in PR #606 after the maintainer's OK (2026-12-28). Part of #603.
 
 ## Goal
 

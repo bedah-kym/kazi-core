@@ -111,7 +111,7 @@
    "mutation": {
     "file": "chatbot/consumers.py",
     "old": "            frame[\"client_id\"] = client_id\n",
-    "new": "            message_json[\"client_id\"] = frame[\"client_id\"] = client_id\n            frame.pop(\"client_id\")\n"
+    "new": "            message_json[\"client_id\"] = frame[\"client_id\"] = client_id\n"
    }
   },
   {
@@ -354,6 +354,61 @@
     "file": "orchestration/security_policy.py",
     "old": "                if right > at:\n",
     "new": "                if left >= at:\n"
+   }
+  },
+  {
+   "id": "B32",
+   "since": "r4",
+   "rule": "Words that came back stay in their room, with what was added to them.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_came_back_are_not_carried_into_another_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    leaveWordsBack();\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B33",
+   "since": "r4",
+   "rule": "A draft goes along to another room, also after words that came back were cleared.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_came_back_are_not_carried_into_another_room",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (!chatInput.value) backInTheBox = '';\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B34",
+   "since": "r4",
+   "rule": "Words that were sent again leave no trace in the text box.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_were_sent_again_leave_no_trace_in_the_box",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    box.value = backInTheBox = '';\n",
+    "new": "    box.value = '';\n"
+   }
+  },
+  {
+   "id": "B35",
+   "since": "r4",
+   "rule": "The same words sent to answer another message do not hide a lost reply.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_same_words_to_another_message_do_not_hide_a_lost_reply",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "\n            && Number(message.parent_id || 0) === Number(sent.replyTo || 0));\n",
+    "new": ");\n"
+   }
+  },
+  {
+   "id": "B36",
+   "since": "r4",
+   "rule": "A saved message is known by its words as the server keeps them.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_saved_message_is_known_by_the_words_the_server_keeps",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "message: message.replace(BLANK_ENDS, ''), replyTo,",
+    "new": "message, replyTo,"
    }
   }
  ]

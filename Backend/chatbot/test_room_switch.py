@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
@@ -948,6 +949,21 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [[["901", "for 901", None]], "for 2", ["Not sent. Too many. Your message is waiting in the chat you wrote it in."],
                                 "for 901", "for 901"])
 
+    def test_words_that_came_back_are_not_carried_into_another_room(self):
+        seen = self._refused("""page.run('replyToMessageId = 77'); await send('for 901'); refuse(0); box.value += ', and more';
+            await page.go('2'); note(box.value, reply()); await send('for 2'); await page.go('901'); note(box.value, reply());""")
+        self.assertEqual(seen, [[["901", "for 901", 77], ["2", "for 2", None]], "", None, "for 901, and more", 77])
+        # A draft that was never sent goes along, as before, also when words that came back were cleared first.
+        seen = self._refused("""box.value = 'a draft'; await page.go('2'); note(box.value); await page.go('901'); await send('no'); refuse(0);
+            box.value = ''; box.dispatchEvent({ type: 'input' }); box.value = 'a draft'; await page.go('2'); note(box.value);""")
+        self.assertEqual(seen[1:], ["a draft", "a draft"])
+
+    def test_words_that_were_sent_again_leave_no_trace_in_the_box(self):
+        for again in ("await send();", "pick('a.png'); await send(); await page.answer('/uploads/', { content: '![a]' });"):
+            with self.subTest(again=again):
+                seen = self._refused("await send('hello'); refuse(0);" + again + "saved(1, 5); await send('second'); box.value = 'hello again'; refuse(2); note(box.value);")
+                self.assertEqual(seen[1:], ["second\nhello again"])
+
     def test_refused_messages_come_back_in_the_order_they_were_written(self):
         for lost in ("refuse(0); refuse(1);", "reconnect('901'); messages('901', []);", "await page.go('2'); refuse(0); refuse(1); await page.go('901');"):
             with self.subTest(lost=lost):
@@ -985,6 +1001,19 @@ class RoomSwitchTests(TestCase):
             note(box.value); messages('901', [{ id: 4, member: 'me', content: 'again' }, { id: 5, member: 'kazi', content: 'again' }, { id: 6, member: 'me', content: 'again' }, { id: 7, member: 'me', content: 'kept' }]);
             note(box.value, page.run('toasts')); messages('901', []); note(box.value);""")
         self.assertEqual(seen[1:], ["", "again", ["Not sent. The connection was lost. Your message is back in the text box."], "again"])
+
+    def test_the_same_words_to_another_message_do_not_hide_a_lost_reply(self):
+        lost = """page.run('replyToMessageId = 77'); await send('yes'); reconnect('901');
+            messages('901', [{ id: 9, member: 'me', content: 'yes', parent_id: %d }]); note(box.value, reply());"""
+        self.assertEqual(self._refused(lost % 88)[1:], ["yes", 77])
+        self.assertEqual(self._refused(lost % 77)[1:], ["", None])
+
+    def test_a_saved_message_is_known_by_the_words_the_server_keeps(self):
+        blank = "".join(char for char in map(chr, range(sys.maxunicode + 1)) if char.isspace())
+        self.assertEqual((blank + "hello" + blank).strip(), "hello")  # what chatbot/inbound.py does before it saves
+        seen = self._refused("""page.run('sendMessageTo')('901', %s, null, (why) => note(why)); reconnect('901');
+            messages('901', [{ id: 9, member: 'me', content: 'hello', parent_id: null }]); note('end');""" % json.dumps(blank + "hello" + blank))
+        self.assertEqual(seen[1:], ["end"])
 
     def test_the_same_words_that_were_saved_before_do_not_hide_a_lost_message(self):
         for before in ("await send('ok'); await send('ok'); saved(0, 201);", "await send('ok'); messages('901', [{ id: 201, member: 'me', content: 'ok' }]);"):

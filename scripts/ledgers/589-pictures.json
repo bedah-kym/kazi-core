@@ -512,8 +512,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_can_go_without_words",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    if (waiting.sending) return;\n    const box",
-    "new": "    if (waiting.sending || !document.querySelector('#chat-message-input').value) return;\n    const box"
+    "old": "    if (waiting.sending) return;\n    waiting.words",
+    "new": "    if (waiting.sending || !document.querySelector('#chat-message-input').value) return;\n    waiting.words"
    }
   },
   {
@@ -589,8 +589,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_send_twice_sends_a_picture_once",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    if (waiting.sending) return;\n    const box",
-    "new": "    const box"
+    "old": "    if (waiting.sending) return;\n    waiting.words",
+    "new": "    waiting.words"
    }
   },
   {

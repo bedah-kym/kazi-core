@@ -1087,6 +1087,7 @@ function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     if (!fromHistory) window.history.pushState(null, '', `/chatbot/home/${roomId}/`);
 
     // 3. Multi-Room Switch
+    leaveWordsBack();
     window.currentRoomId = roomId;
     window.replyToMessageId = null; // it named a message in the last room
     document.getElementById('exportChatLink').setAttribute('href', `/chatbot/rooms/${roomId}/export/`);
@@ -1709,6 +1710,7 @@ if (chatInput) {
     };
 
     chatInput.addEventListener('input', function () {
+        if (!chatInput.value) backInTheBox = '';
         autoGrowInput();
         const socket = getCurrentSocket();
         if (socket && socket.readyState === WebSocket.OPEN) {
@@ -1782,6 +1784,7 @@ document.addEventListener('click', function (e) {
 // What was sent, by the id we gave it, until the server says that it was saved.
 const notSavedYet = new Map();
 let sentSoFar = 0;
+const BLANK_ENDS = /^[\s\x1c-\x1f\x85]+|[\s\x1c-\x1f\x85]+$/g; // what the server strips before it saves; trim() keeps a few
 
 function noteNewest(roomId, messages) {
     const room = activeRooms[roomId];
@@ -1801,7 +1804,7 @@ function sendMessageTo(room, message, replyTo, giveBack) {
         client_id: clientId
     })) === false) return false;
     if (activeRooms[room].namesMessages) {
-        notSavedYet.set(clientId, { room: String(room), message, after: activeRooms[room].newestMsgId || 0, giveBack });
+        notSavedYet.set(clientId, { room: String(room), message: message.replace(BLANK_ENDS, ''), replyTo, after: activeRooms[room].newestMsgId || 0, giveBack });
     }
     return true;
 }
@@ -1826,7 +1829,8 @@ function settleAfterReconnect(roomId, page) {
     notSavedYet.forEach((sent, clientId) => {
         if (!sent.unheard || sent.room !== String(roomId)) return;
         notSavedYet.delete(clientId);
-        const at = mine.findIndex((message) => Number(message.id) > sent.after && message.content === sent.message);
+        const at = mine.findIndex((message) => Number(message.id) > sent.after && message.content === sent.message
+            && Number(message.parent_id || 0) === Number(sent.replyTo || 0));
         if (at >= 0) mine.splice(at, 1);
         else if (page.has_more && Number(page.oldest_id) > sent.after) sent.giveBack('The connection was lost. Look further up in the chat before you send this again: it may be there.');
         else sent.giveBack('Not sent. The connection was lost.');
@@ -1845,6 +1849,21 @@ function giveWordsBack(words) {
     box.value = [backInTheBox, typed].filter(Boolean).join('\n');
     box.style.height = 'auto';
     box.style.height = Math.min(box.scrollHeight, 180) + 'px';
+}
+
+// What came back was written for the room on screen, so it stays there with all that was added to it.
+function leaveWordsBack() {
+    const words = document.querySelector('#chat-message-input').value;
+    if (!backInTheBox) return;
+    if (words) wordsBack.push({ room: String(window.currentRoomId), words, replyTo: window.replyToMessageId });
+    emptyTheBox();
+}
+
+function emptyTheBox() {
+    const box = document.querySelector('#chat-message-input');
+    box.value = backInTheBox = '';
+    box.style.height = 'auto';
+    window.replyToMessageId = null;
 }
 
 function showWordsBack() {
@@ -1875,9 +1894,7 @@ if (chatSubmit) {
             const room = String(window.currentRoomId);
             const replyTo = window.replyToMessageId || null;
             if (sendMessageTo(room, message, replyTo, (why) => refuseWords(room, message, replyTo, why))) {
-                messageInputDom.value = '';
-                messageInputDom.style.height = 'auto';
-                window.replyToMessageId = null;
+                emptyTheBox();
             } else {
                 console.error('Socket not ready for room:', room);
             }
@@ -1975,13 +1992,10 @@ async function sendWaitingPicture() {
     const room = String(window.currentRoomId);
     const waiting = waitingPictures.get(room);
     if (waiting.sending) return;
-    const box = document.querySelector('#chat-message-input');
-    waiting.words = box.value.trim();
+    waiting.words = document.querySelector('#chat-message-input').value.trim();
     waiting.replyTo = window.replyToMessageId || waiting.replyTo || null;
     waiting.sending = new AbortController();
-    box.value = '';
-    box.style.height = 'auto';
-    window.replyToMessageId = null;
+    emptyTheBox();
     showWaitingPicture();
     try {
         waiting.content = waiting.content || await uploadFile(waiting.file, room, waiting.sending.signal);

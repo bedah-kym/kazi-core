@@ -368,21 +368,6 @@
    }
   },
   {
-   "id": "B33",
-   "since": "r4",
-   "rule": "A draft goes along to another room, also after words that came back were cleared.",
-   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_came_back_are_not_carried_into_another_room",
-   "mutation": {
-    "file": "chatbot/static/js/main.js",
-    "old": "        if (!chatInput.value) backInTheBox = '';\n",
-    "new": ""
-   },
-   "retired": {
-    "pr": 602,
-    "ok": "Bedan, 2026-12-28: \"Fix both in PR 602\" (each chat keeps its own draft, so a draft no longer goes along)"
-   }
-  },
-  {
    "id": "B34",
    "since": "r4",
    "rule": "Words that were sent again leave no trace in the text box.",

@@ -22,7 +22,7 @@ import chatbot.routing
 from chatbot import tasks as chatbot_tasks, turn_runner
 from chatbot.consumers import ChatConsumer
 from chatbot.history import decrypt_stored
-from chatbot.kazi_messages import get_kazi_member
+from chatbot.kazi_messages import KaziMessageError, get_kazi_member
 from chatbot.models import Chatroom, Member, Reminder
 from chatbot.stream_v2_testkit import StreamV2TestCase, _ForceUser, _response, _text, _tool
 from notifications.models import Notification
@@ -34,6 +34,7 @@ from workflows.models import Persona, WorkflowApprovalRecord
 
 EMAIL = {"to": "example@example.com", "subject": "Hi", "text": "Hello"}
 Seat = Chatroom.participants.through
+needs_row_locks = skipUnless(connection.vendor == "postgresql", "needs Postgres row locks")
 
 
 class PeopleOutCase(StreamV2TestCase):
@@ -49,6 +50,69 @@ class PeopleOutCase(StreamV2TestCase):
     def _states(self, user=None):
         turns = Turn.objects.filter(room=self.team, user=user or self.user)
         return sorted(turns.values_list("state", "end_reason"), key=str)
+
+    def _start(self, act):
+        """Do ``act`` in another thread, on its own connection."""
+        done = {}
+
+        def run():
+            try:
+                done["result"] = act()
+            except Exception as exc:
+                done["error"] = exc
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=run)
+        thread.start()
+
+        def finish():
+            thread.join(15)
+            self.assertNotIn("error", done)
+            return done["result"]
+
+        self.addCleanup(thread.join, 15)
+        return finish, done
+
+    def _wait_until_blocked(self, done):
+        """pg_locks is live; pg_stat_activity is frozen for the whole transaction."""
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not done:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT count(*) FROM pg_locks "
+                    "WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+                )
+                if cursor.fetchone()[0]:
+                    return
+            time.sleep(0.02)
+        self.fail(f"it never waited: {done}")
+
+    def _removal_during(self, module, step, act):
+        """Start a removal right after ``step`` of ``act``; it has to wait for ``act``."""
+        real, removals = getattr(module, step), []
+
+        def then_remove(*args, **kwargs):
+            result = real(*args, **kwargs)
+            finish, done = self._start(self._go)
+            removals.append(finish)
+            self._wait_until_blocked(done)
+            return result
+
+        with patch.object(module, step, then_remove):
+            result = act()
+        [finish] = removals
+        finish()
+        self.assertFalse(Seat.objects.filter(member=self.member, chatroom=self.team).exists())
+        return result
+
+    def _during_a_removal(self, act):
+        """Start ``act`` while a removal is not saved yet; it has to wait for the removal."""
+        with transaction.atomic():
+            self._go()
+            finish, done = self._start(act)
+            self._wait_until_blocked(done)
+        return finish()
 
     async def _ask_for_approval(self, comm):
         self.llm.queue(_response([_tool("c1", "send_email", dict(EMAIL))], stop_reason="tool_use"))
@@ -111,6 +175,29 @@ class WorkEndsTests(PeopleOutCase):
         paused = self._run(scenario())
         call = paused.tool_calls.get()
         self.assertEqual((call.name, call.status), ("send_email", "skipped"))
+
+    def test_a_held_call_is_recorded_also_when_nothing_after_the_change_runs(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True, room=self.team)
+            paused = await self._ask_for_approval(comm)
+            with patch("chatbot.room_people._after_leaving"):
+                await sync_to_async(self._go)()
+            return paused
+
+        paused = self._run(scenario())
+        self.assertEqual(self._states(), [("cancelled", "user_cancel")])
+        self.assertEqual([(c.name, c.status) for c in paused.tool_calls.all()], [("send_email", "skipped")])
+
+    def test_a_held_call_that_cannot_be_recorded_keeps_nobody_in_the_room(self):
+        async def scenario():
+            comm, _ = await self._connect(hello=True, room=self.team)
+            await self._ask_for_approval(comm)
+            with patch("chatbot.room_people.record_held_calls_not_run", side_effect=DatabaseError("no")):
+                await sync_to_async(self._go)()
+
+        self._run(scenario())
+        self.assertFalse(self.team.participants.filter(pk=self.member.pk).exists())
+        self.assertEqual(self._states(), [("cancelled", "user_cancel")])
 
     def test_a_running_answer_stops_before_its_next_step(self):
         async def scenario():
@@ -187,48 +274,19 @@ class WorkEndsTests(PeopleOutCase):
         self.assertEqual(len(self.llm.calls), 1)
         self.execute_tool.assert_not_called()
 
-    @skipUnless(connection.vendor == "postgresql", "needs Postgres row locks")
+    @needs_row_locks
     def test_a_removal_waits_for_a_yes_that_is_being_saved(self):
         placeholder = self._create_turn("running", room=self.team)
         paused = self._create_turn("paused", room=self.team, pause_kind="approval")
-        removed = threading.Event()
-        errors = []
-
-        def remove():
-            try:
-                self._go()
-                removed.set()
-            except Exception as exc:
-                errors.append(exc)
-            finally:
-                connection.close()
-
-        thread = threading.Thread(target=remove)
         with transaction.atomic():
             self.assertIsNotNone(turns_mod.continue_pause(placeholder, paused))
-            thread.start()
-            self._wait_until_blocked(errors)
-            self.assertFalse(removed.is_set())
-        thread.join(15)
-        self.assertEqual(errors, [])
-        self.assertTrue(removed.is_set())
+            finish, done = self._start(self._go)
+            self._wait_until_blocked(done)
+            self.assertEqual(done, {})
+        finish()
         paused.refresh_from_db()
         self.assertEqual(paused.state, "running")
         self.assertIsNotNone(paused.cancel_requested_at)
-
-    def _wait_until_blocked(self, errors):
-        """pg_locks is live; pg_stat_activity is frozen for the whole transaction."""
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT count(*) FROM pg_locks "
-                    "WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
-                )
-                if cursor.fetchone()[0]:
-                    return
-            time.sleep(0.02)
-        self.fail(f"the removal never waited for the yes: {errors}")
 
     def test_the_work_of_the_others_goes_on(self):
         for state in ("queued", "paused", "running"):
@@ -273,6 +331,14 @@ class WorkEndsTests(PeopleOutCase):
             {("cancelled", "user_cancel")},
         )
         self.assertEqual(self._states(self.other), [("queued", None)])
+        self.assertEqual(host_grants.active_hosts(self.team.id), [])
+
+    def test_deleting_both_members_of_one_person_at_once_ends_their_work(self):
+        self.team.participants.add(Member.objects.create(User=self.user))
+        self._create_turn("queued", room=self.team)
+        host_grants.grant(self.user.id, self.team.id, "mine.example.com")
+        Member.objects.filter(User=self.user).delete()
+        self.assertEqual(self._states(), [("cancelled", "user_cancel")])
         self.assertEqual(host_grants.active_hosts(self.team.id), [])
 
     def test_someone_with_a_second_seat_is_not_out(self):
@@ -330,6 +396,31 @@ class ThingsSwitchedOnTests(PeopleOutCase):
         self.assertIsNotNone(ShellHostGrant.objects.get(host="mine.example.com").revoked_at)
         self.assertEqual(ActionReceipt.objects.filter(action=host_grants.REVOKE_ACTION).count(), 1)
 
+    def _allow(self):
+        return host_grants.grant(self.user.id, self.team.id, "mine.example.com")
+
+    def test_a_website_is_not_allowed_by_someone_who_went_after_the_first_look(self):
+        real = host_grants.denial_reason
+
+        def then_gone(*args):
+            reason = real(*args)
+            self._go()
+            return reason
+
+        with patch.object(host_grants, "denial_reason", then_gone):
+            self.assertIsNone(self._allow())
+        self.assertEqual(host_grants.active_hosts(self.team.id), [])
+
+    @needs_row_locks
+    def test_a_removal_waits_for_a_website_that_is_being_allowed_and_ends_it(self):
+        self.assertEqual(self._removal_during(host_grants, "_receipt", self._allow), "mine.example.com")
+        self.assertEqual(host_grants.active_hosts(self.team.id), [])
+
+    @needs_row_locks
+    def test_a_website_waits_for_a_removal_and_is_refused(self):
+        self.assertIsNone(self._during_a_removal(self._allow))
+        self.assertEqual(host_grants.active_hosts(self.team.id), [])
+
     def test_their_assistant_goes_back_to_them(self):
         persona = Persona.objects.create(user=self.user, name="Scout", room=self.team, status="active")
         self._go(self.other_member)
@@ -346,15 +437,30 @@ class ThingsSwitchedOnTests(PeopleOutCase):
         self._go()
         self.assertFalse(autopilot.is_armed(self.user.id, self.team.id))
         self.assertTrue(autopilot.is_armed(self.user.id, self.room.id))
+        self.assertIsNone(autopilot.status(self.user.id, self.team.id))
+        self.assertEqual(ActionReceipt.objects.filter(action=autopilot.DISARM_ACTION).count(), 1)
 
     def test_autopilot_that_could_not_be_ended_does_not_wait_for_their_return(self):
         with patch.object(autopilot, "can_arm", return_value=True):
             autopilot.arm(self.user.id, self.team.id)
-        with patch("chatbot.room_people.disarm", side_effect=DatabaseError("no")):
+        with patch("chatbot.room_people._after_leaving"):
             self._go()
-        self.assertTrue(autopilot.is_armed(self.user.id, self.team.id))
-        self.team.participants.add(self.member)
+            self.assertFalse(autopilot.is_armed(self.user.id, self.team.id))
+            self.team.participants.add(self.member)
+        self.assertIsNotNone(autopilot.status(self.user.id, self.team.id))
         self.assertFalse(autopilot.is_armed(self.user.id, self.team.id))
+
+    def test_autopilot_switched_on_after_coming_back_outlives_a_late_ending(self):
+        late = []
+        with patch("chatbot.room_people._once_saved", lambda step, *args: late.append((step, args))):
+            self._go()
+            self.team.participants.add(self.member)
+        with patch.object(autopilot, "can_arm", return_value=True):
+            self.assertTrue(autopilot.arm(self.user.id, self.team.id))
+        self.assertEqual(len(late), 2)
+        for step, args in late:
+            step(*args)
+        self.assertTrue(autopilot.is_armed(self.user.id, self.team.id))
 
 
 class LaterTests(PeopleOutCase):
@@ -384,6 +490,83 @@ class LaterTests(PeopleOutCase):
         self.assertEqual(chatbot_tasks._deliver_reminder(reminder, create_notification=False), (True, "in_app"))
         self.assertEqual(self.team.chats.count(), 0)
 
+    def _due(self, **extra):
+        """A reminder whose time has come. ``save`` refuses a time in the past."""
+        reminder = self._reminder(**extra)
+        Reminder.objects.filter(pk=reminder.pk).update(scheduled_time=timezone.now() - timedelta(seconds=5))
+        reminder.refresh_from_db()
+        return reminder
+
+    def test_a_retry_after_they_went_does_not_notify_them_twice(self):
+        reminder = self._due(priority="high", via_email=True)
+        with patch.object(chatbot_tasks, "persist_kazi_message", side_effect=KaziMessageError("no key")):
+            self.assertEqual(chatbot_tasks._deliver_reminder(reminder), (False, "chat"))
+        first = Notification.objects.get(event_type="reminder.due")
+        self.assertEqual(first.related_room, self.team)
+        self._go()
+        self.assertEqual(chatbot_tasks._deliver_reminder(reminder, create_notification=False), (True, "in_app"))
+        note = Notification.objects.get(event_type="reminder.due")
+        self.assertEqual((note.pk, note.related_room), (first.pk, None))
+
+    def test_a_notification_from_before_its_time_is_not_this_delivery(self):
+        reminder = self._due(priority="high", via_email=True)
+        old = Notification.objects.create(
+            user=self.user, event_type="reminder.due", title="Reminder", related_reminder=reminder,
+        )
+        Notification.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=1))
+        self._go()
+        self.assertEqual(chatbot_tasks._deliver_reminder(reminder, create_notification=False), (True, "in_app"))
+        self.assertEqual(Notification.objects.filter(event_type="reminder.due").count(), 2)
+
+    @override_settings(IN_PROCESS_SCHEDULER=True)
+    def test_the_log_names_where_it_went_also_when_they_came_back_since(self):
+        reminder = self._due(via_email=True)
+        self._go()
+
+        def back_and_failed(*_args):
+            self.team.participants.add(self.member)
+            return False
+
+        with patch("chatbot.reminder_channels.channel_ready", return_value=(True, "")), \
+             patch.object(chatbot_tasks, "_send_extra_channel", back_and_failed):
+            chatbot_tasks.send_reminder.apply(args=(reminder.pk,))
+        reminder.refresh_from_db()
+        self.assertEqual(reminder.status, "sent")
+        self.assertEqual(self.team.chats.count(), 0)
+        self.assertTrue(reminder.error_log.endswith("delivered in-app"), reminder.error_log)
+
+    def test_the_log_names_what_failed_also_when_they_went_since(self):
+        reminder = self._due(priority="high", via_email=True)
+
+        def fails_and_goes(*_args, **_kwargs):
+            self._go()
+            Reminder.objects.filter(pk=reminder.pk).update(scheduled_time=timezone.now() - timedelta(days=30))
+            raise KaziMessageError("no key")
+
+        with patch.object(chatbot_tasks, "persist_kazi_message", side_effect=fails_and_goes):
+            chatbot_tasks.send_reminder.apply(args=(reminder.pk,))
+        reminder.refresh_from_db()
+        self.assertEqual(
+            (reminder.status, reminder.error_log), ("failed", "dead letter after 2 delivery attempt(s) on chat"),
+        )
+
+    @needs_row_locks
+    def test_a_removal_waits_for_a_reminder_that_is_being_posted(self):
+        reminder = self._reminder()
+        done = self._removal_during(
+            chatbot_tasks, "persist_kazi_message", lambda: chatbot_tasks._deliver_reminder(reminder),
+        )
+        self.assertEqual(done, (True, "chat"))
+        self.assertEqual(self.team.chats.count(), 1)
+
+    @needs_row_locks
+    def test_a_reminder_waits_for_a_removal_and_stays_private(self):
+        reminder = self._reminder()
+        self.assertEqual(
+            self._during_a_removal(lambda: chatbot_tasks._deliver_reminder(reminder)), (True, "in_app"),
+        )
+        self.assertEqual(self.team.chats.count(), 0)
+
     def test_a_reminder_of_someone_here_is_posted_in_the_room(self):
         self.assertEqual(chatbot_tasks._deliver_reminder(self._reminder()), (True, "chat"))
         self.assertEqual(self.team.chats.count(), 1)
@@ -403,6 +586,10 @@ class LaterTests(PeopleOutCase):
     def test_no_nudge_for_someone_who_is_out(self):
         self._go()
         self.assertEqual(self._nudge(), 0)
+
+    @needs_row_locks
+    def test_a_nudge_waits_for_a_removal_and_is_not_written(self):
+        self.assertEqual(self._during_a_removal(self._nudge), 0)
 
     def test_a_nudge_for_someone_here(self):
         self.assertEqual(self._nudge(), 1)

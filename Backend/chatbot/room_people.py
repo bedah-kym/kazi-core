@@ -1,0 +1,125 @@
+"""What Kazi does for a person in a room ends with their place in it (#608)."""
+import logging
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Any, Dict, List, Optional
+
+from django.db import transaction
+from django.utils import timezone
+
+from orchestration.agent_loop import AGENT_LOOP_APPROVAL_KIND, clear_loop_state, loop_state_from_payload
+from orchestration.models import Turn
+from orchestration.shell import host_grants
+from orchestration.shell.autopilot import disarm
+from orchestration.stream_seq import broadcast_terminal, build_terminal_frame, emit_terminal
+from orchestration.turn_leases import request_cancel
+from orchestration.turns import USER_CANCEL, get_turn_paused_state, transition
+from workflows.models import Persona, WorkflowApprovalRecord
+
+from .models import Chatroom
+from .turn_runner import record_held_calls_not_run
+
+logger = logging.getLogger(__name__)
+Seat = Chatroom.participants.through
+
+
+@dataclass
+class _Ended:
+    running: List[Any] = field(default_factory=list)
+    waiting: List[Any] = field(default_factory=list)
+    pauses: Dict[Any, Optional[dict]] = field(default_factory=dict)
+
+    def __bool__(self):
+        return bool(self.running or self.waiting or self.pauses)
+
+
+def people_left(room_id, user_ids, member_ids) -> None:
+    """End everything these people had going in the room.
+
+    Runs in the transaction that takes them out, so either both are saved or
+    neither is. Someone with a second seat (old data can hold two) is not out.
+    """
+    for user_id in _without_another_seat(room_id, user_ids, member_ids):
+        ended = _stop_turns(room_id, user_id)
+        hosts = host_grants.end_all_from(user_id, room_id)
+        Persona.objects.filter(room_id=room_id, user_id=user_id).update(room=None)
+        transaction.on_commit(partial(_after_leaving, room_id, user_id, ended, hosts), robust=True)
+
+
+def people_joined(room_id, user_ids, member_ids) -> None:
+    """Nobody comes back to old work: a run can pause just after its person went."""
+    for user_id in _without_another_seat(room_id, user_ids, member_ids):
+        ended = _stop_turns(room_id, user_id)
+        if ended:
+            transaction.on_commit(partial(_tell, room_id, user_id, ended), robust=True)
+
+
+def _without_another_seat(room_id, user_ids, member_ids):
+    seated = set(
+        Seat.objects.filter(chatroom_id=room_id, member__User_id__in=user_ids)
+        .exclude(member_id__in=member_ids).values_list("member__User_id", flat=True)
+    )
+    return [user_id for user_id in dict.fromkeys(user_ids) if user_id not in seated]
+
+
+def _stop_turns(room_id, user_id) -> _Ended:
+    ended = _Ended()
+    with transaction.atomic():
+        # Running before paused: a "yes" locks them in this order too.
+        turns = list(
+            Turn.objects.select_for_update()
+            .filter(room_id=room_id, user_id=user_id, state__in=("running", "queued", "paused"))
+            .order_by("-state", "pk")
+        )
+        for turn in turns:
+            if turn.state == "running":
+                Turn.objects.filter(pk=turn.pk).update(cancel_requested_at=timezone.now())
+                ended.running.append(turn.pk)
+                continue
+            if turn.state == "paused":
+                ended.pauses[turn.pk] = get_turn_paused_state(turn)
+            else:
+                ended.waiting.append(turn.pk)
+            if not transition(
+                str(turn.pk), turn.version, "cancelled", from_state=turn.state, end_reason=USER_CANCEL,
+            ):
+                raise RuntimeError("a turn moved while its person was leaving the room")
+        WorkflowApprovalRecord.objects.filter(
+            kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, requested_by_id=user_id, status="pending",
+        ).update(status="cancelled", reviewed_at=timezone.now())
+    return ended
+
+
+def _after_leaving(room_id, user_id, ended, hosts) -> None:
+    _tell(room_id, user_id, ended)
+    _try(disarm, user_id, room_id, reason="left_room")
+    _try(host_grants.record_ended, user_id, room_id, hosts)
+
+
+def _tell(room_id, user_id, ended) -> None:
+    """Wake the running task and show the endings. The change stands if any of it fails."""
+    for turn_id in ended.running:
+        _try(request_cancel, turn_id)
+    for turn_id in ended.waiting:
+        # It never ran, so it has no frames: its ending is number 0.
+        _try(broadcast_terminal, room_id, build_terminal_frame(
+            turn_id, "turn.cancelled", 0, reason=USER_CANCEL, partial=False,
+        ))
+    for turn_id, state in ended.pauses.items():
+        if state:
+            _try(record_held_calls_not_run, turn_id, room_id, loop_state_from_payload(state), "the person left the room")
+        approval_id = str((state or {}).get("approval_short_id") or "")
+        _try(
+            emit_terminal, turn_id, room_id, "turn.cancelled", reason=USER_CANCEL, partial=False,
+            before=[{
+                "type": "approval.resolved", "approval_id": approval_id, "decision": "cancelled", "by": None,
+            }] if approval_id else [],
+        )
+    _try(clear_loop_state, room_id, user_id)
+
+
+def _try(step, *args, **kwargs) -> None:
+    try:
+        step(*args, **kwargs)
+    except Exception:
+        logger.warning("%s failed after someone left room", getattr(step, "__name__", "A step"), exc_info=True)

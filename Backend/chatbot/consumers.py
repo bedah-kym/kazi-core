@@ -236,7 +236,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         # 3. Check room membership
         current_chat = await self.get_chatroom_for_user(self.room_name, self.scope["user"])
         if not current_chat:
-            await self.close(code=4003)
+            await self.refuse(4003)
             return
         # The row the handshake already loaded; turn.resume decrypts with its
         # key, so a replay pays no extra room read.

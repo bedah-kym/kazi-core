@@ -650,11 +650,14 @@ class StreamContractTests(StreamV2TestCase):
                 app, f"/ws/chat/{self.room.id}/", subprotocols=["kazi.v2"],
             )
             self.communicators.append(raw)
-            connected, _chosen = await raw.connect(timeout=5)
-            return close_code, connected, frames, turn.pk
+            opened = await raw.connect(timeout=5)
+            again = await self._wait_for_close(raw)
+            return close_code, opened, again, frames, turn.pk
 
-        close_code, connected, frames, turn_id = self._run(scenario())
-        self.assertFalse(connected)
+        close_code, opened, again, frames, turn_id = self._run(scenario())
+        # Accepted only so that the browser can read the final code (#608).
+        self.assertEqual(opened, (True, "kazi.v2"))
+        self.assertEqual(again, (4003, []))
         self.assertTrue(turn_id)
         self.assertEqual(close_code, 4003)
         self.assertEqual(frames, [])

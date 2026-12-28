@@ -7,6 +7,17 @@ from .models import Chatroom
 logger = logging.getLogger(__name__)
 
 
+def is_here(room_id, user_id):
+    """Is this person in the room, with an account that is on? When it cannot be read: no."""
+    try:
+        return Chatroom.participants.through.objects.filter(
+            chatroom_id=room_id, member__User_id=user_id, member__User__is_active=True,
+        ).exists()
+    except Exception:
+        logger.exception("Whether someone is in room %s could not be read", room_id)
+        return False
+
+
 def people_in(context):
     """The people in a room and in each room linked to it, without Kazi: ``{room id: {user id}}``.
 

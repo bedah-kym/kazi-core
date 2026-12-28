@@ -32,6 +32,7 @@ from .kazi_messages import (
     persist_kazi_message,
     room_cipher,
 )
+from .room_access import is_here
 from orchestration.llm_client import get_llm_client, extract_json
 from django.contrib.auth import get_user_model
 import os
@@ -653,6 +654,11 @@ def _send_reminder_telegram(reminder: Reminder) -> bool:
         return False
 
 
+def _reminder_room(reminder: Reminder) -> Optional[Chatroom]:
+    """The room a reminder belongs in, while the person who set it is there."""
+    return reminder.room if reminder.room_id and is_here(reminder.room_id, reminder.user_id) else None
+
+
 def _deliver_reminder_to_chat(reminder: Reminder) -> bool:
     room = reminder.room
     if not room:
@@ -699,13 +705,15 @@ def _send_reminder_whatsapp(reminder: Reminder) -> bool:
 def _deliver_reminder(reminder: Reminder, create_notification: bool = True) -> Tuple[bool, str]:
     """Deliver a reminder's base channel. Returns (delivered, channel).
 
-    A reminder created in a room is always delivered in that room; presence
-    does not gate it. Without a room the in-app notification is the base.
+    A reminder created in a room is delivered in that room while its owner is
+    in it; presence does not gate it. Without a room, or once the owner is out
+    of it, the in-app notification is the base.
     Extra channels are delivered separately so a failure there cannot take a
     chat delivery down with it.
     """
     notification_created = False
-    if create_notification:
+    room = _reminder_room(reminder)
+    if create_notification or (reminder.room_id and not room):
         try:
             from notifications.services import NotificationService
             NotificationService.notify(
@@ -715,7 +723,7 @@ def _deliver_reminder(reminder: Reminder, create_notification: bool = True) -> T
                 body=reminder.content,
                 severity="warning" if reminder.priority == "high" else "info",
                 related_reminder=reminder,
-                related_room=reminder.room,
+                related_room=room,
                 channels={"in_app": True, "email": False, "whatsapp": False},
             )
         except Exception:
@@ -723,7 +731,7 @@ def _deliver_reminder(reminder: Reminder, create_notification: bool = True) -> T
         else:
             notification_created = True
 
-    if reminder.room:
+    if room:
         return _deliver_reminder_to_chat(reminder), "chat"
     return notification_created, "in_app"
 
@@ -755,7 +763,7 @@ def _send_extra_channel(reminder: Reminder, channel: str) -> bool:
 
 
 def _delivery_base_label(reminder: Reminder) -> str:
-    return "in chat" if reminder.room else "in-app"
+    return "in chat" if _reminder_room(reminder) else "in-app"
 
 
 def _append_reminder_error(reminder: Reminder, message: str) -> None:
@@ -924,7 +932,7 @@ def _finalize_failed_delivery(reminder: Reminder, attempts: int, channel: str) -
             email_body="Open Kazi to see which reminder it was.",
             severity="warning",
             related_reminder=reminder,
-            related_room=reminder.room,
+            related_room=_reminder_room(reminder),
         )
     except Exception:
         logger.exception("Reminder failure notification failed")
@@ -940,7 +948,7 @@ def _handle_stale_reminder(
     being reported as missed.
     """
     if retries > 0:
-        channel = "chat" if reminder.room else "in_app"
+        channel = "chat" if _reminder_room(reminder) else "in_app"
         _finalize_failed_delivery(reminder, retries + 1, channel)
         _release_reminder_claim(reminder.id)
         return {"status": "dead_letter", "channel": channel}
@@ -1866,6 +1874,8 @@ def send_idle_nudge(self, room_id: int, user_id: int, scheduled_at_iso: str):
         room = Chatroom.objects.filter(id=room_id).first()
         if not user or not room:
             return {"status": "skipped", "reason": "missing_user_or_room"}
+        if not is_here(room_id, user_id):
+            return {"status": "skipped", "reason": "not_in_room"}
         if not _proactive_allowed(user):
             return {"status": "skipped", "reason": "disabled"}
 

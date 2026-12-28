@@ -148,6 +148,23 @@ def grant(user_id: Optional[int], room_id: Any, host: Any, *, days: Optional[int
     return name
 
 
+def end_all_from(user_id: int, room_id: Any) -> List[str]:
+    """End what one person approved for a room they are no longer in; the hosts.
+
+    ``record_ended`` writes the receipts, once this is saved.
+    """
+    theirs = active_grants(room_id).filter(created_by_id=user_id)
+    hosts = list(theirs.values_list("host", flat=True))
+    if hosts:
+        theirs.update(revoked_at=timezone.now())
+    return hosts
+
+
+def record_ended(user_id: int, room_id: Any, hosts: List[str]) -> None:
+    for host in hosts:
+        _receipt(user_id, room_id, REVOKE_ACTION, host, {"reason": "left_room"})
+
+
 def revoke(user_id: Optional[int], room_id: Any, host: Any) -> bool:
     """Remove a room's approval. Any member may; the receipt is best-effort
     because a revoke must never be blocked by an audit-write failure."""

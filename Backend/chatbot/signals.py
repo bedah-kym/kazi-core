@@ -74,6 +74,10 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
     from orchestration.security_policy import invalidate_room_access_cache
 
     user_ids = list(Member.objects.filter(id__in=pk_set or set()).values_list("User_id", flat=True))
+    if user_ids and not kwargs.get("reverse"):
+        from chatbot.room_people import people_joined, people_left
+
+        (people_left if action == "post_remove" else people_joined)(instance.id, user_ids, pk_set)
     if action == "post_remove":
         # A stable cache key can be repopulated by a beat after a commit-time
         # delete; the epoch bump makes every answer read pre-commit unreachable.

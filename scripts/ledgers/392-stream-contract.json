@@ -185,8 +185,8 @@
       "test": "chatbot.test_stream_contract.StreamContractTests.test_room_access_revoked_between_drop_and_resume_is_denied",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "        current_chat = await self.get_chatroom_for_user(self.room_name, self.scope[\"user\"])\n        if not current_chat:\n            await self.close(code=4003)\n            return",
-        "new": "        current_chat = await self.get_chatroom_for_user(self.room_name, self.scope[\"user\"])\n        if False:\n            await self.close(code=4003)\n            return"
+        "old": "        current_chat = await self.get_chatroom_for_user(self.room_name, self.scope[\"user\"])\n        if not current_chat:\n            await self.refuse(4003)\n            return",
+        "new": "        current_chat = await self.get_chatroom_for_user(self.room_name, self.scope[\"user\"])\n        if False:\n            await self.refuse(4003)\n            return"
       }
     },
     {

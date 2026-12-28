@@ -455,13 +455,17 @@ async def execute_approved_rule(
         from orchestration.action_receipts import record_action_receipt
 
         service = (get_action_definition(action) or {}).get("service", "")
+        outcome = dict(result) if isinstance(result, dict) else {}
+        if isinstance(outcome.get("data"), dict):
+            # The receipt reads details such as the exit code at the top level.
+            outcome.update(outcome.pop("data"))
         receipt = await record_action_receipt(
             user_id=user_id,
             room_id=room_id,
             action=action,
             service=service,
             params=params,
-            result=result if isinstance(result, dict) else {},
+            result=outcome,
             status=str((result or {}).get("status", "success")),
         )
     except Exception:

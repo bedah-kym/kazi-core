@@ -118,6 +118,7 @@ class WhatsAppDeliveryTaskTests(TestCase):
         profile.notification_preferences = {
             "phone_number": "+254712345678",
             "notify_matrix": {"workflow.approval": {"whatsapp": True}},
+            "whatsapp_opt_in": True,
         }
         profile.save()
 
@@ -189,7 +190,9 @@ class WhatsAppDeliveryTaskTests(TestCase):
 
     def _choose(self, matrix):
         profile = self.user.profile
-        profile.notification_preferences = {"phone_number": "+254712345678", "notify_matrix": matrix}
+        profile.notification_preferences = {
+            "phone_number": "+254712345678", "notify_matrix": matrix, "whatsapp_opt_in": True,
+        }
         profile.save()
 
     def test_only_a_person_who_turned_whatsapp_on_gets_it(self):
@@ -210,6 +213,18 @@ class WhatsAppDeliveryTaskTests(TestCase):
 
         self.assertFalse(self._deliver(client))
         client.messages.create.assert_not_called()
+
+    def test_every_kind_of_notification_is_named(self):
+        for event in _normalize_notify_matrix({}):
+            with self.subTest(event), patch(
+                "orchestration.connectors.whatsapp_connector.WhatsAppConnector.execute",
+                new=AsyncMock(return_value={"status": "sent"}),
+            ) as send:
+                self._choose({event: {"whatsapp": True}})
+                tasks.deliver_notification_whatsapp.run(None, self.user.id, event, "Hi")
+                heading, _, body = send.call_args.args[0]["message"].partition("\n")
+                self.assertEqual(body, "Hi")
+                self.assertNotEqual(heading, "*Kazi notification*")
 
     def test_a_title_a_person_wrote_stays_in_the_app(self):
         client = MagicMock()

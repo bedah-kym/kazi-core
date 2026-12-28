@@ -10,7 +10,8 @@
     "chatbot.test_activity",
     "workflows.test_handoffs",
     "orchestration.test_telemetry_rollups",
-    "orchestration.test_initiative"
+    "orchestration.test_initiative",
+    "users.test_payments_off"
   ],
   "entries": [
     {
@@ -319,6 +320,39 @@
         "file": "orchestration/initiative.py",
         "old": "outcome.update(outcome.pop(\"data\"))",
         "new": "pass"
+      }
+    },
+    {
+      "id": "T29",
+      "since": "r3",
+      "rule": "A WhatsApp tick saved by the old settings page does not count.",
+      "test": "users.test_payments_off.SavedChoiceTests.test_a_whatsapp_tick_saved_by_the_old_page_does_not_count",
+      "mutation": {
+        "file": "notifications/services.py",
+        "old": "bool(chosen[\"whatsapp\"] and prefs.get(\"whatsapp_opt_in\"))",
+        "new": "bool(chosen[\"whatsapp\"])"
+      }
+    },
+    {
+      "id": "T30",
+      "since": "r3",
+      "rule": "Saving the settings page does not turn a hidden old WhatsApp tick into a choice.",
+      "test": "users.test_payments_off.SavedChoiceTests.test_a_whatsapp_tick_saved_by_the_old_page_does_not_count",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "{**channels, \"whatsapp\": False}",
+        "new": "{**channels}"
+      }
+    },
+    {
+      "id": "T31",
+      "since": "r3",
+      "rule": "A WhatsApp message names every kind of notification.",
+      "test": "notifications.tests.WhatsAppDeliveryTaskTests.test_every_kind_of_notification_is_named",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "{**dict(Notification.EVENT_TYPES), **_MORE_HEADINGS}",
+        "new": "{**dict(Notification.EVENT_TYPES)}"
       }
     }
   ]

@@ -234,7 +234,10 @@ class NotificationService:
             prefs = profile.notification_preferences or {}
             matrix = prefs.get("notify_matrix", {})
             event_prefs = matrix.get(event_type, {})
-            return {channel: event_prefs.get(channel, default_val) for channel, default_val in defaults.items()}
+            chosen = {channel: event_prefs.get(channel, default_val) for channel, default_val in defaults.items()}
+            # The settings page used to tick WhatsApp by itself, so an older saved tick is no consent.
+            chosen["whatsapp"] = bool(chosen["whatsapp"] and prefs.get("whatsapp_opt_in"))
+            return chosen
         except Exception:
             return defaults
 

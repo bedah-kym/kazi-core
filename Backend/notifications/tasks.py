@@ -9,6 +9,14 @@ from celery import shared_task
 
 logger = logging.getLogger(__name__)
 
+# Kinds of notification that the model's own list of names does not have.
+_MORE_HEADINGS = {
+    "workflow.health": "Workflow Health",
+    "workflow.routine_checkin": "Routine Check-in",
+    "workflow.routine_paused": "Routine Paused",
+    "initiative.digest": "Initiative Digest",
+}
+
 
 def _mark_delivered(notification_id: Optional[int], field: str) -> None:
     """Set a delivery flag on the Notification row."""
@@ -91,7 +99,7 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, bo
             logger.info("No phone number for user %s — skipping WhatsApp notification", user_id)
             return
 
-        heading = dict(Notification.EVENT_TYPES).get(event_type, "Kazi notification")
+        heading = {**dict(Notification.EVENT_TYPES), **_MORE_HEADINGS}.get(event_type, "Kazi notification")
         message_text = f"*{heading}*\n{body}" if body else heading
 
         from orchestration.connectors.whatsapp_connector import WhatsAppConnector

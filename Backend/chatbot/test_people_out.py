@@ -103,7 +103,7 @@ class PeopleOutCase(StreamV2TestCase):
             result = act()
         [finish] = removals
         finish()
-        self.assertFalse(Seat.objects.filter(member=self.member, chatroom=self.team).exists())
+        self.assertFalse(Seat.objects.filter(member__User=self.user, chatroom=self.team).exists())
         return result
 
     def _during_a_removal(self, act):

@@ -239,8 +239,8 @@
    "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room",
    "mutation": {
     "file": "chatbot/static/js/room-host.js",
-    "old": "const run = (fn) => async (...args) => {",
-    "new": "const run = (fn) => (...args) => { return fn(...args);"
+    "old": "async (...args) => {\n            if (signal.aborted) return;\n            try { await fn(...args); } catch (error) { if (!signal.aborted) console.error(`Chat part ${module.name}:`, error); }\n",
+    "new": "(...args) => {\n            if (!signal.aborted) fn(...args);\n"
    }
   },
   {

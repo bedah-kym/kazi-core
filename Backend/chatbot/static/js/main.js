@@ -1087,9 +1087,8 @@ function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     if (!fromHistory) window.history.pushState(null, '', `/chatbot/home/${roomId}/`);
 
     // 3. Multi-Room Switch
-    leaveWordsBack();
+    lendTheBox(String(window.currentRoomId), String(roomId));
     window.currentRoomId = roomId;
-    window.replyToMessageId = null; // it named a message in the last room
     document.getElementById('exportChatLink').setAttribute('href', `/chatbot/rooms/${roomId}/export/`);
     // The model picker, the meeting button, the search and the invite form follow the room through this.
     document.dispatchEvent(new CustomEvent('kazi:room-changed'));
@@ -1846,23 +1845,34 @@ function giveWordsBack(words) {
     const above = box.value.startsWith(backInTheBox) ? backInTheBox : '';
     const typed = box.value.slice(above.length).replace(/^\n/, '');
     backInTheBox = [above, words].filter(Boolean).join('\n');
-    box.value = [backInTheBox, typed].filter(Boolean).join('\n');
-    box.style.height = 'auto';
-    box.style.height = Math.min(box.scrollHeight, 180) + 'px';
+    fillTheBox([backInTheBox, typed].filter(Boolean).join('\n'));
 }
 
-// What came back was written for the room on screen, so it stays there with all that was added to it.
-function leaveWordsBack() {
+function fillTheBox(words) {
+    const box = document.querySelector('#chat-message-input');
+    box.value = words;
+    box.style.height = 'auto';
+    if (words) box.style.height = Math.min(box.scrollHeight, 180) + 'px';
+}
+
+const drafts = new Map(); // room id -> what its text box held when another room was opened
+
+// There is one text box on the page, lent to the room on screen: words written for one room never reach another.
+function lendTheBox(from, to) {
     const words = document.querySelector('#chat-message-input').value;
-    if (!backInTheBox) return;
-    if (words) wordsBack.push({ room: String(window.currentRoomId), words, replyTo: window.replyToMessageId });
+    if (words) drafts.set(from, { words, replyTo: window.replyToMessageId, backInTheBox });
     emptyTheBox();
+    const draft = drafts.get(to);
+    if (!draft) return;
+    drafts.delete(to);
+    fillTheBox(draft.words);
+    backInTheBox = draft.backInTheBox;
+    window.replyToMessageId = draft.replyTo;
 }
 
 function emptyTheBox() {
-    const box = document.querySelector('#chat-message-input');
-    box.value = backInTheBox = '';
-    box.style.height = 'auto';
+    backInTheBox = '';
+    fillTheBox('');
     window.replyToMessageId = null;
 }
 

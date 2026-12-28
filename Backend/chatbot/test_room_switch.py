@@ -953,16 +953,26 @@ class RoomSwitchTests(TestCase):
         seen = self._refused("""page.run('replyToMessageId = 77'); await send('for 901'); refuse(0); box.value += ', and more';
             await page.go('2'); note(box.value, reply()); await send('for 2'); await page.go('901'); note(box.value, reply());""")
         self.assertEqual(seen, [[["901", "for 901", 77], ["2", "for 2", None]], "", None, "for 901, and more", 77])
-        # A draft that was never sent goes along, as before, also when words that came back were cleared first.
-        seen = self._refused("""box.value = 'a draft'; await page.go('2'); note(box.value); await page.go('901'); await send('no'); refuse(0);
-            box.value = ''; box.dispatchEvent({ type: 'input' }); box.value = 'a draft'; await page.go('2'); note(box.value);""")
-        self.assertEqual(seen[1:], ["a draft", "a draft"])
+
+    def test_each_room_keeps_its_own_draft_and_the_message_it_answers(self):
+        seen = self._refused("""page.run('replyToMessageId = 77'); box.value = 'for 901'; await page.go('2'); note(box.value, reply());
+            await send('for 2'); box.value = 'more for 2'; await page.go('901'); note(box.value, reply());
+            await page.go('2'); note(box.value, reply()); await page.go('901'); await send(); await page.go('2'); await page.go('901'); note(box.value, reply());""")
+        self.assertEqual(seen, [[["2", "for 2", None], ["901", "for 901", 77]], "", None, "for 901", 77, "more for 2", None, "", None])
+
+    def test_a_refused_message_goes_above_the_draft_its_room_kept(self):
+        seen = self._refused("""await send('first'); await send('second'); refuse(0); box.value += '\\ntyped since'; await page.go('2'); box.value = 'for 2'; refuse(1);
+            note(box.value); await page.go('901'); note(box.value); await page.go('2'); note(box.value);""")
+        self.assertEqual(seen[1:], ["for 2", "first\nsecond\ntyped since", "for 2"])
 
     def test_words_that_were_sent_again_leave_no_trace_in_the_box(self):
         for again in ("await send();", "pick('a.png'); await send(); await page.answer('/uploads/', { content: '![a]' });"):
             with self.subTest(again=again):
                 seen = self._refused("await send('hello'); refuse(0);" + again + "saved(1, 5); await send('second'); box.value = 'hello again'; refuse(2); note(box.value);")
                 self.assertEqual(seen[1:], ["second\nhello again"])
+        seen = self._refused("""await send('hello'); await send('second'); refuse(0); box.value = ''; box.dispatchEvent({ type: 'input' });
+            box.value = 'hello again'; refuse(1); note(box.value);""")
+        self.assertEqual(seen[1:], ["second\nhello again"])
 
     def test_refused_messages_come_back_in_the_order_they_were_written(self):
         for lost in ("refuse(0); refuse(1);", "reconnect('901'); messages('901', []);", "await page.go('2'); refuse(0); refuse(1); await page.go('901');"):
@@ -1060,7 +1070,7 @@ class RoomSwitchTests(TestCase):
             const box = page.id('chat-message-input'); box.value = 'my words'; %s
             await page.answer('rooms/901/messages/77/reply', { reply_prefix: '> text' }); return [box.value, page.run('replyToMessageId')];"""
         self.assertEqual(self._run(scenario % ""), ["> text", 77])
-        self.assertEqual(self._run(scenario % "await page.go('2');"), ["my words", None])
+        self.assertEqual(self._run(scenario % "await page.go('2'); box.value = 'my words';"), ["my words", None])
 
     def test_the_room_already_on_screen_is_not_switched_to(self):
         seen = self._run("""page.run("window.switches = 0; document.addEventListener('kazi:room-changed', () => { switches += 1; })");

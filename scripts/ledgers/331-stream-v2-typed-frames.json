@@ -385,8 +385,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_file_message_not_authorized",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "}, code=\"not_authorized\")\n                return\n\n            upload_name = f\"chat_uploads/",
-        "new": "})\n                return\n\n            upload_name = f\"chat_uploads/"
+        "old": "}, code=\"not_authorized\")\n                return\n\n            from .inbound import reply_is_in_room\n",
+        "new": "})\n                return\n\n            from .inbound import reply_is_in_room\n"
       }
     },
     {
@@ -484,8 +484,8 @@
       "test": "chatbot.test_stream_v2_typed_frames.TypedFrameTests.test_t7_voice_message_not_authorized",
       "mutation": {
         "file": "chatbot/consumers.py",
-        "old": "}, code=\"not_authorized\")\n                return\n\n            file_path = default_storage.save(",
-        "new": "})\n                return\n\n            file_path = default_storage.save("
+        "old": "}, code=\"not_authorized\")\n                return\n\n            if not await reply_is_in_room(",
+        "new": "})\n                return\n\n            if not await reply_is_in_room("
       }
     },
     {

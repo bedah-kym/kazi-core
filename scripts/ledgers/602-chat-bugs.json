@@ -363,7 +363,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_came_back_are_not_carried_into_another_room",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    leaveWordsBack();\n",
+    "old": "    lendTheBox(String(window.currentRoomId), String(roomId));\n",
     "new": ""
    }
   },
@@ -376,6 +376,10 @@
     "file": "chatbot/static/js/main.js",
     "old": "        if (!chatInput.value) backInTheBox = '';\n",
     "new": ""
+   },
+   "retired": {
+    "pr": 602,
+    "ok": "Bedan, 2026-12-28: \"Fix both in PR 602\" (each chat keeps its own draft, so a draft no longer goes along)"
    }
   },
   {
@@ -385,8 +389,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_were_sent_again_leave_no_trace_in_the_box",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    box.value = backInTheBox = '';\n",
-    "new": "    box.value = '';\n"
+    "old": "    backInTheBox = '';\n    fillTheBox('');\n",
+    "new": "    fillTheBox('');\n"
    }
   },
   {
@@ -409,6 +413,83 @@
     "file": "chatbot/static/js/main.js",
     "old": "message: message.replace(BLANK_ENDS, ''), replyTo,",
     "new": "message, replyTo,"
+   }
+  },
+  {
+   "id": "B37",
+   "since": "r5",
+   "rule": "Each room keeps its own draft, and gets it back.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_each_room_keeps_its_own_draft_and_the_message_it_answers",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (words) drafts.set(from, { words, replyTo: window.replyToMessageId, backInTheBox });\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B38",
+   "since": "r5",
+   "rule": "A draft keeps the message it answers.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_each_room_keeps_its_own_draft_and_the_message_it_answers",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    window.replyToMessageId = draft.replyTo;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B39",
+   "since": "r5",
+   "rule": "A refused message goes above the draft its room kept, after those that came back before it.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_message_goes_above_the_draft_its_room_kept",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    backInTheBox = draft.backInTheBox;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B40",
+   "since": "r5",
+   "rule": "Words that came back and were cleared by hand leave no trace in the text box.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_words_that_were_sent_again_leave_no_trace_in_the_box",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "        if (!chatInput.value) backInTheBox = '';\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "B41",
+   "since": "r5",
+   "rule": "A text message never answers one from another room.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_message_never_answers_one_from_another_room",
+   "mutation": {
+    "file": "chatbot/inbound.py",
+    "old": "    if not await reply_is_in_room(room_obj.id, reply_to):\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "B42",
+   "since": "r5",
+   "rule": "A file never answers a message from another room.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_message_never_answers_one_from_another_room",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "return\n\n            upload_name = f\"chat_uploads/",
+    "new": "pass\n\n            upload_name = f\"chat_uploads/"
+   }
+  },
+  {
+   "id": "B43",
+   "since": "r5",
+   "rule": "A voice note never answers a message from another room.",
+   "test": "chatbot.test_inbound_door.InboundDoorWebsocketTests.test_a_message_never_answers_one_from_another_room",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "return\n\n            file_path = default_storage.save(\n                f\"voice/",
+    "new": "pass\n\n            file_path = default_storage.save(\n                f\"voice/"
    }
   }
  ]

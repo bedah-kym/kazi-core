@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A message the server refuses comes back to the text box**, with the reason, in the chat it was written in. Before, it was gone. After a lost connection, only what was not saved comes back (#597).
 - A file on its way has its own line above the text box, with a button that cancels it, also while a picture waits. A file that could not be sent says why (#601).
+- Each chat keeps its own draft, with the message it answers. A draft no longer follows into the next chat, and a message can only answer one from its own chat (#597).
 - Hiding secrets in a very long text needs far less memory: about 2 MB instead of 81 MB for a million characters with one secret (#590).
 - When OpenAI refuses a picture, the voice note sent with it still reaches the model as sound (#592).
 - Every page now brings its own copy of Bootstrap and Font Awesome. Before, a page lost its layout and its icons when another site (jsdelivr or cdnjs) was slow, blocked or down (#593).

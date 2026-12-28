@@ -1542,6 +1542,13 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 }, code="not_authorized")
                 return
 
+            from .inbound import reply_is_in_room
+
+            if not await reply_is_in_room(current_chat.id, data.get('reply_to')):
+                logger.warning("Refused a message that answers one outside its room")
+                await self._send_inbound_refusal("server_error")
+                return
+
             upload_name = f"chat_uploads/{current_chat.id}/{uuid.uuid4().hex}{ext}"
             file_path = default_storage.save(upload_name, ContentFile(file_bytes))
             file_url = default_storage.url(file_path)
@@ -1637,7 +1644,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 }, code="rate_limited")
                 return
 
-            from .inbound import _user_is_muted
+            from .inbound import _user_is_muted, reply_is_in_room
 
             if await sync_to_async(_user_is_muted)(member_user, room_id):
                 await self._send_inbound_refusal("muted")
@@ -1703,6 +1710,11 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                     'content': "Not authorized for this chat.",
                     'timestamp': str(timezone.now())
                 }, code="not_authorized")
+                return
+
+            if not await reply_is_in_room(current_chat.id, data.get('reply_to')):
+                logger.warning("Refused a message that answers one outside its room")
+                await self._send_inbound_refusal("server_error")
                 return
 
             file_path = default_storage.save(

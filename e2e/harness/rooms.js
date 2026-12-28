@@ -426,6 +426,24 @@ check('attach: a file can be cancelled while a picture waits, on a phone and a l
     }
 });
 
+check('draft: each room keeps its own words and the message they answer', async (browser) => {
+    const page = await open(browser, AI);
+    const box = page.locator('#chat-message-input');
+    await box.fill('for Kazi\nonly');
+    await page.evaluate(() => { window.replyToMessageId = 77; });
+    const tall = (await box.boundingBox()).height;
+    await go(page, TEAM);
+    assert.deepStrictEqual([await box.inputValue(), await page.evaluate(() => window.replyToMessageId)], ['', null]);
+    assert.ok((await box.boundingBox()).height < tall, 'the empty box is low again');
+    await box.fill('for the team');
+    await go(page, AI);
+    assert.deepStrictEqual([await box.inputValue(), await page.evaluate(() => window.replyToMessageId)], ['for Kazi\nonly', 77]);
+    assert.strictEqual((await box.boundingBox()).height, tall);
+    await page.goBack();
+    await onScreen(page, TEAM);
+    assert.strictEqual(await box.inputValue(), 'for the team');
+});
+
 check('notice: it stands above the text box and what waits there, on a phone and a laptop', async (browser) => {
     const page = await open(browser, AI);
     for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {

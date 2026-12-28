@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Every page now brings its own copy of Bootstrap and Font Awesome. Before, a page lost its layout and its icons when another site (jsdelivr or cdnjs) was slow, blocked or down (#593).
 - **Kazi can look at the pictures you send.** A picture now waits above the text box, so you can write your question and send both as one message; you can also paste or drop one. The picture goes to the provider of the chat's model, when that model can see. `PICTURES_TO_MODEL=false` turns it off (#575).
 - **A new layout for the chat**: on a wide screen (1360 px and up) the details are a column beside the conversation, which stays open or closed as you left it in that browser; on smaller screens they are a sheet. On a phone the list of chats fills the screen, with a back arrow to it. The message box and the newest message stay in view when the keyboard opens. A line of text now stops at about 65 characters, and a table or code may be wider (#567).
 - **One navigation on the chat and every page**: a sidebar, a rail of icons on a tablet, and a bar at the bottom on a phone. Inbox is now one item for approvals and notifications, and an approval counts once. The bell in the top bar of the pages and the links to them in the chat's More menu are gone. The guided tour now points at things you can see, on a phone too. The list of chats stands on the same wall as the conversation (#565).

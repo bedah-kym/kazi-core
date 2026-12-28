@@ -103,6 +103,110 @@
       "source_url": "https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.3.0/files/inter-latin-ext-wght-normal.woff2",
       "sha384": "r0EoKgCx3XyQjhJdTJ6FDE+8mEZrV95dM7cWvqLDUVdqzM44cq76qdOaYiA3sebS",
       "license": "OFL-1.1"
+    },
+    {
+      "name": "bootstrap-5.3.0/bootstrap.min.css",
+      "package": "bootstrap",
+      "version": "5.3.0",
+      "source_url": "https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css",
+      "sha384": "9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM",
+      "license": "MIT"
+    },
+    {
+      "name": "bootstrap-5.3.0/bootstrap.min.css.map",
+      "package": "bootstrap",
+      "version": "5.3.0",
+      "source_url": "https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css.map",
+      "sha384": "k106rFTdwpvvF6zXz9uipZvp8W/8tn7OZg6HCSMTci1s/V6DtLhydJXfFbiaPv9Z",
+      "license": "MIT"
+    },
+    {
+      "name": "bootstrap-5.3.0/bootstrap.bundle.min.js",
+      "package": "bootstrap",
+      "version": "5.3.0",
+      "source_url": "https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js",
+      "sha384": "geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz",
+      "license": "MIT"
+    },
+    {
+      "name": "bootstrap-5.3.0/bootstrap.bundle.min.js.map",
+      "package": "bootstrap",
+      "version": "5.3.0",
+      "source_url": "https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js.map",
+      "sha384": "G+lulo2PNpiknifq6PSect0y0ATcstJzm9MdaSioBVZ9uvQEIFO25ai+sJmk6DMU",
+      "license": "MIT"
+    },
+    {
+      "name": "fontawesome-6.4.0/css/all.min.css",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css",
+      "sha384": "iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0",
+      "license": "MIT"
+    },
+    {
+      "name": "fontawesome-6.4.0/webfonts/fa-brands-400.ttf",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/fa-brands-400.ttf",
+      "sha384": "fKOYuAEoNctp5sgUieMLWmhLs5ybUVdGVQesDxohYVwluJ0KI5Apt5lwzQqjLXlC",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "fontawesome-6.4.0/webfonts/fa-brands-400.woff2",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/fa-brands-400.woff2",
+      "sha384": "H4vXkkD4GugGt8gbZsez8Ht471PqODpNB04mrfJCK44j8IZnitMrJbKPUjD9bepP",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "fontawesome-6.4.0/webfonts/fa-regular-400.ttf",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/fa-regular-400.ttf",
+      "sha384": "EMKVTT8qczt0iiiSe6OrygwYLieq4ok9HwayZeRfxwBwnw6GiJmn00FOhDniXQN7",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "fontawesome-6.4.0/webfonts/fa-regular-400.woff2",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/fa-regular-400.woff2",
+      "sha384": "jM2idOSdAjXKwtsNJIPFDTMFKnHFcgq5yN0XtLOH7VW1Fa5Wlaql/I1Nb3vWqnjT",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "fontawesome-6.4.0/webfonts/fa-solid-900.ttf",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/fa-solid-900.ttf",
+      "sha384": "Zr+WfH0OMrd25H7VyB+c7XK9hFubDWH/IM+eMMEIWOt/J0PDnhQWG2dhfrkpA4+n",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "fontawesome-6.4.0/webfonts/fa-solid-900.woff2",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/fa-solid-900.woff2",
+      "sha384": "JtHMcbwFK+S5WYliXJYzBoASDLTpVrtok44OrbDd8U2VhZIuoYbT6fgtNq8ph8qq",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "fontawesome-6.4.0/webfonts/fa-v4compatibility.ttf",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/fa-v4compatibility.ttf",
+      "sha384": "fLl50xZo0dNkl7hJfo2Pxf3dyZVmw0gOuwhMGM+mFTubdBwWngc8is2IFeUn8V/1",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "fontawesome-6.4.0/webfonts/fa-v4compatibility.woff2",
+      "package": "@fortawesome/fontawesome-free",
+      "version": "6.4.0",
+      "source_url": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/webfonts/fa-v4compatibility.woff2",
+      "sha384": "Vif/JYZ8tweTghS7HhWVH/ymhx1nBhdLEpNAsky9xsosHSBqSYyg73wjDaX9Ar9x",
+      "license": "OFL-1.1"
     }
   ]
 }

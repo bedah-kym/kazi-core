@@ -107,8 +107,9 @@ reads the trigger in the database and fails until you do.
 
 ### Output guardrails
 Secrets and PII are redacted from tool results and replies before they reach
-the user — or re-enter the model. Tool errors are clamped and flattened so raw
-upstream bodies never leak into the LLM's context.
+the user — or re-enter the model. One tool differs: the model reads the email and
+phone of the asker's own contact when it looks that contact up by name. Tool errors
+are clamped and flattened so raw upstream bodies never leak into the LLM's context.
 
 Action receipts are cleaned of secrets before they are saved. They keep
 addresses and phone numbers, so they still say who an action was for.

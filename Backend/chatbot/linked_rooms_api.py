@@ -33,9 +33,11 @@ def list_or_link_rooms(request, room_id):
     ctx, _ = RoomContext.objects.get_or_create(chatroom_id=room_id)
 
     if request.method == 'GET':
-        # Linked rooms
+        # Linked rooms, for people who are in them too
         linked = []
-        for related_ctx in ctx.related_rooms.select_related('chatroom').all():
+        for related_ctx in ctx.related_rooms.filter(
+            chatroom__participants__User=request.user
+        ).select_related('chatroom').distinct():
             linked.append({
                 "id": related_ctx.chatroom_id,
                 "name": _get_room_name(related_ctx.chatroom),
@@ -86,8 +88,9 @@ def unlink_room(request, room_id, target_room_id):
     """
     DELETE /api/rooms/<room_id>/linked/<target_room_id>/  — Unlink a room
     """
-    if not Chatroom.objects.filter(id=room_id, participants__User=request.user).exists():
-        return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
+    for needed in (room_id, target_room_id):
+        if not Chatroom.objects.filter(id=needed, participants__User=request.user).exists():
+            return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
 
     try:
         ctx = RoomContext.objects.get(chatroom_id=room_id)

@@ -34,6 +34,7 @@ from orchestration.memory_state import update_memory_state_batch
 from orchestration.model_catalog import find_model, parse_model_id, provider_configured
 from orchestration.security_policy import (
     RESTRICTED_PARAM_KEYS,
+    redact_secrets,
     redact_sensitive_text,
     sanitize_parameters,
     user_has_room_access,
@@ -1621,7 +1622,7 @@ def _get_result_injection_re():
     return _RESULT_INJECTION_RE
 
 
-def _sanitize_tool_result(result_json: str) -> str:
+def _sanitize_tool_result(result_json: str, redact=redact_sensitive_text) -> str:
     """
     Sanitize a serialised tool result before injecting into the conversation.
     - Caps size to prevent token flooding
@@ -1638,7 +1639,7 @@ def _sanitize_tool_result(result_json: str) -> str:
         result_json = pattern.sub("[FILTERED]", result_json)
 
     # Redact secrets/PII so they never re-enter LLM context (fail-plausible guard)
-    result_json = redact_sensitive_text(result_json)
+    result_json = redact(result_json)
 
     return result_json
 
@@ -1757,6 +1758,8 @@ def _serialize_tool_result(tool_name: str, result: Dict[str, Any]) -> str:
     """Serialise a tool result, with the delegated stop fields preserved."""
     if tool_name == "delegate_task":
         return _serialize_delegated_result(result)
+    if tool_name == "lookup_contact":  # the asker's own contact, asked for by name
+        return _sanitize_tool_result(json.dumps(result, default=str), redact=redact_secrets)
     return _sanitize_tool_result(json.dumps(result, default=str))
 
 

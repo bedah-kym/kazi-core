@@ -1,4 +1,4 @@
-// The details panel: Activity, Notes, and Context (what Kazi is told in this chat).
+// The details panel: Activity, Notes, and Context (what Kazi is told in this chat, and your own contacts).
 class ContextPanel {
     constructor() {
         this.panel = document.getElementById('contextPanel');
@@ -14,6 +14,7 @@ class ContextPanel {
         this.runNames = {};
         this.actionBodies = {};
         this.contextData = null;
+        this.ownContacts = []; // the reader's, as last loaded in this room
         this.contactSearchTimeout = null;
         this._abortController = null;
         this._requestGeneration = 0;
@@ -217,8 +218,9 @@ class ContextPanel {
 
     _getSectionBadge(sectionId) {
         if (!this.contextData) return '';
-        if (sectionId === 'contacts' && this.contextData.contacts) {
-            return `<span class="notes-count">${this.contextData.contacts.length}</span>`;
+        if (sectionId === 'contacts') {
+            const count = this._allContacts().length;
+            return `<span class="notes-count"${count ? '' : ' hidden'}>${count}</span>`;
         }
         return '';
     }
@@ -267,26 +269,35 @@ class ContextPanel {
     async _loadContactsSection(contentEl) {
         const gen = this._requestGeneration;
         try {
-            const response = await fetch(`/chatbot/api/contacts/search/?room_id=${this.roomId}&q=`, {
+            const response = await fetch(`/chatbot/api/contacts/?room_id=${this.roomId}`, {
                 signal: this._abortController?.signal,
             });
             if (gen !== this._requestGeneration) return;
-            let contacts = [];
-            if (response.ok) {
-                const data = await response.json();
-                contacts = data.contacts || [];
-            }
-            // Fall back to context data if API returned nothing
-            if (contacts.length === 0 && this.contextData && this.contextData.contacts) {
-                contacts = this.contextData.contacts;
-            }
+            if (!response.ok) throw new Error('Contacts not loaded');
+            const own = (await response.json()).contacts || [];
+            if (gen !== this._requestGeneration) return;
+            this.ownContacts = own;
+            const contacts = this._allContacts();
             contentEl.innerHTML = this._renderContactsContent(contacts);
+            this._countContacts();
         } catch (err) {
             if (err.name === 'AbortError') return;
             console.error('Contacts load error:', err);
-            const contacts = (this.contextData && this.contextData.contacts) || [];
-            contentEl.innerHTML = this._renderContactsContent(contacts);
+            contentEl.innerHTML = '<div class="receipts-empty">Could not load contacts.</div>';
         }
+    }
+
+    _allContacts() {
+        const ids = new Set(this.ownContacts.map((contact) => contact.id));
+        return this.ownContacts.concat((this.contextData?.contacts || []).filter((contact) => !ids.has(contact.id)));
+    }
+
+    _countContacts() {
+        const badge = this.panel.querySelector('[data-toggle-section="contacts"] .notes-count');
+        if (!badge) return;
+        const count = this._allContacts().length;
+        badge.textContent = count;
+        badge.hidden = !count;
     }
 
     _renderContactsContent(contacts) {
@@ -320,11 +331,11 @@ class ContextPanel {
                         <div class="contact-item-name">${this.escapeHtml(c.name)}${globalIcon}</div>
                         <div class="contact-item-info">${this.escapeHtml(info)}</div>
                     </div>
-                    <div class="contact-item-actions">
+                    ${c.mine === false ? '' : `<div class="contact-item-actions">
                         <button class="btn btn-sm btn-link contact-action-btn" data-delete-contact="${c.id}" title="Delete">
                             <i class="fas fa-trash-alt"></i>
                         </button>
-                    </div>
+                    </div>`}
                 </div>
             `;
         }).join('');
@@ -427,14 +438,19 @@ class ContextPanel {
     }
 
     async deleteContact(contactId) {
+        const roomId = this.roomId;
         try {
             const response = await fetch(`/chatbot/api/contacts/${contactId}/`, {
                 method: 'DELETE',
                 headers: { 'X-CSRFToken': this.getCookie('csrftoken') },
             });
-            if (response.ok) {
+            if (response.ok && roomId === this.roomId) {
                 const el = this.panel.querySelector(`[data-contact-id="${contactId}"]`);
                 if (el) el.remove();
+                const stays = (contact) => String(contact.id) !== String(contactId);
+                this.ownContacts = this.ownContacts.filter(stays);
+                if (this.contextData?.contacts) this.contextData.contacts = this.contextData.contacts.filter(stays);
+                this._countContacts();
             }
         } catch (err) {
             console.error('Error deleting contact:', err);
@@ -883,7 +899,7 @@ class ContextPanel {
                 </div>
             `).join('');
         } else {
-            html += '<div class="receipts-empty mb-2">No linked rooms. Link rooms to share notes, contacts, and summaries.</div>';
+            html += '<div class="receipts-empty mb-2">No linked rooms. Kazi reads the notes, contacts and summaries of a linked room when everyone here is in that room too.</div>';
         }
 
         // Link room picker
@@ -1313,6 +1329,7 @@ class ContextPanel {
 
         // Full state reset
         this.contextData = null;
+        this.ownContacts = [];
         this.contextFailed = false;
         this.activity = null;
         this.openActions.clear();

@@ -12,7 +12,7 @@ from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.test import override_settings
 from django.utils import timezone
 
@@ -740,6 +740,20 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         with patch("chatbot.consumers.ChatConsumer.check_rate_limit", AsyncMock(return_value=True)):
             seen, rows, stored = self._answering(elsewhere, lambda earlier: (earlier, earlier + 1000))
         self.assertEqual(seen, [(kind, ["server_error"]) for kind in ("new_message", "file_message", "voice_message")] * 2)
+        self.assertEqual((rows, stored), (0, 0))
+
+    def test_a_message_is_refused_when_the_one_it_answers_cannot_be_looked_up(self):
+        real = Message.objects.filter
+
+        def broken(*args, **kwargs):
+            if set(kwargs) == {"id", "chatroom__id"}:
+                raise DatabaseError("lookup down")
+            return real(*args, **kwargs)
+
+        with patch.object(Message.objects, "filter", side_effect=broken) as asked:
+            seen, rows, stored = self._answering(self.room, lambda earlier: (earlier,))
+        self.assertEqual(sum(set(call.kwargs) == {"id", "chatroom__id"} for call in asked.call_args_list), 3)
+        self.assertEqual(seen, [(kind, ["server_error"]) for kind in ("new_message", "file_message", "voice_message")])
         self.assertEqual((rows, stored), (0, 0))
 
     def test_a_message_answers_one_from_its_own_room(self):

@@ -296,10 +296,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.lock
 
-      - name: Install Playwright and Chromium (pinned)
+      - name: Install Playwright, Chromium and ESLint (pinned)
         run: |
-          npm install --no-save --prefix e2e playwright@1.63.0
+          npm install --no-save --prefix e2e playwright@1.63.0 eslint@10.17.0
           npx --prefix e2e playwright install --with-deps chromium
+
+      - name: Chat parts keep to their own room (code check)
+        run: node e2e/harness/lint-rooms.js
 
       - name: Harness self-test
         run: node e2e/harness/selftest.js

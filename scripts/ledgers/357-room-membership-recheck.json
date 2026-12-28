@@ -216,7 +216,7 @@
       "test": "chatbot.test_client_access_close.ClientAccessCloseTests.test_the_main_client_stops_reconnecting_on_4003",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "        if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {\n            socket: socket,\n            container: document.getElementById(`messages-room-${roomId}`),\n            document: document,\n        })) {\n            return;\n        }",
+        "old": "        if (window.KaziAccessClose && window.KaziAccessClose.handleClose(e.code, {\n            socket: socket,\n            container: document.getElementById(`messages-room-${roomId}`),\n            document: document,\n        })) {\n            if (activeRooms[roomId] === roomRecord) window.KaziRooms?.close(roomId); // else another line has the room now\n            return;\n        }",
         "new": "        // access check removed"
       }
     },

@@ -1,0 +1,12 @@
+{
+  "Backend/chatbot/static/js/ai-assistant.js": 4,
+  "Backend/chatbot/static/js/calendar.js": 2,
+  "Backend/chatbot/static/js/context-panel.js": 4,
+  "Backend/chatbot/static/js/main.js": 42,
+  "Backend/chatbot/static/js/message-actions.js": 9,
+  "Backend/chatbot/static/js/notifications.js": 1,
+  "Backend/chatbot/static/js/search.js": 3,
+  "Backend/chatbot/static/js/voice-assistant.js": 2,
+  "Backend/chatbot/static/js/voice-check.js": 3,
+  "Backend/chatbot/templates/chatbot/chatbase.html": 10
+}

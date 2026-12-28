@@ -1,0 +1,31 @@
+{
+  "pr": 598,
+  "branch": "dependabot/pip/pypdf-gte-7.4.2",
+  "suites": [
+    "chatbot.test_pdf_text"
+  ],
+  "entries": [
+    {
+      "id": "598-L1",
+      "since": "r1",
+      "rule": "The text, page count and title of an uploaded PDF are read by the real library and saved with the document.",
+      "test": "chatbot.test_pdf_text.UploadedPdfTests.test_the_text_the_page_count_and_the_title_are_kept",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "                text += reader.pages[i].extract_text() + \"\\n\"",
+        "new": "                text += \"\\n\""
+      }
+    },
+    {
+      "id": "598-L2",
+      "since": "r1",
+      "rule": "Only the first ten pages of an uploaded PDF are read.",
+      "test": "chatbot.test_pdf_text.UploadedPdfTests.test_only_the_first_ten_pages_are_read",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "min(len(reader.pages), 10)",
+        "new": "len(reader.pages)"
+      }
+    }
+  ]
+}

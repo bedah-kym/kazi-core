@@ -22,3 +22,4 @@
 /.claude/                                     @bedah-kym
 /scripts/gate.py                              @bedah-kym
 /scripts/boundary_baseline.json               @bedah-kym
+/scripts/room_globals_baseline.json           @bedah-kym

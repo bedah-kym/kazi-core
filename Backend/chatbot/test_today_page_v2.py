@@ -24,6 +24,7 @@ CSS = HERE / "static" / "css" / "chatbase.css"
 STORE = STATIC_JS / "turn-store.js"
 VIEW = STATIC_JS / "turn-view.js"
 MAIN = STATIC_JS / "main.js"
+ROOM_PARTS = [STATIC_JS / "room-host.js", *sorted((STATIC_JS / "rooms").glob("*.js"))]
 ASSISTANT = STATIC_JS / "ai-assistant.js"
 ROOT = HERE.parent.parent
 SCROLL_JS = ROOT / "e2e" / "harness" / "scroll.js"
@@ -330,6 +331,7 @@ function makeEnv() {
         Error,
         Promise,
         URL,
+        AbortController,
         encodeURIComponent,
         decodeURIComponent,
         location: { href: 'http://localhost/', origin: 'http://localhost', protocol: 'http:', host: 'localhost' },
@@ -963,6 +965,7 @@ function runScrollCases() {
 
     loadSource(sandbox, input.store, 'turn-store.js');
     loadSource(sandbox, input.view, 'turn-view.js');
+    loadSource(sandbox, input.rooms, 'room-host.js');
     loadSource(sandbox, input.main, 'main.js');
     loadSource(sandbox, input.assistant, 'ai-assistant.js');
 
@@ -1092,6 +1095,7 @@ function bootMain(withComposer) {
     }
     loadSource(sandbox, input.store, 'turn-store.js');
     loadSource(sandbox, input.view, 'turn-view.js');
+    loadSource(sandbox, input.rooms, 'room-host.js');
     loadSource(sandbox, input.main, 'main.js');
     loadSource(sandbox, input.assistant, 'ai-assistant.js');
     function run(code) { return vm.runInContext(code, sandbox); }
@@ -2020,10 +2024,6 @@ function runMainExtraCases() {
     {
         const p = bootMain();
         const calls = { voice: [], hide: 0, quotas: null, errors: [] };
-        const typingIndicator = p.doc.getElementById('typing-indicator-1');
-        const typingName = p.doc.createElement('em');
-        typingName.className = 'user-name';
-        typingIndicator.appendChild(typingName);
         const voiceRow = p.doc.createElement('li');
         voiceRow.id = 'message-77';
         const transcript = p.doc.createElement('div');
@@ -2055,7 +2055,7 @@ function runMainExtraCases() {
             message_id: 77, transcript: 'spoken words' });
         p.emit({ v: 2, type: 'error', code: 'cancel_denied',
             message: 'That turn cannot be cancelled.', turn_id: 't-x' });
-        const typing = p.doc.getElementById('typing-indicator-1');
+        const typing = p.doc.getElementById('room-container-1').querySelector('.typing-indicator');
         out.nonTurn = {
             created: Boolean(p.doc.getElementById('message-501')),
             kaziCreated: Boolean(p.doc.getElementById('message-502')),
@@ -2068,6 +2068,43 @@ function runMainExtraCases() {
             transcript: transcript.textContent,
             errors: calls.errors,
         };
+    }
+
+    // the parts of a room hear, send and speak through their own room, also with another one on screen
+    {
+        const p = bootMain(), said = [];
+        p.sandbox.messageActions = { showToast: (text) => said.push(text) };
+        p.sandbox.KaziAccessClose = { handleClose: (code) => code === 4003 };
+        p.run("window.held = {}; window.heard = []; const fail = () => { throw new Error('faulty'); };" +
+            "KaziRooms.module({ name: 'faulty', mount(room) { room.on('typing', fail); fail(); } });" +
+            "KaziRooms.module({ name: 'probe', mount(room) { held[room.id] = room; room.on('typing', () => heard.push(room.id)); } });" +
+            "activateRoomUI('1'); getOrCreateRoomUI('2'); connectToChat('2'); activateRoomUI('2')");
+        const sign = (id) => { const el = p.doc.getElementById('room-container-' + id).querySelector('.typing-indicator'); return el ? el.style.display : 'gone'; };
+        const signs = () => [sign('1'), sign('2')];
+        const steps = [signs()];
+        p.emit({ v: 2, type: 'typing', from: 'alice' }); steps.push(signs()); // her own typing
+        p.emit({ v: 2, type: 'typing', from: 'bob' }); steps.push(signs());
+        p.sockets[1].onmessage({ data: JSON.stringify({ command: 'typing', from: 'bob' }) }); steps.push(signs()); // a v1 frame
+        const { held } = p.sandbox, sent = () => p.sockets.map((socket) => socket.sent.filter((frame) => frame.command === 'probe'));
+        const went = [held['1'].send({ command: 'probe', chatid: '2' })];
+        held['1'].say('Ready.'); held['2'].say('Ready.');
+        p.socket.readyState = 0; went.push(held['1'].send({ command: 'probe' })); p.socket.readyState = 1;
+        p.socket.onclose({ code: 1006 }); went.push(held['1'].send({ command: 'probe' })); // it reconnects by itself
+        const first = held['1'];
+        p.socket.onclose({ code: 4003 }); went.push(first.send({ command: 'probe' })); first.say('Late.'); steps.push(signs());
+        p.socket.readyState = 3; p.run("connectToChat('1')"); // let in again
+        went.push(first.send({ command: 'probe' }), held['1'].send({ command: 'probe' })); steps.push(signs());
+        const wentOut = sent();
+        // offline, and opened again before the first line is back: both are open in the end
+        const old = p.sockets.at(-1), heard = p.sandbox.heard.length;
+        old.readyState = 0; p.run("connectToChat('1')"); old.readyState = 1;
+        for (const line of [old, p.sockets.at(-1)]) line.onmessage({ data: JSON.stringify({ v: 2, type: 'typing', from: 'bob' }) });
+        const twice = p.sandbox.heard.splice(heard);
+        // the first line is told that access ended: the parts belong to the line that took its place
+        const current = p.sockets.at(-1), types = { data: JSON.stringify({ v: 2, type: 'typing', from: 'bob' }) };
+        old.onclose({ code: 4003 }); current.onmessage(types); const kept = p.sandbox.heard.splice(heard);
+        current.onclose({ code: 4003 }); current.onmessage(types); const ended = p.sandbox.heard.splice(heard);
+        out.roomParts = { steps, went, sent: wentOut, said, heard: p.sandbox.heard, twice, kept, ended };
     }
 
     // every way a request ends or pauses is told to the open Activity
@@ -2392,7 +2429,7 @@ class TodayPageWiringTests(SimpleTestCase):
         self.assertNotIn("scroll-behavior: smooth", block)
         main = MAIN.read_text(encoding="utf-8")
         start = main.index("function activateRoomUI(roomId) {")
-        activate = main[start:main.index("function showTypingIndicator", start)]
+        activate = main[start:main.index("function applyVoiceTranscript", start)]
         self.assertIn("setChatFollowing(true);", activate)
         self.assertIn("scrollChatToBottom(roomId);", activate)
 
@@ -2624,6 +2661,7 @@ class TodayPageNodeTests(SimpleTestCase):
             "mode": "scroll",
             "store": STORE.read_text(encoding="utf-8"),
             "view": VIEW.read_text(encoding="utf-8"),
+            "rooms": "\n".join(path.read_text(encoding="utf-8") for path in ROOM_PARTS),
             "main": MAIN.read_text(encoding="utf-8"),
             "assistant": ASSISTANT.read_text(encoding="utf-8"),
         })
@@ -2743,6 +2781,18 @@ class TodayPageNodeTests(SimpleTestCase):
             ["message-1", "Please run"], ["message-2", "The question"],
             ["message-3", "Something else"], ["message-4", "Other reply"]])
 
+    def test_the_parts_of_a_room_hear_send_and_speak_in_their_own_room(self):
+        result = self._scroll()["extra"]["roomParts"]
+        off = "none"
+        self.assertEqual(result["steps"], [[off, off], [off, off], ["flex", off], ["flex", "flex"], ["gone", "flex"], [off, "flex"]])
+        self.assertEqual(result["went"], [True, False, True, False, False, True])
+        frame = {"from": "alice", "command": "probe", "chatid": "1"}
+        self.assertEqual(result["sent"], [[frame, frame], [], [frame]])
+        self.assertEqual(result["said"], ["Another chat: Ready.", "Ready."])
+        self.assertEqual(result["heard"], ["1", "1", "2"])  # also after a part that fails
+        self.assertEqual(result["twice"], ["1"])  # a room with two lines hears one
+        self.assertEqual([result["kept"], result["ended"]], [["1"], []])
+
     def test_non_turn_v2_commands_keep_working(self):
         result = self._scroll()["extra"]["nonTurn"]
         self.assertTrue(result["created"])
@@ -2837,6 +2887,7 @@ class TodayPageNodeTests(SimpleTestCase):
             "mode": "follow",
             "store": STORE.read_text(encoding="utf-8"),
             "view": VIEW.read_text(encoding="utf-8"),
+            "rooms": "\n".join(path.read_text(encoding="utf-8") for path in ROOM_PARTS),
             "main": MAIN.read_text(encoding="utf-8"),
             "assistant": ASSISTANT.read_text(encoding="utf-8"),
         })

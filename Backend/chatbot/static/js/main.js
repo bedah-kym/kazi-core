@@ -990,7 +990,8 @@ function connectToChat(roomId) {
         const data = JSON.parse(e.data);
         const rId = roomId;
         const room = activeRooms[rId];
-        window.KaziRooms?.hear(rId, data.v === 2 ? data.type : data.command, data);
+        // A room that was opened again while offline has two lines for a while. Its parts hear one.
+        if (room === roomRecord) window.KaziRooms?.hear(rId, data.v === 2 ? data.type : data.command, data);
         if (data && data.v === 2 && room && room.turnSession) {
             handleV2Frame(data, rId);
             return;
@@ -1700,7 +1701,10 @@ if (chatInput) {
 
     chatInput.addEventListener('input', function () {
         if (!chatInput.value) backInTheBox = '';
-        if (!chatInput.value) window.replyToMessageId = null; // the quoted words went too, so nothing shows what it would answer
+        if (quoted ? !chatInput.value.includes(quoted.trimEnd()) : !chatInput.value) { // nothing shows any more what it would answer
+            window.replyToMessageId = null;
+            quoted = '';
+        }
         autoGrowInput();
         const socket = getCurrentSocket();
         if (socket && socket.readyState === WebSocket.OPEN) {
@@ -1829,15 +1833,33 @@ function settleAfterReconnect(roomId, page) {
 }
 
 const wordsBack = []; // refused, and waiting for their room to be on screen
-let backInTheBox = ''; // the top of the text box: the next refused message goes under it, and above what was typed since
+// The text box holds, from the top: the quote, the messages that came back, what was typed since. Each may be missing.
+let quoted = ''; // the words that say which message it answers
+let backInTheBox = '';
 
-function giveWordsBack(words) {
-    const box = document.querySelector('#chat-message-input');
-    let above = box.value.startsWith(backInTheBox) ? backInTheBox : '';
-    if (above) above += box.value.slice(above.length).split('\n', 1)[0]; // a line that was added to stays whole
-    const typed = box.value.slice(above.length).replace(/^\n/, '');
-    backInTheBox = [above, words].filter(Boolean).join('\n');
-    fillTheBox([backInTheBox, typed].filter(Boolean).join('\n'));
+function splitAtQuote(words, quote) {
+    const line = quote.trimEnd();
+    const end = line && words.includes(line) ? words.indexOf(line) + line.length : 0;
+    return [words.slice(0, end), end ? words.slice(end).replace(/^\n+/, '') : words];
+}
+
+function giveWordsBack(words, replyTo = null, quote = '') {
+    let [top, rest] = splitAtQuote(document.querySelector('#chat-message-input').value, quoted);
+    if (replyTo && [null, replyTo].includes(window.replyToMessageId || null)) {
+        window.replyToMessageId = replyTo;
+        const [theirs, own] = splitAtQuote(words, quote);
+        if (!top && theirs) [top, words, quoted] = [theirs, own, quote];
+        else if (quote === quoted && theirs === quote.trimEnd()) words = own; // it is there already
+    }
+    let end = 0;
+    if (backInTheBox) { // the next one goes under it, also when it was edited, and never into a line
+        const at = rest.indexOf(backInTheBox);
+        end = at < 0 ? rest.split('\n', backInTheBox.split('\n').length).join('\n').length : at + backInTheBox.length;
+        end += rest.slice(end).split('\n', 1)[0].length;
+    }
+    backInTheBox = [rest.slice(0, end), words].filter(Boolean).join('\n');
+    const under = [backInTheBox, rest.slice(end).replace(/^\n/, '')].filter(Boolean).join('\n');
+    fillTheBox(top ? `${top}\n\n${under}` : under);
 }
 
 function fillTheBox(words) {
@@ -1848,7 +1870,6 @@ function fillTheBox(words) {
 }
 
 const drafts = new Map(); // room id -> what its text box held when another room was opened
-let quoted = ''; // the words at the top of the text box that say which message it answers
 
 // There is one text box on the page, lent to the room on screen: words written for one room never reach another.
 function lendTheBox(from, to) {
@@ -1866,10 +1887,14 @@ function lendTheBox(from, to) {
 
 // The quote goes above what is written in the room it was asked for, in place of the last one. That room may be off the screen by now.
 function answerMessage(room, messageId, quote) {
-    const under = (words, last) => quote + (words.startsWith(last) ? words.slice(last.length) : words);
+    quote = quote.replace(/\r\n?/g, '\n'); // as the text box keeps it
+    const under = (words, last) => {
+        const [top, rest] = splitAtQuote(words, last);
+        return top.slice(0, -last.trimEnd().length || 0) + quote + rest; // @kazi may stand before the quote
+    };
     if (room !== String(window.currentRoomId)) {
-        const draft = drafts.get(room) || { words: '', quoted: '' };
-        drafts.set(room, { words: under(draft.words, draft.quoted), replyTo: messageId, backInTheBox: '', quoted: quote });
+        const draft = drafts.get(room) || { words: '', quoted: '', backInTheBox: '' };
+        drafts.set(room, { ...draft, words: under(draft.words, draft.quoted), replyTo: messageId, quoted: quote });
         return;
     }
     const box = document.querySelector('#chat-message-input');
@@ -1889,14 +1914,13 @@ function emptyTheBox() {
 function showWordsBack() {
     wordsBack.filter((back) => back.room === String(window.currentRoomId)).forEach((back) => {
         wordsBack.splice(wordsBack.indexOf(back), 1);
-        giveWordsBack(back.words);
-        window.replyToMessageId = window.replyToMessageId || back.replyTo;
+        giveWordsBack(back.words, back.replyTo, back.quote);
     });
 }
 
-function refuseWords(room, words, replyTo, why) {
+function refuseWords(room, words, replyTo, quote, why) {
     const place = room === String(window.currentRoomId) ? 'back in the text box' : 'waiting in the chat you wrote it in';
-    wordsBack.push({ room, words, replyTo });
+    wordsBack.push({ room, words, replyTo, quote });
     showWordsBack();
     window.messageActions?.showToast(`${why} Your message is ${place}.`, 'error'); // last: it stands above the grown text box
 }
@@ -1913,7 +1937,8 @@ if (chatSubmit) {
         } else if (message) {
             const room = String(window.currentRoomId);
             const replyTo = window.replyToMessageId || null;
-            if (sendMessageTo(room, message, replyTo, (why) => refuseWords(room, message, replyTo, why))) {
+            const quote = quoted;
+            if (sendMessageTo(room, message, replyTo, (why) => refuseWords(room, message, replyTo, quote, why))) {
                 emptyTheBox();
             } else {
                 console.error('Socket not ready for room:', room);
@@ -1972,12 +1997,13 @@ function showWaitingPicture() {
     if (status) status.textContent = waiting.sending ? 'Sending…' : waiting.problem;
     content.textContent = '';
     content.appendChild(waiting.image);
-    if (!waiting.sending && waiting.words) giveBackPictureWords(waiting);
+    if (!waiting.sending && (waiting.words || waiting.replyTo)) giveBackPictureWords(waiting);
 }
 
 function giveBackPictureWords(waiting) {
-    giveWordsBack(waiting.words);
+    giveWordsBack(waiting.words, waiting.replyTo, waiting.quote);
     waiting.words = '';
+    waiting.replyTo = null; // the text box has it now
 }
 
 function refusePicture(room, waiting, why) {
@@ -2002,8 +2028,7 @@ function removeWaitingPicture() {
     if (!waiting) return;
     waitingPictures.delete(room);
     waiting.sending?.abort();
-    if (waiting.words) giveBackPictureWords(waiting);
-    window.replyToMessageId = window.replyToMessageId || waiting.replyTo || null;
+    if (waiting.words || waiting.replyTo) giveBackPictureWords(waiting);
     showPictureBack(room);
     document.querySelector('#chat-message-input')?.focus();
 }
@@ -2013,7 +2038,8 @@ async function sendWaitingPicture() {
     const waiting = waitingPictures.get(room);
     if (waiting.sending) return;
     waiting.words = document.querySelector('#chat-message-input').value.trim();
-    waiting.replyTo = window.replyToMessageId || waiting.replyTo || null;
+    waiting.replyTo = window.replyToMessageId || null;
+    waiting.quote = quoted;
     waiting.sending = new AbortController();
     emptyTheBox();
     showWaitingPicture();

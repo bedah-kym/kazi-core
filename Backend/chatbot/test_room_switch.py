@@ -1041,11 +1041,25 @@ class RoomSwitchTests(TestCase):
         seen = self._refused("""await send('hello'); await send('second'); refuse(0); box.value = 'hello world'; refuse(1); note(box.value);
             box.value = 'hello world\\nsecond\\nmore'; await page.go('2'); await page.go('901'); note(box.value);""")
         self.assertEqual(seen[1:], ["hello world\nsecond", "hello world\nsecond\nmore"])
+        for edited in ("hell", "oh hello", "goodbye"):
+            with self.subTest(edited=edited):
+                seen = self._refused("await send('hello'); await send('second'); refuse(0); box.value = '%s\\nmore'; refuse(1); note(box.value);" % edited)
+                self.assertEqual(seen[1:], [f"{edited}\nsecond\nmore"])
 
     def test_clearing_the_box_lets_go_of_the_message_it_answered(self):
         seen = self._refused("""page.run('replyToMessageId = 77'); box.value = 'no'; box.dispatchEvent({ type: 'input' }); note(reply());
             box.value = ''; box.dispatchEvent({ type: 'input' }); note(reply()); await send('something else');""")
         self.assertEqual(seen, [[["901", "something else", None]], 77, None])
+
+    def test_a_box_that_lost_its_quote_lets_go_of_the_message_it_answered(self):
+        typed = "box.value = %s; box.dispatchEvent({ type: 'input' }); at();"
+        seen = self._reply_to("ask(77); await answered(77); " + typed % "'@kazi ' + box.value + 'yes'" + "ask(78); await answered(78); at();" + typed % "'something else'")
+        self.assertEqual(seen, ["@kazi Replying to 77\n\nyes", 77, "@kazi Replying to 78\n\nyes", 78, "something else", None])
+
+    def test_clearing_the_box_beside_a_refused_picture_lets_go_of_the_message_it_answered(self):
+        seen = self._refused("""page.run('replyToMessageId = 77'); pick('a.png'); await send('look'); await page.answer('/uploads/', { error: 'Too large.' }, 413);
+            note(box.value, reply()); box.value = ''; box.dispatchEvent({ type: 'input' }); await page.go('2'); await page.go('901'); await send('new words'); await page.answer('/uploads/', { content: '![a]' });""")
+        self.assertEqual(seen, [[["901", "new words\n\n![a]", None]], "look", 77])
 
     def test_a_refused_file_chosen_again_after_a_switch_answers_the_same_message(self):
         seen = self._refused("""page.run('replyToMessageId = 77'); pick('a.pdf', 'application/pdf'); await page.answer('/uploads/', { content: 'the file' }); refuse(0);
@@ -1065,6 +1079,28 @@ class RoomSwitchTests(TestCase):
     def test_a_second_reply_takes_the_place_of_the_first(self):
         seen = self._reply_to("box.value = 'my words'; ask(77); await answered(77); await page.go('2'); await page.go('901'); ask(78); await answered(78); at();")
         self.assertEqual(seen, ["Replying to 78\n\nmy words", 78])
+
+    def test_reply_after_a_refusal_takes_the_place_of_the_quote_that_came_back(self):
+        for back in ("await send(); refuse(0);", "pick('a.png'); await send(); await page.answer('/uploads/', { content: '![a]' }); refuse(0);"):
+            with self.subTest(back=back):
+                seen = self._reply_to("box.value = 'my words'; ask(77); await answered(77);" + back + "at(); ask(78); await answered(78); at();")
+                self.assertEqual(seen, ["Replying to 77\n\nmy words", 77, "Replying to 78\n\nmy words", 78])
+
+    def test_a_refusal_after_reply_goes_under_the_quote_and_what_came_back_before(self):
+        seen = self._reply_to("""await send('hello'); await send('second'); await send('third'); refuse(0); ask(77); await answered(77); box.value += '\\ntyped'; refuse(1); at();
+            ask(78); await page.go('2'); await answered(78); await page.go('901'); refuse(2); at();""")
+        self.assertEqual(seen, ["Replying to 77\n\nhello\nsecond\ntyped", 77, "Replying to 78\n\nhello\nsecond\nthird\ntyped", 78])
+
+    def test_refused_replies_say_once_what_they_answer_and_never_change_what_the_box_answers(self):
+        reply = "ask(%d); await answered(%d); box.value += '%s'; await send();"
+        both = reply % (77, 77, "one") + reply % (77, 77, "two") + "refuse(0); refuse(1); at();"
+        self.assertEqual(self._reply_to(both), ["Replying to 77\n\none\ntwo", 77])
+        other = reply % (77, 77, "one") + "ask(78); await answered(78); box.value += 'two'; refuse(0); at();"
+        self.assertEqual(self._reply_to(other), ["Replying to 78\n\nReplying to 77\n\none\ntwo", 78])
+
+    def test_a_quote_with_other_line_ends_is_still_known(self):
+        seen = self._reply_to("""box.value = 'my words'; ask(77); await page.answer('messages/77/reply', { reply_prefix: 'Replying to "a\\r\\nb"\\n\\n' }); at(); ask(78); await answered(78); at();""")
+        self.assertEqual(seen, ['Replying to "a\nb"\n\nmy words', 77, "Replying to 78\n\nmy words", 78])
 
     def test_a_late_reply_answer_goes_to_the_draft_of_its_own_room(self):
         seen = self._reply_to("""box.value = 'for 901'; ask(77); await page.go('2'); box.value = 'for 2'; await answered(77); at(); await page.go('901'); at();

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **Reply keeps what you were writing.** The quoted words go above your draft, also when you opened another chat meanwhile. Emptying the message box lets go of the message you were answering (#603).
+- **Reply keeps what you were writing.** The quoted words go above your draft, also when you opened another chat meanwhile. Emptying the message box, or writing over the quote, lets go of the message you were answering (#603).
 - The @ popup, the quick actions and an upload window that is still opening go away when you open another chat. A message the server refuses no longer lands inside a line you changed (#603).
 - For contributors: a new part of the chat page is one file in `static/js/rooms/`. It is handed its chat and reaches no other one; a test checks every such file without more work (#603).
 - A room's context is scoped to its members. Kazi uses a linked room when everyone in the chat is in that room too, and finds and uses a contact you saved for all rooms when you ask for it by name. Links you made stay (#227).

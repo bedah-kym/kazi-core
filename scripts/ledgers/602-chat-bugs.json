@@ -132,8 +132,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_refused_message_comes_back_with_its_reply_and_the_reason",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    wordsBack.push({ room, words, replyTo });\n",
-    "new": "    wordsBack.push({ room, words });\n"
+    "old": "    wordsBack.push({ room, words, replyTo, quote });\n",
+    "new": "    wordsBack.push({ room, words, quote });\n"
    }
   },
   {
@@ -253,8 +253,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_refused_messages_come_back_in_the_order_they_were_written",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "box.value.startsWith(backInTheBox) ? backInTheBox : ''",
-    "new": "''"
+    "old": "    if (backInTheBox) { // the next one",
+    "new": "    if (false) { // the next one"
    }
   },
   {

@@ -2094,7 +2094,13 @@ function runMainExtraCases() {
         p.socket.onclose({ code: 4003 }); went.push(first.send({ command: 'probe' })); first.say('Late.'); steps.push(signs());
         p.socket.readyState = 3; p.run("connectToChat('1')"); // let in again
         went.push(first.send({ command: 'probe' }), held['1'].send({ command: 'probe' })); steps.push(signs());
-        out.roomParts = { steps, went, sent: sent(), said, heard: p.sandbox.heard };
+        const wentOut = sent();
+        // offline, and opened again before the first line is back: both are open in the end
+        const old = p.sockets.at(-1), heard = p.sandbox.heard.length;
+        old.readyState = 0; p.run("connectToChat('1')"); old.readyState = 1;
+        for (const line of [old, p.sockets.at(-1)]) line.onmessage({ data: JSON.stringify({ v: 2, type: 'typing', from: 'bob' }) });
+        const twice = p.sandbox.heard.splice(heard);
+        out.roomParts = { steps, went, sent: wentOut, said, heard: p.sandbox.heard, twice };
     }
 
     // every way a request ends or pauses is told to the open Activity
@@ -2780,6 +2786,7 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["sent"], [[frame, frame], [], [frame]])
         self.assertEqual(result["said"], ["Another chat: Ready.", "Ready."])
         self.assertEqual(result["heard"], ["1", "1", "2"])  # also after a part that fails
+        self.assertEqual(result["twice"], ["1"])  # a room with two lines hears one
 
     def test_non_turn_v2_commands_keep_working(self):
         result = self._scroll()["extra"]["nonTurn"]

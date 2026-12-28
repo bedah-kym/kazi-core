@@ -534,7 +534,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_is_never_sent_and_the_words_stay",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    waiting.sending?.abort();\n    if (waiting.words) giveBackPictureWords(waiting);\n",
+    "old": "    waiting.sending?.abort();\n    if (waiting.words || waiting.replyTo) giveBackPictureWords(waiting);\n",
     "new": "    waiting.sending?.abort();\n"
    }
   },
@@ -545,7 +545,7 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_picture_that_could_not_be_sent_stays_with_its_words",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    if (!waiting.sending && waiting.words) giveBackPictureWords(waiting);",
+    "old": "    if (!waiting.sending && (waiting.words || waiting.replyTo)) giveBackPictureWords(waiting);",
     "new": ""
    }
   },
@@ -633,8 +633,8 @@
    "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_removed_picture_leaves_the_reply_and_the_text_box_ready",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    window.replyToMessageId = window.replyToMessageId || waiting.replyTo || null;\n",
-    "new": ""
+    "old": "giveWordsBack(waiting.words, waiting.replyTo, waiting.quote);",
+    "new": "giveWordsBack(waiting.words);"
    }
   },
   {

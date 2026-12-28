@@ -71,7 +71,7 @@ twilio>=9.14.0
 
 # Data handling
 Pillow>=12.3.0
-pypdf>=6.19.0
+pypdf>=7.4.2
 
 # Security hardening
 django-axes>=6.0.0

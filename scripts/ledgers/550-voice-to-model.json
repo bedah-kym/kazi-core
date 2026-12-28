@@ -70,7 +70,7 @@
    "test": "chatbot.test_voice_sound.ModelTests.test_a_recording_that_openai_refuses_is_left_out_once_and_for_the_turn",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                except OpenAIAPIError as exc:\n                    self._drop_refused(sound, exc)\n",
+    "old": "                except OpenAIAPIError as exc:\n                    self._drop_refused(sound, exc, showing)\n",
     "new": "                except OpenAIAPIError as exc:\n                    raise exc\n"
    }
   },

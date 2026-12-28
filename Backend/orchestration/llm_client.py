@@ -1665,7 +1665,7 @@ class LLMClient:
         if showing:
             try:
                 with self._counted(pictures):
-                    return await self._create_with_provider(provider, messages=asked, **request)
+                    return await self._create_with_provider(provider, messages=asked, showing=True, **request)
             except Exception as exc:
                 self._raise_unless_refused(provider, exc)
             asked, _ = await pictures.put_in(messages, sees, refused=True)
@@ -1685,7 +1685,9 @@ class LLMClient:
             passed_on = False
             try:
                 with self._counted(pictures):
-                    async with contextlib.aclosing(self._stream_provider(provider, messages=asked, **request)) as events:
+                    async with contextlib.aclosing(self._stream_provider(
+                        provider, messages=asked, showing=True, **request,
+                    )) as events:
                         async for event in events:
                             passed_on = True
                             yield event
@@ -1722,6 +1724,7 @@ class LLMClient:
         user_id: Optional[int],
         use_prompt_cache: bool,
         sound: Optional[Any] = None,
+        showing: bool = False,
     ) -> Dict[str, Any]:
         """Dispatch one create_message to a named provider."""
         if provider == "anthropic":
@@ -1770,7 +1773,7 @@ class LLMClient:
                     with self._counted(sound):
                         return await self._create_openai_responses(**request, sound=heard)
                 except OpenAIAPIError as exc:
-                    self._drop_refused(sound, exc)
+                    self._drop_refused(sound, exc, showing)
             return await self._create_openai_responses(**request)
         raise Exception(f"Unknown LLM provider: {provider}")
 
@@ -1798,9 +1801,14 @@ class LLMClient:
                 self.record_work_tokens(sound.new_tokens(), sound.user_id)
 
     @staticmethod
-    def _drop_refused(sound: Any, exc: OpenAIAPIError) -> None:
-        """Go on with the words when OpenAI refuses the recording. Any other error stays what it is."""
+    def _drop_refused(sound: Any, exc: OpenAIAPIError, showing: bool) -> None:
+        """Go on with the words when OpenAI refuses the recording. Any other error stays what it is.
+
+        With pictures in the request too, they are left out first, unless OpenAI names the sound.
+        """
         if not refuses_input(exc):
+            raise exc
+        if showing and "audio" not in exc.code:
             raise exc
         logger.warning("OpenAI refused a request with a recording (%s); asking with the words only", exc.code)
         sound.drop()
@@ -1915,6 +1923,7 @@ class LLMClient:
         model: Optional[str],
         use_prompt_cache: bool,
         sound: Optional[Any] = None,
+        showing: bool = False,
     ):
         """Stream one named provider, closing its inner stream when stopped."""
         if provider == "anthropic":
@@ -1952,7 +1961,7 @@ class LLMClient:
                 except OpenAIAPIError as exc:
                     if passed_on:  # a second try would show the start of the answer twice
                         raise
-                    self._drop_refused(sound, exc)
+                    self._drop_refused(sound, exc, showing)
             async with contextlib.aclosing(self._stream_openai_responses(**request)) as events:
                 async for event in events:
                     yield event

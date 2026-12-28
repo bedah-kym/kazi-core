@@ -33,7 +33,7 @@ class RenderPathWiringTests(SimpleTestCase):
 
     def test_wiring_only_the_render_module_parses_and_sanitises(self):
         offenders = []
-        for path in (HERE / "static" / "js").glob("*.js"):
+        for path in (HERE / "static" / "js").rglob("*.js"):
             if path.name == "kazi-render.js":
                 continue
             text = _read(path)

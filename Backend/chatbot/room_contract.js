@@ -1,0 +1,111 @@
+// What every chat part must keep to, checked without its author writing a test: the shipped room host mounts the part
+// in two rooms, its samples start work in one, another room is opened, and everything ends late. Then access to the
+// room is lost with work under way. Reads { host, parts: { name: source } }, writes { name: [broken promises] }.
+const vm = require('vm');
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+
+class El {
+    constructor(tag) { Object.assign(this, { tag, className: '', id: '', value: '', hidden: false, style: {}, dataset: {}, attrs: {}, kids: [], words: '', heard: {}, parentElement: null }); }
+    get textContent() { return this.words + this.kids.map((kid) => kid.textContent).join(''); }
+    set textContent(words) { this.kids.slice().forEach((kid) => kid.remove()); this.words = String(words); }
+    append(...els) { els.forEach((el) => { if (typeof el === 'string') { this.words += el; return; } el.remove(); el.parentElement = this; this.kids.push(el); }); }
+    appendChild(el) { this.append(el); return el; }
+    replaceChildren(...els) { this.textContent = ''; this.append(...els); }
+    remove() { if (this.parentElement) this.parentElement.kids = this.parentElement.kids.filter((kid) => kid !== this); this.parentElement = null; }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    removeAttribute(name) { delete this.attrs[name]; }
+    addEventListener(type, fn) { (this.heard[type] = this.heard[type] || []).push(fn); }
+    fire(type) { (this.heard[type] || []).forEach((fn) => fn({ type, target: this, preventDefault() {}, stopPropagation() {} })); }
+    all() { return [this, ...this.kids.flatMap((kid) => kid.all())]; }
+    querySelectorAll(selector) { return this.all().slice(1).filter((el) => (selector.startsWith('.') ? el.className.split(' ').includes(selector.slice(1)) : el.tag === selector)); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    // All that a person can see, or that holds data.
+    print() { return JSON.stringify([this.tag, this.className, this.id, this.words, this.value, this.hidden, this.style, this.dataset, this.attrs]) + this.kids.map((kid) => kid.print()).join(''); }
+}
+
+const settle = () => new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
+
+function open(part) {
+    const views = { 1: new El('div'), 2: new El('div') }, stage = new El('main');
+    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], errors: [], onScreen: null, samples: null };
+    stage.append(views[1], views[2]);
+    const sandbox = {
+        URL, AbortController, location: { origin: 'http://test' }, usernameGlobal: 'me', getCookie: () => 'token',
+        console: { log() {}, warn() {}, error: (...args) => page.errors.push(args.map(String).join(' ')) },
+        document: { createElement: (tag) => new El(tag), querySelector: (selector) => views[page.onScreen].querySelector(selector) || views[page.onScreen] },
+        setTimeout: (fn) => page.timers.push(fn), clearTimeout: (id) => { page.timers[id - 1] = () => {}; },
+        fetch: (url, options) => new Promise((resolve, reject) => {
+            const answer = (json) => resolve({ ok: true, status: 200, json: async () => json, text: async () => JSON.stringify(json) });
+            const asked = { url: String(url), answer };
+            page.asked.push(asked);
+            options?.signal?.addEventListener('abort', () => { asked.cut = true; reject(new Error('aborted')); });
+        }),
+        messageActions: { showToast: (text) => page.notices.push(text) },
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(input.host, sandbox);
+    const { module } = sandbox.KaziRooms;
+    sandbox.KaziRooms.module = (made) => { page.samples = made.samples || {}; module(made); };
+    vm.runInContext(part, sandbox);
+    page.host = sandbox.KaziRooms;
+    page.show = (id) => { page.onScreen = id; page.host.show(id); };
+    for (const id of ['1', '2']) page.host.open(id, { view: views[id], name: () => `Room ${id}`, send: (frame) => { page.sent.push({ through: id, ...frame }); return true; } });
+    page.finish = async (words) => {
+        for (let round = 0; round < 5; round += 1) { // what ends may start more
+            page.asked.splice(0).forEach(({ url, answer }) => { page.urls = [...(page.urls || []), url]; answer({ name: words, text: words, message: words }); });
+            await settle();
+            page.timers.forEach((fn, at) => { page.timers[at] = () => {}; fn(); });
+            await settle();
+        }
+    };
+    return page;
+}
+
+async function broken(part) {
+    const found = new Set();
+    for (const [mine, other] of [['1', '2'], ['2', '1']]) { // either may be the room that was made last
+        const page = open(part), mark = `words-of-${mine}`;
+        const marked = (value) => (typeof value === 'string' ? `${mark} ${value}` : Array.isArray(value) ? value.map(marked)
+            : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, marked(inner)])) : value);
+        const work = () => {
+            Object.entries(page.samples).forEach(([type, frame]) => page.host.hear(mine, type, { ...marked(frame), type }));
+            page.views[mine].all().forEach((el) => { if (['input', 'textarea'].includes(el.tag)) { el.value = `${mark} typed`; el.fire('input'); } el.fire('click'); });
+        };
+        await settle();
+        page.show(mine);
+        const before = page.views[other].print(), blank = page.stage.print();
+        work();
+        const idle = page.stage.print() === blank && !page.sent.length && !page.asked.length;
+        page.show(other); // with everything still under way
+        await page.finish(mark);
+        if (idle && !page.errors.length) found.add('it did nothing in this test: give it samples');
+        if (page.views[other].print() !== before) found.add('it changed another room');
+        if (page.stage.kids.length !== 2 || page.stage.words) found.add('it drew outside its room');
+        if (page.sent.some((frame) => frame.through !== mine || frame.chatid !== mine)) found.add('it sent to another room');
+        if ((page.urls || []).some((url) => !url.startsWith(`http://test/chatbot/api/rooms/${mine}/`))) found.add('it asked outside its room');
+        if (page.notices.some((text) => !text.startsWith(`Room ${mine}: `))) found.add('a notice does not name its room');
+        if (page.errors.length) found.add(`it failed: ${page.errors[0]}`);
+        page.show(mine);
+        work();
+        const sent = page.sent.length, notices = page.notices.length;
+        page.show(other);
+        page.host.close(mine); // access to it is lost, with work under way
+        if (page.asked.some((asked) => !asked.cut)) found.add('its request went on after access was lost');
+        await page.finish(mark);
+        page.host.hear(mine, Object.keys(page.samples)[0], {});
+        if (page.sent.length !== sent) found.add('it sent after access was lost');
+        if (page.notices.length !== notices) found.add('it spoke after access was lost');
+        if (page.stage.print().includes(mark)) found.add('its words are still there after access was lost');
+    }
+    return [...found];
+}
+
+process.on('unhandledRejection', () => {}); // of a part that asks outside its room: told by what it changed
+(async () => {
+    const result = {};
+    for (const [name, part] of Object.entries(input.parts)) {
+        try { result[name] = await broken(part); } catch (error) { result[name] = [`it failed: ${error.message}`]; }
+    }
+    process.stdout.write(JSON.stringify(result));
+})();

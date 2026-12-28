@@ -1,0 +1,82 @@
+// The parts of a chat. Each part is a file in js/rooms/ holding one KaziRooms.module({ name, samples, mount(room) {} }).
+// It is mounted once per room and gets that room, not the one on screen. Work that ends after another chat was opened
+// still draws, sends and speaks in its own room, and stops when access to that room ends. `samples` are frames that
+// make the part do something: chatbot/test_room_modules.py plays them in two rooms.
+(function () {
+    'use strict';
+
+    const modules = [];
+    const rooms = new Map(); // room id -> the open room, until access to it ends
+    let onScreen = null;
+
+    function mount(room, module) {
+        const { signal } = room.ending;
+        const root = document.createElement('div');
+        root.className = `room-part part-${module.name}`;
+        room.view.append(root);
+        room.roots.push(root);
+        // One part that fails must not stop the others, or the frame it was told about.
+        const run = (fn) => async (...args) => {
+            if (signal.aborted) return;
+            try { await fn(...args); } catch (error) { if (!signal.aborted) console.error(`Chat part ${module.name}:`, error); }
+        };
+        run(module.mount)(Object.freeze({
+            id: room.id,
+            me: window.usernameGlobal,
+            root,
+            signal,
+            el(tag, className = '', text = '') {
+                const el = document.createElement(tag);
+                el.className = className;
+                el.textContent = text;
+                return el;
+            },
+            on(type, fn) {
+                if (!room.heard.has(type)) room.heard.set(type, []);
+                room.heard.get(type).push(run(fn));
+            },
+            // False when it did not go out.
+            send(frame) { return !signal.aborted && room.send({ ...frame, chatid: room.id }); },
+            // `path` is inside this room's own address: 'documents/quota/'.
+            async fetch(path, options = {}) {
+                const inside = new URL(`/chatbot/api/rooms/${room.id}/`, window.location.origin).href;
+                const url = new URL(path, inside).href;
+                if (!url.startsWith(inside)) throw new Error(`room.fetch takes a path inside this room, not ${path}`);
+                return fetch(url, { ...options, headers: { 'X-CSRFToken': getCookie('csrftoken'), ...options.headers }, signal });
+            },
+            // Gives back a function that calls it off.
+            after(ms, fn) {
+                const timer = setTimeout(run(fn), ms);
+                return () => clearTimeout(timer);
+            },
+            // A notice; it names the chat when that is not the one on screen.
+            say(text, kind) {
+                if (!signal.aborted) window.messageActions?.showToast(onScreen === room.id ? text : `${room.name()}: ${text}`, kind);
+            },
+        }));
+    }
+
+    window.KaziRooms = {
+        module(module) {
+            if (modules.some((other) => other.name === module.name)) throw new Error(`Two chat parts are called ${module.name}`);
+            modules.push(module);
+            rooms.forEach((room) => mount(room, module));
+        },
+        // `page` is what main.js lends the room: { view, name(), send(frame) }.
+        open(id, page) {
+            if (rooms.has(String(id))) return;
+            const room = { ...page, id: String(id), ending: new AbortController(), heard: new Map(), roots: [] };
+            rooms.set(room.id, room);
+            modules.forEach((module) => mount(room, module));
+        },
+        show(id) { onScreen = String(id); },
+        hear(id, type, frame) { rooms.get(String(id))?.heard.get(type)?.forEach((fn) => fn(frame)); },
+        close(id) {
+            const room = rooms.get(String(id));
+            if (!room) return;
+            rooms.delete(room.id);
+            room.ending.abort();
+            room.roots.forEach((root) => root.remove());
+        },
+    };
+})();

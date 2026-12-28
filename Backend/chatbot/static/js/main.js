@@ -318,13 +318,6 @@ function getOrCreateRoomUI(roomId) {
         ul.id = `messages-room-${roomId}`;
         ul.className = 'list-unstyled mb-0';
 
-        // Create Typing Indicator specific to this room
-        const typingDiv = document.createElement('div');
-        typingDiv.className = 'typing-indicator';
-        typingDiv.id = `typing-indicator-${roomId}`;
-        typingDiv.style.display = 'none';
-        typingDiv.innerHTML = '<em class="user-name"></em><span></span><span></span><span></span>';
-
         // Create history loader (shown when loading older messages)
         const historyLoader = document.createElement('div');
         historyLoader.id = `history-loader-${roomId}`;
@@ -343,7 +336,6 @@ function getOrCreateRoomUI(roomId) {
         ul.appendChild(historyLoader);
 
         roomDiv.appendChild(ul);
-        roomDiv.appendChild(typingDiv);
         container.appendChild(roomDiv);
 
         // Setup infinite scroll observer after DOM is ready
@@ -367,6 +359,7 @@ function activateRoomUI(roomId) {
     // Show target room
     const target = getOrCreateRoomUI(roomId);
     if (target) target.style.display = 'block';
+    window.KaziRooms?.show(roomId);
 
     const room = activeRooms[roomId];
     if (room) {
@@ -388,16 +381,6 @@ function activateRoomUI(roomId) {
     if (window.notificationCenter && typeof window.notificationCenter.markRoomRead === 'function') {
         window.notificationCenter.markRoomRead(roomId);
     }
-}
-
-function showTypingIndicator(data, roomId) {
-    if (!data || data.from === usernameGlobal) return;
-    const indicator = document.getElementById(`typing-indicator-${roomId}`);
-    if (!indicator) return;
-    const nameEl = indicator.querySelector('.user-name');
-    if (nameEl) nameEl.textContent = data.from;
-    indicator.style.display = 'flex';
-    setTimeout(() => indicator.style.display = 'none', 3000);
 }
 
 function applyVoiceTranscript(data) {
@@ -829,7 +812,7 @@ function handleV2Frame(data, roomId) {
         handlePresenceUpdate(Object.assign({ command: type }, data));
         return;
     }
-    if (type === 'typing') { showTypingIndicator(data, roomId); return; }
+    if (type === 'typing') return; // js/rooms/typing-sign.js
     if (type === 'user_quotas') {
         if (typeof updateQuotaUI === 'function') updateQuotaUI(data.quotas);
         return;
@@ -959,6 +942,15 @@ function connectToChat(roomId) {
         });
     }
 
+    window.KaziRooms?.open(roomId, {
+        view: getOrCreateRoomUI(roomId),
+        name: () => document.querySelector(`#room-li-${roomId} .room-name`)?.textContent || 'Another chat',
+        send: (frame) => {
+            const line = activeRooms[roomId].socket; // a later connection may have taken this one's place
+            return line.readyState === WebSocket.OPEN && line.send(JSON.stringify({ from: window.usernameGlobal, ...frame })) !== false;
+        },
+    });
+
     // Initialize chat connection
     socket.onopen = function () {
         console.log('✅ WebSocket connection established for room ' + roomId);
@@ -987,6 +979,7 @@ function connectToChat(roomId) {
             container: document.getElementById(`messages-room-${roomId}`),
             document: document,
         })) {
+            window.KaziRooms?.close(roomId);
             return;
         }
         console.error(`❌ Chat socket closed for room ${roomId}`);
@@ -997,15 +990,12 @@ function connectToChat(roomId) {
         const data = JSON.parse(e.data);
         const rId = roomId;
         const room = activeRooms[rId];
+        window.KaziRooms?.hear(rId, data.v === 2 ? data.type : data.command, data);
         if (data && data.v === 2 && room && room.turnSession) {
             handleV2Frame(data, rId);
             return;
         }
 
-        if (data.command === 'typing' && data.from !== usernameGlobal) {
-            showTypingIndicator(data, rId);
-            return;
-        }
         if (data.command === 'presence_snapshot' || data.command === 'presence') {
             handlePresenceUpdate(data);
             return;

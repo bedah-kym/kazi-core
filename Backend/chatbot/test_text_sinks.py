@@ -1947,8 +1947,8 @@ def _unlisted_and_stale(sources, allowed):
 
 def _sink_sources():
     sources = []
-    for path in sorted(STATIC_JS.glob("*.js")):
-        label = "static/js/" + path.name
+    for path in sorted(STATIC_JS.rglob("*.js")):
+        label = "static/js/" + path.relative_to(STATIC_JS).as_posix()
         sources.append((label, path.read_text(encoding="utf-8")))
     for path in sorted(TEMPLATES.glob("*.html")):
         text = path.read_text(encoding="utf-8")

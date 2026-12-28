@@ -320,6 +320,17 @@ def delegated_pairs(
     return pairs
 
 
+def _ending_fields(name: str, result: Any) -> Dict[str, Any]:
+    """How a call that ran ended: a command's exit code, or a helper that stopped early."""
+    result = result if isinstance(result, dict) else {}
+    kind = tool_kind(name)
+    if kind == "delegate" and result.get("status") == "partial":
+        return {"stopped_early": True}
+    details = result.get("data")
+    code = details.get("exit_code") if kind == "shell" and isinstance(details, dict) else None
+    return {"exit_code": code} if isinstance(code, int) and not isinstance(code, bool) else {}
+
+
 def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, Any]:
     from orchestration.tool_calls import (
         HARNESS_NOT_RUN_STATUSES,
@@ -340,10 +351,13 @@ def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, 
         # is a reason, not output text.
         reason = message or did_not_run_reason(status)
     reason = _one_line(reason, NOT_RUN_REASON_LIMIT) if reason else ""
-    return _result_fields(
+    fields = _result_fields(
         _ledger_call_id(data.get("id")), status, data.get("duration_ms"),
         receipt_id=data.get("receipt_id"), not_run_reason=reason,
     )
+    if not reason:
+        fields.update(_ending_fields(str(data.get("name") or ""), result))
+    return fields
 
 
 def _is_persona_refusal(message: str) -> bool:

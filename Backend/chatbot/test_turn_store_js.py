@@ -570,6 +570,23 @@ def _edge_frame_corpus():
             ],
         },
         {
+            "name": "tool_results_keep_how_the_step_ended",
+            "ops": [
+                {"op": "empty"},
+                {"op": "reduce", "frame": started},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "tool.result", "turn_id": "t1",
+                    "seq": 1, "call_id": "c1", "status": "error",
+                    "duration_ms": 5, "exit_code": 7,
+                }},
+                {"op": "reduce", "frame": {
+                    "v": 2, "type": "tool.result", "turn_id": "t1",
+                    "seq": 2, "call_id": "c2", "status": "error",
+                    "duration_ms": 5, "stopped_early": True,
+                }},
+            ],
+        },
+        {
             "name": "tool_result_without_started_gets_defaults",
             "ops": [
                 {"op": "empty"},

@@ -103,6 +103,7 @@ SCHEMAS = {
     "tool.result": _frame("tool.result", ["call_id", "status", "duration_ms"], {
         "call_id": _STR, "status": _STR, "duration_ms": _NINT,
         "receipt_id": _INT, "not_run_reason": _STR,
+        "exit_code": _INT, "stopped_early": {"type": "boolean"},
     }),
     "approval.requested": _frame("approval.requested", [
         "approval_id", "owner", "prompt_text", "calls", "effects", "tier",

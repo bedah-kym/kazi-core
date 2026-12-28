@@ -27,6 +27,8 @@ from chatbot.stream_v2_testkit import (
     _text,
     _tool,
 )
+from chatbot import stream_reducer
+from chatbot.message_steps import steps_for_messages
 from orchestration import turn_leases
 from orchestration.agent_loop import AgentEvent, _dispatch_event, _non_run_event
 from orchestration.models import Turn, TurnToolCall
@@ -466,6 +468,27 @@ class ToolLedgerTests(ToolLedgerTestCase):
         self.assertEqual(results["s1"]["status"], rows["s1"].status)
         self.assertIsNone(results["s1"]["duration_ms"])
 
+    def test_a_saved_reply_has_the_same_steps_as_the_live_one(self):
+        turn, frames = self._one_turn(
+            _response([_tool("t1", "get_weather", {"city": "Paris"})], stop_reason="tool_use", usage=_search_usage(1)),
+            _response([_tool("d1", "delegate_task", {"task": "check the weather"})], stop_reason="tool_use"),
+            _response([_tool("s1", "get_weather", {"city": "Oslo"})], stop_reason="tool_use"),
+            _response([_text("Half of the re")], stop_reason="max_tokens"),
+            _response([_text("The helper stopped early.")]),
+        )
+        state = stream_reducer.empty_state()
+        for frame in frames:
+            state = stream_reducer.reduce(state, frame)
+        live = state["turns"][str(turn.pk)]
+        saved = steps_for_messages(turn.room, [live["final_message_id"]])[live["final_message_id"]]
+        shown = ("name", "kind", "status", "parent_call_id", "exit_code", "stopped_early")
+        self.assertEqual(
+            [(step["call_id"], {key: step[key] for key in shown if step.get(key) is not None}) for step in saved],
+            [(call_id, {key: tool[key] for key in shown if tool.get(key) is not None}) for call_id, tool in live["tools"].items()],
+        )
+        self.assertEqual({step["call_id"]: step.get("stopped_early") for step in saved if step["name"] == "delegate_task"}, {"d1": True})
+        self.assertEqual(len(saved), 4, saved)
+
     def test_pairing_holds_over_a_multi_tool_session_and_nothing_follows_the_terminal(self):
         self.llm.queue(
             _response(
@@ -634,6 +657,48 @@ class ToolLedgerAdapterTests(SimpleTestCase):
                 )
                 self.assertTrue(tool[1].get("not_run_reason"))
                 self.assertIsNone(tool[1]["duration_ms"])
+
+    def _result_frame(self, name, result, **data):
+        adapter = V2Adapter()
+        adapter.set_turn("t-end", started=True)
+        call = {"id": "n1", "name": name, "input": {}}
+        dispatch = [] if data.get("not_run") else adapter.render(
+            TurnEvent(kind="tool_dispatch", data=_dispatch_event(call, 1).data),
+        )
+        frames = dispatch + adapter.render(TurnEvent(kind="tool_result", data={
+            **call, "result": result, "receipt_id": None, "duration_ms": 5, "not_run": False, **data,
+        }))
+        return [f for f in frames if f["type"] == "tool.result"][0]
+
+    def test_a_command_that_ran_carries_its_exit_code_and_nothing_else_does(self):
+        ended = {"status": "error", "message": "Command failed", "data": {"exit_code": 7, "stdout": OUTPUT_MARKER}}
+        frame = self._result_frame("run_command", ended)
+        self.assertEqual((frame["status"], frame.get("exit_code")), ("error", 7))
+        self.assertNotIn(OUTPUT_MARKER, json.dumps(frame))
+        worked = {"status": "success", "data": {"exit_code": 0}}
+        self.assertEqual(self._result_frame("run_command", worked).get("exit_code"), 0)
+        for name, result, data in (
+            ("get_weather", ended, {}),
+            ("run_command", {"status": "error", "data": {"exit_code": None}}, {}),
+            ("run_command", {"status": "error", "data": {"exit_code": True}}, {}),
+            ("run_command", {"status": "error", "data": {"exit_code": "7 " + OUTPUT_MARKER}}, {}),
+            ("run_command", {**ended, "status": "denied"}, {"not_run": True}),
+        ):
+            with self.subTest(name=name, result=result):
+                self.assertNotIn("exit_code", self._result_frame(name, result, **data))
+
+    def test_a_helper_that_stopped_early_says_so_and_nothing_else_does(self):
+        partial = {"status": "partial", "stopped_reason": "max_tool_calls", "summary": OUTPUT_MARKER}
+        frame = self._result_frame("delegate_task", partial)
+        self.assertEqual((frame["status"], frame.get("stopped_early")), ("error", True))
+        self.assertNotIn(OUTPUT_MARKER, json.dumps(frame))
+        for name, result in (
+            ("delegate_task", {"status": "success", "stopped_reason": None}),
+            ("delegate_task", {"status": "error", "message": "It could not start."}),
+            ("get_weather", partial),
+        ):
+            with self.subTest(name=name, result=result):
+                self.assertNotIn("stopped_early", self._result_frame(name, result))
 
     def test_a_secret_in_a_not_run_reason_is_redacted(self):
         data = _non_run_event(

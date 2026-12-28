@@ -77,16 +77,83 @@
         return Boolean(turn.started || turn.paused);
     }
 
-    // One line for all steps: the running one, or how many there were and how long they took.
+    // How a step looks and what it says: the words of chatbot/activity_api.py.
+    var OUTCOMES = {
+        error: ['error', 'Failed'],
+        denied: ['cancelled', 'Not allowed, did not run'],
+        skipped: ['cancelled', 'Did not run'],
+        declined: ['cancelled', 'You said no, did not run'],
+        expired: ['cancelled', 'Waited too long, did not run'],
+        superseded: ['cancelled', 'Replaced by a newer request, did not run'],
+        budget_skipped: ['cancelled', "Did not run: the turn's budget was used up"],
+        policy_stopped: ['error', 'Stopped by the safety rules'],
+        outcome_unknown: ['pending', 'Outcome unknown']
+    };
+    var ICONS = {
+        running: 'fa-spinner', success: 'fa-check', error: 'fa-times',
+        cancelled: 'fa-minus', pending: 'fa-question', '': 'fa-circle'
+    };
+
+    function toolName(tool) {
+        return String(tool.name || 'action').replace(/_/g, ' ');
+    }
+
+    function outcome(tool) {
+        if (tool.status === null || tool.status === undefined) {
+            return tool.closed === true ? ['', ''] : ['running', 'In progress…'];
+        }
+        if (Number.isInteger(tool.exit_code) && tool.exit_code !== 0) {
+            return ['error', 'Failed, exit code ' + tool.exit_code];
+        }
+        if (tool.stopped_early === true) return ['error', 'Stopped early'];
+        if (tool.status === 'ok') return ['success', ''];
+        // A helper's own call that was refused looks like one that failed.
+        if (tool.status === 'error' && tool.parent_call_id) return ['error', 'Failed or did not run'];
+        return owns(OUTCOMES, tool.status) ? OUTCOMES[tool.status] : OUTCOMES.outcome_unknown;
+    }
+
+    // What the folded line says: one step in full, several as counts, before the names that may be cut.
+    function stepsText(tools, ends) {
+        var names = tools.map(toolName).join(', ');
+        if (tools.length === 1) {
+            var said = ends[0][1].replace('Failed, exit code', 'exit');
+            return '1 step: ' + names + (said ? ', ' + said.charAt(0).toLowerCase() + said.slice(1) : '');
+        }
+        var counts = { failed: 0, 'stopped early': 0, 'did not run': 0, unknown: 0 };
+        ends.forEach(function (end) {
+            if (end[1] === 'Stopped early') counts['stopped early'] += 1;
+            else if (end[0] === 'error') counts.failed += 1;
+            else if (end[0] === 'cancelled') counts['did not run'] += 1;
+            else if (end[0] === 'pending') counts.unknown += 1;
+        });
+        return tools.length + ' steps' + Object.keys(counts).map(function (word) {
+            return counts[word] ? ', ' + counts[word] + ' ' + word : '';
+        }).join('') + ': ' + names;
+    }
+
+    function stepIcon(look) {
+        var wrap = make('span', 'kazi-step-icon ' + look);
+        wrap.appendChild(make('i', 'fas ' + ICONS[look]));
+        return wrap;
+    }
+
+    // One line for all steps: the running one, or how many there were, how they ended and how long they took.
     function stepsLine(line, tools) {
         var running = tools.filter(function (tool) {
             return (tool.status === null || tool.status === undefined) && tool.closed !== true;
         });
-        var names = tools.map(function (tool) { return tool.name || 'action'; });
+        var ends = tools.map(outcome);
         line.textContent = '';
+        if (!running.length) {
+            ['error', 'pending', 'cancelled'].some(function (look) {
+                if (!ends.some(function (end) { return end[0] === look; })) return false;
+                line.appendChild(stepIcon(look));
+                return true;
+            });
+        }
         line.appendChild(make('span', 'kazi-steps-text', running.length
-            ? 'Working: ' + (running[running.length - 1].name || 'action')
-            : tools.length + (tools.length === 1 ? ' step: ' : ' steps: ') + names.join(', ')));
+            ? 'Working: ' + toolName(running[running.length - 1])
+            : stepsText(tools, ends)));
         var ms = tools.reduce(function (sum, tool) { return sum + (Number(tool.duration_ms) || 0); }, 0);
         if (!running.length && ms) {
             line.appendChild(make('span', 'kazi-step-detail', ms < 1000 ? '<1s' : Math.round(ms / 1000) + 's'));
@@ -116,33 +183,27 @@
         steps.textContent = '';
         Object.keys(turn.tools).forEach(function (callId) {
             var tool = turn.tools[callId] || {};
-            var closed = tool.closed === true;
-            var running = (tool.status === null || tool.status === undefined) && !closed;
-            var ok = tool.status === 'ok';
-            var step = make(
-                'div',
-                'kazi-step' + (running ? ' running' : ' completed'),
-            );
-            var iconWrap = make(
-                'div',
-                'kazi-step-icon ' + (running ? 'running' : (closed ? '' : (ok ? 'success' : 'error'))),
-            );
-            var icon = document.createElement('i');
-            icon.className = running
-                ? 'fas fa-spinner'
-                : (closed ? 'fas fa-circle' : (ok ? 'fas fa-check' : 'fas fa-times'));
-            iconWrap.appendChild(icon);
+            var end = outcome(tool);
+            var step = make('div', 'kazi-step' + (end[0] === 'running' ? ' running' : ' completed'));
             var body = make('div', 'kazi-step-body');
-            body.appendChild(make('div', 'kazi-step-label', tool.name || 'action'));
-            var detail = running
-                ? 'In progress…'
-                : (closed ? '' : (tool.duration_ms != null ? String(tool.duration_ms) + ' ms' : (tool.status || '')));
-            body.appendChild(make('div', 'kazi-step-detail', detail));
-            step.appendChild(iconWrap);
+            body.appendChild(make('div', 'kazi-step-label', toolName(tool)));
+            if (end[1]) body.appendChild(make('div', 'kazi-step-words', end[1]));
+            if (tool.duration_ms != null) {
+                body.appendChild(make('div', 'kazi-step-detail', String(tool.duration_ms) + ' ms'));
+            }
+            step.appendChild(stepIcon(end[0]));
             step.appendChild(body);
             steps.appendChild(step);
         });
         if (timeline.parentNode !== container) container.appendChild(timeline);
+    }
+
+    // The same line for a reply that comes from the saved messages.
+    function savedSteps(steps) {
+        if (!Array.isArray(steps) || !steps.length) return null;
+        var box = make('div');
+        renderTools(box, { tools: Object.assign({}, steps) }, {});
+        return box.childNodes[0];
     }
 
     function renderParts(container, turn, renderText) {
@@ -490,12 +551,14 @@
             var finalKey = hasFinal ? (isCutOff(turn) ? 'cut:' : 'whole:') + turn.final_text : null;
             if (hasFinal && drawnFinals[turnId] === finalKey) return;
             drawnFinals[turnId] = finalKey;
-            var steps = hasFinal ? null : (folds[turnId] = folds[turnId] || {}).box;
+            var fold = folds[turnId] = folds[turnId] || {};
             Array.prototype.slice.call(content.childNodes).forEach(function (node) {
-                if (node !== steps) content.removeChild(node);
+                if (node !== fold.box) content.removeChild(node);
             });
+            var silent = hasFinal && !normalizeText(turn.final_text) && !isCutOff(turn);
+            if (hasFinal) renderTools(content, turn, fold);
             if (hasFinal && !normalizeText(turn.final_text)) {
-                // Nothing to draw: the ending below says so.
+                // No words: the ending below says so.
             } else if (hasFinal) {
                 var answer = make('div', 'turn-answer');
                 renderText(answer, turn.final_text);
@@ -504,13 +567,13 @@
                 }
                 content.appendChild(answer);
             } else {
-                drawStretch(content, turn, folds[turnId]);
+                drawStretch(content, turn, fold);
             }
             if (isCutOff(turn) && content.childNodes.length) {
                 content.appendChild(make('div', 'turn-cutoff', 'Reply cut off.'));
             }
             // A turn never just goes quiet: with nothing to show, its row says how it ended.
-            if (turn.terminal && !turn.awaiting_reload && !content.childNodes.length) {
+            if (turn.terminal && !turn.awaiting_reload && (silent || !content.childNodes.length)) {
                 content.appendChild(make('div', 'turn-ending', ENDINGS[turn.terminal.type]));
             }
             if (writing && !content.childNodes.length) content.appendChild(workingDots());
@@ -773,6 +836,7 @@
         matchSavedTurn: matchSavedTurn,
         match_saved_turn: matchSavedTurn,
         fitsSavedText: fitsSavedText,
+        savedSteps: savedSteps,
         isCutOff: isCutOff,
         is_cut_off: isCutOff,
         RESUME_RETRY_MS: RESUME_RETRY_MS

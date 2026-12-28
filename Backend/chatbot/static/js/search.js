@@ -200,7 +200,7 @@
         }
     }
 
-    // A message's own text, without the labels of its actions menu.
+    // A message's own text, without the labels of its actions menu and its steps.
     function messageTextNodes(element) {
         const walker = document.createTreeWalker(
             element,
@@ -212,7 +212,7 @@
         const textNodes = [];
         let node;
         while (node = walker.nextNode()) {
-            if (!node.parentNode.closest('.message-actions-dropdown')) {
+            if (!node.parentNode.closest('.message-actions-dropdown') && !node.parentNode.closest('.kazi-tool-timeline')) {
                 textNodes.push(node);
             }
         }

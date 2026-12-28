@@ -1092,8 +1092,13 @@
 
 #chatApp .kazi-tool-timeline {
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* many steps: the line is cut, not wider than the screen */
     gap: 6px;
     font-size: var(--text-secondary);
+}
+
+#chatApp .kazi-message > .kazi-tool-timeline {
+    margin-bottom: 12px;
 }
 
 #chatApp .kazi-steps-line {
@@ -1187,6 +1192,10 @@
     flex-wrap: wrap;
     gap: 0 8px;
     min-width: 0;
+}
+
+#chatApp .kazi-step-words {
+    color: var(--ink-soft);
 }
 
 #chatApp .kazi-step-detail {

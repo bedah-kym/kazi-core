@@ -408,8 +408,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_terminal_closed_tool_is_not_drawn_as_running",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "            var running = (tool.status === null || tool.status === undefined) && !closed;",
-        "new": "            var running = tool.status === null || tool.status === undefined;"
+        "old": "return tool.closed === true ? ['', ''] : ['running', 'In progress…'];",
+        "new": "return ['running', 'In progress…'];"
       }
     },
     {

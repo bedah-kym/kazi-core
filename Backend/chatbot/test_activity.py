@@ -9,6 +9,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from chatbot.message_steps import steps_for_messages
 from chatbot.models import Chatroom, Member, Message
 from orchestration.models import ActionReceipt, Turn, TurnToolCall
 from orchestration.tool_calls import encrypt_body, record_tool_calls
@@ -45,6 +46,43 @@ class ActivityTests(TestCase):
                    shown='{"exit_code": 0, "status": "success"}')
         self.assertEqual(self._lines(), [("run command: sh -c 'exit 7'", "error", "Failed, exit code 7")])
         self.assertEqual(self.client.get(self.url).json()["actions"][0]["duration_ms"], 1200)
+
+    def test_a_helper_that_stopped_early_is_not_one_that_failed(self):
+        partial = {"status": "partial", "stopped_reason": "max_tool_calls", "summary": "half"}
+        self._call(name="delegate_task", given={"task": "a"}, result=partial, shown=json.dumps(partial))
+        failed = {"status": "error", "message": 'It said {"status": "partial"}.'}
+        self._call(name="delegate_task", given={"task": "b"}, result=failed, shown=json.dumps(failed))
+        self.assertEqual(self._lines(), [
+            ("delegate task: b", "error", "Failed"), ("delegate task: a", "error", "Stopped early")])
+
+    def test_the_steps_of_saved_replies_say_how_they_ended_and_nothing_the_tools_said(self):
+        me = Member.objects.get(User=self.user)
+        first, second = (Message.objects.create(member=me, content="x", timestamp=timezone.now()) for _ in range(2))
+        self._call(result={"status": "error"}, receipt={"exit_code": 7, "duration_ms": 1200, "stdout": "MARKER"}, shown="MARKER",
+                   given={"command": "MARKER"})
+        self._call(name="run_shell", receipt={"exit_code": 0})
+        self._call(name="create_note", receipt={"exit_code": 9}, result={"status": "declined"}, not_run=True)
+        TurnToolCall.objects.filter(turn=self.turn).update(message=first)
+        self._call(name="get_weather", turn=self.turn)
+        with CaptureQueriesContext(connection) as queries:
+            steps = steps_for_messages(self.room, [first.id, second.id, None])
+        self.assertEqual(len(queries), 1)
+        self.assertEqual(steps, {first.id: [
+            {"call_id": "c", "name": "run_command", "kind": "shell", "status": "error", "exit_code": 7},
+            {"call_id": "c", "name": "run_shell", "kind": "shell", "status": "ok", "exit_code": 0},
+            {"call_id": "c", "name": "create_note", "kind": "tool", "status": "declined"},
+        ]})
+        self.assertEqual(steps_for_messages(self.room, []), {})
+
+    def test_a_helpers_calls_come_below_it_and_none_is_lost_or_repeated(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())
+        for call_id, parent in (("a", ""), ("same", "same"), ("s2", "same"), ("same", ""), ("same", ""), ("lost", "gone")):
+            self._call(name="delegate_task" if call_id == "same" and not parent else "get_weather",
+                       call_id=call_id, parent_call_id=parent)
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+        steps = steps_for_messages(self.room, [reply.id])[reply.id]
+        self.assertEqual([(step["call_id"], step.get("parent_call_id", "")) for step in steps], [
+            ("a", ""), ("same", ""), ("same", "same"), ("s2", "same"), ("same", ""), ("lost", "gone")])
 
     def test_an_opened_command_shows_its_own_words_and_not_the_wrapper(self):
         shown = {"status": "success", "message": "Command exited with code 7.",

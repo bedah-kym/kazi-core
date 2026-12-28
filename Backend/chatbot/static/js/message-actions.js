@@ -3,6 +3,8 @@
  * Handles pin, reply, retry, and document upload functionality
  */
 
+const lastReplyAsked = new Map(); // room id -> the last Reply picked there; the answer to an earlier one comes too late
+
 class MessageActions {
     constructor() {
         this.uploadModal = null;
@@ -147,6 +149,8 @@ class MessageActions {
     async replyToMessage(messageId, messageContent) {
         const roomId = String(window.currentRoomId || '');
         if (!roomId) return;
+        const asked = {};
+        lastReplyAsked.set(roomId, asked);
 
         try {
             const response = await fetch(`/chatbot/api/rooms/${roomId}/messages/${messageId}/reply/`, {
@@ -163,7 +167,7 @@ class MessageActions {
             const data = await response.json();
 
             if (response.ok) {
-                answerMessage(roomId, messageId, data.reply_prefix);
+                if (lastReplyAsked.get(roomId) === asked) answerMessage(roomId, messageId, data.reply_prefix);
             } else {
                 this.showToast(data.error || 'Failed to create reply', 'error');
             }

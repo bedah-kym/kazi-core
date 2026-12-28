@@ -2100,7 +2100,11 @@ function runMainExtraCases() {
         old.readyState = 0; p.run("connectToChat('1')"); old.readyState = 1;
         for (const line of [old, p.sockets.at(-1)]) line.onmessage({ data: JSON.stringify({ v: 2, type: 'typing', from: 'bob' }) });
         const twice = p.sandbox.heard.splice(heard);
-        out.roomParts = { steps, went, sent: wentOut, said, heard: p.sandbox.heard, twice };
+        // the first line is told that access ended: the parts belong to the line that took its place
+        const current = p.sockets.at(-1), types = { data: JSON.stringify({ v: 2, type: 'typing', from: 'bob' }) };
+        old.onclose({ code: 4003 }); current.onmessage(types); const kept = p.sandbox.heard.splice(heard);
+        current.onclose({ code: 4003 }); current.onmessage(types); const ended = p.sandbox.heard.splice(heard);
+        out.roomParts = { steps, went, sent: wentOut, said, heard: p.sandbox.heard, twice, kept, ended };
     }
 
     // every way a request ends or pauses is told to the open Activity
@@ -2787,6 +2791,7 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["said"], ["Another chat: Ready.", "Ready."])
         self.assertEqual(result["heard"], ["1", "1", "2"])  # also after a part that fails
         self.assertEqual(result["twice"], ["1"])  # a room with two lines hears one
+        self.assertEqual([result["kept"], result["ended"]], [["1"], []])
 
     def test_non_turn_v2_commands_keep_working(self):
         result = self._scroll()["extra"]["nonTurn"]

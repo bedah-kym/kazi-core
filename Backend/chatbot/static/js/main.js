@@ -979,7 +979,7 @@ function connectToChat(roomId) {
             container: document.getElementById(`messages-room-${roomId}`),
             document: document,
         })) {
-            window.KaziRooms?.close(roomId);
+            if (activeRooms[roomId] === roomRecord) window.KaziRooms?.close(roomId); // else another line has the room now
             return;
         }
         console.error(`❌ Chat socket closed for room ${roomId}`);

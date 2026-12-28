@@ -1100,6 +1100,15 @@ class RoomSwitchTests(TestCase):
         other = reply % (77, 77, "one") + "ask(78); await answered(78); box.value += 'two'; refuse(0); at();"
         self.assertEqual(self._reply_to(other), ["Replying to 78\n\nReplying to 77\n\none\ntwo", 78])
 
+    def test_only_the_last_reply_that_was_picked_in_a_room_counts(self):
+        asked = "box.value = 'my words'; ask(77); ask(78);"
+        for late in ("await answered(78); await answered(77); at();", "await answered(77); await answered(78); at();",
+                     "await answered(78); await page.go('2'); await answered(77); await page.go('901'); at();"):
+            with self.subTest(late=late):
+                self.assertEqual(self._reply_to(asked + late), ["Replying to 78\n\nmy words", 78])
+        seen = self._reply_to("ask(77); await page.go('2'); ask(88); await answered(77); await answered(88); at(); await page.go('901'); at();")
+        self.assertEqual(seen, ["Replying to 88\n\n", 88, "Replying to 77\n\n", 77])  # each room has its own last one
+
     def test_a_quote_with_other_line_ends_is_still_known(self):
         seen = self._reply_to("""box.value = 'my words'; ask(77); await page.answer('messages/77/reply', { reply_prefix: 'Replying to "a\\r\\nb"\\n\\n' }); at(); ask(78); await answered(78); at();""")
         self.assertEqual(seen, ['Replying to "a\nb"\n\nmy words', 77, "Replying to 78\n\nmy words", 78])

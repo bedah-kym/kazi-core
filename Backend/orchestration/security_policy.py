@@ -5,7 +5,9 @@ import asyncio
 import json
 import logging
 import re
+from bisect import bisect_right
 from contextvars import ContextVar
+from operator import itemgetter
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from asgiref.sync import sync_to_async
@@ -297,15 +299,26 @@ _SECRET_RULES = [(pattern, _SECRET) for pattern in _SECRET_PATTERNS]
 _ALL_RULES = _SECRET_RULES + [(_PII_EMAIL_RE, _EMAIL), (_PII_PHONE_RE, _PHONE)]
 
 
+def _behind(made: List[tuple], at: int) -> Tuple[int, int]:
+    """The part of the original text that the character at ``at`` stands for."""
+    found = bisect_right(made, at, key=itemgetter(0)) - 1
+    if found < 0:
+        return at, at + 1
+    _, end, begins, ends = made[found]
+    if at < end:
+        return begins, ends
+    return ends + at - end, ends + at - end + 1
+
+
 def _pattern_finds(text: str, rules: list) -> Iterator[Tuple[int, int, str]]:
     """What the patterns hide, as places in ``text``.
 
     Each pattern reads what the one before it left, because a replaced secret can
-    be what makes the next pattern match. ``first`` and ``last`` say which part of
-    ``text`` each character of the current text stands for.
+    be what makes the next pattern match. ``made`` holds each label in the current
+    text, as (start, end) there and the (start, end) in ``text`` it stands for, so
+    it grows with what was found and not with the text.
     """
-    current = text
-    first, last = range(len(text)), range(1, len(text) + 1)
+    current, made = text, []
     for pattern, label in rules:
         if isinstance(pattern, _GroupRedactingPattern):
             spans = pattern.spans(current)
@@ -313,16 +326,26 @@ def _pattern_finds(text: str, rules: list) -> Iterator[Tuple[int, int, str]]:
             spans = [match.span() for match in pattern.finditer(current)]
         if not spans:
             continue
-        parts, new_first, new_last, at = [], [], [], 0
-        for start, end in spans:
-            begins, ends = first[start], last[end - 1]
+        parts, moved, at, shift, near = [], [], 0, 0, 0
+        for start, end in [*spans, (len(current), len(current))]:
+            # The labels between the last find and this one stay; one that a find cuts keeps the rest.
+            while near < len(made) and made[near][0] < start:
+                left, right, begins, ends = made[near]
+                if right > at:
+                    moved.append((max(left, at) + shift, min(right, start) + shift, begins, ends))
+                if right > start:
+                    break
+                near += 1
+            parts.append(current[at:start])
+            if start == end:
+                break
+            begins, ends = _behind(made, start)[0], _behind(made, end - 1)[1]
             yield begins, ends, label
-            parts += current[at:start], label
-            new_first += [*first[at:start], *[begins] * len(label)]
-            new_last += [*last[at:start], *[ends] * len(label)]
+            parts.append(label)
+            moved.append((start + shift, start + shift + len(label), begins, ends))
+            shift += len(label) - (end - start)
             at = end
-        current = "".join(parts) + current[at:]
-        first, last = [*new_first, *first[at:]], [*new_last, *last[at:]]
+        current, made = "".join(parts), moved
 
 
 def _redact(text: Optional[str], rules: list) -> str:

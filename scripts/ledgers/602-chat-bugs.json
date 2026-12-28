@@ -10,7 +10,9 @@
   "chatbot.test_voice_sound",
   "chatbot.test_stop_notice_order",
   "tests.test_vendored_libs",
-  "tests.test_csp"
+  "tests.test_csp",
+  "orchestration.test_quoted_secrets",
+  "orchestration.test_stream_redaction"
  ],
  "entries": [
   {
@@ -330,6 +332,28 @@
     "file": "chatbot/consumers.py",
     "old": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code, about)\n",
     "new": "        if getattr(self, \"stream_protocol\", 1) == 2:\n            message = _v2_frame(message, code, about)\n        message = {**message, **(about or {})}\n"
+   }
+  },
+  {
+   "id": "B30",
+   "since": "r3",
+   "rule": "The memory that hiding secrets needs grows with what is found, not with the text.",
+   "test": "orchestration.test_quoted_secrets.QuotedSecretTests.test_the_memory_grows_with_what_is_found_and_not_with_the_text",
+   "mutation": {
+    "file": "orchestration/security_policy.py",
+    "old": "    current, made = text, []\n",
+    "new": "    current, made = text, [(at, at + 1, at, at + 1) for at in range(len(text))]\n"
+   }
+  },
+  {
+   "id": "B31",
+   "since": "r3",
+   "rule": "A pattern that cuts a label of an earlier one still hides the right place in the text.",
+   "test": "orchestration.test_quoted_secrets.QuotedSecretTests.test_a_find_that_cuts_a_label_keeps_its_place_in_the_text",
+   "mutation": {
+    "file": "orchestration/security_policy.py",
+    "old": "                if right > at:\n",
+    "new": "                if left >= at:\n"
    }
   }
  ]

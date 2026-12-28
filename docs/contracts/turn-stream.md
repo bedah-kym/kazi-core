@@ -547,9 +547,10 @@ See *Choosing a protocol*.
 
 Sends a text message, in the shape v1 has. `client_id` is optional: 1 to 64
 letters, digits, `-` or `_`, made by the client and used once in a page. A value
-of any other form is ignored. The answer on this socket is one `message.created`
-or one `error` with the same `client_id`. If the socket closes before the answer,
-the client reads the newest messages to learn whether it was saved.
+of any other form is ignored. The first answer on this socket is a
+`message.created` or an `error` with the same `client_id`. An `error` with
+`saved: true` can also follow the `message.created`. If the socket closes before
+the answer, the client reads the newest messages to learn whether it was saved.
 
 ### `turn.cancel`
 

@@ -55,7 +55,9 @@ def person_deleted(member) -> List[Any]:
     the same delete, so ask ``people_left`` again once the rows are gone.
     """
     still_seated = []
-    for room_id in list(Seat.objects.filter(member=member).values_list("chatroom_id", flat=True)):
+    # Held from here: a write that needs the seat comes before what ends below, or not at all.
+    seats = list(Seat.objects.select_for_update(no_key=True).filter(member=member).order_by("pk"))
+    for room_id in [seat.chatroom_id for seat in seats]:
         if _without_another_seat(room_id, [member.User_id], [member.pk]):
             people_left(room_id, [member.User_id], [member.pk])
         else:

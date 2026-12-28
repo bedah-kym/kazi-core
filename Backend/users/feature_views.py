@@ -144,6 +144,8 @@ def settings(request):
             notify_matrix[event_type] = {
                 ch: user_event.get(ch, defaults[ch]) for ch in _NOTIFY_CHANNELS
             }
+            if not (profile.notification_preferences or {}).get('whatsapp_opt_in'):
+                notify_matrix[event_type]['whatsapp'] = False
 
         # Build human-readable labels for event types
         notify_event_labels = {
@@ -267,6 +269,10 @@ def settings(request):
             stored = prefs.get("notify_matrix")
             stored = stored if isinstance(stored, dict) else {}
             matrix = {event: channels for event, channels in stored.items() if _hidden_event(event)}
+            if not prefs.get("whatsapp_opt_in"):
+                # An older tick was not a choice, and this save cannot show the hidden ones.
+                matrix = {event: {**channels, "whatsapp": False} for event, channels in matrix.items()}
+            prefs["whatsapp_opt_in"] = True
             for event_type in _DEFAULT_NOTIFY_MATRIX:
                 if _hidden_event(event_type):
                     continue

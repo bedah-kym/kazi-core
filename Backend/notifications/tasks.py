@@ -9,6 +9,14 @@ from celery import shared_task
 
 logger = logging.getLogger(__name__)
 
+# Kinds of notification that the model's own list of names does not have.
+_MORE_HEADINGS = {
+    "workflow.health": "Workflow Health",
+    "workflow.routine_checkin": "Routine Check-in",
+    "workflow.routine_paused": "Routine Paused",
+    "initiative.digest": "Initiative Digest",
+}
+
 
 def _mark_delivered(notification_id: Optional[int], field: str) -> None:
     """Set a delivery flag on the Notification row."""
@@ -55,14 +63,27 @@ def deliver_notification_email(self, notification_id, user_id, event_type, title
 
 
 @shared_task(bind=True, max_retries=2, default_retry_delay=30, ignore_result=True)
-def deliver_notification_whatsapp(self, notification_id, user_id, event_type, title, body):
-    """Send notification via WhatsApp using existing WhatsAppConnector."""
+def deliver_notification_whatsapp(self, notification_id, user_id, event_type, body):
+    """Send notification via WhatsApp using existing WhatsAppConnector.
+
+    Before #607 the job also carried a title, and text that was not cleared to leave the app.
+    A job like that still in the queue does not fit this signature, so it fails unsent.
+    """
     try:
         from django.contrib.auth import get_user_model
 
         User = get_user_model()
         user = User.objects.select_related("profile").filter(id=user_id).first()
-        if not user:
+        if not user or not user.is_active:
+            logger.info("User %s is inactive: no WhatsApp notification", user_id)
+            return
+
+        from notifications.models import Notification
+        from notifications.services import NotificationService
+
+        # Asked again here: the person may have turned it off while the job waited.
+        if not NotificationService._get_channel_prefs(user, event_type).get("whatsapp"):
+            logger.info("User %s has WhatsApp off for %s", user_id, event_type)
             return
 
         profile = user.profile
@@ -78,7 +99,8 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, ti
             logger.info("No phone number for user %s — skipping WhatsApp notification", user_id)
             return
 
-        message_text = f"*{title}*\n{body}" if body else title
+        heading = {**dict(Notification.EVENT_TYPES), **_MORE_HEADINGS}.get(event_type, "Kazi notification")
+        message_text = f"*{heading}*\n{body}" if body else heading
 
         from orchestration.connectors.whatsapp_connector import WhatsAppConnector
 
@@ -89,11 +111,12 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, ti
             "action": "send_whatsapp",
             "phone_number": str(phone),
             "message": message_text,
-        })
-        if result.get("status") in ("success", "sent"):
-            _mark_delivered(notification_id, "delivered_whatsapp")
-        else:
-            logger.info("WhatsApp notification for user %s failed: %s", user_id, result.get("message"))
+        }, {})
+        # The demo's simulated send is not a delivery.
+        if result.get("status") not in ("success", "sent") or result.get("mock"):
+            logger.info("WhatsApp notification for user %s not sent: %s", user_id, result.get("message") or "simulated")
+            return
+        _mark_delivered(notification_id, "delivered_whatsapp")
 
     except Exception as exc:
         logger.error("deliver_notification_whatsapp failed: %s", exc, exc_info=True)

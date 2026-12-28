@@ -66,10 +66,12 @@ class NotificationService:
 
         ``channels`` overrides the per-event matrix for this dispatch only
         (e.g. reminder delivery manages its own external channels and
-        dispatches the notification in-app only).
+        dispatches the notification in-app only). It cannot turn WhatsApp on:
+        the worker sends only when the person's own setting says so.
 
-        ``email_body`` replaces *body* in the email. Pass it whenever *body* holds
-        text a person wrote: that text stays in the app.
+        ``email_body`` replaces *body* in the email and on WhatsApp. Pass it whenever *body* holds
+        text a person wrote: that text stays in the app. WhatsApp never gets *title*,
+        only the name of the event type.
         """
         prefs = NotificationService._get_channel_prefs(user, event_type)
         if channels is not None:
@@ -113,13 +115,11 @@ class NotificationService:
             try:
                 from notifications.tasks import deliver_notification_whatsapp
 
-                deliver_notification_whatsapp.delay(
-                    notification.id if notification else None,
-                    user.id,
-                    event_type,
-                    title,
-                    body,
+                whatsapp_args = (
+                    notification.id if notification else None, user.id, event_type,
+                    body if email_body is None else email_body,
                 )
+                transaction.on_commit(lambda: deliver_notification_whatsapp.delay(*whatsapp_args), robust=True)
             except Exception as exc:
                 logger.warning("Failed to queue notification whatsapp: %s", exc)
 
@@ -234,7 +234,10 @@ class NotificationService:
             prefs = profile.notification_preferences or {}
             matrix = prefs.get("notify_matrix", {})
             event_prefs = matrix.get(event_type, {})
-            return {channel: event_prefs.get(channel, default_val) for channel, default_val in defaults.items()}
+            chosen = {channel: event_prefs.get(channel, default_val) for channel, default_val in defaults.items()}
+            # The settings page used to tick WhatsApp by itself, so an older saved tick is no consent.
+            chosen["whatsapp"] = bool(chosen["whatsapp"] and prefs.get("whatsapp_opt_in"))
+            return chosen
         except Exception:
             return defaults
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Kazi says what really happened** (#413). A command that ends with an error shows as failed, with its exit code. A helper that stopped early is no longer called done. When a tool reaches Kazi's own time limit, its step and receipt say that the outcome is not known. A tool that only asked a question, or a call that Kazi held back, leaves no receipt.
+- With WhatsApp set to send without asking, a message that was sent is not sent again when Kazi repeats the same call later in the turn (#413).
+- A tool call whose arguments could not be read does not run. Before, it ran without them (#413).
+- **WhatsApp notifications can go out** when Twilio is set up, to people who turned them on. Before, every one failed. WhatsApp is now off for every kind of notification until the person turns it on. Payment errors and workflow approvals used to start as on, so a tick saved before this version does not count: tick it again in Settings. The message names the kind of notification, never a title that a person wrote. The number is `phone_number` in the profile's notification preferences, which only an admin can fill in today. The text of a message or a reminder stays in the app, as with email (#413).
 - **Reply keeps what you were writing.** The quoted words go above your draft, also when you opened another chat meanwhile. Emptying the message box, or writing over the quote, lets go of the message you were answering (#603).
 - The @ popup, the quick actions and an upload window that is still opening go away when you open another chat. A message the server refuses no longer lands inside a line you changed (#603).
 - For contributors: a new part of the chat page is one file in `static/js/rooms/`. It is handed its chat and reaches no other one; a test checks every such file without more work (#603).

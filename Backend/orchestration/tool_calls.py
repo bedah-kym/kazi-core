@@ -40,6 +40,8 @@ _STATUS_ALIASES = {
     "failed": "error",
     "failure": "error",
     "rejected": "error",
+    # A helper that stopped early: some of its task may be missing.
+    "partial": "error",
     "timed_out": "outcome_unknown",
     "denied": "denied",
     "skipped": "skipped",
@@ -49,6 +51,7 @@ _STATUS_ALIASES = {
     "budget_skipped": "budget_skipped",
     "outcome_unknown": "outcome_unknown",
 }
+_LANDED_STATUSES = frozenset({"success", "ok", "completed", "sent"})
 _DID_NOT_RUN_REASON = {
     "denied": "not executed: denied",
     "skipped": "not executed: skipped",
@@ -114,6 +117,32 @@ def status_for_result(result: Any, *, not_run: bool = False) -> str:
     if result.get("error") and not status:
         return "error"
     return "ok"
+
+
+def landed(result: Any) -> bool:
+    """The tool said that it did what it was asked, in any of the words tools use for it."""
+    if not isinstance(result, dict) or result.get("outcome_unknown"):
+        return False
+    return str(result.get("status") or "").strip().lower() in _LANDED_STATUSES
+
+
+def command_failed(result: Any) -> bool:
+    """A command ran and ended with a failure of its own. The shell itself works."""
+    data = result.get("data") if isinstance(result, dict) else None
+    code = data.get("exit_code") if isinstance(data, dict) else None
+    return isinstance(code, int) and not isinstance(code, bool) and code != 0
+
+
+def receipt_status(result: Any) -> Optional[str]:
+    """The receipt's status for a call that ran. None: nothing to receipt.
+
+    A word that no tool should use, or one that means "not yet", is no success: it reads as not sure.
+    """
+    if isinstance(result, dict) and result.get("status") == "needs_clarification":
+        return None
+    if landed(result):
+        return "success"
+    return "error" if status_for_result(result) in ("error", "policy_stopped") else "pending"
 
 
 def did_not_run_reason(status: str) -> str:

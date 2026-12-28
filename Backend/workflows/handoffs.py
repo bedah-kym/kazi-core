@@ -184,7 +184,7 @@ async def run_handoff(
         return handoff
 
     result = result if isinstance(result, dict) else {"status": "error", "summary": str(result)}
-    if result.get("status") != "success":
+    if result.get("status") not in ("success", "partial"):
         await sync_to_async(_fail_handoff)(
             handoff, str(result.get("message") or result.get("summary") or "executor_error"),
         )

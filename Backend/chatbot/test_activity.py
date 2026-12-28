@@ -71,6 +71,21 @@ class ActivityTests(TestCase):
         self._call(name="run_shell", receipt={"exit_code": 7})
         self.assertEqual(self._lines(), [("run shell: ls", "error", "Failed, exit code 7")])
 
+    def test_a_failed_step_keeps_its_reason(self):
+        failed = {"status": "error"}
+        self._call(result=failed, receipt={"exit_code": 7})
+        self._call(result=failed, receipt={"message": "The shell sidecar is unreachable."})
+        self._call(name="delegate_task", given={"task": "x"}, result={"status": "partial"})
+        self.assertEqual([line[1:] for line in self._lines()], [
+            ("error", "Failed or stopped early"), ("error", "Failed"), ("error", "Failed, exit code 7")])
+
+    def test_an_action_without_a_receipt_is_not_done(self):
+        self._call(name="set_reminder", given={"content": "x"}, result={"status": "needs_clarification"})
+        self._call(name="set_reminder", given={"content": "x"}, receipt={"reminder_id": 1})
+        self._call(name="get_weather", given={"city": "x"})
+        self.assertEqual([line[1:] for line in self._lines()], [
+            ("success", "Done"), ("success", "Done"), ("pending", "Ran, no receipt")])
+
     def test_a_long_summary_says_that_it_was_cut(self):
         self._call(given={"command": "a" * 119 + " b"})
         self.assertEqual(self._lines()[0][0], "run command: " + "a" * 119 + "…")

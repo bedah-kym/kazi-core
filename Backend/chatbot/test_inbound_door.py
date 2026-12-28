@@ -639,7 +639,7 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         self.assertNotIn(secret, "\n".join(log_output))
 
     def _answers(self, text="hi", client_id="m1", ctx=None):
-        """What the sender's socket and another one of theirs get for one message that names itself."""
+        """What the sender's socket is told about one message that names itself, and all that another one of theirs gets."""
         async def scenario():
             comm, _chosen = await self._connect(hello=True)
             other, _chosen = await self._connect(hello=True)
@@ -653,8 +653,9 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
             await self.runner.drain(timeout=10)
             return own, await self._drain(other)
 
-        return [[{key: f[key] for key in ("type", "code", "client_id", "saved") if key in f}
-                 for f in frames if f.get("type") in ("error", "message.created")] for frames in self._run(scenario())]
+        own, other = self._run(scenario())
+        return [{key: f[key] for key in ("type", "code", "client_id", "saved") if key in f}
+                for f in own if f.get("type") in ("error", "message.created")], other
 
     def test_a_refusal_names_the_message_and_says_it_was_not_saved(self):
         refused = {"type": "error", "client_id": "m1", "saved": False}
@@ -672,7 +673,8 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         self.llm.queue(_response([_text("Hello.")]))
         own, other = self._answers()
         self.assertEqual(own[0], {"type": "message.created", "client_id": "m1"})
-        self.assertEqual(other[0], {"type": "message.created"})
+        self.assertIn(("message.created", "hi"), [(f.get("type"), (f.get("message") or {}).get("content")) for f in other])
+        self.assertNotIn("client_id", json.dumps(other))
 
     def test_a_v1_socket_is_never_told_an_id(self):
         async def scenario():
@@ -690,8 +692,12 @@ class InboundDoorWebsocketTests(StreamV2TestCase):
         self.assertIn("Invalid message content", seen)
         self.assertNotIn("client_id", seen)
         self.assertNotIn('"saved"', seen)
+        self.assertEqual(self._answers(text="   ")[0][0]["client_id"], "m1")  # a v2 socket is told
 
     def test_an_id_that_is_not_one_is_left_out(self):
+        for good in ("a" * 64, "A-b_9"):
+            with self.subTest(good=good):
+                self.assertEqual(self._answers(text="   ", client_id=good)[0][0]["client_id"], good)
         for strange in ("a" * 65, "<b>", "m1\n", 7, ["m1"], ""):
             with self.subTest(strange=strange):
                 self.assertEqual(self._answers(text="   ", client_id=strange)[0], [{"type": "error", "code": "invalid_content"}])

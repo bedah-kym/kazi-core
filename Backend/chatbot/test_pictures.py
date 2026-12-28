@@ -313,10 +313,11 @@ class ModelTests(SimpleTestCase):
 
     def test_a_refused_recording_leaves_the_picture_in(self):
         for stream in STREAMED:
-            with self.subTest(stream=stream):
-                refused = httpx.Response(400, json={"error": {"type": "invalid_request_error", "code": "invalid_audio_data"}})
-                self.assertEqual(self._refuse(stream, refused, answer("openai", stream)), [(1, 1), (1, 0)])
-                self.assertTrue(self.pictures.shown)
+            for code, left in (("invalid_audio_data", (1, 0)), ("invalid_image", (0, 1))):
+                with self.subTest(stream=stream, code=code):
+                    refused = httpx.Response(400, json={"error": {"type": "invalid_request_error", "code": code}})
+                    self.assertEqual(self._refuse(stream, refused, answer("openai", stream)), [(1, 1), left])
+                    self.assertEqual(self.pictures.shown, left == (1, 0))
 
     def test_a_picture_and_a_recording_that_are_both_refused_leave_the_words(self):
         for stream in STREAMED:

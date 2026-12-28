@@ -398,6 +398,12 @@ check('attach: a picture waits above the text box and goes out with the words, o
 check('attach: a file can be cancelled while a picture waits, on a phone and a laptop', async (browser) => {
     const page = await open(browser, AI);
     const row = page.locator('.file-on-its-way');
+    await page.evaluate(() => {
+        const upload = window.uploadFile;
+        window.uploadsEnded = 0;
+        window.uploadFile = (...args) => upload(...args).finally(() => { window.uploadsEnded += 1; });
+    });
+    let uploads = 0;
     for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
         await page.setViewportSize(size);
         await page.setInputFiles('#fileInput', { name: 'dot.png', mimeType: 'image/png', buffer: DOT });
@@ -412,7 +418,8 @@ check('attach: a file can be cancelled while a picture waits, on a phone and a l
         await page.click('.cancel-file');
         await row.waitFor({ state: 'detached', timeout: 5000 });
         release();
-        await page.waitForTimeout(300); // an answer that still came would be sent by now
+        uploads += 1;
+        await page.waitForFunction((ended) => window.uploadsEnded === ended, uploads, { timeout: 5000 });
         assert.deepStrictEqual(await page.evaluate(() => window.sent), []);
         assert.strictEqual(await page.locator('.close-preview').isVisible(), true, 'the picture still waits');
         await page.click('.close-preview');

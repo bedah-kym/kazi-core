@@ -134,7 +134,7 @@ auto-discovers it on restart. *Build your own:*
 | Multi-step workflows | Composed and executed as one run, with approval gates |
 | Multi-provider LLM | Anthropic (Claude), DeepSeek and Hugging Face, with automatic fallback, and OpenAI when you choose it |
 | Live replies | A reply appears while the model writes it, and picks up again after a lost connection |
-| Rooms that link | Context flows between linked chat rooms, so a decision in one is visible in another to people who are in both |
+| Rooms that link | Context flows between linked chat rooms, so a decision in one is visible in another when everyone there is in both |
 | Contacts | A first-class contact system the agent can read, write, and deduplicate |
 | Telegram messaging | Send text, media, and inline keyboards via the Telegram Bot API |
 | Voice messages | Record a voice note: Kazi writes it down and answers it like a typed message, when an OpenAI key is set. In a room with more people, start with "Kazi, …" or "Hey Kazi …". A spoken "yes" never approves anything. Ctrl+M starts a note, Enter sends it, Esc cancels it. **Check first** shows the words to correct before the chat gets them (OpenAI hears the recording first, to write it down), and a note that could not be written down can be tried again. In a chat with GPT-6.3 Astra, Kazi also hears the recording itself |

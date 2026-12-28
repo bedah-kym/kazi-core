@@ -213,8 +213,8 @@ def summarize_action(action: str, params: Dict[str, Any]) -> str:
         destination = params.get("destination") or params.get("location") or "trip"
         return f"Created itinerary for {destination}"
     if action == "schedule_meeting":
-        target = params.get("target_user") or "meeting"
-        return f"Scheduled meeting ({target})"
+        target = params.get("target_user")
+        return f"Booking link for {target}" if target else "Booking link"
     return action.replace("_", " ")
 
 
@@ -258,6 +258,8 @@ def format_receipt_summary(receipt: ActionReceipt) -> str:
         return f"Failed: {summary}"
     if status == "cancelled":
         return f"Cancelled: {summary}"
+    if status == "pending":
+        return f"Not sure it happened: {summary}"
     return summary
 
 
@@ -349,7 +351,9 @@ async def record_action_receipt(
         user_id=user_id, room_id=room_id, action=action, service=service,
         params=params, result=result, status=status, reason=reason,
     )
-    _record_receipt_event(user_id, room_id, action, status)
+    # A command that ran and failed is no fault of the shell, so the error-rate watch leaves it out.
+    failed_by_itself = status == "error" and action == "run_command" and (result or {}).get("exit_code")
+    _record_receipt_event(user_id, room_id, action, "command_failed" if failed_by_itself else status)
     return receipt
 
 

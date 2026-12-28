@@ -420,6 +420,24 @@ def _fill_handoff_timezone(
     tool_input["timezone"] = timezone or "UTC"
 
 
+UNREADABLE_ARGUMENTS_REASON = (
+    "Not run: the arguments for {name} were not a readable JSON object. "
+    "Send the call again with complete arguments."
+)
+
+
+def _has_unreadable_arguments(tc: Dict[str, Any]) -> bool:
+    from orchestration.tool_arguments import UNREADABLE_ARGUMENTS
+
+    tool_input = tc.get("input")
+    return isinstance(tool_input, dict) and UNREADABLE_ARGUMENTS in tool_input
+
+
+def _recorded_input(tc: Dict[str, Any]) -> Any:
+    """The input as the record and the person see it: the marker is only for the loop."""
+    return {} if _has_unreadable_arguments(tc) else tc.get("input", {})
+
+
 def _bucket_tool_calls(
     tool_calls: List[Dict[str, Any]],
     preferences: Optional[Dict[str, Any]],
@@ -447,6 +465,9 @@ def _bucket_tool_calls(
             return auto, pause, denied
     risk_preferences = _taint_preferences(preferences, tainted)
     for tc in tool_calls:
+        if _has_unreadable_arguments(tc):
+            denied.append((tc, UNREADABLE_ARGUMENTS_REASON.format(name=tc["name"])))
+            continue
         risk = get_tool_risk_info(tc["name"], risk_preferences, tc.get("input"))
         if persona is not None:
             from orchestration.action_catalog import resolve_action_alias
@@ -1243,7 +1264,7 @@ def _non_run_event(
     return AgentEvent("tool_result", {
         "id": tc.get("id", ""),
         "name": tc.get("name", ""),
-        "input": tc.get("input", {}),
+        "input": _recorded_input(tc),
         "result": {"status": status, "message": reason, "not_run": True},
         "shown": f"not executed: {reason}" if not reason.startswith("not executed") else reason,
         "iteration": iteration,
@@ -1828,8 +1849,9 @@ async def _execute_with_timeout(
     except asyncio.TimeoutError:
         return {
             "status": "error",
+            "outcome_unknown": True,
             "message": f"Tool {tool_name} timed out after {timeout}s. "
-                       f"The operation may still be processing.",
+                       f"It may or may not have happened, so check before you try again.",
         }
     if is_search and result.get("status") == "success":
         _record_search_usage(context.get("user_id"), 1)
@@ -1894,6 +1916,12 @@ def _circuit_open_message(service: str) -> str:
     )
 
 
+def _command_ran_and_failed(tool_name: str, result: Any) -> bool:
+    from orchestration.tool_calls import command_failed
+
+    return tool_name in _SHELL_TOOL_NAMES and command_failed(result)
+
+
 def _account_tool_result(
     state: "LoopState",
     tool_name: str,
@@ -1909,12 +1937,13 @@ def _account_tool_result(
 
     A harness refusal (e.g. a budget refusal) is the harness declining to run
     the call, not the service failing: it leaves the retry count and the
-    breaker untouched, so a refused batch cannot open the circuit.
+    breaker untouched, so a refused batch cannot open the circuit. A command
+    that ran and failed counts like a success here: its shell works.
     """
     if _is_harness_refusal(result):
         return
     key = _retry_key(tool_name, tool_input)
-    if isinstance(result, dict) and result.get("status") == "error":
+    if isinstance(result, dict) and result.get("status") == "error" and not _command_ran_and_failed(tool_name, result):
         state.retry_counts[key] = state.retry_counts.get(key, 0) + 1
         _record_tool_failure(service)
     else:
@@ -1943,8 +1972,11 @@ async def _record_receipt(
         tool_name = resolve_action_alias(tool_name) or tool_name
         if not should_record_receipt(tool_name):
             return None
+        from orchestration.tool_calls import receipt_status
+        status = receipt_status(result)
+        if status is None:
+            return None
         action_def = get_action_definition(tool_name) or {}
-        status = "success" if result.get("status") == "success" else "error"
         reason = result.get("message") or result.get("error") or ""
         data_payload = result.get("data") if isinstance(result.get("data"), dict) else {}
         data_payload = dict(data_payload or {"message": reason})
@@ -2325,8 +2357,8 @@ async def _execute_scoped_tool_calls(
         sub_tool_log.append({
             "call_id": tc["id"],
             "name": tc["name"],
-            "input": tc["input"],
-            "status": result.get("status"),
+            "input": _recorded_input(tc),
+            "status": "outcome_unknown" if result.get("outcome_unknown") else result.get("status"),
             "shown": _serialize_tool_result(tc["name"], result),
         })
         if executed:
@@ -2557,7 +2589,7 @@ async def _run_sub_agent(
         summary = "Sub-task stopped early: token budget exhausted."
 
     result = {
-        "status": "success",
+        "status": "partial" if stopped_reason else "success",
         "stopped_reason": stopped_reason,
     }
     if stopped_reason == "length_limit":
@@ -2739,6 +2771,8 @@ async def run_agent_loop(
         quota_resumed: True if the user is resuming a turn the hourly token
             quota stopped. It continues the turn without touching its budget.
     """
+    from orchestration.tool_calls import landed
+
     llm = get_llm_client()
     if user_message:
         context.setdefault("user_message", user_message)
@@ -2902,6 +2936,7 @@ async def run_agent_loop(
         gated_blocks: Dict[str, Dict[str, Any]] = {}
         for pending in held:
             call_id = str(pending.get("id") or "")
+            not_run = False
             # A call that will really be dispatched is announced before the
             # fence check (#217a, R-H1). One dispatched before a restart, or
             # refused for an unavailable persona, never starts again.
@@ -2943,6 +2978,7 @@ async def run_agent_loop(
                     # The marker write lost its version check: in effect a
                     # fence. The announced call never ran (#217a).
                     state.dispatched_calls.remove(call_id)
+                    not_run = True
                     result = {
                         "status": "not_started",
                         "not_run": True,
@@ -2982,9 +3018,10 @@ async def run_agent_loop(
                     "output": result,
                     "iteration": state.iteration,
                 })
-                receipt_id = await _record_receipt(
-                    pending["name"], pending["input"], result, context, basis="human",
-                )
+                if not not_run:
+                    receipt_id = await _record_receipt(
+                        pending["name"], pending["input"], result, context, basis="human",
+                    )
 
             yield AgentEvent("tool_result", {
                 "id": pending["id"],
@@ -2997,7 +3034,7 @@ async def run_agent_loop(
                 "server_tool_uses": server_tool_uses,
                 "receipt_id": receipt_id,
                 "duration_ms": duration_ms,
-                "not_run": bool(result.get("not_run")),
+                "not_run": not_run,
             })
             gated_blocks[call_id] = {
                 "type": "tool_result",
@@ -3561,7 +3598,8 @@ async def run_agent_loop(
             )
             for denied_tc, denial_reason in denied_calls:
                 yield _non_run_event(
-                    denied_tc, "denied", denial_reason, state.iteration,
+                    denied_tc, "skipped" if _has_unreadable_arguments(denied_tc) else "denied",
+                    denial_reason, state.iteration,
                 )
 
             # Announce each call before the fence check, so a slow consumer of
@@ -3592,7 +3630,8 @@ async def run_agent_loop(
                 async def _run_safe(
                     tc: Dict[str, Any],
                     delegated_grant: Optional[int] = None,
-                ) -> Tuple[Dict[str, Any], Dict[str, Any], Optional[int]]:
+                ) -> Tuple[Dict[str, Any], Dict[str, Any], Optional[int], bool]:
+                    """The call, its result, its delegated share, and whether it was run now."""
                     dedup = _dedup_key(tc["name"], tc["input"])
                     is_retry = dedup in seen_calls
                     if is_retry:
@@ -3606,23 +3645,23 @@ async def run_agent_loop(
                              and _dedup_key(e["name"], e["input"]) == dedup),
                             None,
                         )
-                        if isinstance(earlier, dict) and earlier.get("status") == "success":
-                            if tc["name"] not in _SHELL_TOOL_NAMES:
-                                repeated = dict(earlier)
-                                repeated["repeated"] = True
-                                repeated["note"] = (
-                                    "This exact call already ran in this turn. "
-                                    "This is the earlier result; nothing ran again."
-                                )
-                                return tc, repeated, None
-                            is_retry = False
+                        if tc["name"] in _SHELL_TOOL_NAMES:
+                            is_retry = not landed(earlier)
+                        elif landed(earlier) or (tc["name"] == "delegate_task" and (earlier or {}).get("status") == "partial"):
+                            repeated = dict(earlier)
+                            repeated["repeated"] = True
+                            repeated["note"] = (
+                                "This exact call already ran in this turn. "
+                                "This is the earlier result; nothing ran again."
+                            )
+                            return tc, repeated, None, False
 
                     service = _service_for_tool(tc["name"])
                     if _circuit_breaker_open(service):
                         return tc, {
                             "status": "error",
                             "message": _circuit_open_message(service),
-                        }, None
+                        }, None, False
 
                     if is_retry:
                         # Retrying a previously-failed identical call.
@@ -3637,7 +3676,7 @@ async def run_agent_loop(
                                     f"Stopped retrying {label} after {retries} failures in this turn. "
                                     "It can be tried again in a new message."
                                 ),
-                            }, None
+                            }, None, False
                         await asyncio.sleep(_retry_backoff_seconds(retries))
                     seen_calls.add(dedup)
 
@@ -3665,7 +3704,7 @@ async def run_agent_loop(
                     # (e.g. a budget refusal) is not a service failure and never
                     # counts toward the retry cap or the breaker (T-F3).
                     _account_tool_result(state, tc["name"], tc["input"], service, result)
-                    return tc, result, granted
+                    return tc, result, granted, True
 
                 # Run in parallel. Delegations in one batch share a single
                 # delegated share, so they cannot together outspend the parent.
@@ -3680,7 +3719,7 @@ async def run_agent_loop(
                     if isinstance(item, Exception):
                         logger.error("Parallel tool error: %s", item)
                         continue
-                    tc, result, granted = item
+                    tc, result, granted, ran = item
                     if tc["name"] == "delegate_task":
                         # Charge the sub-run's work tokens to the turn so the
                         # single bound reflects them (T-F3).
@@ -3700,7 +3739,7 @@ async def run_agent_loop(
                     receipt_id = await _record_receipt(
                         tc["name"], tc["input"], result, context,
                         basis=_shell_approval_basis(tc, preferences, run_tainted),
-                    )
+                    ) if ran else None
                     yield AgentEvent("tool_start", {"name": tc["name"], "input": tc["input"]})
                     yield AgentEvent("tool_result", {
                         "id": tc["id"],
@@ -3713,6 +3752,8 @@ async def run_agent_loop(
                         "server_tool_uses": server_tool_uses,
                         "receipt_id": receipt_id,
                         "duration_ms": durations.get(str(tc.get("id") or "")),
+                        # A repeat shows the result of a call that did run.
+                        "not_run": not ran and not result.get("repeated"),
                     })
 
             # ---- Build tool_result blocks (auto + refused) ------------ #

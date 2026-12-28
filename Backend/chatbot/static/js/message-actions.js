@@ -487,6 +487,9 @@ class MessageActions {
         // Above the text box and what waits there: the notice is often about just that.
         const chat = document.getElementById('chat-rooms-container')?.getBoundingClientRect();
         if (chat?.height) toast.style.bottom = `${window.innerHeight - chat.bottom + 12}px`;
+        // The same notice again takes the place of the first; another one stands above those still shown.
+        const shown = [...document.querySelectorAll('.action-toast')].filter((other) => other.textContent !== message || other.remove());
+        if (shown.length) toast.style.bottom = `${window.innerHeight - shown.pop().offsetTop + 8}px`;
         document.body.appendChild(toast);
         toast.showPopover?.();
 

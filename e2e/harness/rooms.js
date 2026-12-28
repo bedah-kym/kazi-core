@@ -429,10 +429,15 @@ check('notice: it stands above the text box and what waits there, on a phone and
             window.messageActions.showToast('Not sent. The connection was lost. Your message is back in the text box.', 'error');
             document.querySelector('.action-toast').getAnimations().forEach((move) => move.finish()); // where it comes to rest
             const [toast, card] = ['.action-toast', '.file-preview'].map((s) => document.querySelector(s).getBoundingClientRect());
-            document.querySelector('.action-toast').remove();
-            return { above: toast.bottom <= card.top, inside: toast.top >= 0 && toast.left >= 0 && toast.right <= window.innerWidth, shown: toast.height > 0 };
+            window.messageActions.showToast('Not sent. The connection was lost. Your message is back in the text box.', 'error');
+            window.messageActions.showToast('Another notice');
+            const all = [...document.querySelectorAll('.action-toast')];
+            all.forEach((el) => el.getAnimations().forEach((move) => move.finish()));
+            const [first, second] = all.map((el) => el.getBoundingClientRect());
+            all.forEach((el) => el.remove());
+            return { count: all.length, apart: second.bottom <= first.top, above: toast.bottom <= card.top, inside: toast.top >= 0 && toast.left >= 0 && toast.right <= window.innerWidth, shown: toast.height > 0 };
         });
-        assert.deepStrictEqual(seen, { above: true, inside: true, shown: true });
+        assert.deepStrictEqual(seen, { count: 2, apart: true, above: true, inside: true, shown: true });
         await page.click('.close-preview');
         await page.fill('#chat-message-input', '');
     }

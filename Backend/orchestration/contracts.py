@@ -76,7 +76,8 @@ def _write_declaration_errors(entry: Dict[str, Any]) -> List[str]:
     if not isinstance(kind, str) or kind not in _VALID_POSTCONDITIONS:
         return errors + [f"'postcondition' must be a dict whose 'kind' is one of {sorted(_VALID_POSTCONDITIONS)}"]
     params, target, wait_s = entry.get("params"), check.get("target", []), check.get("wait_s", 0)
-    if not isinstance(target, list) or not isinstance(params, dict) or any(name not in params for name in target):
+    if not isinstance(target, list) or not isinstance(params, dict) or not all(
+            isinstance(name, str) and name in params for name in target):
         errors.append("postcondition 'target' must be a list of names from 'params'")
     if isinstance(wait_s, bool) or not isinstance(wait_s, (int, float)) or not 0 <= wait_s <= 2:
         errors.append("postcondition 'wait_s' must be a number of seconds from 0 to 2")

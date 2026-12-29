@@ -384,6 +384,22 @@ class EffectsTests(TransactionTestCase):
         self.assertEqual(self._rows(), [("create_note", "ok", "verified"), ("send_email", "skipped", ""),
                                         ("delegate_task", "ok", "")])
 
+    def test_a_helper_does_not_repeat_a_save_that_could_not_be_checked(self):
+        asked = _step(("delegate_task", {"task": "save it"}))
+        with patch.dict("orchestration.memory_tools.CHECKS", {"create_note": AsyncMock(return_value=None)}):
+            self._run(asked, _step(NOTE, start=5), _step(NOTE, start=6), _say("Finished."))
+
+        self.assertEqual(RoomNote.objects.count(), 1)
+        self.assertEqual(self._rows(), [("create_note", "outcome_unknown", "unknown"), ("create_note", "outcome_unknown", ""),
+                                        ("delegate_task", "ok", "")])
+        self.assertIn("nothing ran again", self._told())
+
+        # One that did not happen may be tried again.
+        self._forget()
+        calls = self._tool("create_note", SAID_YES)
+        self._run(asked, _step(NOTE, start=5), _step(NOTE, start=6), _say("Finished."))
+        self.assertEqual(len(calls), 2)
+
     def test_a_demo_send_is_no_success(self):
         demo = {"status": "sent", "mock": True}
         self.assertEqual((landed(demo), receipt_status(demo)), (False, None))
@@ -432,6 +448,7 @@ class DeclarationTests(SimpleTestCase):
         for bad in ({"mutates_state": "yes"}, {"reaches": "everyone"}, {"reaches": ["room"]}, {"mutates_state": False}, {"mutates_state": None},
                     {"postcondition": "record"}, {"postcondition": {"kind": "sent"}}, {"postcondition": {"kind": ["record"]}},
                     {"postcondition": {"kind": "record", "target": ["who"]}}, {"postcondition": {"kind": "record", "target": "what"}},
+                    {"postcondition": {"kind": "record", "target": [{}]}}, {"postcondition": {"kind": "record", "target": [["what"]]}},
                     {"postcondition": {"kind": "record", "wait_s": 3}}, {"postcondition": {"kind": "record", "wait_s": True}}):
             with self.subTest(bad):
                 self.assertFalse(validate_catalog_entry({**good, **bad})[0])

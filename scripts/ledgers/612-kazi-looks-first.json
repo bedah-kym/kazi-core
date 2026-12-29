@@ -199,7 +199,7 @@
       "test": "orchestration.test_effects.EffectsTests.test_a_helpers_calls_are_checked_and_a_refused_one_did_not_run",
       "mutation": {
         "file": "orchestration/agent_loop.py",
-        "old": "            \"not_run\": not executed,\n",
+        "old": "            \"not_run\": not executed and not repeated,\n",
         "new": ""
       }
     },
@@ -210,7 +210,7 @@
       "test": "orchestration.test_effects.EffectsTests.test_a_helpers_calls_are_checked_and_a_refused_one_did_not_run",
       "mutation": {
         "file": "orchestration/agent_loop.py",
-        "old": "            \"effect\": result.get(\"effect\"),\n",
+        "old": "            \"effect\": None if repeated else result.get(\"effect\"),\n",
         "new": ""
       }
     },
@@ -564,6 +564,61 @@
         "file": "orchestration/effects.py",
         "old": "isinstance(effect, str) and effect in EFFECTS",
         "new": "effect in EFFECTS"
+      }
+    },
+    {
+      "id": "E52",
+      "since": "r1",
+      "rule": "A helper does not send a save again when the first one could not be checked.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_helper_does_not_repeat_a_save_that_could_not_be_checked",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "repeated = bool(auto) and not denied and same_call in unsure",
+        "new": "repeated = False"
+      }
+    },
+    {
+      "id": "E53",
+      "since": "r1",
+      "rule": "A helper may try a save again when the first one did not happen.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_helper_does_not_repeat_a_save_that_could_not_be_checked",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            if result.get(\"effect\") == \"unknown\":\n                unsure[same_call] = result\n",
+        "new": "            unsure[same_call] = result\n"
+      }
+    },
+    {
+      "id": "E54",
+      "since": "r1",
+      "rule": "A repeat that a helper answered from memory has no effect of its own in the record.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_helper_does_not_repeat_a_save_that_could_not_be_checked",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            \"effect\": None if repeated else result.get(\"effect\"),\n",
+        "new": "            \"effect\": result.get(\"effect\"),\n"
+      }
+    },
+    {
+      "id": "E55",
+      "since": "r1",
+      "rule": "A repeat that a helper answered from memory is not recorded as refused.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_helper_does_not_repeat_a_save_that_could_not_be_checked",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            \"not_run\": not executed and not repeated,\n",
+        "new": "            \"not_run\": not executed,\n"
+      }
+    },
+    {
+      "id": "E56",
+      "since": "r1",
+      "rule": "A declaration whose target holds something other than a name is refused, not a crash.",
+      "test": "orchestration.test_effects.DeclarationTests.test_the_contract_refuses_a_declaration_that_cannot_work",
+      "mutation": {
+        "file": "orchestration/contracts.py",
+        "old": "isinstance(name, str) and name in params for name in target",
+        "new": "name in params for name in target"
       }
     }
   ]

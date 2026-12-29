@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.models.query import QuerySet
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
@@ -17,6 +17,7 @@ from chatbot import room_people, views
 from chatbot.history import decrypt_stored
 from chatbot.kazi_messages import KaziMessageError, get_kazi_member, persist_kazi_message
 from chatbot.models import Chatroom, Member, Message
+from chatbot.test_people_out import PeopleOutCase, needs_row_locks
 from chatbot.test_room_modules import HERE, JS
 from chatbot.test_today_page_v2 import _require_node
 from notifications.models import Notification
@@ -129,7 +130,7 @@ class WhoCanBeAddedTests(PeopleCase):
         room = self._room(self.amina, self.brian)
         ways = {
             "the cache raises": {"add": {"side_effect": ConnectionError}},
-            "the cache answers nothing": {"add": {"return_value": None}},
+            "the cache answers nothing": {"add": {"return_value": None}, "incr": {"return_value": None}},
             "the count is gone": {"add": {"return_value": False}, "incr": {"return_value": None}},
         }
         for name, broken in ways.items():
@@ -160,6 +161,25 @@ class WhichRoomsTests(PeopleCase):
             Chatroom.objects.filter(pk=room.pk).update(has_been_shared=False)
             go(room)
             self.assertTrue(Chatroom.objects.get(pk=room.pk).has_been_shared)
+
+    def test_a_room_an_older_version_is_filling_shows_its_people(self):
+        room = self._room(self.amina, self.brian)
+        Chatroom.objects.filter(pk=room.pk).update(has_been_shared=False)
+        self.client.force_login(self.amina)
+        address = reverse("chatbot:room-people", args=[room.pk])
+        self.assertTrue(self.client.get(address).json()["room"]["shared"])
+        alone = self._room(self.amina)
+        alone.participants.through.objects.create(chatroom=alone, member=Member.objects.create(User=self.amina))
+        self.assertFalse(self.client.get(reverse("chatbot:room-people", args=[alone.pk])).json()["room"]["shared"])
+
+    def test_a_room_without_a_key_stays_shared_after_an_add(self):
+        room = self._room(self.amina, self.brian)
+        Chatroom.objects.filter(pk=room.pk).update(has_been_shared=False, encryption_key="")
+        room = Chatroom.objects.get(pk=room.pk)
+        self.assertEqual(room_people.add_person(room, self.amina, self.dan), "added")
+        saved = Chatroom.objects.get(pk=room.pk)
+        self.assertEqual((saved.has_been_shared, [line[0] for line in self._lines(saved)]),
+                         (True, ["amina added dan. dan can read everything here."]))
 
     def test_two_places_of_one_person_do_not_make_a_shared_room(self):
         room = self._room(self.amina)
@@ -288,10 +308,15 @@ class PeoplePartTests(SimpleTestCase):
         const person = (name, more) => ({ name, initials: name[0], avatar: '', owner: false, you: false, ...more });
         const both = [person('amina', { owner: true }), person('brian', { you: true })];
         const tab = page.host.aside('1');
+        const buttons = () => tab.querySelectorAll('button').filter((one) => !one.hidden);
         const shown = () => tab.querySelectorAll('li').map((row) => row.kids.map((kid) => kid.textContent).join('|'));
         const answer = async (json, at = 0) => { page.asked.splice(at, 1)[0].answer(json); await settle(); };
         const says = (user, status) => page.host.hear('1', 'presence', { user, status });
         page.show('1');
+        const said = () => tab.querySelector('.people-said');
+        const mounted = [said()?.textContent, buttons().length, page.asked.map(({ url }) => url)];
+        while (page.asked.length) await answer({ people: [], room: { name: 'first' } });
+        page.sent.length = 0;
         page.host.hear('1', 'presence_snapshot', { presence: [{ user: 'amina', status: 'online' }, { user: 'brian', status: 'online' }] });
         await settle();
     """
@@ -311,7 +336,7 @@ class PeoplePartTests(SimpleTestCase):
             const before = shown();
             await answer({ people: both, room: { name: 'amina' } });
             const drawn = shown(); says('amina', 'offline');
-            const [add] = tab.querySelectorAll('button');
+            const [add] = buttons();
             return [before, drawn, shown(), [add.textContent, add.attrs['data-dialog']], page.sent];""")
         self.assertEqual(before, [])
         self.assertEqual(drawn, ["a|amina|Owner|Online", "b|You"])
@@ -343,10 +368,23 @@ class PeoplePartTests(SimpleTestCase):
             await answer({ people: both, room: {} });
             page.host.hear('1', 'message.created', { message: { about: 'people' } });
             await answer(null);
-            const failed = [tab.textContent, shown()];
-            tab.querySelectorAll('button')[0].fire('click');
+            const failed = [said()?.textContent, shown()];
+            const again = buttons().map((one) => one.textContent);
+            buttons()[0].fire('click');
             await answer({ people: both, room: {} });
-            return [...failed, shown().length];"""), ["Could not check this room.Try again", [], 2])
+            return [failed, again, said()?.attrs.role, said()?.textContent, buttons()[0].textContent, shown().length];"""),
+                         [["Could not check this room.", []], ["Try again"], "status", "", "Add someone", 2])
+
+    def test_the_people_are_read_also_when_the_live_line_does_not_open(self):
+        self.assertEqual(self._run("return mounted;"), ["Checking who is here...", 0, [f"http://test/chatbot/api/rooms/{room}/people/" for room in (1, 2)]])
+
+    def test_the_button_stays_where_it_is_when_someone_comes_online(self):
+        self.assertEqual(self._run("""
+            await answer({ people: both, room: {} });
+            const [add] = buttons(); says('amina', 'offline');
+            page.host.hear('1', 'message.created', { message: { about: 'people' } });
+            await answer({ people: [...both, person('dan')], room: {} });
+            return [buttons()[0] === add, add.parentElement?.parentElement === tab, shown().length];"""), [True, True, 3])
 
 
 @skipUnless(connection.vendor == "postgresql", "needs Postgres row locks")
@@ -378,6 +416,36 @@ class TwoAtOnceTests(TransactionTestCase):
             [thread.start() for thread in threads]
             [thread.join(30) for thread in threads]
         self.assertEqual((sorted(got), room.chats.count()), (["added", "here"], 1))
+
+
+@needs_row_locks
+class AddsAndRemovalsTests(PeopleOutCase):
+    """A removal and an add at the same moment, each on its own connection."""
+
+    def setUp(self):
+        super().setUp()
+        self.dan = User.objects.create_user("dan", "dan@example.com", "fake-pass")
+
+    def _add(self, by):
+        return room_people.add_person(Chatroom.objects.get(pk=self.team.pk), by, self.dan)
+
+    def test_a_removal_waits_for_an_add_that_is_being_saved(self):
+        self.assertEqual(self._removal_during(room_people, "persist_kazi_message", lambda: self._add(self.other_member.User)), "added")
+        self.assertEqual([person.pk for person in room_people.people_of(self.team.pk)], [self.other_member.User_id, self.dan.pk])
+
+    def test_someone_who_is_being_taken_out_adds_nobody(self):
+        self.assertEqual(self._during_a_removal(lambda: self._add(self.user)), "refused")
+        self.assertEqual([person.pk for person in room_people.people_of(self.team.pk)], [self.other_member.User_id])
+        self.assertEqual(self.team.chats.count(), 0)
+
+    def test_two_people_put_in_an_empty_room_at_once_make_it_shared(self):
+        room = Chatroom.objects.create()
+        with transaction.atomic():
+            room.participants.add(self.member)
+            finish, done = self._start(lambda: Chatroom.objects.get(pk=room.pk).participants.add(self.other_member))
+            self._wait_until_blocked(done)
+        finish()
+        self.assertTrue(Chatroom.objects.get(pk=room.pk).has_been_shared)
 
 
 class SharedRoomsMigrationTests(TransactionTestCase):

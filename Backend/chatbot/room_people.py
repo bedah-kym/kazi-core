@@ -132,7 +132,6 @@ def hold_seats(room_ids, user_ids) -> None:
     A write that needs a seat then comes before what ends, or not at all. Of two
     seats that go at the same moment, the second removal sees that the first is gone.
     """
-    hold_rooms(room_ids)
     _mark_shared(room_ids)  # an older version, still running during an update, adds people without it
     list(
         Seat.objects.select_for_update(no_key=True, of=("self",))

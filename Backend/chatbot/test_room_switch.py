@@ -1236,6 +1236,15 @@ class RoomSwitchTests(TestCase):
         seen = self._run(self.ADDING + "open(); page.timers.forEach((fn) => fn()); return state();")
         self.assertEqual(seen, [False, "They will be able to read all earlier messages here.", "Add"])
 
+    def test_what_someone_new_can_read_is_said_aloud_once(self):
+        seen = self._run(self.ADDING + """const aloud = page.id('inviteAloud'); open(); const waiting = aloud.textContent;
+            await page.answer('people', { earlier: { messages: 0, since: null } }); const ready = aloud.textContent; type('dan'); const typed = aloud.textContent;
+            page.id('inviteUserModal').close(); open(); return [waiting, ready, typed === ready, aloud.textContent];""")
+        self.assertEqual(seen, ["", "They will be able to read all earlier messages here. There are none yet.", True, ""])
+        page = (JS.parents[1] / "templates" / "chatbot" / "chatbase.html").read_text(encoding="utf-8")
+        self.assertIn('<span id="inviteAloud" class="visually-hidden" role="status"></span>', page)
+        self.assertRegex(page, r'<button type="submit"[^>]* id="inviteAdd" aria-describedby="inviteNote"')
+
     def test_what_one_room_holds_is_not_said_in_another(self):
         seen = self._run(self.ADDING + """open(); await page.go('2'); page.id('inviteUserModal').close(); open();
             await page.answer('rooms/901/people', { earlier: { messages: 9, since: `${year}-11-03T09:00:00Z` } }); const before = state();
@@ -1249,6 +1258,13 @@ class RoomSwitchTests(TestCase):
             const before = header(); face('3', 'amina, dan'); const other = header(); face('2', 'brian, dan');
             const row = page.id('room-li-3'); return [before, other, header(), [row.querySelector('.room-name').textContent, row.querySelector('.room-kind').textContent, row.dataset.shared]];""")
         self.assertEqual(seen, [["Room 2", False, ""], ["Room 2", False, ""], ["brian, dan", True, ""], ["amina, dan", "Group of 3", "true"]])
+
+    def test_a_direct_chat_that_becomes_a_group_is_not_online_as_one_person(self):
+        seen = self._run("""const dot = page.id('room-li-3').querySelector('.sidebar-dot'); dot.classList.add('online');
+            const face = (kind, peer) => page.run(`roomFaceChanged('3', { name: 'brian', kind: '${kind}', initials: 'B', avatar: '', peer: '${peer}', is_ai: false, shared: true })`);
+            const online = () => [dot.classList.contains('online'), dot.classList.contains('offline')];
+            face('Group of 3', ''); const group = online(); page.run("userPresenceMap.set('brian', { status: 'online' })"); face('Direct', 'brian'); return [group, online()];""")
+        self.assertEqual(seen, [[False, True], [True, False]])
 
     def test_the_list_of_people_is_a_tab_only_where_there_have_been_others(self):
         seen = self._run("""const tab = new page.El(); tab.dataset.tab = 'people'; page.id('contextPanelTabs').querySelectorAll = () => [tab];

@@ -10,7 +10,9 @@ import copy
 import json
 import os
 import shutil
+import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from chatbot import stream_reducer as reducer
@@ -677,6 +679,19 @@ def _malformed_identity_frames():
         ("paused_list", frame("turn.paused", pause_kind="approval", approval_id=["a1"])),
         ("paused_number", frame("turn.paused", pause_kind="approval", approval_id=7)),
     ]
+
+
+class LongScriptTests(unittest.TestCase):
+    def test_a_script_longer_than_one_argument_may_be_runs_and_leaves_no_file(self):
+        # Linux takes 128 KB in one argument, Windows 32 KB for the whole line.
+        script = "// " + "x" * 200_000 + (
+            "\nconsole.log(JSON.stringify([process.argv.slice(1), require('fs').readFileSync(0, 'utf8')]));")
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch("tempfile.tempdir", folder):
+            done = run_node([_require_node(), "-e", script, "one", "two"], "said", 30)
+            left = os.listdir(folder)
+
+        self.assertEqual((done.returncode, json.loads(done.stdout or "null")), (0, [["one", "two"], "said"]), done.stderr[-500:])
+        self.assertEqual(left, [])
 
 
 class NodeAvailabilityTests(unittest.TestCase):

@@ -155,8 +155,8 @@
       "test": "orchestration.test_effects.EffectsTests.test_a_reminder_without_a_time_only_asks",
       "mutation": {
         "file": "orchestration/tool_router.py",
-        "old": "\"status\": \"needs_clarification\", \"clarification_question\": \"When should I remind you?\"",
-        "new": "\"status\": \"error\", \"message\": \"When should I remind you?\""
+        "old": "return {\"status\": \"needs_clarification\", \"message\": asked, \"clarification_question\": asked}",
+        "new": "return {\"status\": \"error\", \"message\": asked}"
       }
     },
     {
@@ -509,6 +509,39 @@
         "file": "orchestration/contact_tools.py",
         "old": "    if any(\"[REDACTED\" in value for value in (name, email, phone, label)):\n",
         "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "E47",
+      "since": "r1",
+      "rule": "A question back also stands in the message field, as the contract asks.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_reminder_without_a_time_only_asks",
+      "mutation": {
+        "file": "orchestration/tool_router.py",
+        "old": "                    \"message\": asked,\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "E48",
+      "since": "r1",
+      "rule": "A declaration that is a list is refused, not a crash.",
+      "test": "orchestration.test_effects.DeclarationTests.test_the_contract_refuses_a_declaration_that_cannot_work",
+      "mutation": {
+        "file": "orchestration/contracts.py",
+        "old": "if reaches is not None and (not isinstance(reaches, str) or reaches not in _VALID_REACHES):",
+        "new": "if reaches is not None and reaches not in _VALID_REACHES:"
+      }
+    },
+    {
+      "id": "E49",
+      "since": "r1",
+      "rule": "A page test script of any length runs, and its file is gone afterwards.",
+      "test": "chatbot.test_turn_store_js.LongScriptTests.test_a_script_longer_than_one_argument_may_be_runs_and_leaves_no_file",
+      "mutation": {
+        "file": "tests/turn_store_node.py",
+        "old": "len(args[2]) <= LONGEST_ARGUMENT",
+        "new": "args[2]"
       }
     }
   ]

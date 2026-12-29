@@ -110,6 +110,7 @@ class TelegramBotConnector(BaseConnector):
                 "risk_level": "low",
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
+                "mutates_state": True, "reaches": "outside",
             },
             {
                 "action": "send_telegram_media",
@@ -145,6 +146,7 @@ class TelegramBotConnector(BaseConnector):
                 "risk_level": "low",
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
+                "mutates_state": True, "reaches": "outside",
             },
             {
                 "action": "send_telegram_keyboard",
@@ -179,6 +181,7 @@ class TelegramBotConnector(BaseConnector):
                 "risk_level": "low",
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
+                "mutates_state": True, "reaches": "outside",
             },
             {
                 "action": "edit_telegram_message",
@@ -206,6 +209,7 @@ class TelegramBotConnector(BaseConnector):
                 "risk_level": "low",
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
+                "mutates_state": True, "reaches": "outside",
             },
             {
                 "action": "delete_telegram_message",
@@ -228,6 +232,7 @@ class TelegramBotConnector(BaseConnector):
                 "risk_level": "medium",
                 "confirmation_policy": "high_risk",
                 "capability_gate": "allow_telegram",
+                "mutates_state": True, "reaches": "outside",
             },
             {
                 "action": "telegram_health",
@@ -239,6 +244,7 @@ class TelegramBotConnector(BaseConnector):
                 "risk_level": "low",
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
+                "mutates_state": False,
             },
         ]
 

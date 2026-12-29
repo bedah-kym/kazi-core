@@ -636,6 +636,53 @@ function runViewCases() {
         result.kept_steps.empty = e.list.querySelector('.turn-content').childNodes.map((el) => [el.className, el.textContent]);
     }
 
+    // what was saved is said under the answer, live and from the saved messages
+    {
+        const words = (strip) => strip && strip.querySelectorAll('.kazi-save').map((el) => [el.className.replace('kazi-save', '').trim(), el.textContent]);
+        const live = (user, saves, ending) => {
+            const t = setup();
+            t.sandbox.usernameGlobal = 'alice';
+            let seq = 0;
+            t.feed([{ v: 2, type: 'turn.started', turn_id: 't-save', seq: 0, request_message_id: 1, model: 'm', user, persona: null }]);
+            saves.forEach((said, n) => t.feed([
+                { v: 2, type: 'tool.started', turn_id: 't-save', seq: ++seq, call_id: 'c' + n, name: said.name, kind: 'tool', summary: '' },
+                { v: 2, type: 'tool.result', turn_id: 't-save', seq: ++seq, call_id: 'c' + n, status: 'ok', duration_ms: null, ...said }]));
+            const before = t.list.querySelectorAll('.kazi-save').length;
+            if (ending) t.feed([{ v: 2, turn_id: 't-save', seq: ++seq, ...ending }]);
+            return { t, before, strip: t.list.querySelector('.kazi-saves'), content: t.list.querySelector('.turn-content') };
+        };
+        const done = { type: 'turn.completed', final_message_id: 9, final_text: 'Saved.', end_reason: 'finished' };
+        const note = { name: 'create_note', effect: 'verified', target: 'Rent is due' };
+        const reminder = { name: 'set_reminder', effect: 'verified', target: 'Call mum', receipt_id: 4 };
+        const mine = live('alice', [note, reminder], done);
+        const opened = [];
+        mine.t.sandbox.contextPanel = { isOpen: false, drawer: { open() { opened.push('open'); } }, showTab(name) { opened.push(name); } };
+        mine.strip.querySelector('.kazi-save-receipt')._listeners.click[0]();
+        const saved = (steps) => mine.t.sandbox.KaziTurnView.savedStrip(steps);
+        const many = ['a', 'b', 'c', 'd'].map((target) => ({ ...note, target }));
+        const five = saved([...many, { name: 'save_contact', effect: 'missing', target: 'Jo' }]);
+        const bad = ['a', 'b', 'c', 'd'].map((target) => ({ ...note, target, effect: 'missing' }));
+        const wrong = saved([note, ...bad]);
+        result.saves = {
+            wrong: wrong.childNodes.map((el) => el.className.replace('kazi-save warn', 'warn')),
+            order: mine.content.childNodes.map((el) => el.className), before: mine.before, mine: words(mine.strip), opened,
+            other: words(live('bob', [note, reminder], done).strip),
+            other_link: live('bob', [reminder], done).strip.querySelectorAll('.kazi-save-receipt').length,
+            silent: live('alice', [note], { type: 'turn.completed', final_message_id: null, final_text: '', end_reason: 'finished' })
+                .content.childNodes.map((el) => el.className),
+            each: words(saved([{ ...note, name: 'archive_note', effect: 'failed', target: '12' }, { ...note, effect: 'missing' },
+                { ...note, effect: 'unknown', target: 'x' }])),
+            theirs: words(saved([{ name: 'generate_speech', effect: 'verified' }, { name: 'post_it', effect: 'accepted' }])),
+            both: words(saved([{ ...reminder, effect: 'failed' }, reminder])),
+            cut: words(saved([{ ...note, effect: 'failed', target: 'a long\u2026' }, { ...note, target: 'a long\u2026' }])),
+            other_twice: ['alice', 'bob'].map((who) => words(live(who, [{ ...note, effect: 'missing' }, note], done).strip)),
+            again: words(saved([{ ...note, effect: 'missing' }, { ...note, target: 'other', effect: 'failed' }, note])),
+            twice: words(saved([{ ...note, effect: 'missing' }, { ...note, effect: 'missing' }, { ...note, name: 'complete_note', target: '#7' }])),
+            more: [words(five).map((line) => line[0]), five.childNodes.length, Boolean(five.childNodes[3].open), five.childNodes[3].textContent],
+            none: [saved([]), saved(undefined), saved([{ name: 'get_weather', status: 'ok' }]), saved([{ name: 'x', effect: 'constructor' }])],
+        };
+    }
+
     // a turn that ends with nothing to show says how it ended
     result.silent = ['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.superseded', 'turn.expired'].map((type) => {
         const t = setup();
@@ -1100,13 +1147,15 @@ function runScrollCases() {
     result.staysUpInner = list.scrollTop;
 
     // a saved reply shows its steps under the badge, above its words; a person's message never does
-    run("window.KaziTurnView = { savedSteps: (steps) => { const el = document.createElement('div'); el.className = 'fake-steps'; el.textContent = String(steps && steps.length); return steps ? el : null; } }");
+    run("window.KaziTurnView = { savedSteps: (steps) => { const el = document.createElement('div'); el.className = 'fake-steps'; el.textContent = String(steps && steps.length); return steps ? el : null; }, savedStrip: (steps) => { const el = document.createElement('div'); el.className = 'fake-saves'; return steps ? el : null; } }");
     result.savedSteps = [['kazi', [{}, {}]], ['kazi', undefined], ['bob', [{}]]].map(function ([member, steps], at) {
         const id = 540 + at;
         sandbox.__made = { id: id, member: member, content: 'hi', timestamp: '2026-12-21T10:00:00Z', steps: steps };
         run("createMessage(window.__made, '1')");
         const found = doc.getElementById('message-' + id).querySelectorAll('.fake-steps');
-        return found.map((el) => [el.textContent, el.parentNode.childNodes.indexOf(el)]);
+        const saves = doc.getElementById('message-' + id).querySelectorAll('.fake-saves');
+        return found.map((el) => [el.textContent, el.parentNode.childNodes.indexOf(el)]).concat(
+            saves.map((el) => ['saves', el.parentNode.childNodes.length - el.parentNode.childNodes.indexOf(el)]));
     });
     run("delete window.KaziTurnView");
 
@@ -1891,6 +1940,34 @@ function runMainExtraCases() {
             ids: p.list.childNodes.map((el) => String(el.id || '')).filter((id) => id.indexOf('message-') === 0) };
     }
 
+    // a turn that saves, asks, and saves again: each row keeps its own saves, and an opened list stays open
+    {
+        const p = bootMain();
+        let seq = 0;
+        const turn = (type, extra) => p.emit(Object.assign({ v: 2, type, turn_id: 't-saves', seq: seq++ }, extra));
+        const human = (id, content) => p.emit({ v: 2, type: 'message.created', message: { id, member: 'alice', content,
+            turn_id: null, parent_id: null, timestamp: '2026-12-21T10:00:00Z' } });
+        const save = (target) => {
+            turn('tool.started', { call_id: target, name: 'create_note', kind: 'tool', summary: '' });
+            turn('tool.result', { call_id: target, status: 'ok', duration_ms: null, effect: 'verified', target });
+        };
+        const strips = () => p.list.querySelectorAll('.kazi-saves').map((el) => el.querySelectorAll('.kazi-save-target').map((x) => x.textContent));
+        human(1, 'Save these');
+        turn('turn.started', { request_message_id: 1, model: 'm', user: p.sandbox.usernameGlobal, persona: null });
+        ['a', 'b', 'c', 'd'].forEach(save);
+        turn('approval.requested', { approval_id: 'a1', owner: 'alice', prompt_text: 'Go on?', calls: [], effects: null, tier: 'bounded', expires_at: null });
+        turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a1' });
+        const waiting = strips();
+        p.list.querySelector('.kazi-saves-more').open = true;
+        human(2, 'Yes');
+        turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
+        const open = Boolean(p.list.querySelector('.kazi-saves-more').open);
+        turn('turn.resumed', { request_message_id: 2 });
+        save('e');
+        turn('turn.completed', { final_message_id: 3, final_text: 'All saved.', end_reason: 'finished' });
+        out.savesAroundAPause = { waiting, open, ended: strips() };
+    }
+
     // the page fetched afresh while a second question waits: nothing earlier is left out
     {
         const p = bootMain();
@@ -2611,6 +2688,52 @@ class TodayPageNodeTests(SimpleTestCase):
             "empty": [["kazi-tool-timeline", "1 step: create notecreate note"], ["turn-ending", "Kazi finished without a reply."]],
         })
 
+    def test_a_save_says_under_the_answer_what_the_record_shows(self):
+        saves = self._view()["saves"]
+        self.assertEqual((saves["order"], saves["before"]), (["kazi-tool-timeline", "turn-answer", "kazi-saves"], 0))
+        self.assertEqual(saves["mine"], [["", "Verified: note saved, \u201cRent is due\u201d"],
+                                         ["", "Verified: reminder saved, \u201cCall mum\u201dReceipt"]])
+        self.assertEqual(saves["opened"], ["open", "activity"])
+        self.assertEqual(saves["silent"], ["kazi-tool-timeline", "turn-ending", "kazi-saves"])
+        self.assertEqual(saves["each"], [
+            ["warn", "Not done: archiving a note, \u201c12\u201d"], ["warn", "Did not happen: saving a note, \u201cRent is due\u201d"],
+            ["warn", "Not sure: saving a note, \u201cx\u201d. Check before you ask again."]])
+        self.assertEqual(saves["none"], [None] * 4)
+
+    def test_others_see_that_something_was_saved_and_not_what(self):
+        saves = self._view()["saves"]
+        self.assertEqual(saves["other"], [["", "Verified: note saved"], ["", "Verified: reminder saved"]])
+        self.assertEqual(saves["other_link"], 0)
+        self.assertEqual(saves["theirs"], [["", "Verified: voice note is in the chat"], ["", "Sent: post it"]])
+
+    def test_what_went_wrong_is_never_folded_away_and_a_second_try_that_worked_replaces_the_first(self):
+        saves = self._view()["saves"]
+        self.assertEqual(saves["more"], [["warn", "", "", "", ""], 4, False,
+                                         "and 2 moreVerified: note saved, \u201cc\u201dVerified: note saved, \u201cd\u201d"])
+        self.assertEqual(saves["twice"], [["warn", "Did not happen: saving a note, \u201cRent is due\u201d"],
+                                          ["", "Verified: note marked done, #7"]])
+        self.assertEqual(saves["wrong"], ["warn"] * 4 + ["kazi-saves-more"])
+        self.assertEqual(saves["again"], [["warn", "Not done: saving a note, \u201cother\u201d"],
+                                          ["", "Verified: note saved, \u201cRent is due\u201d"]])
+
+    def test_two_saves_that_only_look_the_same_are_both_shown(self):
+        # Two reminders can say the same words for two times, and a long text is cut.
+        saves = self._view()["saves"]
+        self.assertEqual(saves["both"], [["warn", "Not done: saving a reminder, \u201cCall mum\u201dReceipt"],
+                                         ["", "Verified: reminder saved, \u201cCall mum\u201dReceipt"]])
+        self.assertEqual([line[0] for line in saves["cut"]], ["warn", ""])
+
+    def test_others_see_the_same_lines_live_as_after_a_reload(self):
+        self.assertEqual(self._view()["saves"]["other_twice"], [
+            [["", "Verified: note saved, \u201cRent is due\u201d"]],
+            [["warn", "Did not happen: saving a note"], ["", "Verified: note saved"]]])
+
+    def test_saves_before_and_after_a_question_stay_with_their_own_row(self):
+        saves = self._scroll()["extra"]["savesAroundAPause"]
+        self.assertEqual(saves["waiting"], [[f"\u201c{one}\u201d" for one in "abcd"]])
+        self.assertTrue(saves["open"])
+        self.assertEqual(saves["ended"], [*saves["waiting"], ["\u201ce\u201d"]])
+
     def test_steps_fold_into_one_line_and_stay_open_once_opened(self):
         self.assertEqual(self._view()["folded"], {
             "running": "Working: read file", "closed": False,
@@ -3005,7 +3128,7 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["savedFar"], 0)
 
     def test_a_saved_kazi_reply_shows_its_steps_above_its_words(self):
-        self.assertEqual(self._scroll()["savedSteps"], [[["2", 0]], [], []])
+        self.assertEqual(self._scroll()["savedSteps"], [[["2", 0], ["saves", 1]], [], []])
 
     def test_only_the_exact_name_kazi_is_shown_as_kazi(self):
         # [name, has Kazi's badge look, the sender's own name is visible]

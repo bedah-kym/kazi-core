@@ -104,6 +104,7 @@ SCHEMAS = {
         "call_id": _STR, "status": _STR, "duration_ms": _NINT,
         "receipt_id": _INT, "not_run_reason": _STR,
         "exit_code": _INT, "stopped_early": {"type": "boolean"}, "no_receipt": {"type": "boolean"},
+        "effect": {"type": "string", "enum": ["verified", "accepted", "missing", "failed", "unknown"]}, "target": _STR,
     }),
     "approval.requested": _frame("approval.requested", [
         "approval_id", "owner", "prompt_text", "calls", "effects", "tier",

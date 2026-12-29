@@ -23,8 +23,8 @@ class ContractVersionTests(SimpleTestCase):
     def test_versions_are_pinned(self):
         # v0.4.1: connector-execution bumped to 1.1 (clarification, not
         # breaking — documents both legacy and envelope shapes).
-        self.assertEqual(CONNECTOR_EXECUTION_CONTRACT_VERSION, "1.1")
-        self.assertEqual(TOOL_SCHEMA_CONTRACT_VERSION, "1.0")
+        self.assertEqual(CONNECTOR_EXECUTION_CONTRACT_VERSION, "1.3")
+        self.assertEqual(TOOL_SCHEMA_CONTRACT_VERSION, "1.1")
         self.assertEqual(APPROVAL_CONTRACT_VERSION, "1.0")
         self.assertEqual(EXECUTION_DETAIL_CONTRACT_VERSION, "1.0")
         self.assertEqual(REPLAY_SAFETY_CONTRACT_VERSION, "1.0")

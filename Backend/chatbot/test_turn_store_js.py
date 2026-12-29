@@ -10,7 +10,9 @@ import copy
 import json
 import os
 import shutil
+import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from chatbot import stream_reducer as reducer
@@ -679,6 +681,19 @@ def _malformed_identity_frames():
     ]
 
 
+class LongScriptTests(unittest.TestCase):
+    def test_a_script_longer_than_one_argument_may_be_runs_and_leaves_no_file(self):
+        # Linux takes 128 KB in one argument, Windows 32 KB for the whole line.
+        script = "// " + "x" * 200_000 + (
+            "\nconsole.log(JSON.stringify([process.argv.slice(1), require('fs').readFileSync(0, 'utf8')]));")
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch("tempfile.tempdir", folder):
+            done = run_node([_require_node(), "-e", script, "one", "two"], "said", 30)
+            left = os.listdir(folder)
+
+        self.assertEqual((done.returncode, json.loads(done.stdout or "null")), (0, [["one", "two"], "said"]), done.stderr[-500:])
+        self.assertEqual(left, [])
+
+
 class NodeAvailabilityTests(unittest.TestCase):
     def test_missing_node_skips_locally_and_fails_clearly_in_ci(self):
         for env in (
@@ -1101,6 +1116,19 @@ console.log(JSON.stringify({
                     {call: {key: tool[key] for key in endings if key in tool} for call, tool in final["turns"]["t1"]["tools"].items()},
                     {"c1": {"exit_code": 7}, "c2": {"stopped_early": True, "no_receipt": True}},
                 )
+
+    def test_both_reducers_keep_what_the_record_said(self):
+        said = {"receipt_id": 4, "effect": "missing", "target": "Rent is due"}
+        frames = [{"v": 2, "type": "turn.started", "turn_id": "t1", "seq": 0, "request_message_id": 1,
+                   "model": "m", "user": "u", "persona": None},
+                  {"v": 2, "type": "tool.result", "turn_id": "t1", "seq": 1, "call_id": "c1", "status": "error", "duration_ms": 5, **said}]
+        state = reducer.empty_state()
+        for frame in frames:
+            state = reducer.reduce(state, frame)
+        js = self._run_ops([{"op": "empty"}, *({"op": "reduce", "frame": frame} for frame in frames)])["states"][-1]
+        for final in (state, js):
+            tool = final["turns"]["t1"]["tools"]["c1"]
+            self.assertEqual({key: tool.get(key) for key in said}, said)
 
     def test_reducer_rule_sequences_match_python(self):
         sequences, names = _record_rule_sequences()

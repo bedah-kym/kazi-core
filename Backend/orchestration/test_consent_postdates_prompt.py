@@ -205,6 +205,7 @@ class ConsentPostdatesPromptTests(TransactionTestCase):
         turn.refresh_from_db()
         self.assertEqual(turn.state, "paused")
         self.assertIn("waiting for your approval", captured.get("pending_note", ""))
+        self.assertEqual(captured["pending_note"].count(short_id), 1, captured["pending_note"])
         self.assertIn("Should I go ahead?", result.full_response)
 
     def test_another_members_yes_with_the_id_does_not_approve(self):

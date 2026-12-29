@@ -202,6 +202,97 @@
         if (timeline.parentNode !== container) container.appendChild(timeline);
     }
 
+    // What each save is called when the record shows it, and when it does not.
+    var SAVES = {
+        create_note: ['note saved', 'saving a note'],
+        update_note: ['note changed', 'changing a note'],
+        complete_note: ['note marked done', 'marking a note done'],
+        archive_note: ['note archived', 'archiving a note'],
+        save_contact: ['contact saved', 'saving a contact'],
+        set_reminder: ['reminder saved', 'saving a reminder'],
+        generate_speech: ['voice note is in the chat', 'sending a voice note'],
+        save_skill: ['skill drafted, waiting for an OK', 'drafting a skill']
+    };
+    // For these the line means the same again when the target is the same. Two reminders can have the same words and other times.
+    var SAME_BY_TARGET = ['create_note', 'complete_note', 'archive_note', 'save_skill'];
+    var EFFECTS = {
+        verified: 'Verified: ', accepted: 'Sent: ', missing: 'Did not happen: ', failed: 'Not done: ', unknown: 'Not sure: '
+    };
+    var SHOWN_SAVES = 3;
+
+    function wentWell(tool) {
+        return tool.effect === 'verified' || tool.effect === 'accepted';
+    }
+
+    function openActivity() {
+        var panel = host.contextPanel;
+        if (!panel) return;
+        if (!panel.isOpen) panel.drawer.open();
+        panel.showTab('activity');
+    }
+
+    function saveLine(tool) {
+        var good = wentWell(tool);
+        var line = make('div', 'kazi-save' + (good ? '' : ' warn'));
+        var icon = make('i', 'fas ' + (good ? 'fa-check' : 'fa-exclamation-triangle'));
+        icon.setAttribute('aria-hidden', 'true');
+        line.appendChild(icon);
+        var words = owns(SAVES, tool.name) ? SAVES[tool.name] : [toolName(tool), toolName(tool)];
+        var text = make('span', 'kazi-save-text', EFFECTS[tool.effect] + words[good ? 0 : 1]);
+        if (tool.target) {
+            text.appendChild(make('span', null, ', '));
+            text.appendChild(make('span', 'kazi-save-target', /^#\d+$/.test(tool.target) ? tool.target : '\u201c' + tool.target + '\u201d'));
+        }
+        if (tool.effect === 'unknown') text.appendChild(make('span', null, '. Check before you ask again.'));
+        line.appendChild(text);
+        if (tool.receipt_id) {
+            var receipt = make('button', 'kazi-save-receipt', 'Receipt');
+            receipt.type = 'button';
+            receipt.addEventListener('click', openActivity);
+            line.appendChild(receipt);
+        }
+        return line;
+    }
+
+    // The saves of a reply, under its answer: what went wrong first and always open, then up to three in all.
+    function saveStrip(tools) {
+        var saves = tools.filter(function (tool) { return tool && owns(EFFECTS, tool.effect); });
+        saves = saves.filter(function (tool, at) {
+            // The same save was tried again: only the last try counts.
+            return wentWell(tool) || !tool.target || SAME_BY_TARGET.indexOf(tool.name) === -1 || /\u2026$/.test(tool.target) || !saves.slice(at + 1).some(function (later) {
+                return later.name === tool.name && later.target === tool.target;
+            });
+        });
+        if (!saves.length) return null;
+        var wrong = saves.filter(function (tool) { return !wentWell(tool); });
+        var open = Math.max(SHOWN_SAVES, wrong.length);
+        saves = wrong.concat(saves.filter(wentWell));
+        var box = make('div', 'kazi-saves');
+        var into = box;
+        saves.forEach(function (tool, at) {
+            if (at === open) {
+                into = make('details', 'kazi-saves-more');
+                into.appendChild(make('summary', null, 'and ' + (saves.length - open) + ' more'));
+                box.appendChild(into);
+            }
+            into.appendChild(saveLine(tool));
+        });
+        return box;
+    }
+
+    // Everyone in the room gets the live frames. What a save was about is for the person who asked.
+    function liveStrip(turn) {
+        var mine = Boolean(turn.user) && turn.user === host.usernameGlobal;
+        return saveStrip(Object.keys(turn.tools || {}).map(function (id) {
+            return mine ? turn.tools[id] : Object.assign({}, turn.tools[id], { target: '', receipt_id: null }); // as after a reload
+        }));
+    }
+
+    // The history gives a step its target only for the person who asked.
+    function savedStrip(steps) {
+        return Array.isArray(steps) ? saveStrip(steps) : null;
+    }
+
     // The same line for a reply that comes from the saved messages.
     function savedSteps(steps) {
         if (!Array.isArray(steps) || !steps.length) return null;
@@ -408,6 +499,8 @@
                     if (!turn.approvals[id].open) stretch.approvals[id] = turn.approvals[id];
                 });
                 drawStretch(content, stretch, folds[turnId] || {});
+                var saved = liveStrip(stretch);
+                if (saved) content.appendChild(saved);
                 // After a resync the question is drawn from its saved message, and this part is empty.
                 if (content.childNodes.length) (earlierRows[turnId] = earlierRows[turnId] || []).push(li);
                 else if (li.parentNode) li.parentNode.removeChild(li);
@@ -556,6 +649,8 @@
             if (hasFinal && drawnFinals[turnId] === finalKey) return;
             drawnFinals[turnId] = finalKey;
             var fold = folds[turnId] = folds[turnId] || {};
+            var more = content.querySelector('.kazi-saves-more');
+            var moreOpen = Boolean(more && more.open);
             Array.prototype.slice.call(content.childNodes).forEach(function (node) {
                 if (node !== fold.box) content.removeChild(node);
             });
@@ -581,6 +676,10 @@
             if (turn.terminal && !turn.awaiting_reload && silent) {
                 content.appendChild(make('div', 'turn-ending', ENDINGS[turn.terminal.type]));
             }
+            var saves = writing ? null : liveStrip(turn);
+            if (saves) content.appendChild(saves);
+            more = moreOpen && content.querySelector('.kazi-saves-more');
+            if (more) more.open = true;
             if (writing && !content.childNodes.length) content.appendChild(workingDots());
         }
 
@@ -842,6 +941,7 @@
         match_saved_turn: matchSavedTurn,
         fitsSavedText: fitsSavedText,
         savedSteps: savedSteps,
+        savedStrip: savedStrip,
         isCutOff: isCutOff,
         is_cut_off: isCutOff,
         RESUME_RETRY_MS: RESUME_RETRY_MS

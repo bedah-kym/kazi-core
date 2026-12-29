@@ -21,6 +21,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from asgiref.sync import sync_to_async
+
 from orchestration.telemetry import telemetry_path
 
 from .capabilities import get_capabilities_prompt, validate_workflow_definition
@@ -461,6 +463,12 @@ def create_skill_from_text(
         skill_contract=normalized,
     )
     return path, draft
+
+
+async def verify_skill_draft(params: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any]) -> bool:
+    """The draft waits for the person's OK. It is not active yet."""
+    draft = WorkflowDraft.objects.filter(pk=result.get("draft_id"), user_id=context.get("user_id"), status="draft")
+    return await sync_to_async(draft.exists)()
 
 
 def queue_candidates(

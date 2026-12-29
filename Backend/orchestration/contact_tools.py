@@ -39,6 +39,7 @@ CONTACT_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": False,
     },
     {
         "action": "save_contact",
@@ -73,6 +74,8 @@ CONTACT_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": True, "reaches": "self",
+        "postcondition": {"kind": "record", "target": ["name"]},
     },
 ]
 
@@ -150,6 +153,12 @@ async def execute_lookup_contact(
     return {"status": "success", "results": results, "count": len(results)}
 
 
+def _other_details(contact: Any, given: Dict[str, Any]) -> List[str]:
+    """Which given details the contact holds differently. Small or capital letters make no difference."""
+    said = {key: str(given.get(key) or "").strip().lower() for key in ("name", "email", "phone", "label")}
+    return [key for key, value in said.items() if value and value != str(getattr(contact, key) or "").lower()]
+
+
 async def execute_save_contact(
     params: Dict[str, Any], context: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -164,6 +173,10 @@ async def execute_save_contact(
 
     if not name:
         return {"status": "error", "message": "Name is required."}
+    if any("[REDACTED" in value for value in (name, email, phone, label)):
+        return {"status": "error", "message": (
+            "Nothing was saved: a detail here is only the mark for something hidden in an earlier record. "
+            "Use the detail from the person's own message, or ask for it.")}
 
     def _save():
         # Dedup by email or phone
@@ -188,6 +201,12 @@ async def execute_save_contact(
         return contact, True
 
     contact, created = await sync_to_async(_save)()
+    other = _other_details(contact, params)
+    if other:
+        return {"status": "needs_clarification", "created": False, "message": (
+            f"'{contact.name}' is already in the contacts with this email or phone. These details are different there "
+            f"and nothing was changed: {', '.join(other)}. Do not save it again under another name. "
+            "If it matters, ask the person which is right.")}
     action_word = "saved" if created else "already exists"
     return {
         "status": "success",
@@ -201,6 +220,18 @@ async def execute_save_contact(
         "created": created,
     }
 
+
+async def verify_contact(params: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any]) -> bool:
+    """The contact holds what was given: one that was there already may have another number."""
+    from chatbot.models import Contact
+
+    found = Contact.objects.filter(pk=(result.get("contact") or {}).get("id"), user_id=context.get("user_id"))
+    contact = await sync_to_async(found.first)()
+    return contact is not None and not _other_details(contact, params)
+
+
+# What the record says (orchestration/effects.py asks).
+CHECKS: Dict[str, Any] = {"save_contact": verify_contact}
 
 # ------------------------------------------------------------------ #
 #  Tool dispatch map                                                  #

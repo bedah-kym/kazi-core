@@ -531,10 +531,34 @@ SERVICE_TRIGGERS: Dict[str, List[Dict[str, Any]]] = {
 }
 
 
+# Which actions save or send something, and who can see it (docs/contracts/tool-schema.md).
+# run_command says neither: nobody can know what a command changes, so only its exit code counts.
+_WRITES = {
+    "self": {"create_itinerary", "add_to_itinerary", "remove_from_itinerary", "set_reminder"},
+    "room": {"generate_speech"},
+    "outside": {
+        "send_email", "send_message", "create_invoice", "create_payment_link", "withdraw", "send_telegram_message",
+        "send_telegram_media", "send_telegram_keyboard", "edit_telegram_message", "delete_telegram_message",
+    },
+}
+_READS = {
+    "check_balance", "list_transactions", "check_invoice_status", "check_payments", "check_status", "check_availability",
+    "schedule_meeting", "view_itinerary", "search_info", "get_weather", "search_gif", "convert_currency",
+    "list_reminders", "list_notifications", "check_quotas", "telegram_health",
+}
+_CHECKED = {"set_reminder": ["content"], "generate_speech": ["text"]}
+
 _ACTION_INDEX: Dict[str, Dict[str, Any]] = {item["action"]: item for item in ACTION_CATALOG}
 _ALIAS_INDEX: Dict[str, str] = {}
 for item in ACTION_CATALOG:
     canonical = item["action"]
+    if canonical in _READS:
+        item["mutates_state"] = False
+    for reaches, writes in _WRITES.items():
+        if canonical in writes:
+            item.update(mutates_state=True, reaches=reaches)
+    if canonical in _CHECKED:
+        item["postcondition"] = {"kind": "record", "target": _CHECKED[canonical]}
     _ALIAS_INDEX[canonical] = canonical
     for alias in item.get("aliases") or []:
         _ALIAS_INDEX[str(alias).strip().lower()] = canonical

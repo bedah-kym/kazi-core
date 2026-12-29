@@ -3845,7 +3845,7 @@ class OrchestrationCoordinator:
                         short = info.get("short_id") or ""
                         turn_box["pending_note"] = (
                             "[Harness: an action is waiting for your approval: "
-                            f"{prompt}" + (f" (approval id {short})" if short else "") + "]"
+                            f"{prompt}" + (f" (approval id {short})" if short and short not in prompt else "") + "]"
                         )
                         pending_left = True
                     else:

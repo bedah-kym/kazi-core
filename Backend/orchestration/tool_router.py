@@ -904,7 +904,8 @@ class ReminderConnector(BaseConnector):
             priority = "high"
 
         if not time_str:
-            return {"status": "error", "message": "When should I remind you?"}
+            asked = "When should I remind you?"
+            return {"status": "needs_clarification", "message": asked, "clarification_question": asked}
 
         try:
             user = await sync_to_async(User.objects.get)(pk=user_id)
@@ -937,9 +938,11 @@ class ReminderConnector(BaseConnector):
 
             if parse_result.get("needs_clarification"):
                 # Return clarification needed response
+                asked = parse_result.get("clarification_question") or "Could you clarify the time?"
                 return {
                     "status": "needs_clarification",
-                    "clarification_question": parse_result.get("clarification_question", "Could you clarify the time?"),
+                    "message": asked,
+                    "clarification_question": asked,
                     "partial_interpretation": parse_result.get("interpretation", ""),
                     "partial_datetime": parse_result.get("datetime"),
                 }
@@ -1044,7 +1047,7 @@ class ReminderConnector(BaseConnector):
                     f"{plan['message']}"
                 ),
                 "reminder_id": reminder.id,
-                "timestamp": scheduled_time.isoformat(),
+                "timestamp": local_dt.isoformat(),
                 "delivery": delivery,
                 "channels": plan["channels"],
                 "timezone": user_tz,
@@ -1053,6 +1056,17 @@ class ReminderConnector(BaseConnector):
         except Exception as e:
             logger.error("Reminder error: %s", type(e).__name__)
             return {"status": "error", "message": "Failed to set reminder."}
+
+    async def verify(self, parameters: Dict, result: Dict, context: Dict) -> bool:
+        """The reminder waits with the words and the time that were promised. Whether it arrives is not known yet."""
+        from chatbot.models import Reminder
+        from asgiref.sync import sync_to_async
+
+        reminder = Reminder.objects.filter(
+            pk=result["reminder_id"], user_id=context.get("user_id"), status="pending",
+            content=parameters.get("content", "Reminder"), scheduled_time=datetime.fromisoformat(result["timestamp"]),
+        )
+        return await sync_to_async(reminder.exists)()
 
     async def _list_reminders(self, user_id: int) -> Dict:
         from chatbot.models import Reminder

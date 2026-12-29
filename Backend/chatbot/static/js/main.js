@@ -1222,6 +1222,8 @@ function createMessage(data, roomId, prepend = false) {
         const icon = window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt=""> ' : '';
         msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml(targetRoomId))
             || '<div class="kazi-badge">' + icon + '<span>Kazi</span></div>');
+        const strip = window.KaziTurnView?.savedStrip?.(data.steps);
+        if (strip) msgTextTag.appendChild(strip);
         window.KaziSound?.attach(msgTextTag, data.spoken_url);
     }
 

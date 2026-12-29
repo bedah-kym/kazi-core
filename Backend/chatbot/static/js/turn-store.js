@@ -190,6 +190,9 @@
                 if (owns(frame, 'exit_code')) tool.exit_code = frame.exit_code;
                 if (owns(frame, 'stopped_early')) tool.stopped_early = frame.stopped_early;
                 if (owns(frame, 'no_receipt')) tool.no_receipt = frame.no_receipt;
+                ['receipt_id', 'effect', 'target'].forEach(function (key) {
+                    if (owns(frame, key)) tool[key] = frame[key];
+                });
             }
         } else if (kind === 'approval.requested') {
             approvalId = field(frame, 'approval_id');

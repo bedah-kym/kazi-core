@@ -8,12 +8,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from asgiref.sync import async_to_sync
 from django.test import override_settings
 
-from orchestration.connector_registry import reset_registry
+from chatbot.models import Reminder
+from orchestration.connector_registry import discover_connectors, reset_registry
 from orchestration.connectors.tts_connector import TTSConnector
 from orchestration.tool_router import register_search_backend
 from workflows import workflow_agent
 from workflows.activity_executors import execute_workflow_step
 from workflows.models import UserWorkflow, WorkflowDraft, WorkflowTrigger
+from workflows.runtime import step_failure
 from workflows.test_handoff_step_details import DAILY, NOTE, TRIP, WEATHER, HandoffCase
 
 NOW = {}
@@ -271,3 +273,26 @@ class BuilderTests(RefusedStepsCase):
         self.assertFalse(UserWorkflow.objects.exists())
         draft.refresh_from_db()
         self.assertEqual(draft.status, "awaiting_confirmation")
+
+
+class QuestionTests(RefusedStepsCase):
+    def test_a_demo_connector_that_only_asked_did_not_work_either(self):
+        self.addCleanup(reset_registry)
+        asks = {"status": "needs_clarification", "message": "Which one?"}
+        with patch.dict("os.environ", {"KAZI_DEMO_MODE": "true"}):
+            reset_registry()
+            echo = discover_connectors()["echo"]
+            with patch.object(type(echo), "execute", AsyncMock(return_value=asks)):
+                result = async_to_sync(execute_workflow_step)(
+                    {"id": "e", "service": "echo", "action": "echo", "params": {"message": "hi"}},
+                    {"user_id": self.user.id, "room_id": self.room.id})
+        self.assertEqual(step_failure(result), "Which one?")
+
+    def test_a_step_that_only_asked_something_back_did_not_work(self):
+        for time, asked in ((None, "When should I remind you?"), ("whenever", "Could you clarify the time?")):
+            step = {"id": "remind", "service": "reminder", "action": "set_reminder", "params": {"content": "Pay rent", "time": time}}
+            with self.subTest(time=time), patch("orchestration.llm_client.get_llm_client", side_effect=RuntimeError):
+                result = async_to_sync(execute_workflow_step)(step, {"user_id": self.user.id, "room_id": self.room.id})
+                self.assertEqual(result["status"], "error", result)
+                self.assertIn(asked, step_failure(result))
+                self.assertFalse(Reminder.objects.exists())

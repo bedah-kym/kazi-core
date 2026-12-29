@@ -194,6 +194,17 @@ class TripToolTests(TestCase):
         self.assertEqual(self._do("remove_from_itinerary", title="Jazz", itinerary_id="Mombasa")["status"], "success")
         self.assertEqual(ItineraryItem.objects.count(), 0)
 
+    def test_an_item_with_another_name_than_the_one_given_is_not_removed(self):
+        item = ItineraryItem.objects.create(itinerary=self.trip, item_type="flight", title="Flight home", start_datetime=timezone.now())
+        said = self._do("remove_from_itinerary", item_id=str(item.pk), title="Beach house")
+        self.assertEqual((said["status"], said["message"]), (
+            "error", f'Item {item.pk} is "Flight home", not "Beach house". Nothing was removed. View the itinerary and pass the item\'s id.'))
+        self.assertTrue(ItineraryItem.objects.filter(pk=item.pk).exists())
+        for title in ("flight", "The Flight home", ""):
+            with self.subTest(title):
+                item.save(force_insert=not ItineraryItem.objects.filter(pk=item.pk).exists())
+                self.assertEqual(self._do("remove_from_itinerary", item_id=str(item.pk), title=title)["status"], "success")
+
     def test_a_price_nobody_knew_is_not_shown_as_free(self):
         for title, metadata in (("searched", {"raw_result": {}}), ("free", {})):
             ItineraryItem.objects.create(itinerary=self.trip, item_type="event", title=title, price_ksh=0,

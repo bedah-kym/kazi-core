@@ -206,6 +206,20 @@ async def create_workflow_with_triggers(
     return await sync_to_async(_reload)()
 
 
+async def verify_handoff(given: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any]) -> Optional[bool]:
+    """Is the workflow there and, for a schedule, its registered trigger? None: that cannot be told."""
+    scheduled = given.get("trigger_type") == "schedule"
+    if not result.get("workflow_id") or (given.get("schedule") and not scheduled):
+        return None  # no workflow is named, or it ran now although a time was given
+    found = UserWorkflow.objects.filter(id=result["workflow_id"], user_id=context.get("user_id"))
+    if scheduled:
+        at = {"schedule_cron": given.get("schedule"), "schedule_status": "active", "is_active": True, "temporal_schedule_id__gt": ""}
+        if given.get("timezone"):
+            at["schedule_timezone"] = given["timezone"]
+        found = found.filter(status="active", **{f"registered_triggers__{name}": value for name, value in at.items()})
+    return await sync_to_async(found.exists)()
+
+
 def describe_schedule(trigger) -> str:
     """The stored schedule in words, built from the trigger row."""
     return f"cron `{trigger.schedule_cron}`, timezone {trigger.schedule_timezone}"

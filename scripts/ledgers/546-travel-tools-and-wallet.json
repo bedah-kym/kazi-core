@@ -26,8 +26,8 @@
       "test": "travel.test_trip_tools.TripToolTests.test_an_added_item_is_read_back_as_it_was_given",
       "mutation": {
         "file": "orchestration/connectors/itinerary_connector.py",
-        "old": "                location_name=location,\n",
-        "new": "                location_name=None,\n"
+        "old": "        \"location_name\": _text(params, \"location\"),\n",
+        "new": "        \"location_name\": None,\n"
       }
     },
     {

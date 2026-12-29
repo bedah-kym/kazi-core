@@ -1,9 +1,12 @@
-"""What Kazi does for a person in a room ends with their place in it (#608)."""
+"""Who is in a room, and what changes with that. What Kazi does for a person there ends with their place (#608)."""
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from orchestration.agent_loop import AGENT_LOOP_APPROVAL_KIND, clear_loop_state, loop_state_from_payload
@@ -15,11 +18,14 @@ from orchestration.turn_leases import request_cancel
 from orchestration.turns import USER_CANCEL, get_turn_paused_state, transition
 from workflows.models import Persona, WorkflowApprovalRecord
 
-from .models import Chatroom
+from .kazi_messages import KAZI_USERNAME, ORIGIN_PEOPLE, broadcast_kazi_message, persist_kazi_message
+from .models import Chatroom, Member
+from .room_access import is_here
 from .turn_runner import record_held_calls_not_run
 
 logger = logging.getLogger(__name__)
 Seat = Chatroom.participants.through
+ADD_TRIES_AN_HOUR = 20
 
 
 @dataclass
@@ -29,12 +35,105 @@ class _Ended:
     pauses: Dict[Any, Optional[dict]] = field(default_factory=dict)
 
 
+def people_of(room_id) -> List[Any]:
+    """The people who can open the room, without Kazi. Who has been in it longest comes first, and owns it.
+
+    Someone with two seats (old data can hold two) counts once, from the older one.
+    """
+    seats = (
+        Seat.objects.filter(chatroom_id=room_id, member__User__is_active=True)
+        .exclude(member__User__username=KAZI_USERNAME)
+        .select_related("member__User__profile").order_by("pk")
+    )
+    return list({seat.member.User_id: seat.member.User for seat in seats}.values())
+
+
+def owner_of(room_id):
+    return next(iter(people_of(room_id)), None)
+
+
+def may_try_to_add(user_id) -> bool:
+    """Count one try. Without a limit, trying names would tell who has an account here.
+
+    Raises when the count cannot be kept: then nobody is added.
+    """
+    key = f"add_person_tries:{user_id}:{timezone.now():%Y-%m-%d-%H}"
+    added = cache.add(key, 1, timeout=3600)
+    tries = 1 if added else cache.incr(key)
+    if added is None or tries is None:
+        raise RuntimeError("the tries to add someone cannot be counted")
+    return tries <= ADD_TRIES_AN_HOUR
+
+
+def find_person(who):
+    """The one person with exactly this username or email, whose account is on.
+
+    None does not say why: that would tell a stranger who has an account here.
+    """
+    found = list(get_user_model().objects.filter(Q(username=who) | Q(email__iexact=who))[:2])
+    return found[0] if len(found) == 1 and found[0].is_active else None
+
+
+def add_person(room, by, person) -> str:
+    """Give them a place in the room, for someone who is in it: "added", "here" already, or "refused"."""
+    with transaction.atomic():
+        hold_rooms([room.pk])
+        if not is_here(room.pk, by.pk, hold=True):
+            return "refused"
+        if Seat.objects.filter(chatroom_id=room.pk, member__User=person).exists():
+            return "here"
+        room.participants.add(Member.objects.filter(User=person).first() or Member.objects.create(User=person))
+        text = f"{by.username} added {person.username}. {person.username} can read everything here."
+        line = None
+        try:
+            with transaction.atomic():
+                line = persist_kazi_message(room, content=text, origin=ORIGIN_PEOPLE, broadcast=False)
+        except Exception:
+            logger.warning("The line about someone new in room %s was not saved", room.pk, exc_info=True)
+        _once_saved(_after_adding, room, by, person, line, text)
+    return "added"
+
+
+def _after_adding(room, by, person, line, text) -> None:
+    from notifications.services import NotificationService
+
+    if line is not None:
+        broadcast_kazi_message(room, line, text)
+    if person.username != KAZI_USERNAME:
+        _try(
+            NotificationService.notify, person, "system.info", f"{by.username} added you to a room",
+            related_room=room, channels={"in_app": True, "email": False, "whatsapp": False},
+        )
+
+
+def hold_rooms(room_ids) -> None:
+    """Lock rooms whose people are about to change, so that such changes come one after the other.
+
+    The order is the same everywhere, or two of them would wait for each other: rooms, seats, turns.
+    """
+    list(
+        Chatroom.objects.select_for_update(no_key=True)
+        .filter(pk__in=room_ids).order_by("pk").values_list("pk", flat=True)
+    )
+
+
+def _mark_shared(room_ids) -> None:
+    shared = (
+        Seat.objects.filter(chatroom_id__in=room_ids).exclude(member__User__username=KAZI_USERNAME)
+        .values("chatroom_id").annotate(people=Count("member__User_id", distinct=True))
+        .filter(people__gte=2).values("chatroom_id")
+    )
+    Chatroom.objects.filter(pk__in=shared, has_been_shared=False).update(has_been_shared=True)
+
+
 def hold_seats(room_ids, user_ids) -> None:
     """Lock every seat these people have in the rooms, before one of them goes.
 
     A write that needs a seat then comes before what ends, or not at all. Of two
     seats that go at the same moment, the second removal sees that the first is gone.
     """
+    hold_rooms(room_ids)
+    _mark_shared(room_ids)  # an older version, still running during an update, adds people without it
     list(
         Seat.objects.select_for_update(no_key=True, of=("self",))
         .filter(chatroom_id__in=room_ids, member__User_id__in=user_ids).order_by("pk")
@@ -56,6 +155,7 @@ def people_left(room_id, user_ids, member_ids) -> None:
 
 def people_joined(room_id, user_ids, member_ids) -> None:
     """Nobody comes back to old work: a run can pause just after its person went."""
+    _mark_shared([room_id])
     for user_id in _without_another_seat(room_id, user_ids, member_ids):
         _once_saved(_after_leaving, room_id, user_id, _stop_turns(room_id, user_id), [])
 

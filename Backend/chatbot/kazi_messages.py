@@ -7,7 +7,7 @@ Callers never build a Kazi ``Message`` themselves.
 
 ``origin`` tells the transcript how to replay the row: ``turn`` and
 ``voice_note`` are the assistant speaking, everything else (a reminder, an idle nudge, an ``@admin``
-acknowledgement, a welcome) is a note the harness wrote.
+acknowledgement, a welcome, who came or went) is a note the harness wrote.
 """
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ ORIGIN_ADMIN_ACK = "admin_ack"
 ORIGIN_WELCOME = "welcome"
 ORIGIN_TURN_NOTICE = "turn_notice"
 ORIGIN_VOICE_NOTE = "voice_note"
+ORIGIN_PEOPLE = "people"
 ORIGINS = frozenset({
     ORIGIN_TURN,
     ORIGIN_REMINDER,
@@ -47,6 +48,7 @@ ORIGINS = frozenset({
     ORIGIN_WELCOME,
     ORIGIN_TURN_NOTICE,
     ORIGIN_VOICE_NOTE,
+    ORIGIN_PEOPLE,
 })
 
 # Narration is kept for the record but never replayed to the model, so its

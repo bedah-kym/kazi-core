@@ -20,12 +20,14 @@ from django.conf import settings
 import os
 import re
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
-from . import voice_notes
+from . import room_people, voice_notes
 from .notification_utils import get_unread_room_count
 
 
 def _ensure_Kazi_in_room(room):
     """Add Kazi to a single-human room so it is AI-ready (idempotent)."""
+    if room.has_been_shared:  # people wrote there without Kazi, and only a person decides to let it read that
+        return
     participants = list(room.participants.all())
     humans = [p for p in participants if p.User.username != 'kazi']
     has_kazi = any(p.User.username == 'kazi' for p in participants)
@@ -84,16 +86,35 @@ def _json_for_script(value):
     return mark_safe(json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e"))  # nosec B308 B703
 
 
-def _face(name, kind, picture_url='', peer=None):
+def _initials(name):
     # The page draws the initials itself: no name goes to an outside avatar service.
     words = [word for word in re.split(r'[^\w]+', name) if word]
+    return "".join(word[0] for word in words[:2]).upper() or "?"
+
+
+def person_face(person):
+    profile = getattr(person, 'profile', None)
+    picture = profile.avatar.url if profile and profile.avatar else ''
+    return {'name': person.username, 'avatar': picture, 'initials': _initials(person.username)}
+
+
+def _face(name, kind, picture_url='', peer=None):
     return {
         'name': name,
         'kind': kind,
         'avatar': picture_url,
-        'initials': "".join(word[0] for word in words[:2]).upper() or "?",
+        'initials': _initials(name),
         # Whose presence the header shows. A group has no single person to show.
         'peer': name if peer is None else peer,
+    }
+
+
+def room_face(room, members, user):
+    """What the page needs to show a room and to know what can be done in it."""
+    return {
+        'is_ai': _is_ai_only_room_members(members),
+        'shared': room.has_been_shared,
+        **_room_face(room, members, user),
     }
 
 
@@ -108,9 +129,7 @@ def _room_face(room, members, user):
     if not others:
         return _face("Private Room (You)", "Just you", peer='')
     if len(others) == 1:
-        profile = getattr(others[0], 'profile', None)
-        picture = profile.avatar.url if profile and profile.avatar else ''
-        return _face(others[0].username, "Direct chat", picture)
+        return _face(others[0].username, "Direct chat", person_face(others[0])['avatar'])
     others.sort(key=lambda other: other.username == 'kazi')  # people first
     name = ", ".join(other.username for other in others[:2])
     if len(others) > 2:
@@ -129,11 +148,7 @@ def home(request, room_name):
     chatrooms_data = []
     for listed in chatrooms:
         members = list(listed.participants.all())
-        chatrooms_data.append({
-            'id': listed.id,
-            'is_ai': _is_ai_only_room_members(members),
-            **_room_face(listed, members, request.user),
-        })
+        chatrooms_data.append({'id': listed.id, **room_face(listed, members, request.user)})
 
     # Security Fix: Ensure user can only access a room they belong to
     room = get_object_or_404(Chatroom, id=room_name, participants__User=request.user)
@@ -141,7 +156,7 @@ def home(request, room_name):
     room_members = list(room.participants.all())
     is_ai_room = _is_ai_only_room_members(room_members)
 
-    current_room_face = _room_face(room, room_members, request.user)
+    current_room_face = room_face(room, room_members, request.user)
 
     return render(
         request, "chatbot/chatbase.html",
@@ -328,82 +343,59 @@ def create_room(request):
     return redirect(reverse("chatbot:bot-home", kwargs={"room_name": new_room.id}))
 
 
-from django.core.exceptions import ValidationError
-from django.core.validators import validate_email
+def _invite_answer(status, message, code=200):
+    return JsonResponse({'status': status, 'message': message}, status=code)
 
 
 @login_required
 def invite_user(request):
-    """
-    API View to invite a user to a room via email.
+    """Add one person to a room, by exact username or email.
 
-    Security features:
-    - Email format validation
-    - Room ownership/membership check
-    - Prevents self-invitations
-    - Prevents duplicate adds
-    - Proper error messages
+    The page says first that they will be able to read everything in it.
     """
     if request.method != 'POST':
-        return JsonResponse({'status': 'error', 'message': 'Invalid request method'}, status=405)
+        return _invite_answer('error', 'Invalid request method', 405)
 
     try:
         room_id = request.POST.get('room_id', '').strip()
-        email = request.POST.get('email', '').strip().lower()
+        who = request.POST.get('email', '').strip()
 
-        # Input validation
-        if not room_id or not email:
-            return JsonResponse({'status': 'error', 'message': 'Missing room_id or email'}, status=400)
+        if not room_id or not who:
+            return _invite_answer('error', 'Type a username or an email.', 400)
 
-        # Validate room_id is an integer
         try:
             room_id = int(room_id)
         except (ValueError, TypeError):
-            return JsonResponse({'status': 'error', 'message': 'Invalid room_id'}, status=400)
-
-        # Validate email format
-        try:
-            validate_email(email)
-        except ValidationError:
-            return JsonResponse({'status': 'error', 'message': 'Invalid email format'}, status=400)
+            return _invite_answer('error', 'Invalid room_id', 400)
 
         # Security Check: Ensure requester is in the room
         room = get_object_or_404(Chatroom, id=room_id, participants__User=request.user)
 
         members = list(room.participants.select_related('User'))
         if _is_ai_only_room_members(members):
-            return JsonResponse(
-                {'status': 'error', 'message': 'Invites are disabled in AI-only rooms'},
-                status=400
-            )
+            if not room.has_been_shared:
+                return _invite_answer('error', 'Invites are disabled in AI-only rooms', 400)
 
-        # Prevent inviting yourself
-        if email == request.user.email:
-            return JsonResponse({'status': 'info', 'message': 'You cannot invite yourself to a room'}, status=400)
+        if not room_people.may_try_to_add(request.user.id):
+            return _invite_answer('error', 'Too many tries. Try again in an hour.', 429)
 
-        User = get_user_model()
-        try:
-            invited_user = User.objects.get(email=email)
+        person = room_people.find_person(who)
+        if person is None:
+            return _invite_answer('error', 'No one can be added with that name or email.', 404)
 
-            # Check if user is already in the room
-            if room.participants.filter(User=invited_user).exists():
-                return JsonResponse({'status': 'info', 'message': 'User is already in the room'})
-
-            # Add user to room
-            invited_member, _ = Member.objects.get_or_create(User=invited_user)
-            room.participants.add(invited_member)
-
-            logger.info(f"User {request.user.id} invited {invited_user.id} to room {room_id}")
-            return JsonResponse({'status': 'success', 'message': f'Added {invited_user.username} to the room'})
-
-        except User.DoesNotExist:
-            return JsonResponse({'status': 'error', 'message': 'User with this email does not exist'}, status=404)
+        added = room_people.add_person(room, request.user, person)
+        if added == 'refused':
+            raise Http404
+        if added == 'here':
+            return _invite_answer('info', f'{person.username} is already here.')
+        logger.info("User %s added user %s to room %s", request.user.id, person.id, room_id)
+        return _invite_answer('success', f'Added {person.username}')
 
     except Http404:
-        return JsonResponse({'status': 'error', 'message': 'Room not found or you do not have access'}, status=403)
-    except Exception as e:
-        logger.error(f"Error inviting user: {str(e)}")
-        return JsonResponse({'status': 'error', 'message': 'An error occurred'}, status=500)
+        return _invite_answer('error', 'Room not found or you do not have access', 403)
+    except Exception:
+        logger.exception("Adding someone to a room failed")
+        return _invite_answer('error', 'Could not check this room. Try again.', 500)
 
 
 @login_required

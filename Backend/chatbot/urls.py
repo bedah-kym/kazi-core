@@ -7,6 +7,7 @@ from . import contact_api
 from . import linked_rooms_api
 from . import message_actions
 from . import model_api
+from . import people_api
 from . import voice_views
 
 app_name = "chatbot"
@@ -22,6 +23,9 @@ urlpatterns = [
     # Context API
     path('api/rooms/<int:room_id>/context/', context_api.get_room_context, name='room-context'),
     path('api/rooms/<int:room_id>/notes/', context_api.add_note, name='add-note'),
+
+    # Who is in the room
+    path('api/rooms/<int:room_id>/people/', people_api.list_people, name='room-people'),
 
     # Model Selector API
     path('api/rooms/<int:room_id>/model/', model_api.room_model, name='room-model'),

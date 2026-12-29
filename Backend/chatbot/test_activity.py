@@ -133,15 +133,50 @@ class ActivityTests(TestCase):
         def reload():
             consumer = ChatConsumer()
             consumer.stream_protocol, consumer.room_name, consumer._room_row = 2, str(self.room.id), self.room
-            consumer.send_message = mock.AsyncMock()
+            consumer.send_message, consumer.scope = mock.AsyncMock(), {"user": self.user}
             with CaptureQueriesContext(connection) as queries:
                 async_to_sync(consumer.fetch_messages)({"chatid": self.room.id})
             step, = consumer.send_message.await_args_list[0].args[0]["messages"][0]["steps"]
             return len(queries), step.get("stopped_early")
 
+        reload()  # the first load also makes the person's read marker
         helper = reload()
         TurnToolCall.objects.filter(turn=self.turn).update(name="get_weather")
         self.assertEqual((helper[1], helper[0] - reload()[0]), (True, 0))
+
+    def test_what_a_save_was_about_is_for_the_person_who_asked(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())
+        self._call(name="create_note", given={"content": "Rent is due"}, result={"status": "success", "effect": "verified"})
+        self._call(name="set_reminder", given={"content": "Call mum"}, result={"status": "success", "effect": "verified"}, receipt={})
+        self._call(name="get_weather", given={"city": "Paris"}, result={"status": "success", "effect": "verified"})
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+        receipt_id = ActionReceipt.objects.get(action="set_reminder").id
+        found = {}
+        for who, viewer in (("asked", self.user.id), ("other", self.other.id), ("nobody", None)):
+            with CaptureQueriesContext(connection) as queries:
+                steps = steps_for_messages(self.room, [reply.id], viewer)[reply.id]
+            self.assertEqual(len(queries), 1)
+            found[who] = [{key: step[key] for key in ("effect", "target", "receipt_id") if key in step} for step in steps]
+        self.assertEqual(found["asked"], [
+            {"effect": "verified", "target": "Rent is due"},
+            {"effect": "verified", "target": "Call mum", "receipt_id": receipt_id}, {}])
+        self.assertEqual(found["other"], [{"effect": "verified"}, {"effect": "verified"}, {}])
+        self.assertEqual(found["nobody"], found["other"])
+
+    def test_a_reload_says_whose_save_it_was(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now(), turn=self.turn)
+        self.room.chats.add(reply)
+        self._call(name="create_note", given={"content": "Rent is due"}, result={"status": "success", "effect": "verified"})
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+        seen = []
+        for viewer in (self.user, self.other):
+            consumer = ChatConsumer()
+            consumer.stream_protocol, consumer.room_name, consumer._room_row = 2, str(self.room.id), self.room
+            consumer.send_message, consumer.scope = mock.AsyncMock(), {"user": viewer}
+            async_to_sync(consumer.fetch_messages)({"chatid": self.room.id})
+            step, = consumer.send_message.await_args_list[0].args[0]["messages"][0]["steps"]
+            seen.append((step["effect"], step.get("target")))
+        self.assertEqual(seen, [("verified", "Rent is due"), ("verified", None)])
 
     def test_the_steps_are_read_without_what_the_tools_were_given(self):
         reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())

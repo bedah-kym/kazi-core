@@ -26,6 +26,7 @@ _SHORTENED = (
     " ... [record shortened: the call sent {length} characters; "
     "{omitted:,} omitted] ... "
 )
+SHORTENED_MARK = _SHORTENED.partition("{")[0]
 
 
 def _shorten_redacted(text: str) -> str:

@@ -1291,6 +1291,60 @@
     font-style: normal;
 }
 
+/* What was saved, under the answer (mock-ups ChatGroups and DarkChatDesktop). */
+#chatApp .kazi-saves {
+    display: grid;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+#chatApp .kazi-save {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--success-soft);
+    color: var(--success-text);
+    font-size: var(--text-secondary);
+}
+
+#chatApp .kazi-save.warn {
+    background: var(--warning-soft);
+    color: var(--warn-text);
+}
+
+#chatApp .kazi-save-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#chatApp .kazi-save-target {
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+}
+
+#chatApp .kazi-save-receipt {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+}
+
+#chatApp .kazi-saves-more[open] {
+    display: grid;
+    gap: 6px;
+}
+
+#chatApp .kazi-saves-more > summary {
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+    cursor: pointer;
+}
+
 #chatApp .ai-error {
     display: flex;
     align-items: baseline;

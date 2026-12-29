@@ -143,5 +143,26 @@ class BaseConnector:
         """
         return None
 
+    async def verify(
+        self, parameters: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any],
+    ) -> Optional[bool]:
+        """
+        Optionally say whether a save or send that reported success is really there.
+
+        Asked only for an action whose catalog entry has a ``postcondition``.
+        Must only read: never repeat, repair or undo the action. It has two
+        seconds in all, and may be asked up to four times while it says False.
+
+        Args:
+            parameters: Sanitized params with "action" key.
+            result: What ``execute()`` returned.
+            context: Dict with "user_id", "room_id", and other context.
+
+        Returns:
+            True when the record holds what was asked for, False when it does
+            not, None when it cannot tell. An exception counts as None.
+        """
+        return None
+
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__} name={self.name!r} v{self.version}>"

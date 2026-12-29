@@ -1298,6 +1298,9 @@ def _elapsed_ms(started: float) -> int:
     return max(0, int(round((time.monotonic() - started) * 1000)))
 
 
+REPEATED_CALL_NOTE = "This exact call already ran in this turn. This is the earlier result; nothing ran again."
+
+
 def _dedup_key(name: str, tool_input: Dict[str, Any]) -> str:
     """Hash a tool call for dedup within a single loop."""
     return f"{name}:{json.dumps(tool_input, sort_keys=True, default=str)}"
@@ -1831,7 +1834,9 @@ async def _execute_with_timeout(
     context: Dict[str, Any],
     timeout: float = TOOL_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """Execute a tool with a timeout wrapper."""
+    """Execute a tool with a timeout wrapper, then ask the record what a save really did."""
+    from orchestration.effects import settle
+
     # The registered-backend search path shares the native search budget: the
     # daily limit is checked before the call and one use is recorded on success.
     is_search = _is_search_action(tool_name)
@@ -1847,7 +1852,7 @@ async def _execute_with_timeout(
             timeout=timeout,
         )
     except asyncio.TimeoutError:
-        return {
+        result = {
             "status": "error",
             "outcome_unknown": True,
             "message": f"Tool {tool_name} timed out after {timeout}s. "
@@ -1855,7 +1860,7 @@ async def _execute_with_timeout(
         }
     if is_search and result.get("status") == "success":
         _record_search_usage(context.get("user_id"), 1)
-    return result
+    return await settle(tool_name, tool_input, result, context)
 
 
 # --------------------------------------------------------------------------- #
@@ -2198,7 +2203,9 @@ async def _execute_meta_tool(
     elif tool_name == "load_skill":
         return _load_skill(tool_input, context)
     elif tool_name == "save_skill":
-        return await _save_skill(tool_input, context)
+        from orchestration.effects import settle
+
+        return await settle(tool_name, tool_input, await _save_skill(tool_input, context), context)
     else:
         return {"status": "error", "message": f"Unknown meta-tool: {tool_name}"}
 
@@ -2249,6 +2256,7 @@ async def _save_skill(tool_input: Dict[str, Any], context: Dict[str, Any]) -> Di
     return {
         "status": "success",
         "skill": draft.skill_name,
+        "draft_id": draft.id,
         "message": (
             f"Saved '{draft.skill_name}' as a staged skill. It is not active yet — "
             "promote it from the Skills dashboard when you're ready."
@@ -2303,6 +2311,7 @@ async def _execute_scoped_tool_calls(
     lease_lost: Optional[List[bool]] = None,
     *,
     offered,
+    unsure: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, Any]], bool]:
     """Execute one response's tool_use batch under the sub-agent cap.
 
@@ -2312,7 +2321,10 @@ async def _execute_scoped_tool_calls(
 
     ``offered`` is the set of tool names sent to the model for this request;
     a call to any other name is refused before it can run.
+    ``unsure`` holds this run's saves that could not be checked, by exact call:
+    such a call is answered from there and not sent again.
     """
+    unsure = {} if unsure is None else unsure
     result_blocks = []
     effective_cap = tool_call_cap or SUB_AGENT_MAX_TOOL_CALLS
     # A sub-agent inherits the parent's taint and taints itself the same way,
@@ -2341,6 +2353,8 @@ async def _execute_scoped_tool_calls(
         if _untrusted_source(tc["name"]):
             tainted = True
         executed = False
+        same_call = _dedup_key(tc["name"], tc["input"])
+        repeated = bool(auto) and not denied and same_call in unsure
         if denied:
             result = {"status": "error", "message": denied[0][1]}
         elif not auto:
@@ -2351,14 +2365,20 @@ async def _execute_scoped_tool_calls(
                     "Please ask in the main conversation before executing it."
                 ),
             }
+        elif repeated:
+            result = {**unsure[same_call], "repeated": True, "note": REPEATED_CALL_NOTE}
         else:
             result = await _execute_with_timeout(tc["name"], tc["input"], context)
             executed = True
+            if result.get("effect") == "unknown":
+                unsure[same_call] = result
         sub_tool_log.append({
             "call_id": tc["id"],
             "name": tc["name"],
             "input": _recorded_input(tc),
             "status": "outcome_unknown" if result.get("outcome_unknown") else result.get("status"),
+            "effect": None if repeated else result.get("effect"),
+            "not_run": not executed and not repeated,
             "shown": _serialize_tool_result(tc["name"], result),
         })
         if executed:
@@ -2408,6 +2428,7 @@ async def _run_sub_agent(
 
     collected_text: List[str] = []
     sub_tool_log: List[Dict[str, Any]] = []
+    unsure: Dict[str, Any] = {}
     iteration = 0
     tokens_used = 0
     server_searches = 0
@@ -2542,6 +2563,7 @@ async def _run_sub_agent(
                 fence_check=lambda: _context_lease_live(context),
                 lease_lost=child_lease_lost,
                 offered=frozenset(t.get("name") for t in tools_this_call or []),
+                unsure=unsure,
             )
             sub_messages.append({"role": "user", "content": result_blocks})
             if child_lease_lost:
@@ -3650,10 +3672,7 @@ async def run_agent_loop(
                         elif landed(earlier) or (tc["name"] == "delegate_task" and (earlier or {}).get("status") == "partial"):
                             repeated = dict(earlier)
                             repeated["repeated"] = True
-                            repeated["note"] = (
-                                "This exact call already ran in this turn. "
-                                "This is the earlier result; nothing ran again."
-                            )
+                            repeated["note"] = REPEATED_CALL_NOTE
                             return tc, repeated, None, False
 
                     service = _service_for_tool(tc["name"])

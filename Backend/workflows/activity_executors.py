@@ -249,6 +249,14 @@ def why_it_cannot_run(step: Dict[str, Any]) -> str:
         f"its 'params' need {', '.join(missing)}." if missing else "")
 
 
+def _a_question_is_no_success(result: Any) -> Any:
+    """A step that asks something back did not work: nobody is here to answer."""
+    if not isinstance(result, dict) or result.get("status") != "needs_clarification":
+        return result
+    asked = result.get("clarification_question") or result.get("message") or "The step needs more details."
+    return {**result, "status": "error", "error": str(asked)}
+
+
 async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     service = (step.get('service') or '').lower()
     action = resolve_action_alias(step.get('action'))
@@ -315,7 +323,7 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
         registry_connector = registry.get(action)
         if registry_connector is not None:
             params["action"] = action
-            return await registry_connector.execute(params, context)
+            return _a_question_is_no_success(await registry_connector.execute(params, context))
         return {"status": "error", "error": f"Unsupported workflow action: {action}"}
 
     wrong_service = _wrong_service(action, service, action_def)
@@ -366,6 +374,7 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
         }
 
     async def _record_and_return(result: Dict[str, Any]) -> Dict[str, Any]:
+        result = _a_question_is_no_success(result)
         if should_record_receipt(action):
             status = "success"
             receipt = None

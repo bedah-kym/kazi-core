@@ -38,6 +38,12 @@ def save_sound(room_id: int, audio: bytes, kind: str) -> str:
     return kazi_sounds.save(f"ai_speech/{room_id}/{uuid.uuid4().hex}{EXTENSIONS[kind]}", ContentFile(audio))
 
 
+def voice_note_is_there(room_id, message_id) -> bool:
+    """The message is in the room and its sound is on the disk. Whether it was played is not known."""
+    path = Message.objects.filter(pk=message_id, chatroom=room_id).values_list("audio_url", flat=True).first()
+    return bool(path) and kazi_sounds.exists(path)
+
+
 def post_voice_note(room_id, user_id, words: str, audio: bytes, kind: str) -> Message:
     """Put a voice note from Kazi in the chat of a person who is in that room."""
     room = Chatroom.objects.filter(

@@ -280,6 +280,13 @@ not-run result.
   should leave a receipt and left none: it only asked something back, showed an
   earlier result, or its receipt could not be saved. Do not show it as done.
 - None of the three is sent for a delegate's sub-calls.
+- `effect` is present when the call was a save that Kazi can check, also for a
+  delegate's sub-calls: `verified` (the record holds it), `accepted` (a service
+  took it), `missing` (the tool said yes, the record does not show it), `failed`
+  or `unknown`. An earlier result shown again has none.
+- `target` comes with `effect` when there is something to name: what the save
+  was about, one redacted line of at most 80 characters, from the same input as
+  `summary`. The page shows it only to the person whose turn it is.
 - Apart from `exit_code`, a call's output never appears in any frame, and a
   result's message is never used as the reason for a call that ran.
 
@@ -518,7 +525,7 @@ Every frame a v2 socket receives has `v: 2` and a `type`. A frame that v1 sends 
 | `presence` | `user`, `status`, `kind`, `last_seen?` | A member went online or offline. |
 | `typing` | `from` | A room member is typing. |
 | `user_quotas` | `quotas` | The answer to `get_quotas`. |
-| `messages` | `messages[]`, `has_more`, `oldest_id` | The answer to `fetch_messages`. Each message has `turn_id` (see "A lost terminal" under *Envelope*). A reply that ran tools also has `steps[]`: `call_id`, `name`, `kind` and `status`, and `parent_call_id`, `exit_code`, `stopped_early` and `no_receipt` as in `tool.started` and `tool.result`. `stopped_early` is `null` when a delegate failed or stopped early and the record cannot say which. They come in the live order, without times, and every member who can read the message gets them. |
+| `messages` | `messages[]`, `has_more`, `oldest_id` | The answer to `fetch_messages`. Each message has `turn_id` (see "A lost terminal" under *Envelope*). A reply that ran tools also has `steps[]`: `call_id`, `name`, `kind` and `status`, and `parent_call_id`, `exit_code`, `stopped_early`, `no_receipt` and `effect` as in `tool.started` and `tool.result`. For a save, the person whose turn it was also gets its `target` and `receipt_id`; nobody else does. `stopped_early` is `null` when a delegate failed or stopped early and the record cannot say which. They come in the live order, without times, and every member who can read the message gets them. |
 | `ai_voice_ready` | `message_id`, `audio_url` | A spoken reply is ready. `audio_url` is an address the page can open. The message's text stays. |
 | `voice_transcription_ready` | `message_id`, `transcript` | A voice note's transcript is ready. |
 

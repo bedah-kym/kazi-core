@@ -145,6 +145,7 @@ def _apply_turn_frame(turn, frame):
             })
             tool.update(status=frame.get("status"), duration_ms=frame.get("duration_ms"))
             tool.update({key: frame[key] for key in ("exit_code", "stopped_early", "no_receipt") if key in frame})
+            tool.update({key: frame[key] for key in ("receipt_id", "effect", "target") if key in frame})
     elif kind == "approval.requested":
         approval_id = frame.get("approval_id")
         if isinstance(approval_id, str):

@@ -167,6 +167,10 @@ async def execute_save_contact(
 
     if not name:
         return {"status": "error", "message": "Name is required."}
+    if any("[REDACTED" in value for value in (name, email, phone, label)):
+        return {"status": "error", "message": (
+            "Nothing was saved: a detail here is only the mark for something hidden in an earlier record. "
+            "Use the detail from the person's own message, or ask for it.")}
 
     def _save():
         # Dedup by email or phone

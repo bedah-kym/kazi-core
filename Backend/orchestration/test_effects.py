@@ -263,6 +263,17 @@ class EffectsTests(TransactionTestCase):
 
         self.assertEqual(self._rows(), [("save_contact", "ok", "verified")] * 2 + [("save_contact", "error", "missing")])
 
+    def test_a_detail_that_kazi_hid_in_its_own_record_is_not_saved_as_one(self):
+        # An earlier call is shown to the model with its email hidden, and the model copies what it sees.
+        for key, hidden in (("email", "[REDACTED EMAIL]"), ("phone", "[REDACTED PHONE]")):
+            with self.subTest(key):
+                self._forget()
+                self._run(_step(("save_contact", {"name": "Jo", key: hidden})),
+                          _step(("save_contact", {"name": "Jo", "email": f"{key}@example.com"}), start=1))
+                self.assertEqual(self._rows(), [("save_contact", "error", "failed"), ("save_contact", "ok", "verified")])
+                self.assertIn("Nothing was saved", self._told())
+                self.assertFalse(Contact.objects.filter(**{f"{key}__contains": "REDACTED"}).exists())
+
     def test_a_contact_that_is_there_with_other_details_is_neither_saved_nor_lost(self):
         self._run(_step(("save_contact", {"name": "Jo", "email": "jo@example.com", "phone": "0700"})))
         for by, given in (("email", {"name": "Jo Smith", "email": "jo@example.com", "label": "client"}),

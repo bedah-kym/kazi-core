@@ -407,6 +407,18 @@ class PeoplePartTests(SimpleTestCase):
             says('dan', 'online');
             return [quiet, asked, page.asked.length, shown()[2]];"""), [0, 1, 0, "d|dan|Online"])
 
+    def test_news_that_comes_before_the_first_answer_is_not_lost(self):
+        self.assertEqual(self._run("""
+            page.host.open('3', { view: page.views[1], name: () => 'Room 3', send: () => true, face() {} });
+            const rows = () => page.host.aside('3').querySelectorAll('li').length;
+            page.host.hear('3', 'presence', { user: 'dan', status: 'offline' });
+            const asked = page.asked.filter(({ url }) => url.includes('/rooms/3/'));
+            if (asked[1]) asked[1].answer({ people: [...both, person('dan')], room: {} });
+            await settle();
+            asked[0].answer({ people: both, room: {} });
+            await settle();
+            return [asked.length, rows()];"""), [2, 3])
+
     def test_an_older_answer_does_not_replace_a_newer_one(self):
         self.assertEqual(self._run("""
             page.host.hear('1', 'message.created', { message: { about: 'people' } });

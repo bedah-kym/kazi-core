@@ -87,7 +87,7 @@ KaziRooms.module({
             if (status === 'online') online.add(user);
             else online.delete(user);
             draw();
-            return people && !people.some(({ name }) => name === user) ? read() : undefined; // someone new
+            return !people?.some(({ name }) => name === user) ? read() : undefined; // someone new, or not read yet
         });
         const cameOrWent = ({ message }) => (message.about === 'people' ? read() : undefined);
         room.on('message.created', cameOrWent);

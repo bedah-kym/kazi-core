@@ -354,6 +354,35 @@ async def _stop_active_turn(
     return notice
 
 
+def record_held_calls_not_run(turn_id: Any, room_id: Any, held_state: Any, why: str) -> None:
+    """Record the calls an ended pause held as skipped."""
+    from orchestration.tool_calls import did_not_run_reason, record_tool_calls
+
+    held = list(
+        getattr(held_state, "pending_tools", None)
+        or (
+            [held_state.pending_tool]
+            if held_state and held_state.pending_tool else []
+        )
+    )
+    records = [
+        {
+            "call_id": call.get("id"),
+            "name": call.get("name"),
+            "input": call.get("input") or {},
+            "result": {"status": "skipped", "message": why},
+            "shown": did_not_run_reason("skipped"),
+            "iteration": int(getattr(held_state, "iteration", 0) or 0),
+            "provenance": "main",
+            "not_run": True,
+        }
+        for call in held if isinstance(call, dict)
+    ]
+    room = Chatroom.objects.filter(pk=room_id).first() if records else None
+    if room is not None:
+        record_tool_calls(str(turn_id), room, records)
+
+
 async def _end_waiting_pause_on_stop(
     room_id: Any, user_id: int, *, username: Optional[str] = None,
 ) -> None:
@@ -432,49 +461,12 @@ async def _end_waiting_pause_on_stop(
             await cancel_pending_action(room_id, user_id)
         except Exception:
             logger.warning("Stopped pause cleanup failed", exc_info=True)
-        held = list(
-            getattr(held_state, "pending_tools", None)
-            or (
-                [held_state.pending_tool]
-                if held_state and held_state.pending_tool else []
+        try:
+            await sync_to_async(record_held_calls_not_run)(
+                paused.pk, room_id, held_state, "you stopped the turn",
             )
-        )
-        if held:
-            def _record_skipped():
-                from orchestration.tool_calls import (
-                    did_not_run_reason,
-                    record_tool_calls,
-                )
-                from .models import Chatroom
-
-                room = Chatroom.objects.filter(pk=room_id).first()
-                if room is None:
-                    return
-                records = [
-                    {
-                        "call_id": call.get("id"),
-                        "name": call.get("name"),
-                        "input": call.get("input") or {},
-                        "result": {
-                            "status": "skipped",
-                            "message": "you stopped the turn",
-                        },
-                        "shown": did_not_run_reason("skipped"),
-                        "iteration": int(
-                            getattr(held_state, "iteration", 0) or 0
-                        ),
-                        "provenance": "main",
-                        "not_run": True,
-                    }
-                    for call in held if isinstance(call, dict)
-                ]
-                if records:
-                    record_tool_calls(str(paused.pk), room, records)
-
-            try:
-                await sync_to_async(_record_skipped)()
-            except Exception:
-                logger.warning("Stopped pause rows not recorded", exc_info=True)
+        except Exception:
+            logger.warning("Stopped pause rows not recorded", exc_info=True)
         # Keep the turn's memory in step, as the coordinator's stop paths do.
         try:
             await update_memory_state_batch(
@@ -1459,6 +1451,9 @@ class TurnRunner:
             return None
 
         participants = setup.participants
+        if not any(m.User_id == turn.user_id and m.User.is_active for m in participants):
+            await _fail_early("not_in_room")
+            return None
         kazi_member = next(
             (m for m in participants if m.User.username == KAZI_USERNAME), None,
         )

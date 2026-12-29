@@ -113,8 +113,9 @@ Other people's sockets stay open; they see the user go offline.
 - **The server denies when it can't check.** If the membership check errors,
   the socket is closed with 4003. If the check cannot run because the cache is
   down, the socket is closed with 1011 and the client may reconnect.
-- A new connection without access is refused at the handshake, before the
-  socket opens; a browser reports that refusal as 1006, not 4003.
+- A new connection without access is accepted and closed with 4003 at once.
+  No other frame is sent, and none is read. Refusing it before the socket opens
+  would reach a browser as 1006, and it would reconnect for ever.
 
 ### Losing the login
 

@@ -9,7 +9,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from chatbot import tasks as chatbot_tasks
-from chatbot.models import Chatroom, Reminder
+from chatbot.models import Chatroom, Member, Reminder
 from notifications.models import Notification
 from orchestration.initiative import build_digest, send_digest_for_user
 
@@ -26,6 +26,7 @@ class MissedReminderPolicyTests(TransactionTestCase):
             password="secret",  # nosec B106 — test fixture — fake credential
         )
         self.room = Chatroom.objects.create()
+        self.room.participants.add(Member.objects.get(User=self.user))
 
     def _reminder(self, content, late_by, user=None):
         reminder = Reminder.objects.create(

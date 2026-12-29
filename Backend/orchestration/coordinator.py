@@ -313,7 +313,7 @@ async def _is_voice_note(message_id: Optional[int]) -> bool:
 
 
 STOPPED_TURN_NOTE = (
-    "[Harness: the user stopped the previous request partway through. Do not "
+    "[Harness: the previous request was stopped partway through. Do not "
     "redo or resume it unless the user asks again.]"
 )
 STOP_ENDED_REPLY_LINE = (
@@ -325,6 +325,8 @@ STOP_CUT_REPLY_LINE = (
     "\n\n[Harness: you stopped this turn while the reply was being written. "
     "Nothing after that ran.]"
 )
+# Said to the others in the room when the person who asked is no longer in it.
+STOP_LEFT_REPLY_LINE = "\n\n[Harness: this turn was stopped. Nothing after that ran.]"
 
 
 async def _flag_after_message(flag_at: Any, message_id: Optional[int]) -> bool:
@@ -1656,6 +1658,11 @@ class OrchestrationCoordinator:
             if turn_box.get("stopped_reply_added"):
                 return
             turn_box["stopped_reply_added"] = True
+            from chatbot.room_access import is_here
+
+            if not await sync_to_async(is_here)(room_id, user_id):
+                await emit_text(STOP_LEFT_REPLY_LINE, harness=True)
+                return
             await emit_text(
                 STOP_CUT_REPLY_LINE if stream_state["cut"]
                 else STOP_ENDED_REPLY_LINE,

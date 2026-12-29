@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- When someone is no longer in a room, what Kazi was doing for them there ends too: the answer being written, messages waiting in line, approvals, websites they allowed, Autopilot and their own assistant in that room. Their reminders set there come to them as notifications, and an open page says that they no longer have access (#608). An Autopilot window that is open during this upgrade ends; switch it on again.
 - **Kazi says what really happened** (#413). A command that ends with an error shows as failed, with its exit code. A helper that stopped early is no longer called done. When a tool reaches Kazi's own time limit, its step and receipt say that the outcome is not known. A tool that only asked a question, or a call that Kazi held back, leaves no receipt.
 - With WhatsApp set to send without asking, a message that was sent is not sent again when Kazi repeats the same call later in the turn (#413).
 - A tool call whose arguments could not be read does not run. Before, it ran without them (#413).

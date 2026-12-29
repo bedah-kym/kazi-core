@@ -96,7 +96,7 @@
     <link href="{% static 'css/chat.css' %}" rel="stylesheet">
 </head>
 
-<body class="chat-page{% if is_ai_room %} ai-only-room{% endif %}">
+<body class="chat-page{% if is_ai_room %} ai-only-room{% if room_face.shared %} had-people{% endif %}{% endif %}">
     {% unread_rooms_count room_id as unread_rooms %}
     {% pending_reminders_count as pending_reminders %}
     {% include "users/app_nav.html" %}
@@ -116,7 +116,8 @@
             <ul class="chat-list list-unstyled">
                 {% for chatroom in chatrooms %}
                 <li class="{% if chatroom.id == room_id %}active{% endif %}" id="room-li-{{ chatroom.id }}"
-                    data-peer="{{ chatroom.peer }}" data-ai="{{ chatroom.is_ai|yesno:"true,false" }}">
+                    data-peer="{{ chatroom.peer }}" data-ai="{{ chatroom.is_ai|yesno:"true,false" }}"
+                    data-shared="{{ chatroom.shared|yesno:"true,false" }}" data-name="{{ chatroom.name }}">
                     <a class="room-row" href="{% url 'chatbot:bot-home' chatroom.id %}"
                         onclick="switchRoom(event, '{{ chatroom.id }}', '{{ chatroom.name|escapejs }}')"
                         {% if chatroom.id == room_id %}aria-current="page"{% endif %}>
@@ -245,7 +246,7 @@
                             </li>
                             <li>
                                 <button class="menu-item invite-user-action" type="button" data-dialog="inviteUserModal">
-                                    {% include "brand/icon.html" with name="user-plus" only %}Invite someone</button>
+                                    {% include "brand/icon.html" with name="user-plus" only %}Add someone</button>
                             </li>
                             <li>
                                 <button id="profileScheduleBtn" class="menu-item" type="button" style="display:none;">
@@ -414,6 +415,7 @@
             </div>
 
             <div class="tabs" id="contextPanelTabs" role="tablist" aria-label="Details">
+                <button type="button" class="tab" role="tab" id="contextTab-people" data-tab="people" aria-controls="contextPanelContent" aria-selected="false" tabindex="-1"{% if not room_face.shared %} hidden{% endif %}>Who's here</button>
                 <button type="button" class="tab" role="tab" id="contextTab-activity" data-tab="activity" aria-controls="contextPanelContent" aria-selected="true">Activity</button>
                 <button type="button" class="tab" role="tab" id="contextTab-notes" data-tab="notes" aria-controls="contextPanelContent" aria-selected="false" tabindex="-1">Notes</button>
                 <button type="button" class="tab" role="tab" id="contextTab-context" data-tab="context" aria-controls="contextPanelContent" aria-selected="false" tabindex="-1">Context</button>
@@ -439,13 +441,15 @@
     <div class="panel-backdrop" id="contextBackdrop"></div>
 
     <dialog class="dialog is-sheet" id="inviteUserModal" aria-labelledby="inviteUserModal-title">
-        {% include "kit/dialog_head.html" with id="inviteUserModal" title="Invite someone" only %}
+        {% include "kit/dialog_head.html" with id="inviteUserModal" title="Add someone" only %}
         <div class="dialog-body">
             <form id="inviteUserForm" onsubmit="handleInviteUser(event)">
-                {% include "kit/field.html" with id="inviteEmail" label="Email" type="email" placeholder="user@example.com" required=True autofocus=True only %}
+                {% include "kit/field.html" with id="inviteEmail" label="Username or email" required=True autofocus=True only %}
+                <p class="what-they-read" id="inviteNote"></p>
                 <div id="inviteMessage" role="status"></div>
                 <div class="dialog-actions">
-                    <button type="submit" class="pill-btn is-primary">Send invite</button>
+                    <button type="button" class="pill-btn is-plain" data-close>Cancel</button>
+                    <button type="submit" class="pill-btn is-primary" id="inviteAdd" disabled>Add</button>
                 </div>
             </form>
         </div>
@@ -584,7 +588,7 @@
             var roomId = window.currentRoomId;
             function roomLeft() { return window.currentRoomId !== roomId; }
 
-            msgEl.innerHTML = '<span class="text-muted">Sending invite...</span>';
+            msgEl.innerHTML = '<span class="text-muted">Adding...</span>';
             var csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
 
             fetch('{% url "chatbot:invite_user" %}', {
@@ -632,6 +636,62 @@
             document.getElementById('inviteMessage').textContent = '';
             document.getElementById('inviteEmail').value = '';
         });
+
+        // What someone new will be able to read is on screen before the button works.
+        (function () {
+            var PEOPLE_URL = "{% url 'chatbot:room-people' 0 %}?earlier=1";
+            var dialog = document.getElementById('inviteUserModal');
+            var who = document.getElementById('inviteEmail');
+            var note = document.getElementById('inviteNote');
+            var add = document.getElementById('inviteAdd');
+            var room = window.roomName;
+            var opened = 0;
+            var earlier = null; // null: it could not be read
+
+            function howMany() {
+                if (!earlier) return '';
+                if (!earlier.messages) return ' There are none yet.';
+                var since = new Date(earlier.since);
+                var day = { day: 'numeric', month: 'long' };
+                if (since.getFullYear() !== new Date().getFullYear()) day.year = 'numeric';
+                var date = since.toLocaleDateString('en-GB', day);
+                return earlier.messages === 1 ? ' That is 1 message from ' + date + ', with its files.'
+                    : ' That is ' + earlier.messages.toLocaleString('en-GB') + ' messages since ' + date + ', with their files.';
+            }
+
+            function say() {
+                var name = who.value.trim();
+                var first = document.createElement('b');
+                first.textContent = (name || 'They') + ' will be able to read all earlier messages here.';
+                note.textContent = '';
+                note.appendChild(first);
+                note.appendChild(document.createTextNode(howMany()));
+                add.textContent = name ? 'Add ' + name : 'Add';
+            }
+
+            function ready(time, found) {
+                if (time !== opened || !add.disabled) return;
+                earlier = found;
+                say();
+                add.disabled = false;
+            }
+
+            who.setAttribute('autocapitalize', 'none');
+            who.setAttribute('autocomplete', 'off');
+            who.addEventListener('input', function () { if (!add.disabled) say(); });
+            document.addEventListener('kazi:room-changed', function (event) { room = event.detail.roomId; opened += 1; });
+            dialog.addEventListener('kazi:open', function () {
+                var time = opened += 1;
+                add.disabled = true;
+                add.textContent = 'Add';
+                note.textContent = 'Checking what they will be able to read...';
+                fetch(PEOPLE_URL.replace('/0/', '/' + encodeURIComponent(room) + '/'))
+                    .then(function (r) { return r.ok ? r.json() : {}; })
+                    .then(function (data) { ready(time, data.earlier || null); })
+                    .catch(function () { ready(time, null); });
+                setTimeout(function () { ready(time, null); }, 5000);
+            });
+        })();
     </script>
 
     <script>
@@ -807,6 +867,7 @@
     <script src="{% static 'js/turn-view.js'%}"></script>
     <script src="{% static 'js/sound-strip.js'%}"></script>
     <script src="{% static 'js/room-host.js'%}"></script>
+    <script src="{% static 'js/rooms/people.js'%}"></script>
     <script src="{% static 'js/rooms/typing-sign.js'%}"></script>
     <script src="{% static 'js/main.js'%}"></script>
     <script src="{% static 'js/notifications.js'%}"></script>

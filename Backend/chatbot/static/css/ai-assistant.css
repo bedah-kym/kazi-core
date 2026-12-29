@@ -1,5 +1,5 @@
 
 
-body.ai-only-room .invite-user-action {
+body.ai-only-room:not(.had-people) .invite-user-action {
     display: none !important;
 }

@@ -1,6 +1,7 @@
 // What every chat part must keep to, checked without its author writing a test: the shipped room host mounts the part
 // in two rooms, its samples start work in one, another room is opened, and everything ends late. Then access to the
 // room is lost with work under way. Reads { host, parts: { name: source } }, writes { name: [broken promises] }.
+// With a `scenario`, code that is handed the open page and `settle`, it writes for each part what that gives back.
 const vm = require('vm');
 const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 
@@ -27,7 +28,7 @@ const settle = () => new Promise((resolve) => setImmediate(() => setImmediate(re
 
 function open(part) {
     const views = { 1: new El('div'), 2: new El('div') }, stage = new El('main');
-    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], errors: [], onScreen: null, samples: null, fixed: [], look() {} };
+    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], errors: [], onScreen: null, samples: null, fixed: [], answers: {}, look() {} };
     stage.append(views[1], views[2]);
     const sandbox = {
         URL, Headers, AbortController, location: { origin: 'http://test' }, usernameGlobal: 'me', getCookie: () => 'token',
@@ -46,14 +47,18 @@ function open(part) {
     vm.createContext(sandbox);
     vm.runInContext(input.host, sandbox);
     const { module } = sandbox.KaziRooms;
-    sandbox.KaziRooms.module = (made) => { page.samples = made.samples || {}; page.fixed = made.fixed || []; module(made); };
+    sandbox.KaziRooms.module = (made) => { page.samples = made.samples || {}; page.fixed = made.fixed || []; page.answers = made.answers || {}; module(made); };
     vm.runInContext(part, sandbox);
     page.host = sandbox.KaziRooms;
     page.show = (id) => { page.onScreen = id; page.host.show(id); };
-    for (const id of ['1', '2']) page.host.open(id, { view: views[id], name: () => `Room ${id}`, send: (frame) => { page.sent.push({ through: id, ...frame }); return true; } });
+    for (const id of ['1', '2']) {
+        const send = (frame) => { page.sent.push({ through: id, ...frame }); return true; };
+        page.host.open(id, { view: views[id], name: () => `Room ${id}`, send, face: (shown) => send({ chatid: id, shown }) });
+        views[id].append(page.host.aside(id)); // what is drawn there counts as the room's too
+    }
     page.finish = async (words) => {
         for (let round = 0; round < 5; round += 1) { // what ends may start more
-            page.asked.splice(0).forEach(({ url, answer, proof }) => { page.unproven = page.unproven || !proof; page.urls = [...(page.urls || []), url]; answer({ name: words, text: words, message: words }); });
+            page.asked.splice(0).forEach(({ url, answer, proof }) => { page.unproven = page.unproven || !proof; page.urls = [...(page.urls || []), url]; answer(page.answerTo(url, words)); });
             await settle();
             page.look();
             page.timers.forEach((fn, at) => { page.timers[at] = () => {}; fn(); });
@@ -70,6 +75,10 @@ async function broken(part) {
         const page = open(part), mark = `words-of-${mine}`;
         const marked = (value, own) => (typeof value === 'string' ? `${own} ${value}` : Array.isArray(value) ? value.map((inner) => marked(inner, own))
             : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, page.fixed.includes(key) ? inner : marked(inner, own)])) : value);
+        page.answerTo = (url, words) => {
+            const known = page.answers[url.replace(/^.*\/rooms\/\d+\//, '')];
+            return known ? marked(known, words) : { name: words, text: words, message: words };
+        };
         const work = (room = mine) => {
             const own = `words-of-${room}`;
             Object.entries(page.samples).forEach(([type, frame]) => page.host.hear(room, type, { ...marked(frame, own), type }));
@@ -117,7 +126,9 @@ async function broken(part) {
 process.on('unhandledRejection', () => {}); // of a part that asks outside its room: told by what it changed
 (async () => {
     const result = {};
+    const scenario = input.scenario && new (Object.getPrototypeOf(async () => {}).constructor)('page', 'settle', input.scenario);
     for (const [name, part] of Object.entries(input.parts)) {
+        if (scenario) { result[name] = await scenario(open(part), settle); continue; }
         try { result[name] = await broken(part); } catch (error) { result[name] = [`it failed: ${error.message}`]; }
     }
     process.stdout.write(JSON.stringify(result));

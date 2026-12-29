@@ -1,0 +1,301 @@
+{
+  "pr": 610,
+  "branch": "feat/413-steps-say-what-happened",
+  "suites": [
+    "chatbot.test_stream_v2_tool_ledger",
+    "chatbot.test_activity",
+    "chatbot.test_today_page_v2",
+    "chatbot.test_text_sinks",
+    "chatbot.test_turn_store_js",
+    "chatbot.test_render_paths",
+    "chatbot.test_chat_layout"
+  ],
+  "entries": [
+    {
+      "id": "S01",
+      "since": "r1",
+      "rule": "A command that ran carries its exit code in the live frame.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_command_that_ran_carries_its_exit_code_and_nothing_else_does",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "return {\"exit_code\": code} if isinstance(code, int) and not isinstance(code, bool) else {}",
+        "new": "return {}"
+      }
+    },
+    {
+      "id": "S02",
+      "since": "r1",
+      "rule": "A helper that stopped at a limit says so in the live frame.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_helper_that_stopped_early_says_so_and_nothing_else_does",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "if kind == \"delegate\" and result.get(\"status\") == \"partial\":",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "S03",
+      "since": "r1",
+      "rule": "A step that failed says so, folded and open.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_step_that_did_not_work_says_so_folded_and_open",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "if (Number.isInteger(tool.exit_code) && tool.exit_code !== 0) {",
+        "new": "if (false) {"
+      }
+    },
+    {
+      "id": "S04",
+      "since": "r1",
+      "rule": "The folded line counts the steps that did not work.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_step_that_did_not_work_says_so_folded_and_open",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "else if (end[0] === 'error') counts[end[1].indexOf('Failed') === 0 ? 'failed' : 'stopped'] += 1;",
+        "new": "else if (false) counts.failed += 1;"
+      }
+    },
+    {
+      "id": "S05",
+      "since": "r1",
+      "rule": "For every status a call can have, the chat and Activity use the same words.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_step_and_activity_use_the_same_words",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "return owns(OUTCOMES, tool.status) ? OUTCOMES[tool.status] : OUTCOMES.outcome_unknown;",
+        "new": "return OUTCOMES.outcome_unknown;"
+      }
+    },
+    {
+      "id": "S06",
+      "since": "r1",
+      "rule": "A finished reply keeps its steps, above its answer.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_finished_reply_keeps_its_steps_as_a_reloaded_one_shows_them",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "if (hasFinal) renderTools(content, turn, fold);",
+        "new": ""
+      }
+    },
+    {
+      "id": "S07",
+      "since": "r1",
+      "rule": "A reply with steps and no words still says that Kazi finished without a reply.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_finished_reply_keeps_its_steps_as_a_reloaded_one_shows_them",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "node !== fold.box; });\n            if (isCutOff",
+        "new": "true; });\n            if (isCutOff"
+      }
+    },
+    {
+      "id": "S08",
+      "since": "r1",
+      "rule": "A saved reply of Kazi shows its steps above its words.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_saved_kazi_reply_shows_its_steps_above_its_words",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "if (steps) msgTextTag.insertBefore(steps, msgTextTag.firstChild);",
+        "new": ""
+      }
+    },
+    {
+      "id": "S09",
+      "since": "r1",
+      "rule": "The steps of a saved reply are those of the live one, in the same order.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_saved_reply_has_the_same_steps_as_the_live_one",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "return {message_id: _helpers_calls_below(found) for message_id, found in steps.items()}",
+        "new": "return dict(steps)"
+      }
+    },
+    {
+      "id": "S10",
+      "since": "r1",
+      "rule": "No step of a saved reply is lost or repeated.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_helpers_calls_come_below_it_and_none_is_lost_or_repeated",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "below.pop(step[\"call_id\"], ())",
+        "new": "below.get(step[\"call_id\"], ())"
+      }
+    },
+    {
+      "id": "S11",
+      "since": "r1",
+      "rule": "The steps of saved replies come in one query and hold nothing a tool was given or gave back.",
+      "test": "chatbot.test_activity.ActivityTests.test_the_steps_of_saved_replies_say_how_they_ended_and_nothing_the_tools_said",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "\"call_id\": row.call_id, \"name\": row.name, \"status\": row.status,",
+        "new": "\"call_id\": row.call_id, \"name\": row.name, \"status\": row.status, \"shown\": row.shown_enc,"
+      }
+    },
+    {
+      "id": "S12",
+      "since": "r1",
+      "rule": "Activity tells a helper that stopped early from one that failed.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_helper_that_stopped_early_is_not_one_that_failed",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "shown.startswith('{\"status\": \"partial\"')",
+        "new": "'\"status\": \"partial\"' in shown"
+      }
+    },
+    {
+      "id": "S13",
+      "since": "r1",
+      "rule": "A turn that stopped in or after a step says how it ended.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_turn_that_stopped_in_or_after_a_step_says_how_it_ended",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "!turn.awaiting_reload && silent) {",
+        "new": "!turn.awaiting_reload && !content.childNodes.length) {"
+      }
+    },
+    {
+      "id": "S14",
+      "since": "r1",
+      "rule": "A command with no known exit code is not shown as done.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_step_with_nothing_to_prove_it_is_not_shown_as_done",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "if (tool.kind === 'shell' && !Number.isInteger(tool.exit_code))",
+        "new": "if (false)"
+      }
+    },
+    {
+      "id": "S15",
+      "since": "r1",
+      "rule": "An action that left no receipt says so in the live frame.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_an_action_that_left_no_receipt_says_so_and_nothing_else_does",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "if status == \"ok\" and data.get(\"receipt_id\") is None and leaves_receipt(name):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "S16",
+      "since": "r1",
+      "rule": "An action that left no receipt says so in the saved step.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_saved_step_is_only_as_sure_as_activity",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "    if no_receipt(row):",
+        "new": "    if False:"
+      }
+    },
+    {
+      "id": "S17",
+      "since": "r1",
+      "rule": "A helper whose record cannot be read is not called failed.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_saved_step_is_only_as_sure_as_activity",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "    if early is not False:",
+        "new": "    if early:"
+      }
+    },
+    {
+      "id": "S18",
+      "since": "r1",
+      "rule": "A step that was blocked is not counted as failed.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_step_that_was_blocked_is_not_counted_as_failed",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "counts[end[1].indexOf('Failed') === 0 ? 'failed' : 'stopped'] += 1;",
+        "new": "counts.failed += 1;"
+      }
+    },
+    {
+      "id": "S19",
+      "since": "r1",
+      "rule": "The steps are read without what the tools were given.",
+      "test": "chatbot.test_activity.ActivityTests.test_the_steps_are_read_without_what_the_tools_were_given",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "rows.defer(\"input_enc\", \"receipt__params\", \"receipt__undo_params\")",
+        "new": "rows"
+      }
+    },
+    {
+      "id": "S20",
+      "since": "r1",
+      "rule": "Search never matches the words of a reply's steps.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_search_leaves_the_steps_of_a_reply_alone",
+      "mutation": {
+        "file": "chatbot/static/js/search.js",
+        "old": " && !node.parentNode.closest('.kazi-tool-timeline')",
+        "new": ""
+      }
+    },
+    {
+      "id": "S21",
+      "since": "r2",
+      "rule": "The history gives a reply its steps, and a person's message none.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_history_gives_a_reply_its_steps_and_nothing_else_any",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    if message.id in steps:",
+        "new": "                    if False:"
+      }
+    },
+    {
+      "id": "S22",
+      "since": "r2",
+      "rule": "The history still comes when the steps cannot be read.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_history_still_comes_when_the_steps_cannot_be_read",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "could not be read\", room.id)\n        return {}",
+        "new": "could not be read\", room.id)\n        raise"
+      }
+    },
+    {
+      "id": "S23",
+      "since": "r2",
+      "rule": "A page of messages costs one query more for all its steps, and none when it has none.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_page_costs_one_query_for_all_its_steps_and_none_when_it_has_none",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "[message.id for message in messages if message.has_steps]",
+        "new": "[message.id for message in messages]"
+      }
+    },
+    {
+      "id": "S24",
+      "since": "r3",
+      "rule": "A stopped helper costs a reload no more queries than any other step.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_stopped_helper_costs_a_reload_no_more_than_any_other_step",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "decrypt_body(room, row.shown_enc",
+        "new": "decrypt_body(type(room).objects.get(id=room.id), row.shown_enc"
+      }
+    },
+    {
+      "id": "S25",
+      "since": "r3",
+      "rule": "Both reducers keep a step's exit code, that it stopped early, and that it left no receipt.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_both_reducers_keep_how_a_step_ended",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "for key in (\"exit_code\", \"stopped_early\", \"no_receipt\") if key in frame",
+        "new": "for key in () if key in frame"
+      }
+    },
+    {
+      "id": "S26",
+      "since": "r3",
+      "rule": "Both reducers keep a step's exit code, that it stopped early, and that it left no receipt.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_both_reducers_keep_how_a_step_ended",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "if (owns(frame, 'stopped_early')) tool.stopped_early",
+        "new": "if (false) tool.stopped_early"
+      }
+    }
+  ]
+}

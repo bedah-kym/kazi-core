@@ -1216,6 +1216,8 @@ function createMessage(data, roomId, prepend = false) {
     if (isKaziName(data.member)) {
         msgTextTag.classList.add('kazi-message');
         msgdivtag.classList.add('visually-hidden');
+        const steps = window.KaziTurnView?.savedSteps?.(data.steps);
+        if (steps) msgTextTag.insertBefore(steps, msgTextTag.firstChild);
         // kaziBadgeHtml returns the whole badge element; wrapping it again doubles .kazi-badge styles.
         const icon = window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt=""> ' : '';
         msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml(targetRoomId))

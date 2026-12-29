@@ -10,9 +10,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from chatbot.history import DECRYPT_FAILED, decrypt_stored
+from chatbot.message_steps import exit_code, no_receipt, stopped_early
 from chatbot.models import Chatroom, Message
 from orchestration.action_catalog import resolve_action_alias
-from orchestration.action_receipts import mark_undone, should_record_receipt
+from orchestration.action_receipts import mark_undone
 from orchestration.models import Turn, TurnToolCall
 from orchestration.security_policy import redact_sensitive_text
 from orchestration.tool_calls import decrypt_body, shorten_for_record
@@ -27,7 +28,7 @@ _OUTCOMES = {
     "error": ("error", "Failed"),
     "denied": ("cancelled", "Not allowed, did not run"),
     "skipped": ("cancelled", "Did not run"),
-    "declined": ("cancelled", "You said no, did not run"),
+    "declined": ("cancelled", "Declined, did not run"),
     "expired": ("cancelled", "Waited too long, did not run"),
     "superseded": ("cancelled", "Replaced by a newer request, did not run"),
     "budget_skipped": ("cancelled", "Did not run: the turn's budget was used up"),
@@ -40,22 +41,17 @@ def _is_command(name):
     return resolve_action_alias(name) == "run_command"  # the record keeps the name the model used
 
 
-def _exit_code(row):
-    # From the receipt's own field: what the command printed could claim any code.
-    code = ((row.receipt.result if row.receipt else None) or {}).get("exit_code")
-    return code if isinstance(code, int) and not isinstance(code, bool) else None
-
-
-def _outcome(row):
+def _outcome(room, row):
     if row.provenance == "delegated" and row.receipt is None:
         # A helper's call is recorded without its receipt, and one refused before it ran looks like one that failed.
         if row.status == "error":
             return "error", "Failed or did not run"
         if row.status == "ok" and _is_command(row.name):
             return "pending", "Ran, open it for the result"
-    if row.status == "error" and row.name == "delegate_task":
-        return "error", "Failed or stopped early"
-    code = _exit_code(row) if _is_command(row.name) else None
+    early = stopped_early(room, row)
+    if early or early is None:
+        return "error", "Stopped early" if early else "Failed or stopped early"
+    code = exit_code(row)
     if row.status == "error" and code:
         return "error", f"Failed, exit code {code}"
     if row.status != "ok":
@@ -67,7 +63,7 @@ def _outcome(row):
             return "pending", "Ran, result not recorded"
         if code != 0:
             return "error", f"Failed, exit code {code}"
-    elif row.receipt is None and row.provenance == "main" and should_record_receipt(resolve_action_alias(row.name)):
+    elif no_receipt(row):
         # It only asked something back, showed an earlier result, or its receipt could not be saved.
         return "pending", "Ran, no receipt"
     return "success", "Done"
@@ -178,7 +174,7 @@ def list_activity(request, room_id):
         mark_undone(request.user.id, [row.receipt for row in rows if row.receipt])
         actions = []
         for row in rows:
-            look, outcome = _outcome(row)
+            look, outcome = _outcome(room, row)
             target = _target(decrypt_body(room, row.input_enc, turn_id=row.turn_id, seq=row.seq))
             verb = row.name.replace("_", " ")
             actions.append({

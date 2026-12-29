@@ -1269,6 +1269,12 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             if getattr(self, "stream_protocol", 1) == 2:
                 for entry, message in zip(messages_json, messages):
                     entry["turn_id"] = str(message.turn_id) if message.turn_id else None
+                from .message_steps import steps_for_history
+
+                steps = await sync_to_async(steps_for_history)(chatid, messages)
+                for entry, message in zip(messages_json, messages):
+                    if message.id in steps:
+                        entry["steps"] = steps[message.id]
             await self.send_message({
                 'command': 'messages',
                 'messages': messages_json,

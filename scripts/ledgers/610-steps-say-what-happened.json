@@ -230,6 +230,28 @@
         "old": " && !node.parentNode.closest('.kazi-tool-timeline')",
         "new": ""
       }
+    },
+    {
+      "id": "S21",
+      "since": "r2",
+      "rule": "The history gives a reply its steps, and a person's message none.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_history_gives_a_reply_its_steps_and_nothing_else_any",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "                    if message.id in steps:",
+        "new": "                    if False:"
+      }
+    },
+    {
+      "id": "S22",
+      "since": "r2",
+      "rule": "The history still comes when the steps cannot be read.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_history_still_comes_when_the_steps_cannot_be_read",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "could not be read\", room_id)\n        return {}",
+        "new": "could not be read\", room_id)\n        raise"
+      }
     }
   ]
 }

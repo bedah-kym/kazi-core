@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -488,6 +489,37 @@ class ToolLedgerTests(ToolLedgerTestCase):
         )
         self.assertEqual({step["call_id"]: step.get("stopped_early") for step in saved if step["name"] == "delegate_task"}, {"d1": True})
         self.assertEqual(len(saved), 4, saved)
+
+    def _history(self, broken=False, reader=None):
+        self.llm.queue(
+            _response([_tool("t1", "get_weather", {"city": "Paris"})], stop_reason="tool_use"), _response([_text("Sunny.")]),
+        )
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._turn(comm)
+            if reader:
+                comm, _ = await self._connect(reader, hello=True)
+            with patch("chatbot.message_steps.steps_for_messages", side_effect=RuntimeError("down")) if broken else nullcontext():
+                await comm.send_json_to({"command": "fetch_messages", "chatid": str(self.room.id)})
+                await self._wait_for_socket(comm, lambda f: f.get("type") == "messages")
+            return [f for f in await self._drain(comm) if f.get("type") == "messages"][0]
+
+        found = self._run(scenario())
+        self.assertNotIn("Paris", json.dumps(found))
+        return {m["content"]: [step["name"] for step in m["steps"]] if "steps" in m else None
+                for m in found["messages"] if m["content"] in ("@kazi go", "Sunny.")}
+
+    def test_history_gives_a_reply_its_steps_and_nothing_else_any(self):
+        self.assertEqual(self._history(), {"@kazi go": None, "Sunny.": ["get_weather"]})
+
+    def test_another_member_reads_the_same_steps_and_nothing_the_tool_was_given(self):
+        self.room.participants.add(self.other_member)
+        self.assertEqual(self._history(reader=self.other), {"@kazi go": None, "Sunny.": ["get_weather"]})
+
+    def test_history_still_comes_when_the_steps_cannot_be_read(self):
+        with self.assertLogs("chatbot.message_steps", level="ERROR"):
+            self.assertEqual(self._history(broken=True), {"@kazi go": None, "Sunny.": None})
 
     def test_pairing_holds_over_a_multi_tool_session_and_nothing_follows_the_terminal(self):
         self.llm.queue(

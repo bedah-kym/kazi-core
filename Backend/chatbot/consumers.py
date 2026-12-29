@@ -1271,7 +1271,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                     entry["turn_id"] = str(message.turn_id) if message.turn_id else None
                 from .message_steps import steps_for_history
 
-                steps = await sync_to_async(steps_for_history)(chatid, messages)
+                steps = await sync_to_async(steps_for_history)(self._room_row, messages)
                 for entry, message in zip(messages_json, messages):
                     if message.id in steps:
                         entry["steps"] = steps[message.id]

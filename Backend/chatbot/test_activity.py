@@ -111,17 +111,37 @@ class ActivityTests(TestCase):
         self.room.chats.add(*replies)
         messages = page()
         with CaptureQueriesContext(connection) as queries:
-            self.assertEqual(steps_for_history(self.room.id, messages), {})
+            self.assertEqual(steps_for_history(self.room, messages), {})
         self.assertEqual(len(queries), 0)
         for reply in replies[:2]:
             call = self._call(name="get_weather")
             TurnToolCall.objects.filter(id=call.id).update(message=reply)
         messages = page()
         with CaptureQueriesContext(connection) as queries:
-            steps = steps_for_history(self.room.id, messages)
+            steps = steps_for_history(self.room, messages)
         self.assertEqual(len(queries), 1)
         self.assertEqual({key: [step["name"] for step in found] for key, found in steps.items()},
                          {reply.id: ["get_weather"] for reply in replies[:2]})
+
+    def test_a_stopped_helper_costs_a_reload_no_more_than_any_other_step(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now(), turn=self.turn)
+        self.room.chats.add(reply)
+        partial = {"status": "partial", "summary": "half"}
+        self._call(name="delegate_task", given={"task": "a"}, result=partial, shown=json.dumps(partial))
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+
+        def reload():
+            consumer = ChatConsumer()
+            consumer.stream_protocol, consumer.room_name, consumer._room_row = 2, str(self.room.id), self.room
+            consumer.send_message = mock.AsyncMock()
+            with CaptureQueriesContext(connection) as queries:
+                async_to_sync(consumer.fetch_messages)({"chatid": self.room.id})
+            step, = consumer.send_message.await_args_list[0].args[0]["messages"][0]["steps"]
+            return len(queries), step.get("stopped_early")
+
+        helper = reload()
+        TurnToolCall.objects.filter(turn=self.turn).update(name="get_weather")
+        self.assertEqual((helper[1], helper[0] - reload()[0]), (True, 0))
 
     def test_the_steps_are_read_without_what_the_tools_were_given(self):
         reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())

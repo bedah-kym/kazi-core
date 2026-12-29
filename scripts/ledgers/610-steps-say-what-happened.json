@@ -249,8 +249,8 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_history_still_comes_when_the_steps_cannot_be_read",
       "mutation": {
         "file": "chatbot/message_steps.py",
-        "old": "could not be read\", room_id)\n        return {}",
-        "new": "could not be read\", room_id)\n        raise"
+        "old": "could not be read\", room.id)\n        return {}",
+        "new": "could not be read\", room.id)\n        raise"
       }
     },
     {
@@ -262,6 +262,39 @@
         "file": "chatbot/message_steps.py",
         "old": "[message.id for message in messages if message.has_steps]",
         "new": "[message.id for message in messages]"
+      }
+    },
+    {
+      "id": "S24",
+      "since": "r3",
+      "rule": "A stopped helper costs a reload no more queries than any other step.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_stopped_helper_costs_a_reload_no_more_than_any_other_step",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "decrypt_body(room, row.shown_enc",
+        "new": "decrypt_body(type(room).objects.get(id=room.id), row.shown_enc"
+      }
+    },
+    {
+      "id": "S25",
+      "since": "r3",
+      "rule": "Both reducers keep a step's exit code, that it stopped early, and that it left no receipt.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_both_reducers_keep_how_a_step_ended",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "for key in (\"exit_code\", \"stopped_early\", \"no_receipt\") if key in frame",
+        "new": "for key in () if key in frame"
+      }
+    },
+    {
+      "id": "S26",
+      "since": "r3",
+      "rule": "Both reducers keep a step's exit code, that it stopped early, and that it left no receipt.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_both_reducers_keep_how_a_step_ended",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "if (owns(frame, 'stopped_early')) tool.stopped_early",
+        "new": "if (false) tool.stopped_early"
       }
     }
   ]

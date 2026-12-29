@@ -1089,6 +1089,19 @@ console.log(JSON.stringify({
         self.assertIsNone(payload["final_text_source"])
         self.assertEqual(payload["answer"], "")
 
+    def test_both_reducers_keep_how_a_step_ended(self):
+        ops = next(s["ops"] for s in _edge_frame_corpus() if s["name"] == "tool_results_keep_how_the_step_ended")
+        state = reducer.empty_state()
+        for op in ops[1:]:
+            state = reducer.reduce(state, op["frame"])
+        endings = ("exit_code", "stopped_early", "no_receipt")
+        for language, final in (("python", state), ("js", self._run_ops(ops)["states"][-1])):
+            with self.subTest(language=language):
+                self.assertEqual(
+                    {call: {key: tool[key] for key in endings if key in tool} for call, tool in final["turns"]["t1"]["tools"].items()},
+                    {"c1": {"exit_code": 7}, "c2": {"stopped_early": True, "no_receipt": True}},
+                )
+
     def test_reducer_rule_sequences_match_python(self):
         sequences, names = _record_rule_sequences()
         self.assertTrue(sequences)

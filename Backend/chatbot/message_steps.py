@@ -7,12 +7,10 @@ import logging
 from collections import defaultdict
 
 from django.db.models import Exists, OuterRef
-from django.utils.functional import SimpleLazyObject
 
 from orchestration.models import TurnToolCall
 from orchestration.tool_calls import decrypt_body
 
-from .models import Chatroom
 from .stream_protocol import leaves_receipt, tool_kind
 
 logger = logging.getLogger(__name__)
@@ -79,11 +77,10 @@ def with_steps_flag(messages):
     return messages.annotate(has_steps=Exists(TurnToolCall.objects.filter(message=OuterRef("pk"))))
 
 
-def steps_for_history(room_id, messages):
+def steps_for_history(room, messages):
     """The same, for a page read ``with_steps_flag``. A reply without its steps is better than no replies."""
-    room = SimpleLazyObject(lambda: Chatroom.objects.get(id=room_id))  # only a stopped helper needs its key
     try:
         return steps_for_messages(room, [message.id for message in messages if message.has_steps])
     except Exception:
-        logger.exception("The steps of room %s could not be read", room_id)
+        logger.exception("The steps of room %s could not be read", room.id)
         return {}

@@ -74,8 +74,11 @@ class PeopleOutCase(StreamV2TestCase):
         self.addCleanup(thread.join, 15)
         return finish, done
 
-    def _wait_until_blocked(self, done):
-        """pg_locks is live; pg_stat_activity is frozen for the whole transaction."""
+    def _blocks_or_ends(self, done):
+        """True when it waits for this connection, False when it got through.
+
+        pg_locks is live; pg_stat_activity is frozen for the whole transaction.
+        """
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and not done:
             with connection.cursor() as cursor:
@@ -84,9 +87,13 @@ class PeopleOutCase(StreamV2TestCase):
                     "WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
                 )
                 if cursor.fetchone()[0]:
-                    return
+                    return True
             time.sleep(0.02)
-        self.fail(f"it never waited: {done}")
+        return False
+
+    def _wait_until_blocked(self, done):
+        if not self._blocks_or_ends(done):
+            self.fail(f"it never waited: {done}")
 
     def _removal_during(self, module, step, act, remove=None):
         """Start a removal right after ``step`` of ``act``; it has to wait for ``act``."""
@@ -346,6 +353,32 @@ class WorkEndsTests(PeopleOutCase):
         self._create_turn("queued", room=self.team)
         self._go()
         self.assertEqual(self._states(), [("queued", None)])
+
+    def _both_seats_go_at_the_same_moment(self, take_out):
+        second = Member.objects.create(User=self.user)
+        self.team.participants.add(second)
+        self._create_turn("queued", room=self.team)
+        host_grants.grant(self.user.id, self.team.id, "mine.example.com")
+        persona = Persona.objects.create(user=self.user, name="Scout", room=self.team, status="active")
+        with transaction.atomic():
+            take_out(self.member)
+            finish, done = self._start(lambda: take_out(second))
+            self._blocks_or_ends(done)
+        finish()
+        self.assertFalse(Seat.objects.filter(member__User=self.user, chatroom=self.team).exists())
+        persona.refresh_from_db()
+        self.assertEqual(
+            (self._states(), host_grants.active_hosts(self.team.id), persona.room),
+            ([("cancelled", "user_cancel")], [], None),
+        )
+
+    @needs_row_locks
+    def test_two_seats_removed_at_the_same_moment_end_their_work(self):
+        self._both_seats_go_at_the_same_moment(self._go)
+
+    @needs_row_locks
+    def test_two_members_deleted_at_the_same_moment_end_their_work(self):
+        self._both_seats_go_at_the_same_moment(lambda member: member.delete())
 
     def test_a_pause_that_came_too_late_does_not_wait_for_their_return(self):
         self._go()

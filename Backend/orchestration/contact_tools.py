@@ -153,6 +153,12 @@ async def execute_lookup_contact(
     return {"status": "success", "results": results, "count": len(results)}
 
 
+def _other_details(contact: Any, given: Dict[str, Any]) -> List[str]:
+    """Which given details the contact holds differently. Small or capital letters make no difference."""
+    said = {key: str(given.get(key) or "").strip().lower() for key in ("name", "email", "phone", "label")}
+    return [key for key, value in said.items() if value and value != str(getattr(contact, key) or "").lower()]
+
+
 async def execute_save_contact(
     params: Dict[str, Any], context: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -195,8 +201,7 @@ async def execute_save_contact(
         return contact, True
 
     contact, created = await sync_to_async(_save)()
-    given = {"name": name, "email": email, "phone": phone, "label": label}
-    other = [key for key, value in given.items() if value and value.lower() != str(getattr(contact, key) or "").lower()]
+    other = _other_details(contact, params)
     if other:
         return {"status": "needs_clarification", "created": False, "message": (
             f"'{contact.name}' is already in the contacts with this email or phone. These details are different there "
@@ -220,10 +225,9 @@ async def verify_contact(params: Dict[str, Any], result: Dict[str, Any], context
     """The contact holds what was given: one that was there already may have another number."""
     from chatbot.models import Contact
 
-    given = {key: str(params[key]).strip() for key in ("name", "email", "phone", "label") if str(params.get(key) or "").strip()}
-    given["name__iexact"] = given.pop("name", "")
-    contact = Contact.objects.filter(pk=(result.get("contact") or {}).get("id"), user_id=context.get("user_id"), **given)
-    return await sync_to_async(contact.exists)()
+    found = Contact.objects.filter(pk=(result.get("contact") or {}).get("id"), user_id=context.get("user_id"))
+    contact = await sync_to_async(found.first)()
+    return contact is not None and not _other_details(contact, params)
 
 
 # What the record says (orchestration/effects.py asks).

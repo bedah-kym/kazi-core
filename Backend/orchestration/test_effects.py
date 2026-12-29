@@ -263,6 +263,14 @@ class EffectsTests(TransactionTestCase):
 
         self.assertEqual(self._rows(), [("save_contact", "ok", "verified")] * 2 + [("save_contact", "error", "missing")])
 
+    def test_a_contact_is_the_same_one_in_small_or_capital_letters(self):
+        given = {"name": "Zoë", "email": "zoe@example.com", "phone": "0700", "label": "Élève"}
+        self._run(_step(("save_contact", given)),
+                  _step(("save_contact", {"name": "ZOË", "email": "Zoe@Example.com", "phone": "0700", "label": "élève"}), start=1))
+
+        self.assertEqual(self._rows(), [("save_contact", "ok", "verified")] * 2)
+        self.assertEqual(Contact.objects.filter(user=self.user).count(), 1)
+
     def test_a_detail_that_kazi_hid_in_its_own_record_is_not_saved_as_one(self):
         # An earlier call is shown to the model with its email hidden, and the model copies what it sees.
         for key, hidden in (("email", "[REDACTED EMAIL]"), ("phone", "[REDACTED PHONE]")):
@@ -380,6 +388,12 @@ class EffectsTests(TransactionTestCase):
         demo = {"status": "sent", "mock": True}
         self.assertEqual((landed(demo), receipt_status(demo)), (False, None))
         self.assertEqual((landed({"status": "sent"}), receipt_status({"status": "sent"})), (True, "success"))
+
+    def test_a_tools_own_effect_field_of_any_kind_is_no_word_of_ours(self):
+        for theirs in ({}, [], {"a": 1}, 3, "sold"):
+            for name in ("get_weather", "create_note"):
+                with self.subTest(name, theirs=theirs):
+                    self.assertEqual(effects.effect_of(name, {"status": "success", "effect": theirs}), "")
 
     def test_the_target_is_one_short_redacted_line(self):
         cases = ((*NOTE, "Rent is due on Friday"), ("complete_note", {"note_id": 12}, "#12"), ("get_weather", {"city": "x"}, ""),

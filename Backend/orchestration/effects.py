@@ -100,7 +100,7 @@ async def settle(name: str, given: Dict[str, Any], result: Any, context: Dict[st
 def effect_of(name: str, result: Any) -> str:
     """The word ``settle`` left. A tool cannot give itself one, and an earlier result shown again is no new save."""
     effect = result.get("effect") if isinstance(result, dict) and not result.get("repeated") else None
-    return effect if effect in EFFECTS and _postcondition(name) else ""
+    return effect if isinstance(effect, str) and effect in EFFECTS and _postcondition(name) else ""
 
 
 def target_of(name: str, given: Any) -> str:

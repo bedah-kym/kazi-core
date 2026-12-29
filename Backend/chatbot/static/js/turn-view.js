@@ -213,7 +213,7 @@
         generate_speech: ['voice note is in the chat', 'sending a voice note'],
         save_skill: ['skill drafted, waiting for an OK', 'drafting a skill']
     };
-    // For these the target says the whole save. Two reminders can have the same words and other times.
+    // For these the line means the same again when the target is the same. Two reminders can have the same words and other times.
     var SAME_BY_TARGET = ['create_note', 'complete_note', 'archive_note', 'save_skill'];
     var EFFECTS = {
         verified: 'Verified: ', accepted: 'Sent: ', missing: 'Did not happen: ', failed: 'Not done: ', unknown: 'Not sure: '

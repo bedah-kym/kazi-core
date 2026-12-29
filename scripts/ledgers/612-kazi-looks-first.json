@@ -122,8 +122,8 @@
       "test": "orchestration.test_effects.EffectsTests.test_a_contact_is_verified_only_when_it_holds_what_was_given",
       "mutation": {
         "file": "orchestration/contact_tools.py",
-        "old": "user_id=context.get(\"user_id\"), **given)",
-        "new": "user_id=context.get(\"user_id\"))"
+        "old": "return contact is not None and not _other_details(contact, params)",
+        "new": "return contact is not None"
       }
     },
     {
@@ -298,8 +298,8 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_save_carries_what_the_record_said_and_nothing_else_does",
       "mutation": {
         "file": "orchestration/effects.py",
-        "old": "return effect if effect in EFFECTS and _postcondition(name) else \"\"",
-        "new": "return effect or \"\""
+        "old": "return effect if isinstance(effect, str) and effect in EFFECTS and _postcondition(name) else \"\"",
+        "new": "return effect if isinstance(effect, str) else \"\""
       }
     },
     {
@@ -542,6 +542,28 @@
         "file": "tests/turn_store_node.py",
         "old": "len(args[2]) <= LONGEST_ARGUMENT",
         "new": "args[2]"
+      }
+    },
+    {
+      "id": "E50",
+      "since": "r1",
+      "rule": "A contact is the same one whether its details are written in small or capital letters.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_contact_is_the_same_one_in_small_or_capital_letters",
+      "mutation": {
+        "file": "orchestration/contact_tools.py",
+        "old": "str(getattr(contact, key) or \"\").lower()]",
+        "new": "str(getattr(contact, key) or \"\")]"
+      }
+    },
+    {
+      "id": "E51",
+      "since": "r1",
+      "rule": "A field that a tool happens to call effect is no word of ours, whatever its type.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_tools_own_effect_field_of_any_kind_is_no_word_of_ours",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "isinstance(effect, str) and effect in EFFECTS",
+        "new": "effect in EFFECTS"
       }
     }
   ]

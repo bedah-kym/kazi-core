@@ -668,9 +668,9 @@ def _post_while_here(room: Chatroom, user_id: int, content: str, origin: str) ->
     A removal waits until the message is saved, so the room never gets it after they went.
     """
     with transaction.atomic():
+        hold_rooms([room.pk])
         if not is_here(room.pk, user_id, hold=True):
             return False
-        hold_rooms([room.pk])
         message = persist_kazi_message(room, content=content, origin=origin, broadcast=False)
     broadcast_kazi_message(room, message, content)
     return True

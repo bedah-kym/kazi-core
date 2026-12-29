@@ -1102,6 +1102,19 @@ console.log(JSON.stringify({
                     {"c1": {"exit_code": 7}, "c2": {"stopped_early": True, "no_receipt": True}},
                 )
 
+    def test_both_reducers_keep_what_the_record_said(self):
+        said = {"receipt_id": 4, "effect": "missing", "target": "Rent is due"}
+        frames = [{"v": 2, "type": "turn.started", "turn_id": "t1", "seq": 0, "request_message_id": 1,
+                   "model": "m", "user": "u", "persona": None},
+                  {"v": 2, "type": "tool.result", "turn_id": "t1", "seq": 1, "call_id": "c1", "status": "error", "duration_ms": 5, **said}]
+        state = reducer.empty_state()
+        for frame in frames:
+            state = reducer.reduce(state, frame)
+        js = self._run_ops([{"op": "empty"}, *({"op": "reduce", "frame": frame} for frame in frames)])["states"][-1]
+        for final in (state, js):
+            tool = final["turns"]["t1"]["tools"]["c1"]
+            self.assertEqual({key: tool.get(key) for key in said}, said)
+
     def test_reducer_rule_sequences_match_python(self):
         sequences, names = _record_rule_sequences()
         self.assertTrue(sequences)

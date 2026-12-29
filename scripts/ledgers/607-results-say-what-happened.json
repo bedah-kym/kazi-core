@@ -65,7 +65,7 @@
       "test": "orchestration.test_results_say_what_happened.ResultsSayWhatHappenedTests.test_a_sent_message_has_a_success_receipt",
       "mutation": {
         "file": "orchestration/tool_calls.py",
-        "old": "    if landed(result):\n        return \"success\"\n",
+        "old": "    if landed(result) and not result.get(\"outcome_unknown\"):\n        return \"success\"\n",
         "new": "    if result.get(\"status\") == \"success\":\n        return \"success\"\n"
       }
     },

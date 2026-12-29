@@ -13,8 +13,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 # Contract versions — bump on any change documented in docs/contracts/.
-CONNECTOR_EXECUTION_CONTRACT_VERSION = "1.1"
-TOOL_SCHEMA_CONTRACT_VERSION = "1.0"
+CONNECTOR_EXECUTION_CONTRACT_VERSION = "1.3"
+TOOL_SCHEMA_CONTRACT_VERSION = "1.1"
 APPROVAL_CONTRACT_VERSION = "1.0"
 EXECUTION_DETAIL_CONTRACT_VERSION = "1.0"
 REPLAY_SAFETY_CONTRACT_VERSION = "1.0"
@@ -23,6 +23,8 @@ REPLAY_SAFETY_CONTRACT_VERSION = "1.0"
 _VALID_RISK_LEVELS = {"low", "medium", "high"}
 _VALID_PARAM_TYPES = {"string", "number", "integer", "boolean", "array", "object"}
 _VALID_CONFIRMATION_POLICIES = {"always", "high_risk", "never"}
+_VALID_REACHES = {"self", "room", "outside"}
+_VALID_POSTCONDITIONS = {"record", "accepted"}
 _ACTION_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -58,8 +60,30 @@ def build_orchestration_result(
     return payload
 
 
+def _write_declaration_errors(entry: Dict[str, Any]) -> List[str]:
+    """What is wrong with ``mutates_state``, ``reaches`` and ``postcondition``."""
+    errors: List[str] = []
+    writes, reaches, check = (entry.get(key) for key in ("mutates_state", "reaches", "postcondition"))
+    if writes is not None and not isinstance(writes, bool):
+        errors.append("'mutates_state' must be a bool if provided")
+    if reaches is not None and reaches not in _VALID_REACHES:
+        errors.append(f"reaches {reaches!r} not in {sorted(_VALID_REACHES)}")
+    if writes is not True and (reaches is not None or check is not None):
+        errors.append("'reaches' and 'postcondition' need 'mutates_state': True")
+    if check is None:
+        return errors
+    if not isinstance(check, dict) or check.get("kind") not in _VALID_POSTCONDITIONS:
+        return errors + [f"'postcondition' must be a dict whose 'kind' is one of {sorted(_VALID_POSTCONDITIONS)}"]
+    params, target, wait_s = entry.get("params"), check.get("target", []), check.get("wait_s", 0)
+    if not isinstance(target, list) or not isinstance(params, dict) or any(name not in params for name in target):
+        errors.append("postcondition 'target' must be a list of names from 'params'")
+    if isinstance(wait_s, bool) or not isinstance(wait_s, (int, float)) or not 0 <= wait_s <= 2:
+        errors.append("postcondition 'wait_s' must be a number of seconds from 0 to 2")
+    return errors
+
+
 def validate_catalog_entry(entry: Any) -> Tuple[bool, List[str]]:
-    """Validate a single tool-schema catalog entry against contract v1.0.
+    """Validate a single tool-schema catalog entry against contract v1.1.
 
     Returns (ok, errors). On any error the entry should be skipped by
     the consumer (the connector registry logs the warning and moves on
@@ -130,6 +154,7 @@ def validate_catalog_entry(entry: Any) -> Tuple[bool, List[str]]:
     if replay_safe is not None and not isinstance(replay_safe, bool):
         errors.append("'replay_safe' must be a bool if provided")
 
+    errors += _write_declaration_errors(entry)
     return (not errors), errors
 
 

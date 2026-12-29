@@ -373,8 +373,8 @@
       "test": "chatbot.test_stream_v2_tool_ledger_r4.DelegateRowTests.test_a_delegate_sub_call_without_an_id_keeps_its_row_and_uses_its_id",
       "mutation": {
         "file": "orchestration/tool_calls.py",
-        "old": "            records.append({\n                \"call_id\": call.get(\"call_id\") or call.get(\"id\"),\n                \"name\": call.get(\"name\"),\n                \"input\": call.get(\"input\"),\n                \"result\": call.get(\"result\") or {\"status\": call.get(\"status\")},",
-        "new": "            if not (call.get(\"call_id\") or call.get(\"id\")):\n                continue\n            records.append({\n                \"call_id\": call.get(\"call_id\") or call.get(\"id\"),\n                \"name\": call.get(\"name\"),\n                \"input\": call.get(\"input\"),\n                \"result\": call.get(\"result\") or {\"status\": call.get(\"status\")},"
+        "old": "            records.append({\n                \"call_id\": call.get(\"call_id\") or call.get(\"id\"),\n                \"name\": call.get(\"name\"),\n                \"input\": call.get(\"input\"),\n                \"result\": call.get(\"result\") or {\"status\": call.get(\"status\"), \"effect\": call.get(\"effect\")},",
+        "new": "            if not (call.get(\"call_id\") or call.get(\"id\")):\n                continue\n            records.append({\n                \"call_id\": call.get(\"call_id\") or call.get(\"id\"),\n                \"name\": call.get(\"name\"),\n                \"input\": call.get(\"input\"),\n                \"result\": call.get(\"result\") or {\"status\": call.get(\"status\"), \"effect\": call.get(\"effect\")},"
       }
     },
     {

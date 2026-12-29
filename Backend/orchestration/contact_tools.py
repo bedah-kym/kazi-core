@@ -39,6 +39,7 @@ CONTACT_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": False,
     },
     {
         "action": "save_contact",
@@ -73,6 +74,8 @@ CONTACT_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": True, "reaches": "self",
+        "postcondition": {"kind": "record", "target": ["name"]},
     },
 ]
 
@@ -201,6 +204,19 @@ async def execute_save_contact(
         "created": created,
     }
 
+
+async def verify_contact(params: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any]) -> bool:
+    """The contact holds what was given: one that was there already may have another number."""
+    from chatbot.models import Contact
+
+    given = {key: str(params[key]).strip() for key in ("name", "email", "phone", "label") if str(params.get(key) or "").strip()}
+    given["name__iexact"] = given.pop("name", "")
+    contact = Contact.objects.filter(pk=(result.get("contact") or {}).get("id"), user_id=context.get("user_id"), **given)
+    return await sync_to_async(contact.exists)()
+
+
+# What the record says (orchestration/effects.py asks).
+CHECKS: Dict[str, Any] = {"save_contact": verify_contact}
 
 # ------------------------------------------------------------------ #
 #  Tool dispatch map                                                  #

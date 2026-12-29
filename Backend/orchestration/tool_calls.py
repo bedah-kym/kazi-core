@@ -21,6 +21,7 @@ from django.db.models import Max
 from users.encryption import TokenEncryption
 
 from .agent_loop import _untrusted_source
+from .effects import effect_of
 from .models import Turn, TurnToolCall
 from .tool_record import tool_record_input
 
@@ -120,8 +121,10 @@ def status_for_result(result: Any, *, not_run: bool = False) -> str:
 
 
 def landed(result: Any) -> bool:
-    """The tool said that it did what it was asked, in any of the words tools use for it."""
-    if not isinstance(result, dict) or result.get("outcome_unknown"):
+    """The tool said that it did what it was asked, in any of the words tools use for it. A demo send did nothing."""
+    if not isinstance(result, dict) or result.get("mock"):
+        return False
+    if result.get("outcome_unknown") and result.get("effect") != "unknown":
         return False
     return str(result.get("status") or "").strip().lower() in _LANDED_STATUSES
 
@@ -138,9 +141,9 @@ def receipt_status(result: Any) -> Optional[str]:
 
     A word that no tool should use, or one that means "not yet", is no success: it reads as not sure.
     """
-    if isinstance(result, dict) and result.get("status") == "needs_clarification":
+    if isinstance(result, dict) and (result.get("status") == "needs_clarification" or result.get("mock")):
         return None
-    if landed(result):
+    if landed(result) and not result.get("outcome_unknown"):
         return "success"
     return "error" if status_for_result(result) in ("error", "policy_stopped") else "pending"
 
@@ -251,6 +254,7 @@ def record_tool_calls(
                 call_id=call_id,
                 name=name[:100],
                 status=status,
+                effect=effect_of(name, record.get("result")),
                 untrusted=bool(record.get("untrusted")) or _untrusted_source(name),
                 retrieval=bool(record.get("retrieval")) or name in RETRIEVAL_TOOL_NAMES,
                 provenance=record.get("provenance") or "main",
@@ -283,12 +287,12 @@ def record_from_event(
                 "call_id": call.get("call_id") or call.get("id"),
                 "name": call.get("name"),
                 "input": call.get("input"),
-                "result": call.get("result") or {"status": call.get("status")},
+                "result": call.get("result") or {"status": call.get("status"), "effect": call.get("effect")},
                 "shown": call.get("shown"),
                 "iteration": event_data.get("iteration"),
                 "provenance": "delegated",
                 "parent_call_id": parent_id,
-                "not_run": False,
+                "not_run": call.get("not_run") is True,
             })
     records.append({
         "call_id": event_data.get("id"),

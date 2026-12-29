@@ -1,6 +1,6 @@
 # Tool Schema Contract
 
-**Version:** 1.0 · **Status:** stable · **Tier:** validated on writes
+**Version:** 1.1 · **Status:** stable · **Tier:** validated on writes
 (via `validate_catalog_entry` in `contracts.py`)
 
 What every entry returned from
@@ -19,6 +19,9 @@ What every entry returned from
     "confirmation_policy": "always" | "high_risk" | "never",  # optional
     "capability_gate": str,                 # optional
     "replay_safe": bool,                    # optional, see replay-safety.md
+    "mutates_state": bool,                  # optional, does it save or send something
+    "reaches": "self" | "room" | "outside",  # optional, only when it does
+    "postcondition": {"kind": "record", "target": ["content"]},  # optional, only when it does
 }
 ```
 
@@ -35,6 +38,9 @@ What every entry returned from
 | `confirmation_policy` | string enum | no | Override the default policy implied by `risk_level`. Rarely needed. |
 | `capability_gate` | string | no | Permission name (e.g. `"allow_payments"`). Action is hidden from users without that capability. |
 | `replay_safe` | bool | no | If `true`, the runtime allows rerunning a workflow from this step without `force=True`. Defaults to `false` for high-risk actions, `true` otherwise. See [replay safety](replay-safety.md). |
+| `mutates_state` | bool | no | `true` when the action saves, changes or sends something, `false` when it only reads. Every built-in action says one of them, except `run_command`: nobody can know what a command changes. |
+| `reaches` | string enum | no | Who can see what a write did: `"self"` (only the person who asked), `"room"` (everyone in the room), `"outside"` (someone beyond Kazi). Needs `mutates_state: true`. It is information only: `risk_level` still decides what asks first. |
+| `postcondition` | object | no | How the write is checked before anyone says it is done. Needs `mutates_state: true` and a `verify()` (see [connector execution](connector-execution.md#verify-the-record-has-the-last-word)); without one the action runs as before. `kind`: `"record"` when Kazi can read back what was saved, `"accepted"` when a service took it and that is all there is to know. `target`: the names of the params that say what it was about, the first one with a value is shown to the person who asked. `wait_s`: how long to keep looking for a save that is not there yet, 0 to 2 seconds, 2 when left out. |
 
 ### Param schema
 
@@ -101,6 +107,7 @@ loaded so a single bad entry doesn't break the whole boot.
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | v0.4 | First documented version. `replay_safe` is the only field added in v0.4 — others lifted from the existing catalog. |
+| 1.1 | v0.8 | Adds the optional `mutates_state`, `reaches` and `postcondition`. Fully additive: an entry without them is valid and its action runs as before. |
 
 ## Breaking changes
 

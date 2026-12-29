@@ -1,9 +1,15 @@
 # Connector Execution Contract
 
-**Version:** 1.2 · **Status:** stable · **Tier:** documented only
+**Version:** 1.3 · **Status:** stable · **Tier:** documented only
 
 What every `BaseConnector.execute(parameters, context)` call must
 return.
+
+> **v1.3 addition** — an optional `BaseConnector.verify(parameters,
+> result, context)` lets a connector say whether a save that reported
+> success is really there. Connectors that don't implement it keep
+> working and are not checked. See
+> [Verify](#verify-the-record-has-the-last-word) below.
 
 > **v1.2 addition** — an optional `BaseConnector.preview(parameters,
 > context)` dry run lets connectors describe an action's effects for
@@ -120,6 +126,39 @@ time. Effects are stored on the approval record's `metadata.effects`
 and included in the approval payload as an additive `"effects"` key
 (`null` when absent).
 
+## Verify: the record has the last word
+
+An action whose catalog entry has a `postcondition` (see the
+[tool schema](tool-schema.md)) can be checked after it reports success:
+
+```python
+async def verify(self, parameters, result, context) -> Optional[bool]:
+    """Read the record. True, False, or None when it cannot be told."""
+    return await Note.objects.filter(pk=result["note_id"], text=parameters["text"]).aexists()
+```
+
+- **Only reads.** It never repeats, repairs or undoes the action. It may be
+  asked up to four times, and the whole check has two seconds.
+- **`True`:** the record holds what was asked for. **`False`:** it does not.
+  **`None`,** an exception or no answer in time: nobody can tell, which is
+  never counted as a yes or a no.
+- `parameters` are sanitized, with the `action` key.
+
+`Backend/orchestration/effects.py` asks, in the agent loop, for direct calls,
+approved calls and a delegate's calls. It adds `effect` to the result:
+
+| `effect` | When | The result |
+|---|---|---|
+| `verified` | the record holds it | unchanged |
+| `accepted` | the check says yes, and the `postcondition` kind is `accepted` | unchanged |
+| `missing` | the tool reported success, the record does not show it | `status` becomes `error`, and the message says that it did not happen |
+| `failed` | the tool itself reported an error | unchanged |
+| `unknown` | the check could not tell, or the call had no known ending | `outcome_unknown: true`, and the message says to look before trying again |
+
+A call that only asked something back has no effect. A connector cannot set
+`effect` itself for an action without a `postcondition`: it is ignored.
+Workflow steps are not checked yet.
+
 ## Examples
 
 **Success (envelope shape — recommended):**
@@ -192,8 +231,9 @@ prompt to the user.
 | 1.0 | v0.4.0 | First documented version. |
 | 1.1 | v0.4.1 | Documents both legacy and envelope response shapes; `data` is now optional during the v1.x window. v1.0's claim that `data` was required did not match the 24/25 built-in connectors that return fields at top level. v1.1 makes the contract honest about ground truth; v2.0 will narrow back to envelope-only and ship the connector migration. |
 | 1.2 | v0.6 | Adds the optional `preview()` dry-run method (`{"effects": [...]}`) for approval cards. Fully additive — connectors without `preview()` are unaffected. |
+| 1.3 | v0.8 | Adds the optional `verify()` and the `effect` it leaves on a result. Fully additive — connectors without `verify()` are unaffected. |
 
 ## Breaking changes
 
-None in 1.1 or 1.2. The envelope shape from 1.0 is still valid; the
+None in 1.1, 1.2 or 1.3. The envelope shape from 1.0 is still valid; the
 legacy shape that 1.0 silently allowed is now explicitly documented.

@@ -1831,7 +1831,9 @@ async def _execute_with_timeout(
     context: Dict[str, Any],
     timeout: float = TOOL_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """Execute a tool with a timeout wrapper."""
+    """Execute a tool with a timeout wrapper, then ask the record what a save really did."""
+    from orchestration.effects import settle
+
     # The registered-backend search path shares the native search budget: the
     # daily limit is checked before the call and one use is recorded on success.
     is_search = _is_search_action(tool_name)
@@ -1847,7 +1849,7 @@ async def _execute_with_timeout(
             timeout=timeout,
         )
     except asyncio.TimeoutError:
-        return {
+        result = {
             "status": "error",
             "outcome_unknown": True,
             "message": f"Tool {tool_name} timed out after {timeout}s. "
@@ -1855,7 +1857,7 @@ async def _execute_with_timeout(
         }
     if is_search and result.get("status") == "success":
         _record_search_usage(context.get("user_id"), 1)
-    return result
+    return await settle(tool_name, tool_input, result, context)
 
 
 # --------------------------------------------------------------------------- #
@@ -2198,7 +2200,9 @@ async def _execute_meta_tool(
     elif tool_name == "load_skill":
         return _load_skill(tool_input, context)
     elif tool_name == "save_skill":
-        return await _save_skill(tool_input, context)
+        from orchestration.effects import settle
+
+        return await settle(tool_name, tool_input, await _save_skill(tool_input, context), context)
     else:
         return {"status": "error", "message": f"Unknown meta-tool: {tool_name}"}
 
@@ -2249,6 +2253,7 @@ async def _save_skill(tool_input: Dict[str, Any], context: Dict[str, Any]) -> Di
     return {
         "status": "success",
         "skill": draft.skill_name,
+        "draft_id": draft.id,
         "message": (
             f"Saved '{draft.skill_name}' as a staged skill. It is not active yet — "
             "promote it from the Skills dashboard when you're ready."
@@ -2359,6 +2364,8 @@ async def _execute_scoped_tool_calls(
             "name": tc["name"],
             "input": _recorded_input(tc),
             "status": "outcome_unknown" if result.get("outcome_unknown") else result.get("status"),
+            "effect": result.get("effect"),
+            "not_run": not executed,
             "shown": _serialize_tool_result(tc["name"], result),
         })
         if executed:

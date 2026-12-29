@@ -366,6 +366,9 @@ async def execute_workflow_step(step: Dict[str, Any], context: Dict[str, Any]) -
         }
 
     async def _record_and_return(result: Dict[str, Any]) -> Dict[str, Any]:
+        if isinstance(result, dict) and result.get("status") == "needs_clarification":
+            asked = result.get("clarification_question") or result.get("message") or "The step needs more details."
+            result = {**result, "status": "error", "error": str(asked)}  # nobody is here to answer
         if should_record_receipt(action):
             status = "success"
             receipt = None

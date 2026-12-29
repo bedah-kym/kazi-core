@@ -40,6 +40,7 @@ class EchoConnector(BaseConnector):
                     },
                 },
                 "risk_level": "low",
+                "mutates_state": False,
             },
         ]
 

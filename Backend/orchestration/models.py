@@ -140,6 +140,8 @@ class TurnToolCall(models.Model):
     call_id = models.CharField(max_length=128)
     name = models.CharField(max_length=100)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="ok")
+    # What the record said when the harness looked (orchestration/effects.py). Empty: there was nothing to check.
+    effect = models.CharField(max_length=10, blank=True, default="", db_default="")
     untrusted = models.BooleanField(default=False)
     retrieval = models.BooleanField(default=False)
     provenance = models.CharField(

@@ -67,6 +67,8 @@ MEMORY_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": True, "reaches": "room",
+        "postcondition": {"kind": "record", "target": ["content"]},
     },
     {
         "action": "complete_note",
@@ -83,6 +85,8 @@ MEMORY_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": True, "reaches": "room",
+        "postcondition": {"kind": "record", "target": ["note_id"]},
     },
     {
         "action": "update_note",
@@ -110,6 +114,8 @@ MEMORY_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": True, "reaches": "room",
+        "postcondition": {"kind": "record", "target": ["content", "note_id"]},
     },
     {
         "action": "archive_note",
@@ -134,6 +140,8 @@ MEMORY_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": True, "reaches": "room",
+        "postcondition": {"kind": "record", "target": ["note_id"]},
     },
     {
         "action": "search_notes",
@@ -170,6 +178,7 @@ MEMORY_TOOL_CATALOG: List[Dict[str, Any]] = [
         "risk_level": "low",
         "confirmation_policy": "never",
         "capability_gate": None,
+        "mutates_state": False,
     },
 ]
 
@@ -390,6 +399,30 @@ async def execute_search_notes(
         return {"status": "success", "message": f"No notes found matching '{query}'.", "results": []}
     return {"status": "success", "results": results, "count": len(results)}
 
+
+# ------------------------------------------------------------------ #
+#  What the record says (orchestration/effects.py asks)               #
+# ------------------------------------------------------------------ #
+
+
+def _note_check(expected):
+    async def check(params: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any]) -> bool:
+        from chatbot.models import RoomNote
+
+        note = RoomNote.objects.filter(
+            pk=result.get("note_id") or params.get("note_id"),
+            room_context__chatroom_id=context.get("room_id"), **expected(params))
+        return await sync_to_async(note.exists)()
+
+    return check
+
+
+CHECKS: Dict[str, Any] = {
+    "create_note": _note_check(lambda params: {"content": params["content"].strip()}),
+    "complete_note": _note_check(lambda params: {"is_completed": True}),
+    "update_note": _note_check(lambda params: {key: params[key] for key in ("content", "priority") if params.get(key)}),
+    "archive_note": _note_check(lambda params: {"is_archived": True}),
+}
 
 # ------------------------------------------------------------------ #
 #  Tool dispatch map                                                  #

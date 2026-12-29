@@ -469,6 +469,26 @@ class ToolLedgerTests(ToolLedgerTestCase):
         self.assertEqual(results["s1"]["status"], rows["s1"].status)
         self.assertIsNone(results["s1"]["duration_ms"])
 
+    def test_a_real_save_reads_the_same_live_and_reloaded_also_inside_a_helper(self):
+        from orchestration.tool_executor import execute_tool
+
+        with patch("orchestration.agent_loop.execute_tool", new=execute_tool):
+            turn, frames = self._one_turn(
+                _response([_tool("n1", "create_note", {"content": "Rent is due", "note_type": "insight"})], stop_reason="tool_use"),
+                _response([_tool("d1", "delegate_task", {"task": "save another"})], stop_reason="tool_use"),
+                _response([_tool("s1", "create_note", {"content": "Buy milk", "note_type": "insight"})], stop_reason="tool_use"),
+                _response([_text("Saved it.")]),
+                _response([_text("Both are saved.")]),
+            )
+        state = stream_reducer.empty_state()
+        for frame in frames:
+            state = stream_reducer.reduce(state, frame)
+        live = state["turns"][str(turn.pk)]
+        saved = steps_for_messages(turn.room, [live["final_message_id"]], self.user.id)[live["final_message_id"]]
+        expected = {"n1": ("verified", "Rent is due"), "d1": (None, None), "s1": ("verified", "Buy milk")}
+        self.assertEqual({key: (tool.get("effect"), tool.get("target")) for key, tool in live["tools"].items()}, expected)
+        self.assertEqual({step["call_id"]: (step.get("effect"), step.get("target")) for step in saved}, expected)
+
     def test_a_saved_reply_has_the_same_steps_as_the_live_one(self):
         turn, frames = self._one_turn(
             _response([_tool("t1", "get_weather", {"city": "Paris"})], stop_reason="tool_use", usage=_search_usage(1)),
@@ -703,6 +723,20 @@ class ToolLedgerAdapterTests(SimpleTestCase):
             **call, "result": result, "receipt_id": None, "duration_ms": 5, "not_run": False, **data,
         }))
         return [f for f in frames if f["type"] == "tool.result"][0]
+
+    def test_a_save_carries_what_the_record_said_and_nothing_else_does(self):
+        def said(*given, **data):
+            frame = self._result_frame(*given, **data)
+            return {key: frame[key] for key in ("effect", "target") if key in frame}
+
+        note, checked = {"input": {"content": "Rent is due"}}, {"status": "success", "effect": "verified"}
+        self.assertEqual(said("create_note", checked, **note), {"effect": "verified", "target": "Rent is due"})
+        self.assertEqual(said("create_note", {"status": "error", "effect": "failed"}, **note), {"effect": "failed", "target": "Rent is due"})
+        self.assertEqual(said("get_weather", checked), {})
+        self.assertEqual(said("send_email", checked), {})
+        self.assertEqual(said("create_note", {**checked, "repeated": True}, **note), {})
+        self.assertEqual(said("create_note", {**checked, "effect": "<b>"}, **note), {})
+        self.assertEqual(said("create_note", {"status": "declined", "effect": "verified"}, not_run=True, **note), {})
 
     def test_a_command_that_ran_carries_its_exit_code_and_nothing_else_does(self):
         ended = {"status": "error", "message": "Command failed", "data": {"exit_code": 7, "stdout": OUTPUT_MARKER}}

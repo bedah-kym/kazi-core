@@ -118,6 +118,8 @@ class TTSConnector(BaseConnector):
                 "risk_level": "low",
                 "confirmation_policy": "never",
                 "capability_gate": "allow_voice",
+                "mutates_state": True, "reaches": "room",
+                "postcondition": {"kind": "record", "target": ["text"]},
             }
         ]
 
@@ -191,6 +193,12 @@ class TTSConnector(BaseConnector):
             "message": told,
             "data": {"in_chat": True, "message_id": message.id, **made},
         }
+
+    async def verify(self, parameters: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any]) -> bool:
+        from chatbot.kazi_voice import voice_note_is_there
+
+        message_id = (result.get("data") or {}).get("message_id")
+        return await sync_to_async(voice_note_is_there)(context.get("room_id"), message_id)
 
     async def make_speech(self, parameters: Dict[str, Any]) -> Dict[str, Any]:
         """The sound itself, as base64 in ``data``. Never hand this to a model."""

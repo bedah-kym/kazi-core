@@ -6,8 +6,9 @@ neither is the time it took: the record has only a command's own time, not the o
 import logging
 from collections import defaultdict
 
-from django.db.models import Exists, OuterRef
+from django.db.models import Case, Exists, F, OuterRef, Q, TextField, Value, When
 
+from orchestration.effects import target_of
 from orchestration.models import TurnToolCall
 from orchestration.tool_calls import decrypt_body
 
@@ -49,6 +50,12 @@ def _step(room, row):
     early = stopped_early(room, row)
     if early is not False:
         step["stopped_early"] = early
+    if row.effect:
+        step["effect"] = row.effect
+    if row.own_input:
+        step["target"] = target_of(row.name, decrypt_body(room, row.own_input, turn_id=row.turn_id, seq=row.seq))
+        if row.receipt_id:
+            step["receipt_id"] = row.receipt_id
     return step
 
 
@@ -61,12 +68,17 @@ def _helpers_calls_below(steps):
     return [each for step in below.pop(None, ()) for each in (step, *below.pop(step["call_id"], ()))]
 
 
-def steps_for_messages(room, message_ids):
-    """``{message id: [step, ...]}`` for the messages that have steps, in the order they ran."""
+def steps_for_messages(room, message_ids, viewer_id=None):
+    """``{message id: [step, ...]}`` for the messages that have steps, in the order they ran.
+
+    What a save was about, and its receipt, are for the person whose turn it was.
+    """
     ids = [message_id for message_id in message_ids if message_id is not None]
     steps = defaultdict(list)
     if ids:
         rows = TurnToolCall.objects.filter(message_id__in=ids).select_related("receipt").order_by("message_id", "seq")
+        own_save = When(~Q(effect=""), turn__user_id=viewer_id, then=F("input_enc"))
+        rows = rows.annotate(own_input=Case(own_save) if viewer_id else Value(None, TextField()))
         for row in rows.defer("input_enc", "receipt__params", "receipt__undo_params"):
             steps[row.message_id].append(_step(room, row))
     return {message_id: _helpers_calls_below(found) for message_id, found in steps.items()}
@@ -77,10 +89,10 @@ def with_steps_flag(messages):
     return messages.annotate(has_steps=Exists(TurnToolCall.objects.filter(message=OuterRef("pk"))))
 
 
-def steps_for_history(room, messages):
+def steps_for_history(room, messages, viewer_id=None):
     """The same, for a page read ``with_steps_flag``. A reply without its steps is better than no replies."""
     try:
-        return steps_for_messages(room, [message.id for message in messages if message.has_steps])
+        return steps_for_messages(room, [message.id for message in messages if message.has_steps], viewer_id)
     except Exception:
         logger.exception("The steps of room %s could not be read", room.id)
         return {}

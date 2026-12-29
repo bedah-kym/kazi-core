@@ -307,17 +307,24 @@ def delegated_pairs(
         if not call_id:
             continue
         name = str(call.get("name") or "")
-        status = status_for_result(
-            call.get("result") or {"status": call.get("status")},
-        )
+        result = call.get("result") or {"status": call.get("status"), "effect": call.get("effect")}
+        status = status_for_result(result, not_run=call.get("not_run") is True)
         pairs.append((
             _started_fields(
                 call_id, name, tool_kind(name),
                 tool_summary(call.get("input")), parent,
             ),
-            _result_fields(call_id, status),
+            {**_result_fields(call_id, status), **_effect_fields(name, result, call.get("input"))},
         ))
     return pairs
+
+
+def _effect_fields(name: str, result: Any, given: Any) -> Dict[str, str]:
+    """What the record said about a save, and what it was about. Nothing for any other call."""
+    from orchestration.effects import effect_of, target_of
+
+    effect = effect_of(name, result)
+    return {"effect": effect, "target": target_of(name, given)} if effect else {}
 
 
 def leaves_receipt(name: str) -> bool:
@@ -366,6 +373,7 @@ def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, 
     if not reason:
         name = str(data.get("name") or "")
         fields.update(_ending_fields(name, result))
+        fields.update(_effect_fields(name, result, data.get("input")))
         if status == "ok" and data.get("receipt_id") is None and leaves_receipt(name):
             fields["no_receipt"] = True
     return fields

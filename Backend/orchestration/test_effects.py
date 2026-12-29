@@ -1,0 +1,379 @@
+"""#220: a save is only called done when the record shows it.
+
+The real loop, executor, tools, records and receipts run here. Only the model is a fake,
+and a tool where the case needs one that says something untrue.
+"""
+import asyncio
+import json
+import tempfile
+from datetime import timedelta
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from asgiref.sync import async_to_sync
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.db import connection
+from django.test import SimpleTestCase, TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+
+from chatbot.kazi_voice import post_voice_note
+from chatbot.models import Chatroom, Contact, Reminder, RoomContext, RoomNote
+from orchestration import effects
+from orchestration.action_catalog import ACTION_CATALOG
+from orchestration.agent_loop import LoopState, reset_circuit_breakers, run_agent_loop
+from orchestration.base_connector import BaseConnector
+from orchestration.connector_registry import discover_connectors
+from orchestration.contact_tools import CONTACT_TOOL_CATALOG
+from orchestration.contracts import validate_catalog_entry
+from orchestration.memory_tools import MEMORY_TOOL_CATALOG
+from orchestration.models import ActionReceipt, Turn, TurnToolCall
+from orchestration.tool_calls import landed, receipt_status, record_from_event
+from workflows.models import WorkflowDraft
+
+NOTE = ("create_note", {"content": " Rent is due on Friday ", "note_type": "insight"})
+REMINDER = ("set_reminder", {"content": "call the bank", "time": "tomorrow at 9"})
+SAID_YES = {"status": "success", "message": "Note #999999 created.", "note_id": 999999}
+
+
+def _step(*calls, start=0):
+    blocks = [{"type": "tool_use", "id": f"c{start + i}", "name": name, "input": given}
+              for i, (name, given) in enumerate(calls)]
+    return {"content": blocks, "stop_reason": "tool_use", "usage": {"input_tokens": 1, "output_tokens": 1}}
+
+
+def _say(text="Done."):
+    return {"content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": {}}
+
+
+@override_settings(KAZI_TOKEN_STREAMING=False)
+class EffectsTests(TransactionTestCase):
+    def setUp(self):
+        for reset in (cache.clear, reset_circuit_breakers):
+            reset()
+            self.addCleanup(reset)
+        self.user = get_user_model().objects.create_user(username="effects", password="pw")  # nosec B106 (fake)
+        self.room = Chatroom.objects.get(participants__User=self.user)
+        self.turn = Turn.objects.create(room=self.room, user=self.user, state="running")
+        self._patch("orchestration.agent_loop._retry_backoff_seconds", return_value=0)
+        self._patch("orchestration.effects.READ_AT", (0, 0.01, 0.02, 0.03))
+
+    def _patch(self, target, *args, **kwargs):
+        started = patch(target, *args, **kwargs)
+        self.addCleanup(started.stop)
+        return started.start()
+
+    def _tool(self, action, answer):
+        """The real loop and check, with a tool that answers what the case needs. Returns the calls it got."""
+        calls = []
+
+        async def run(given, context):
+            calls.append(given)
+            if answer == "hang":
+                await asyncio.sleep(30)
+            return dict(answer)
+
+        started = patch.dict("orchestration.memory_tools._MEMORY_TOOL_MAP", {action: run})
+        started.start()
+        self.addCleanup(started.stop)
+        return calls
+
+    def _run(self, *replies, **more):
+        self.model = MagicMock()
+        self.model.create_message = AsyncMock(side_effect=[*replies, _say()])
+
+        async def drive():
+            context = {"user_id": self.user.id, "room_id": self.room.id, "username": "effects"}
+            return [event async for event in run_agent_loop(
+                user_message="" if more else "go", context=context, preferences={}, **more)]
+
+        with patch("orchestration.agent_loop.get_llm_client", return_value=self.model):
+            events = async_to_sync(drive)()
+        results = [event.data for event in events if event.kind == "tool_result"]
+        for data in results:
+            record_from_event(self.turn.id, self.room, data)
+        return results
+
+    def _rows(self):
+        return list(TurnToolCall.objects.filter(turn=self.turn).order_by("seq").values_list("name", "status", "effect"))
+
+    def _forget(self):
+        TurnToolCall.objects.filter(turn=self.turn).delete()
+
+    def _told(self):
+        """Every tool result that a model was shown."""
+        shown = [message for call in self.model.create_message.await_args_list for message in call.kwargs["messages"]]
+        return json.dumps([m["content"] for m in shown if m["role"] == "user" and isinstance(m["content"], list)])
+
+    # --- notes ------------------------------------------------------------ #
+
+    def test_a_note_that_is_there_is_verified(self):
+        result = self._run(_step(NOTE))[0]["result"]
+
+        self.assertEqual(RoomNote.objects.get(pk=result["note_id"]).content, "Rent is due on Friday")
+        self.assertEqual(self._rows(), [("create_note", "ok", "verified")])
+        self.assertIn('\\"effect\\": \\"verified\\"', self._told())
+
+    def test_a_note_that_is_not_there_did_not_happen(self):
+        calls = self._tool("create_note", SAID_YES)
+        result = self._run(_step(NOTE))[0]["result"]
+
+        self.assertEqual((result["status"], result.get("effect")), ("error", "missing"))
+        self.assertEqual(self._rows(), [("create_note", "error", "missing")])
+        self.assertIn("the record does not show it", self._told())
+        self.assertEqual(len(calls), 1)
+
+    def test_a_note_that_is_not_there_can_be_saved_again(self):
+        calls = self._tool("create_note", SAID_YES)
+        self._run(_step(NOTE), _step(NOTE, start=1))
+
+        self.assertEqual(len(calls), 2)
+
+    def test_another_rooms_note_or_other_words_are_not_this_note(self):
+        other = Chatroom.objects.create()
+        for room, content in ((other, "Rent is due on Friday"), (self.room, "Rent is due on Monday")):
+            with self.subTest(content):
+                self._forget()
+                context, _ = RoomContext.objects.get_or_create(chatroom=room)
+                note = RoomNote.objects.create(room_context=context, note_type="insight", content=content)
+                self._tool("create_note", {**SAID_YES, "note_id": note.id})
+                self._run(_step(NOTE))
+                self.assertEqual(self._rows(), [("create_note", "error", "missing")])
+
+    def test_a_note_known_only_by_its_number_is_named_so(self):
+        self.assertEqual(effects.target_of("complete_note", {"note_id": 12}), "#12")
+        self.assertEqual(effects.target_of("update_note", {"note_id": 12, "content": "Rent is paid"}), "Rent is paid")
+        self.assertEqual(effects.target_of("update_note", {"note_id": 12, "priority": "high"}), "#12")
+
+    def test_a_contact_given_an_empty_email_is_still_that_contact(self):
+        self._run(_step(("save_contact", {"name": "Jo", "email": "jo@example.com", "phone": "0700"})))
+        self._run(_step(("save_contact", {"name": "Jo", "email": " ", "phone": "0700"})))
+        self.assertEqual(self._rows()[-1], ("save_contact", "ok", "verified"))
+
+    def test_a_change_to_a_note_is_checked_against_the_note(self):
+        note_id = self._run(_step(NOTE))[0]["result"]["note_id"]
+        self._run(_step(("update_note", {"note_id": note_id, "content": "Rent is paid"}), start=1),
+                  _step(("update_note", {"note_id": note_id, "priority": "urgent"}), start=2),
+                  _step(("complete_note", {"note_id": note_id}), start=3),
+                  _step(("archive_note", {"note_id": note_id}), start=4))
+
+        # "urgent" is no priority: the tool says "updated" and changes nothing.
+        self.assertEqual(self._rows()[1:], [
+            ("update_note", "ok", "verified"), ("update_note", "error", "missing"),
+            ("complete_note", "ok", "verified"), ("archive_note", "ok", "verified")])
+
+    def test_a_tool_that_says_no_is_not_done(self):
+        self._run(_step(("complete_note", {"note_id": 999999})))
+
+        self.assertEqual(self._rows(), [("complete_note", "error", "failed")])
+
+    # --- the check itself --------------------------------------------------- #
+
+    def test_a_check_that_breaks_is_not_sure_and_the_note_is_not_saved_twice(self):
+        async def slow(*_):
+            await asyncio.sleep(30)
+
+        for name, broken in (("raises", AsyncMock(side_effect=RuntimeError("down"))), ("cannot say", AsyncMock(return_value=None)),
+                             ("slow", slow)):
+            with self.subTest(name):
+                self._forget()
+                RoomNote.objects.all().delete()
+                with patch.dict("orchestration.memory_tools.CHECKS", {"create_note": broken}), \
+                        patch("orchestration.effects.CHECK_SECONDS", 0.05):
+                    results = self._run(_step(NOTE), _step(NOTE, start=1))
+
+                self.assertIn("could not check", results[0]["result"]["message"])
+                self.assertEqual(self._rows(), [("create_note", "outcome_unknown", "unknown"),
+                                                ("create_note", "outcome_unknown", "")])
+                self.assertEqual(RoomNote.objects.count(), 1)
+
+    def test_no_answer_in_time_is_not_sure(self):
+        self._tool("create_note", "hang")
+        with patch("orchestration.agent_loop._execute_with_timeout.__defaults__", (0.05,)):
+            self._run(_step(NOTE))
+
+        self.assertEqual(self._rows(), [("create_note", "outcome_unknown", "unknown")])
+
+    def test_a_check_reads_once_when_the_record_is_there_and_four_times_at_most(self):
+        for answer, expected, count in ((True, "verified", 1), (False, "missing", 4)):
+            check = AsyncMock(return_value=answer)
+            with patch.dict("orchestration.memory_tools.CHECKS", {"create_note": check}):
+                result = async_to_sync(effects.settle)(*NOTE, dict(SAID_YES), {"room_id": self.room.id})
+            self.assertEqual((result["effect"], check.await_count), (expected, count))
+
+    def test_one_read_of_the_database_for_a_save_and_none_for_anything_else(self):
+        note_id = self._run(_step(NOTE))[0]["result"]["note_id"]
+        context = {"room_id": self.room.id, "user_id": self.user.id}
+        for name, given, answer, count in ((*NOTE, {"status": "success", "note_id": note_id}, 1),
+                                           (*NOTE, {"status": "error"}, 0),
+                                           ("search_notes", {"query": "rent"}, {"status": "success"}, 0),
+                                           ("get_weather", {"city": "x"}, {"status": "success"}, 0)):
+            with self.subTest(name), CaptureQueriesContext(connection) as queries:
+                async_to_sync(effects.settle)(name, given, dict(answer), context)
+            self.assertEqual(len(queries), count)
+
+    def test_a_tool_that_declares_no_check_answers_exactly_as_before(self):
+        claimed = {"status": "success", "effect": "verified", "data": {"x": 1}}
+        for name in ("get_weather", "send_email", "run_command", "not_a_tool"):
+            result = dict(claimed)
+            self.assertIs(async_to_sync(effects.settle)(name, {}, result, {}), result)
+            self.assertEqual((result, effects.effect_of(name, result)), (claimed, ""))
+
+    def test_a_connector_that_cannot_look_answers_exactly_as_before(self):
+        result = {"status": "success", "reminder_id": 1}
+        for connector in (object(), BaseConnector()):
+            with patch("orchestration.tool_executor._get_connector_map", return_value={"set_reminder": connector}):
+                self.assertEqual(async_to_sync(effects.settle)(*REMINDER, dict(result), {}), result)
+
+    def test_a_service_that_took_it_is_accepted_not_verified(self):
+        class Sends(BaseConnector):
+            async def verify(self, parameters, result, context):
+                return bool(result.get("id")) and parameters["action"] == "send_email"
+
+        rule = {"action": "send_email", "mutates_state": True, "reaches": "outside",
+                "postcondition": {"kind": "accepted", "target": ["to"]}}
+        with patch("orchestration.tool_executor._get_connector_map", return_value={"send_email": Sends()}), \
+                patch("orchestration.effects.get_action_definition", return_value=rule):
+            found = [async_to_sync(effects.settle)("email", {}, {"status": "success", "id": given}, {})["effect"]
+                     for given in ("m1", "")]
+        self.assertEqual(found, ["accepted", "missing"])
+
+    # --- contacts, reminders, voice, skills -------------------------------- #
+
+    def test_a_contact_is_verified_only_when_it_holds_what_was_given(self):
+        # The same address again: the tool says "already exists" and keeps the old number.
+        self._run(_step(("save_contact", {"name": "Jo", "phone": "0700", "email": "jo@example.com"})),
+                  _step(("save_contact", {"name": "jo", "phone": "0711", "email": "jo@example.com"}), start=1))
+
+        self.assertEqual(Contact.objects.get(user=self.user).phone, "0700")
+        self.assertEqual(self._rows(), [("save_contact", "ok", "verified"), ("save_contact", "error", "missing")])
+
+    def _when(self, moment):
+        return patch("chatbot.reminder_service.LLMTimeParser.parse", AsyncMock(return_value={"datetime": moment.isoformat()}))
+
+    def test_a_reminder_is_verified_and_says_its_time_as_the_person_would(self):
+        moment = timezone.now().replace(microsecond=0) + timedelta(days=1)
+        with self._when(moment), override_settings(TIME_ZONE="Africa/Nairobi"):
+            result = self._run(_step(REMINDER))[0]["result"]
+
+        self.assertEqual(Reminder.objects.get(user=self.user).id, result["reminder_id"])
+        self.assertEqual(self._rows(), [("set_reminder", "ok", "verified")])
+        self.assertTrue(result["timestamp"].endswith("+03:00"), result["timestamp"])
+        self.assertEqual([r.status for r in ActionReceipt.objects.filter(user=self.user)], ["success"])
+
+    def test_a_reminder_that_is_gone_or_changed_did_not_happen(self):
+        moment = timezone.now().replace(microsecond=0) + timedelta(days=1)
+        connector = discover_connectors()["set_reminder"]
+        really = connector.execute
+        for change in ({"status": "cancelled"}, {"scheduled_time": moment + timedelta(hours=1)}, {"content": "call mum"}):
+            async def execute(parameters, context, change=change):
+                answer = await really(parameters, context)
+                await Reminder.objects.filter(pk=answer["reminder_id"]).aupdate(**change)
+                return answer
+
+            with self.subTest(change):
+                self._forget()
+                with self._when(moment), patch.object(connector, "execute", execute):
+                    self._run(_step(REMINDER))
+                self.assertEqual(self._rows(), [("set_reminder", "error", "missing")])
+                self.assertEqual(ActionReceipt.objects.filter(user=self.user).latest("id").status, "error")
+
+    def test_a_reminder_without_a_time_only_asks(self):
+        result = self._run(_step(("set_reminder", {"content": "call the bank"})))[0]["result"]
+
+        self.assertEqual((result["status"], result.get("clarification_question")),
+                         ("needs_clarification", "When should I remind you?"))
+        self.assertEqual(self._rows(), [("set_reminder", "ok", "")])
+        self.assertFalse(ActionReceipt.objects.filter(user=self.user).exists())
+
+    def test_a_voice_note_is_verified_when_the_message_and_its_sound_are_there(self):
+        from chatbot.kazi_messages import kazi_sounds
+
+        def without_its_sound(*given):
+            message = post_voice_note(*given)
+            kazi_sounds.delete(message.audio_url)
+            return message
+
+        made = {"status": "success", "data": {"audio_base64": "eA==", "format": "mp3"}}
+        connector = discover_connectors()["generate_speech"]
+        with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder), \
+                patch.object(connector, "make_speech", AsyncMock(side_effect=lambda given: json.loads(json.dumps(made)))):
+            self._run(_step(("generate_speech", {"text": "hello"})))
+            with patch("chatbot.kazi_voice.post_voice_note", side_effect=without_its_sound):
+                self._run(_step(("generate_speech", {"text": "hello again"}), start=1))
+
+        self.assertEqual(self._rows(), [("generate_speech", "ok", "verified"), ("generate_speech", "error", "missing")])
+
+    def test_a_skill_is_verified_as_a_draft(self):
+        skill = ("save_skill", {"name": "Weekly Check", "sequence": "1. look"})
+        with tempfile.TemporaryDirectory() as folder, override_settings(SKILLS_DIR=folder):
+            self._run(_step(skill))
+            old = WorkflowDraft.objects.get(user=self.user)
+            WorkflowDraft.objects.update(status="cancelled")
+            with patch("workflows.promotion.create_skill_from_text", return_value=("path", old)):
+                self._run(_step(skill, start=1))
+
+        self.assertEqual(self._rows(), [("save_skill", "ok", "verified"), ("save_skill", "error", "missing")])
+
+    # --- every way into a tool ---------------------------------------------- #
+
+    def test_a_call_the_person_approved_is_checked_too(self):
+        held = {"id": "c0", "name": NOTE[0], "input": NOTE[1]}
+        state = LoopState(messages=[{"role": "user", "content": "go"}, {"role": "assistant", "content": _step(NOTE)["content"]}],
+                          pending_tools=[held], pending_tool=held, paused_for_confirmation=True)
+        self._run(resumed_state=state, confirmed_tool=True)
+
+        self.assertEqual(self._rows(), [("create_note", "ok", "verified")])
+
+    def test_a_helpers_calls_are_checked_and_a_refused_one_did_not_run(self):
+        self._run(_step(("delegate_task", {"task": "save it"})),
+                  _step(NOTE, ("send_email", {"to": "a@example.com"}), start=5), _say("Finished."))
+
+        self.assertEqual(self._rows(), [("create_note", "ok", "verified"), ("send_email", "skipped", ""),
+                                        ("delegate_task", "ok", "")])
+
+    def test_a_demo_send_is_no_success(self):
+        demo = {"status": "sent", "mock": True}
+        self.assertEqual((landed(demo), receipt_status(demo)), (False, None))
+        self.assertEqual((landed({"status": "sent"}), receipt_status({"status": "sent"})), (True, "success"))
+
+    def test_the_target_is_one_short_redacted_line(self):
+        cases = ((*NOTE, "Rent is due on Friday"), ("complete_note", {"note_id": 12}, "#12"), ("get_weather", {"city": "x"}, ""),
+                 ("create_note", {"content": "a\n" + "b" * 200}, "a " + "b" * 77 + "…"), ("create_note", {}, ""))
+        for name, given, expected in cases:
+            self.assertEqual(effects.target_of(name, given), expected)
+        self.assertNotIn("a1B2", effects.target_of("create_note", {"content": "key sk-ant-api03-" + "a1B2" * 20}))
+
+
+class DeclarationTests(SimpleTestCase):
+    def test_every_built_in_action_says_whether_it_writes(self):
+        entries = [*ACTION_CATALOG, *MEMORY_TOOL_CATALOG, *CONTACT_TOOL_CATALOG]
+        for connector in {id(c): c for c in discover_connectors().values()}.values():
+            entries += getattr(connector, "get_action_catalog_entries", list)()
+        silent = {entry["action"] for entry in entries if not isinstance(entry.get("mutates_state"), bool)}
+
+        # Nobody can know what a command changes: its exit code is all we say.
+        self.assertEqual(silent, {"run_command"})
+        for entry in entries:
+            self.assertEqual("reaches" in entry, entry.get("mutates_state") is True, entry["action"])
+            self.assertEqual(validate_catalog_entry(entry), (True, []), entry["action"])
+
+    def test_every_check_that_is_declared_exists(self):
+        entries = (*ACTION_CATALOG, *MEMORY_TOOL_CATALOG, *CONTACT_TOOL_CATALOG)
+        declared = {entry["action"] for entry in entries if entry.get("postcondition")} | {"save_skill"}
+
+        self.assertEqual(declared, {"create_note", "complete_note", "update_note", "archive_note", "save_contact",
+                                    "set_reminder", "generate_speech", "save_skill"})
+        self.assertEqual([name for name in declared if effects.check_for(name) is None], [])
+
+    def test_the_contract_refuses_a_declaration_that_cannot_work(self):
+        good = {"action": "keep_it", "service": "x", "description": "d", "risk_level": "low",
+                "params": {"what": {"type": "string", "description": "d"}}, "mutates_state": True, "reaches": "self",
+                "postcondition": {"kind": "record", "target": ["what"], "wait_s": 1}}
+        self.assertEqual(validate_catalog_entry(good), (True, []))
+        for bad in ({"mutates_state": "yes"}, {"reaches": "everyone"}, {"mutates_state": False}, {"mutates_state": None},
+                    {"postcondition": "record"}, {"postcondition": {"kind": "sent"}},
+                    {"postcondition": {"kind": "record", "target": ["who"]}}, {"postcondition": {"kind": "record", "target": "what"}},
+                    {"postcondition": {"kind": "record", "wait_s": 3}}, {"postcondition": {"kind": "record", "wait_s": True}}):
+            with self.subTest(bad):
+                self.assertFalse(validate_catalog_entry({**good, **bad})[0])

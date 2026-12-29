@@ -1,0 +1,504 @@
+{
+  "pr": 612,
+  "branch": "feat/220-kazi-looks-first",
+  "suites": [
+    "orchestration.test_effects"
+  ],
+  "entries": [
+    {
+      "id": "E1",
+      "since": "r1",
+      "rule": "A save the record does not show is not said to be done.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_note_that_is_not_there_did_not_happen",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "\"status\": \"error\", \"effect\": \"missing\"",
+        "new": "\"effect\": \"missing\""
+      }
+    },
+    {
+      "id": "E2",
+      "since": "r1",
+      "rule": "A check that breaks counts as neither yes nor no.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_check_that_breaks_is_not_sure_and_the_note_is_not_saved_twice",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "type(exc).__name__)\n        return None",
+        "new": "type(exc).__name__)\n        return True"
+      }
+    },
+    {
+      "id": "E3",
+      "since": "r1",
+      "rule": "A save nobody could check is not made twice.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_check_that_breaks_is_not_sure_and_the_note_is_not_saved_twice",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "    if result.get(\"effect\") == \"unknown\":\n        return True  # it may have happened: the same save is not sent again\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "E4",
+      "since": "r1",
+      "rule": "A save the record does not show can be tried again.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_note_that_is_not_there_can_be_saved_again",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "\"status\": \"error\", \"effect\": \"missing\"",
+        "new": "\"effect\": \"missing\""
+      }
+    },
+    {
+      "id": "E5",
+      "since": "r1",
+      "rule": "The check looks in this room and for these words.",
+      "test": "orchestration.test_effects.EffectsTests.test_another_rooms_note_or_other_words_are_not_this_note",
+      "mutation": {
+        "file": "orchestration/memory_tools.py",
+        "old": "            room_context__chatroom_id=context.get(\"room_id\"), **expected(params))",
+        "new": "            **expected(params))"
+      }
+    },
+    {
+      "id": "E6",
+      "since": "r1",
+      "rule": "The check stops at its first yes and after four looks.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_check_reads_once_when_the_record_is_there_and_four_times_at_most",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "            if found is not False:\n                return True if found is True else None\n        return False",
+        "new": "            last = found\n        return last"
+      }
+    },
+    {
+      "id": "E7",
+      "since": "r1",
+      "rule": "A save costs one read, and nothing else is read for.",
+      "test": "orchestration.test_effects.EffectsTests.test_one_read_of_the_database_for_a_save_and_none_for_anything_else",
+      "mutation": {
+        "file": "orchestration/memory_tools.py",
+        "old": "        return await sync_to_async(note.exists)()",
+        "new": "        await sync_to_async(note.exists)()\n        return await sync_to_async(note.exists)()"
+      }
+    },
+    {
+      "id": "E8",
+      "since": "r1",
+      "rule": "A tool that declares no check answers as before.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_tool_that_declares_no_check_answers_exactly_as_before",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "    if check is None:\n        return result",
+        "new": "    if check is None:\n        return {**result, \"effect\": \"verified\"}"
+      }
+    },
+    {
+      "id": "E9",
+      "since": "r1",
+      "rule": "A connector that cannot look answers as before.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_connector_that_cannot_look_answers_exactly_as_before",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "    if getattr(type(connector), \"verify\", BaseConnector.verify) is BaseConnector.verify:\n        return None\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "E10",
+      "since": "r1",
+      "rule": "What a service only took is not called verified.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_service_that_took_it_is_accepted_not_verified",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "\"accepted\" if rule[\"kind\"] == \"accepted\" else \"verified\"",
+        "new": "\"verified\""
+      }
+    },
+    {
+      "id": "E11",
+      "since": "r1",
+      "rule": "A contact is verified only when it holds what was given.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_contact_is_verified_only_when_it_holds_what_was_given",
+      "mutation": {
+        "file": "orchestration/contact_tools.py",
+        "old": "user_id=context.get(\"user_id\"), **given)",
+        "new": "user_id=context.get(\"user_id\"))"
+      }
+    },
+    {
+      "id": "E12",
+      "since": "r1",
+      "rule": "A reminder is verified by its words, its time and that it waits.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_reminder_that_is_gone_or_changed_did_not_happen",
+      "mutation": {
+        "file": "orchestration/tool_router.py",
+        "old": "user_id=context.get(\"user_id\"), status=\"pending\",",
+        "new": "user_id=context.get(\"user_id\"),"
+      }
+    },
+    {
+      "id": "E13",
+      "since": "r1",
+      "rule": "A reminder answers with the person's own time.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_reminder_is_verified_and_says_its_time_as_the_person_would",
+      "mutation": {
+        "file": "orchestration/tool_router.py",
+        "old": "\"timestamp\": local_dt.isoformat()",
+        "new": "\"timestamp\": scheduled_time.isoformat()"
+      }
+    },
+    {
+      "id": "E14",
+      "since": "r1",
+      "rule": "A reminder without a time only asks.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_reminder_without_a_time_only_asks",
+      "mutation": {
+        "file": "orchestration/tool_router.py",
+        "old": "\"status\": \"needs_clarification\", \"clarification_question\": \"When should I remind you?\"",
+        "new": "\"status\": \"error\", \"message\": \"When should I remind you?\""
+      }
+    },
+    {
+      "id": "E15",
+      "since": "r1",
+      "rule": "A voice note is verified by its message and its sound.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_voice_note_is_verified_when_the_message_and_its_sound_are_there",
+      "mutation": {
+        "file": "chatbot/kazi_voice.py",
+        "old": "return bool(path) and kazi_sounds.exists(path)",
+        "new": "return bool(path)"
+      }
+    },
+    {
+      "id": "E16",
+      "since": "r1",
+      "rule": "A saved skill is verified as a draft.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_skill_is_verified_as_a_draft",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "return await settle(tool_name, tool_input, await _save_skill(tool_input, context), context)",
+        "new": "return await _save_skill(tool_input, context)"
+      }
+    },
+    {
+      "id": "E17",
+      "since": "r1",
+      "rule": "Every call of the loop is checked, approved ones too.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_call_the_person_approved_is_checked_too",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "return await settle(tool_name, tool_input, result, context)",
+        "new": "return result"
+      }
+    },
+    {
+      "id": "E18",
+      "since": "r1",
+      "rule": "A helper's save is checked, and a call it was refused did not run.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_helpers_calls_are_checked_and_a_refused_one_did_not_run",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            \"not_run\": not executed,\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "E19",
+      "since": "r1",
+      "rule": "The record of a helper's save says what the check said.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_helpers_calls_are_checked_and_a_refused_one_did_not_run",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            \"effect\": result.get(\"effect\"),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "E20",
+      "since": "r1",
+      "rule": "A demo send is no success.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_demo_send_is_no_success",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "if not isinstance(result, dict) or result.get(\"mock\"):",
+        "new": "if not isinstance(result, dict):"
+      }
+    },
+    {
+      "id": "E21",
+      "since": "r1",
+      "rule": "What a save was about is redacted.",
+      "test": "orchestration.test_effects.EffectsTests.test_the_target_is_one_short_redacted_line",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "    given = tool_record_input(given)\n",
+        "new": "    given = given if isinstance(given, dict) else {}\n"
+      }
+    },
+    {
+      "id": "E22",
+      "since": "r1",
+      "rule": "Every built-in action says whether it writes.",
+      "test": "orchestration.test_effects.DeclarationTests.test_every_built_in_action_says_whether_it_writes",
+      "mutation": {
+        "file": "orchestration/action_catalog.py",
+        "old": "\"list_reminders\", \"list_notifications\"",
+        "new": "\"list_reminders\""
+      }
+    },
+    {
+      "id": "E23",
+      "since": "r1",
+      "rule": "A declared check exists.",
+      "test": "orchestration.test_effects.DeclarationTests.test_every_check_that_is_declared_exists",
+      "mutation": {
+        "file": "orchestration/memory_tools.py",
+        "old": "    \"archive_note\": _note_check(lambda params: {\"is_archived\": True}),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "E24",
+      "since": "r1",
+      "rule": "The contract refuses a check that cannot work.",
+      "test": "orchestration.test_effects.DeclarationTests.test_the_contract_refuses_a_declaration_that_cannot_work",
+      "mutation": {
+        "file": "orchestration/contracts.py",
+        "old": "    errors += _write_declaration_errors(entry)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "E25",
+      "since": "r1",
+      "rule": "What a save was about is for the person who asked.",
+      "test": "chatbot.test_activity.ActivityTests.test_what_a_save_was_about_is_for_the_person_who_asked",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "turn__user_id=viewer_id, ",
+        "new": ""
+      }
+    },
+    {
+      "id": "E26",
+      "since": "r1",
+      "rule": "A reload says whose save it was.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_reload_says_whose_save_it_was",
+      "mutation": {
+        "file": "chatbot/consumers.py",
+        "old": "messages, self.scope[\"user\"].id)",
+        "new": "messages)"
+      }
+    },
+    {
+      "id": "E27",
+      "since": "r1",
+      "rule": "A frame says what the record said only for a save it can check.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_save_carries_what_the_record_said_and_nothing_else_does",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "return effect if effect in EFFECTS and _postcondition(name) else \"\"",
+        "new": "return effect or \"\""
+      }
+    },
+    {
+      "id": "E28",
+      "since": "r1",
+      "rule": "A save reads the same live and reloaded, also in a helper.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_real_save_reads_the_same_live_and_reloaded_also_inside_a_helper",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "{**_result_fields(call_id, status), **_effect_fields(name, result, call.get(\"input\"))}",
+        "new": "_result_fields(call_id, status)"
+      }
+    },
+    {
+      "id": "E29",
+      "since": "r1",
+      "rule": "Both reducers keep what the record said.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_both_reducers_keep_what_the_record_said",
+      "mutation": {
+        "file": "chatbot/stream_reducer.py",
+        "old": "for key in (\"receipt_id\", \"effect\", \"target\") if key in frame",
+        "new": "for key in () if key in frame"
+      }
+    },
+    {
+      "id": "E30",
+      "since": "r1",
+      "rule": "Both reducers keep what the record said.",
+      "test": "chatbot.test_turn_store_js.TurnStoreJsTests.test_both_reducers_keep_what_the_record_said",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "['receipt_id', 'effect', 'target'].forEach",
+        "new": "[].forEach"
+      }
+    },
+    {
+      "id": "E31",
+      "since": "r1",
+      "rule": "The strip comes under the answer when the writing is done.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_save_says_under_the_answer_what_the_record_shows",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "var saves = writing ? null : liveStrip(turn);",
+        "new": "var saves = liveStrip(turn);"
+      }
+    },
+    {
+      "id": "E32",
+      "since": "r1",
+      "rule": "Others see that something was saved and not what.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_others_see_that_something_was_saved_and_not_what",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "{ target: '', receipt_id: null }",
+        "new": "{ target: '' }"
+      }
+    },
+    {
+      "id": "E33",
+      "since": "r1",
+      "rule": "What went wrong is never folded away.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_what_went_wrong_is_never_folded_away_and_a_second_try_that_worked_replaces_the_first",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "Math.max(SHOWN_SAVES, wrong.length)",
+        "new": "SHOWN_SAVES"
+      }
+    },
+    {
+      "id": "E34",
+      "since": "r1",
+      "rule": "A saved reply shows its saves under its words.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_saved_kazi_reply_shows_its_steps_above_its_words",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "savedStrip?.(data.steps)",
+        "new": "savedStrip?.(null)"
+      }
+    },
+    {
+      "id": "E35",
+      "since": "r1",
+      "rule": "A workflow step that only asked something back did not work.",
+      "test": "workflows.test_steps_that_never_run.QuestionTests.test_a_step_that_only_asked_something_back_did_not_work",
+      "mutation": {
+        "file": "workflows/activity_executors.py",
+        "old": "result.get(\"status\") != \"needs_clarification\"",
+        "new": "result.get(\"status\") != \"asked\""
+      }
+    },
+    {
+      "id": "E36",
+      "since": "r1",
+      "rule": "A change to a note with a priority that does not exist is refused before anything is written.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_note_with_a_priority_that_does_not_exist_is_not_touched",
+      "mutation": {
+        "file": "orchestration/memory_tools.py",
+        "old": "    if new_priority and new_priority not in (\"low\", \"medium\", \"high\"):\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "E37",
+      "since": "r1",
+      "rule": "A save with no answer in time is not sent again in the same turn.",
+      "test": "orchestration.test_effects.EffectsTests.test_no_answer_in_time_is_not_sure_and_the_same_save_is_not_sent_again",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "        return True  # it may have happened",
+        "new": "        return result.get(\"status\") != \"error\"  # it may have happened"
+      }
+    },
+    {
+      "id": "E38",
+      "since": "r1",
+      "rule": "A contact that is there with other details is left as it is, and the answer names what differs instead of saying saved or lost.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_contact_that_is_there_with_other_details_is_neither_saved_nor_lost",
+      "mutation": {
+        "file": "orchestration/contact_tools.py",
+        "old": "    if other:\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "E39",
+      "since": "r1",
+      "rule": "A step of a connector that only the registry knows did not work when it only asked something.",
+      "test": "workflows.test_steps_that_never_run.QuestionTests.test_a_demo_connector_that_only_asked_did_not_work_either",
+      "mutation": {
+        "file": "workflows/activity_executors.py",
+        "old": "return _a_question_is_no_success(await registry_connector.execute(params, context))",
+        "new": "return await registry_connector.execute(params, context)"
+      }
+    },
+    {
+      "id": "E40",
+      "since": "r1",
+      "rule": "What a save was about reads the same live and after a reload, also when the record keeps a shorter text.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_real_save_reads_the_same_live_and_reloaded_also_inside_a_helper",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "    given = tool_record_input(given)\n",
+        "new": "    given = dict(given or {})\n"
+      }
+    },
+    {
+      "id": "E41",
+      "since": "r1",
+      "rule": "The note about a waiting approval names its id once.",
+      "test": "orchestration.test_consent_postdates_prompt.ConsentPostdatesPromptTests.test_an_earlier_yes_with_the_id_does_not_approve_a_new_prompt",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "if short and short not in prompt else",
+        "new": "if short else"
+      }
+    },
+    {
+      "id": "E42",
+      "since": "r1",
+      "rule": "Two saves with the same words can be two saves: both are shown.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_two_saves_that_only_look_the_same_are_both_shown",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": " || SAME_BY_TARGET.indexOf(tool.name) === -1",
+        "new": ""
+      }
+    },
+    {
+      "id": "E43",
+      "since": "r1",
+      "rule": "Others see the same lines live as after a reload.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_others_see_the_same_lines_live_as_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "{ target: '', receipt_id: null }",
+        "new": "{ receipt_id: null }"
+      }
+    },
+    {
+      "id": "E44",
+      "since": "r1",
+      "rule": "When a turn asks and goes on, the saves before the question stay with their own row.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_saves_before_and_after_a_question_stay_with_their_own_row",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "                if (saved) content.appendChild(saved);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "E45",
+      "since": "r1",
+      "rule": "The opened list of saves stays open while the turn goes on.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_saves_before_and_after_a_question_stay_with_their_own_row",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (more) more.open = true;\n",
+        "new": ""
+      }
+    }
+  ]
+}

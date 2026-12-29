@@ -37,7 +37,7 @@ None is added. Every check only reads. No `risk_level` changes.
 
 ## Verification (executable)
 - `python Backend/manage.py test orchestration.test_effects chatbot.test_activity chatbot.test_stream_v2_tool_ledger chatbot.test_turn_store_js chatbot.test_today_page_v2`
-- `python scripts/gate.py scripts/ledgers/<pr>-kazi-looks-first.json`
+- `python scripts/gate.py scripts/ledgers/612-kazi-looks-first.json`
 - A live check with a real model: a note, a reminder and a contact, a reload, and a second person in the room.
 - Failure paths covered: the record is not there, holds other words, is in another room; the check breaks, is slow, or cannot tell; the tool itself says no or gives no answer in time.
 - Injection corpus cases added: none; no text is read that was not read before.

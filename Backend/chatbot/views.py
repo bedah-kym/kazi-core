@@ -113,7 +113,8 @@ def room_face(room, members, user):
     """What the page needs to show a room and to know what can be done in it."""
     return {
         'is_ai': _is_ai_only_room_members(members),
-        'shared': room.has_been_shared,
+        # An older version, still running during an update, adds people without the mark.
+        'shared': room.has_been_shared or len({m.User_id for m in members if m.User.username != 'kazi'}) > 1,
         **_room_face(room, members, user),
     }
 

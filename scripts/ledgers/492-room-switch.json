@@ -310,11 +310,18 @@
       "since": "r1",
       "rule": "The server refuses an invite into a room you are not in.",
       "test": "chatbot.test_room_switch.InviteGuardTests.test_a_room_you_are_not_in_refuses_an_invite",
-      "mutation": {
-        "file": "chatbot/views.py",
-        "old": "        # Security Check: Ensure requester is in the room\n        room = get_object_or_404(Chatroom, id=room_id, participants__User=request.user)",
-        "new": "        # Security Check: Ensure requester is in the room\n        room = get_object_or_404(Chatroom, id=room_id)"
-      }
+      "mutation": [
+        {
+          "file": "chatbot/views.py",
+          "old": "        # Security Check: Ensure requester is in the room\n        room = get_object_or_404(Chatroom, id=room_id, participants__User=request.user)",
+          "new": "        # Security Check: Ensure requester is in the room\n        room = get_object_or_404(Chatroom, id=room_id)"
+        },
+        {
+          "file": "chatbot/room_people.py",
+          "old": "        if not is_here(room.pk, by.pk, hold=True):",
+          "new": "        if False:"
+        }
+      ]
     },
     {
       "id": "L29",

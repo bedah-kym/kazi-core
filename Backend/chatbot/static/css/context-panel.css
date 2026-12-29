@@ -788,6 +788,11 @@
     display: none;
 }
 
+.part-people [hidden],
+.part-people .people-said:empty {
+    display: none;
+}
+
 .part-people .people-rows {
     margin: 4px 0 12px;
     padding: 0;

@@ -446,10 +446,11 @@
             <form id="inviteUserForm" onsubmit="handleInviteUser(event)">
                 {% include "kit/field.html" with id="inviteEmail" label="Username or email" required=True autofocus=True only %}
                 <p class="what-they-read" id="inviteNote"></p>
+                <span id="inviteAloud" class="visually-hidden" role="status"></span>
                 <div id="inviteMessage" role="status"></div>
                 <div class="dialog-actions">
                     <button type="button" class="pill-btn is-plain" data-close>Cancel</button>
-                    <button type="submit" class="pill-btn is-primary" id="inviteAdd" disabled>Add</button>
+                    <button type="submit" class="pill-btn is-primary" id="inviteAdd" aria-describedby="inviteNote" disabled>Add</button>
                 </div>
             </form>
         </div>
@@ -643,6 +644,7 @@
             var dialog = document.getElementById('inviteUserModal');
             var who = document.getElementById('inviteEmail');
             var note = document.getElementById('inviteNote');
+            var aloud = document.getElementById('inviteAloud'); // once, not again for every letter of the name
             var add = document.getElementById('inviteAdd');
             var room = window.roomName;
             var opened = 0;
@@ -662,17 +664,19 @@
             function say() {
                 var name = who.value.trim();
                 var first = document.createElement('b');
+                var many = howMany();
                 first.textContent = (name || 'They') + ' will be able to read all earlier messages here.';
                 note.textContent = '';
                 note.appendChild(first);
-                note.appendChild(document.createTextNode(howMany()));
+                note.appendChild(document.createTextNode(many));
                 add.textContent = name ? 'Add ' + name : 'Add';
+                return first.textContent + many;
             }
 
             function ready(time, found) {
                 if (time !== opened || !add.disabled) return;
                 earlier = found;
-                say();
+                aloud.textContent = say();
                 add.disabled = false;
             }
 
@@ -684,6 +688,7 @@
                 var time = opened += 1;
                 add.disabled = true;
                 add.textContent = 'Add';
+                aloud.textContent = '';
                 note.textContent = 'Checking what they will be able to read...';
                 fetch(PEOPLE_URL.replace('/0/', '/' + encodeURIComponent(room) + '/'))
                     .then(function (r) { return r.ok ? r.json() : {}; })

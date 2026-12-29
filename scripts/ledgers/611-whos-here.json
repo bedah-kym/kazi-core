@@ -347,7 +347,7 @@
    "test": "chatbot.test_who_is_here.PeoplePartTests.test_a_list_that_cannot_be_read_says_so_and_can_be_asked_again",
    "mutation": {
     "file": "chatbot/static/js/rooms/people.js",
-    "old": "            failed = !answer;\n",
+    "old": "            again.hidden = Boolean(answer);\n",
     "new": ""
    }
   },
@@ -415,6 +415,72 @@
     "file": "chatbot/static/js/context-panel.js",
     "old": "return this.chosenTab === 'people' && !this.hasPeople() ? 'activity' : this.chosenTab;",
     "new": "return this.chosenTab;"
+   }
+  },
+  {
+   "id": "H38",
+   "since": "r2",
+   "rule": "A room an older version is filling shows its people.",
+   "test": "chatbot.test_who_is_here.WhichRoomsTests.test_a_room_an_older_version_is_filling_shows_its_people",
+   "mutation": {
+    "file": "chatbot/views.py",
+    "old": "room.has_been_shared or len({m.User_id for m in members if m.User.username != 'kazi'}) > 1",
+    "new": "room.has_been_shared"
+   }
+  },
+  {
+   "id": "H39",
+   "since": "r2",
+   "rule": "Saving a key for a room does not write back old values of the rest of it.",
+   "test": "chatbot.test_who_is_here.WhichRoomsTests.test_a_room_without_a_key_stays_shared_after_an_add",
+   "mutation": {
+    "file": "chatbot/kazi_messages.py",
+    "old": "room.save(update_fields=[\"encryption_key\"])",
+    "new": "room.save()"
+   }
+  },
+  {
+   "id": "H40",
+   "since": "r2",
+   "rule": "The people are read when the room opens, also when the live line does not.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_the_people_are_read_also_when_the_live_line_does_not_open",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "        return read();\n    },\n});",
+    "new": "    },\n});"
+   }
+  },
+  {
+   "id": "H41",
+   "since": "r2",
+   "rule": "Someone coming online leaves the buttons of the tab, and the focus on them, where they are.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_the_button_stays_where_it_is_when_someone_comes_online",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "            if (people) list.replaceChildren(...people.map(rowOf));",
+    "new": "            if (people) { list.replaceChildren(...people.map(rowOf)); room.aside.replaceChildren(title, said, list, add.cloneNode?.(true) || room.el('button'), again); }"
+   }
+  },
+  {
+   "id": "H42",
+   "since": "r2",
+   "rule": "A screen reader hears once, when it is known, what someone new can read.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_what_someone_new_can_read_is_said_aloud_once",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "                aloud.textContent = say();\n",
+    "new": "                say();\n"
+   }
+  },
+  {
+   "id": "H43",
+   "since": "r2",
+   "rule": "A direct chat that becomes a group no longer shows one person's green dot.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_direct_chat_that_becomes_a_group_is_not_online_as_one_person",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (dot.getAttribute('data-user') !== shown.peer) { // it told about someone else\n",
+    "new": "    dot.setAttribute('data-user', shown.peer);\n    if (false) {\n"
    }
   }
  ]

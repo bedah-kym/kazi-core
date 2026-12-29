@@ -101,7 +101,7 @@ def room_cipher(room: Chatroom) -> Optional[AESGCM]:
 
 def _ensure_room_key(room: Chatroom) -> None:
     if not getattr(room, "encryption_key", ""):
-        room.save()
+        room.save(update_fields=["encryption_key"])  # the rest of a room loaded earlier may be old
 
 
 def encrypt_for_room(room: Chatroom, payload: Dict[str, Any]) -> Optional[Dict[str, str]]:

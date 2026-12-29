@@ -1078,7 +1078,13 @@ function roomFaceChanged(roomId, shown) {
     name.textContent = shown.name;
     delete name.dataset.originalName; // what the search box put aside
     kind.textContent = shown.kind;
-    row.querySelector('.sidebar-dot').setAttribute('data-user', shown.peer);
+    const dot = row.querySelector('.sidebar-dot');
+    if (dot.getAttribute('data-user') !== shown.peer) { // it told about someone else
+        const online = userPresenceMap.get(shown.peer)?.status === 'online';
+        dot.setAttribute('data-user', shown.peer);
+        dot.classList.toggle('online', online);
+        dot.classList.toggle('offline', !online);
+    }
     row.querySelector('.room-row').onclick = (event) => switchRoom(event, String(roomId), shown.name);
     const picture = document.createElement('img');
     picture.src = shown.avatar;

@@ -1,5 +1,5 @@
 // Who is in the room: the Who's here tab, and the name and picture the room has on the page. The server's list is read
-// again after every connection, and when a line in the chat says that someone came or went.
+// when the room opens, again after every connection, and when a line in the chat says that someone came or went.
 KaziRooms.module({
     name: 'people',
     samples: {
@@ -17,8 +17,22 @@ KaziRooms.module({
     mount(room) {
         const online = new Set();
         let people = null;
-        let failed = false;
         let latest = 0;
+
+        // These stay, and only the rows are drawn again: someone may be on a button with the keyboard.
+        const title = room.el('h3', 'section-label', 'People');
+        const said = room.el('p', 'people-said', 'Checking who is here...');
+        const list = room.el('ul', 'people-rows');
+        const add = room.el('button', 'pill-btn is-tinted', 'Add someone');
+        const again = room.el('button', 'pill-btn', 'Try again');
+        said.setAttribute('role', 'status');
+        add.type = 'button';
+        add.hidden = true;
+        add.setAttribute('data-dialog', 'inviteUserModal');
+        again.type = 'button';
+        again.hidden = true;
+        again.addEventListener('click', read);
+        room.aside.append(title, said, list, add, again);
 
         function rowOf(person) {
             const row = room.el('li', 'person-row');
@@ -40,20 +54,7 @@ KaziRooms.module({
         }
 
         function draw() {
-            if (failed) {
-                const again = room.el('button', 'pill-btn', 'Try again');
-                again.type = 'button';
-                again.addEventListener('click', read);
-                room.aside.replaceChildren(room.el('p', 'people-failed', 'Could not check this room.'), again);
-                return;
-            }
-            if (!people) return;
-            const list = room.el('ul', 'people-rows');
-            list.append(...people.map(rowOf));
-            const add = room.el('button', 'pill-btn is-tinted', 'Add someone');
-            add.type = 'button';
-            add.setAttribute('data-dialog', 'inviteUserModal');
-            room.aside.replaceChildren(room.el('h3', 'section-label', 'People'), list, add);
+            if (people) list.replaceChildren(...people.map(rowOf));
         }
 
         async function read() {
@@ -65,12 +66,14 @@ KaziRooms.module({
                 if (response.ok) answer = await response.json();
             } catch { /* offline: said below */ }
             if (mine !== latest || room.signal.aborted) return;
-            failed = !answer;
-            if (answer) {
-                people = answer.people;
-                room.face(answer.room);
-            }
+            const onAgain = again.matches?.(':focus');
+            people = answer ? answer.people : [];
             draw();
+            said.textContent = answer ? '' : 'Could not check this room.';
+            add.hidden = !answer;
+            again.hidden = Boolean(answer);
+            if (answer && onAgain) add.focus();
+            if (answer) room.face(answer.room);
         }
 
         room.on('presence_snapshot', ({ presence }) => {
@@ -85,5 +88,6 @@ KaziRooms.module({
             draw();
         });
         room.on('message.created', ({ message }) => (message.about === 'people' ? read() : undefined));
+        return read();
     },
 });

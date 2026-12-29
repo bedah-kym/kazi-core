@@ -85,6 +85,17 @@ async function broken(part) {
             page.views[room].all().forEach((el) => { if (['input', 'textarea'].includes(el.tag)) { el.value = `${own} typed`; el.fire('input'); } el.fire('click'); });
         };
         await settle();
+        for (let round = 0; round < 5; round += 1) { // what a part reads when its room opens, each room with its own words
+            page.asked.splice(0).forEach(({ url, answer, proof }) => {
+                const [, room] = url.match(/^http:\/\/test\/chatbot\/api\/rooms\/([12])\//) || [];
+                if (!room) found.add('it asked outside its room');
+                page.unproven = page.unproven || !proof;
+                answer(page.answerTo(url, `words-of-${room}`));
+            });
+            await settle();
+        }
+        if (page.sent.some((frame) => frame.through !== frame.chatid)) found.add('it sent to another room');
+        page.sent.length = 0;
         page.show(mine);
         const before = page.views[other].print(), blank = page.stage.print();
         let idle = true; // until it draws, sends, asks or speaks, at once or later

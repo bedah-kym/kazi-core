@@ -121,10 +121,12 @@ def status_for_result(result: Any, *, not_run: bool = False) -> str:
 
 
 def landed(result: Any) -> bool:
-    """The tool said that it did what it was asked, in any of the words tools use for it. A demo send did nothing."""
+    """The tool did, or may have done, what it was asked, in any of the words tools use. A demo send did nothing."""
     if not isinstance(result, dict) or result.get("mock"):
         return False
-    if result.get("outcome_unknown") and result.get("effect") != "unknown":
+    if result.get("effect") == "unknown":
+        return True  # it may have happened: the same save is not sent again
+    if result.get("outcome_unknown"):
         return False
     return str(result.get("status") or "").strip().lower() in _LANDED_STATUSES
 

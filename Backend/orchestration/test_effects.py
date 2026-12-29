@@ -129,6 +129,19 @@ class EffectsTests(TransactionTestCase):
 
         self.assertEqual(len(calls), 2)
 
+    def test_a_note_with_a_priority_that_does_not_exist_is_not_touched(self):
+        note_id = self._run(_step(NOTE))[0]["result"]["note_id"]
+        self._run(_step(("update_note", {"note_id": note_id, "content": "Rent is paid", "priority": "urgent"}), start=1))
+
+        self.assertEqual(self._rows()[1:], [("update_note", "error", "failed")])
+        self.assertIn("priority must be low, medium or high", self._told())
+        self.assertEqual(RoomNote.objects.get(id=note_id).content, "Rent is due on Friday")
+
+        self._run(_step(("update_note", {"note_id": note_id, "content": "Rent is paid", "priority": " High "}), start=2))
+        self.assertEqual(self._rows()[2:], [("update_note", "ok", "verified")])
+        note = RoomNote.objects.get(id=note_id)
+        self.assertEqual((note.content, note.priority), ("Rent is paid", "high"))
+
     def test_another_rooms_note_or_other_words_are_not_this_note(self):
         other = Chatroom.objects.create()
         for room, content in ((other, "Rent is due on Friday"), (self.room, "Rent is due on Monday")):
@@ -153,13 +166,12 @@ class EffectsTests(TransactionTestCase):
     def test_a_change_to_a_note_is_checked_against_the_note(self):
         note_id = self._run(_step(NOTE))[0]["result"]["note_id"]
         self._run(_step(("update_note", {"note_id": note_id, "content": "Rent is paid"}), start=1),
-                  _step(("update_note", {"note_id": note_id, "priority": "urgent"}), start=2),
+                  _step(("update_note", {"note_id": note_id, "priority": "high"}), start=2),
                   _step(("complete_note", {"note_id": note_id}), start=3),
                   _step(("archive_note", {"note_id": note_id}), start=4))
 
-        # "urgent" is no priority: the tool says "updated" and changes nothing.
         self.assertEqual(self._rows()[1:], [
-            ("update_note", "ok", "verified"), ("update_note", "error", "missing"),
+            ("update_note", "ok", "verified"), ("update_note", "ok", "verified"),
             ("complete_note", "ok", "verified"), ("archive_note", "ok", "verified")])
 
     def test_a_tool_that_says_no_is_not_done(self):
@@ -187,12 +199,13 @@ class EffectsTests(TransactionTestCase):
                                                 ("create_note", "outcome_unknown", "")])
                 self.assertEqual(RoomNote.objects.count(), 1)
 
-    def test_no_answer_in_time_is_not_sure(self):
-        self._tool("create_note", "hang")
+    def test_no_answer_in_time_is_not_sure_and_the_same_save_is_not_sent_again(self):
+        calls = self._tool("create_note", "hang")
         with patch("orchestration.agent_loop._execute_with_timeout.__defaults__", (0.05,)):
-            self._run(_step(NOTE))
+            self._run(_step(NOTE), _step(NOTE, start=1))
 
-        self.assertEqual(self._rows(), [("create_note", "outcome_unknown", "unknown")])
+        self.assertEqual(self._rows(), [("create_note", "outcome_unknown", "unknown"), ("create_note", "outcome_unknown", "")])
+        self.assertEqual(len(calls), 1)
 
     def test_a_check_reads_once_when_the_record_is_there_and_four_times_at_most(self):
         for answer, expected, count in ((True, "verified", 1), (False, "missing", 4)):
@@ -241,12 +254,27 @@ class EffectsTests(TransactionTestCase):
     # --- contacts, reminders, voice, skills -------------------------------- #
 
     def test_a_contact_is_verified_only_when_it_holds_what_was_given(self):
-        # The same address again: the tool says "already exists" and keeps the old number.
-        self._run(_step(("save_contact", {"name": "Jo", "phone": "0700", "email": "jo@example.com"})),
-                  _step(("save_contact", {"name": "jo", "phone": "0711", "email": "jo@example.com"}), start=1))
+        given = {"name": "Jo", "phone": "0700", "email": "jo@example.com"}
+        self._run(_step(("save_contact", given)), _step(("save_contact", {**given, "name": "jo"}), start=1))
+        contact = Contact.objects.get(user=self.user)
+        said = AsyncMock(return_value={"status": "success", "contact": {"id": contact.id}})
+        with patch.dict("orchestration.contact_tools._CONTACT_TOOL_MAP", {"save_contact": said}):
+            self._run(_step(("save_contact", {**given, "phone": "0711"}), start=2))
 
-        self.assertEqual(Contact.objects.get(user=self.user).phone, "0700")
-        self.assertEqual(self._rows(), [("save_contact", "ok", "verified"), ("save_contact", "error", "missing")])
+        self.assertEqual(self._rows(), [("save_contact", "ok", "verified")] * 2 + [("save_contact", "error", "missing")])
+
+    def test_a_contact_that_is_there_with_other_details_is_neither_saved_nor_lost(self):
+        self._run(_step(("save_contact", {"name": "Jo", "email": "jo@example.com", "phone": "0700"})))
+        for by, given in (("email", {"name": "Jo Smith", "email": "jo@example.com", "label": "client"}),
+                          ("phone", {"name": "Jo Smith", "phone": "0700", "label": "client"})):
+            with self.subTest(by):
+                self._forget()
+                self._run(_step(("save_contact", given)))
+                self.assertEqual(self._rows(), [("save_contact", "ok", "")])
+                self.assertIn("'Jo' is already in the contacts", self._told())
+                self.assertIn("nothing was changed: name, label", self._told())
+                contact = Contact.objects.get(user=self.user)
+                self.assertEqual((contact.name, contact.label), ("Jo", ""))
 
     def _when(self, moment):
         return patch("chatbot.reminder_service.LLMTimeParser.parse", AsyncMock(return_value={"datetime": moment.isoformat()}))

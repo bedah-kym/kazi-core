@@ -292,16 +292,22 @@ async def execute_complete_note(
     return await sync_to_async(_complete)()
 
 
+def _priority(params: Dict[str, Any]) -> str:
+    return str(params.get("priority") or "").strip().lower()
+
+
 async def execute_update_note(
     params: Dict[str, Any], context: Dict[str, Any]
 ) -> Dict[str, Any]:
     room_id = context.get("room_id")
     note_id = params.get("note_id")
     new_content = params.get("content")
-    new_priority = params.get("priority")
+    new_priority = _priority(params)
 
     if not new_content and not new_priority:
         return {"status": "error", "message": "Provide content or priority to update."}
+    if new_priority and new_priority not in ("low", "medium", "high"):
+        return {"status": "error", "message": "Nothing was changed: priority must be low, medium or high."}
 
     def _update():
         note, err = _get_note_or_error(note_id, room_id)
@@ -312,7 +318,7 @@ async def execute_update_note(
         if new_content:
             note.content = new_content
             fields.append("content")
-        if new_priority and new_priority in ("low", "medium", "high"):
+        if new_priority:
             note.priority = new_priority
             fields.append("priority")
         note.save(update_fields=fields)
@@ -420,7 +426,8 @@ def _note_check(expected):
 CHECKS: Dict[str, Any] = {
     "create_note": _note_check(lambda params: {"content": params["content"].strip()}),
     "complete_note": _note_check(lambda params: {"is_completed": True}),
-    "update_note": _note_check(lambda params: {key: params[key] for key in ("content", "priority") if params.get(key)}),
+    "update_note": _note_check(lambda params: {
+        key: value for key, value in (("content", params.get("content")), ("priority", _priority(params))) if value}),
     "archive_note": _note_check(lambda params: {"is_archived": True}),
 }
 

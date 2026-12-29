@@ -23,11 +23,12 @@ None is added. Every check only reads. No `risk_level` changes.
 1. A catalog entry may say `mutates_state`, `reaches` and `postcondition`. The contract refuses a combination that cannot work.
 2. A connector may answer `verify()`: yes, no, or cannot tell. Without one, its actions run exactly as before.
 3. `effects.settle()` asks after a success, at most four looks in two seconds, and adds `effect` to the result: `verified`, `accepted`, `missing`, `failed` or `unknown`.
-4. `missing` turns the result into an error that says it did not happen, so the row, the receipt and a second try all agree. `unknown` keeps the answer, says to look first, and an identical call is not run again.
+4. `missing` turns the result into an error that says it did not happen, so the row, the receipt and a second try all agree. `unknown` keeps the answer, says to look first, and an identical call is not run again, also when the tool gave no answer in time.
 5. The word is written once with the call's row, goes out with `tool.result`, and comes back with the history.
-6. The chat shows one line per save under the answer: what went wrong first and always open, then up to three in all. In a shared chat only the person who asked sees what it was about.
-7. Four small ones from the reviews of step 1: a reminder without a time asks, its `timestamp` is the person's own time, a demo send is no success, and a helper's call that was refused did not run.
+6. The chat shows one line per save under the answer: what went wrong first and always open, then up to three in all. A failed try is replaced by a later one only where the target says the whole save, so two reminders with the same words are both shown. In a shared chat the page shows what it was about only to the person who asked; the live frame carries it to the room, as the steps' own summary already does.
+7. Four small ones from the reviews of step 1: a reminder without a time asks, its `timestamp` is the person's own time, a demo send is no success, and a helper's call that was refused did not run. The note about a waiting approval names its id once.
 8. A workflow step that only asked something back has failed, because nobody is there to answer. Before, it counted as done.
+9. Two tools now say what they did not do: `save_contact` names the details that differ from a contact that is there already, and `update_note` refuses a priority that does not exist before it writes.
 
 ## What grows, what must hold
 - One read per save when the record is there. None for anything else. The history still takes one query for a page.

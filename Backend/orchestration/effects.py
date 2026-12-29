@@ -10,7 +10,8 @@ import logging
 from typing import Any, Awaitable, Callable, Dict, Optional
 
 from orchestration.action_catalog import get_action_definition, resolve_action_alias
-from orchestration.security_policy import redact_sensitive_text, sanitize_parameters
+from orchestration.security_policy import sanitize_parameters
+from orchestration.tool_record import SHORTENED_MARK, tool_record_input
 
 logger = logging.getLogger(__name__)
 
@@ -103,10 +104,11 @@ def effect_of(name: str, result: Any) -> str:
 
 
 def target_of(name: str, given: Any) -> str:
-    """What the save was about, in one short redacted line."""
+    """What the save was about, in one short redacted line: the same from the call and from its stored record."""
     names = (_postcondition(name) or {}).get("target") or []
-    given = given if isinstance(given, dict) else {}
+    given = tool_record_input(given)
     key = next((key for key in names if given.get(key) not in (None, "")), None)
     value = "" if key is None else f"#{given[key]}" if key == "note_id" else str(given[key])
-    line = " ".join(redact_sensitive_text(value).split())
-    return line if len(line) <= TARGET_LIMIT else line[:TARGET_LIMIT - 1] + "…"
+    kept, cut, _ = value.partition(SHORTENED_MARK)
+    line = " ".join(kept.split())
+    return line if len(line) <= TARGET_LIMIT and not cut else line[:TARGET_LIMIT - 1] + "…"

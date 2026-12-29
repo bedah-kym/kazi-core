@@ -472,11 +472,13 @@ class ToolLedgerTests(ToolLedgerTestCase):
     def test_a_real_save_reads_the_same_live_and_reloaded_also_inside_a_helper(self):
         from orchestration.tool_executor import execute_tool
 
+        # Long and indented: the record keeps a shorter text, and both sides must cut the same one.
+        packing = "Packing list:\n" + "\n".join(" " * 20 + "- thing" for _ in range(12))
         with patch("orchestration.agent_loop.execute_tool", new=execute_tool):
             turn, frames = self._one_turn(
                 _response([_tool("n1", "create_note", {"content": "Rent is due", "note_type": "insight"})], stop_reason="tool_use"),
                 _response([_tool("d1", "delegate_task", {"task": "save another"})], stop_reason="tool_use"),
-                _response([_tool("s1", "create_note", {"content": "Buy milk", "note_type": "insight"})], stop_reason="tool_use"),
+                _response([_tool("s1", "create_note", {"content": packing, "note_type": "insight"})], stop_reason="tool_use"),
                 _response([_text("Saved it.")]),
                 _response([_text("Both are saved.")]),
             )
@@ -485,9 +487,10 @@ class ToolLedgerTests(ToolLedgerTestCase):
             state = stream_reducer.reduce(state, frame)
         live = state["turns"][str(turn.pk)]
         saved = steps_for_messages(turn.room, [live["final_message_id"]], self.user.id)[live["final_message_id"]]
-        expected = {"n1": ("verified", "Rent is due"), "d1": (None, None), "s1": ("verified", "Buy milk")}
-        self.assertEqual({key: (tool.get("effect"), tool.get("target")) for key, tool in live["tools"].items()}, expected)
-        self.assertEqual({step["call_id"]: (step.get("effect"), step.get("target")) for step in saved}, expected)
+        shown = {key: (tool.get("effect"), tool.get("target")) for key, tool in live["tools"].items()}
+        self.assertEqual((shown["n1"], shown["d1"], shown["s1"][0]), (("verified", "Rent is due"), (None, None), "verified"))
+        self.assertTrue(shown["s1"][1].startswith("Packing list: - thing"), shown["s1"])
+        self.assertEqual({step["call_id"]: (step.get("effect"), step.get("target")) for step in saved}, shown)
 
     def test_a_saved_reply_has_the_same_steps_as_the_live_one(self):
         turn, frames = self._one_turn(

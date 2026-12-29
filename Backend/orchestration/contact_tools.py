@@ -191,6 +191,13 @@ async def execute_save_contact(
         return contact, True
 
     contact, created = await sync_to_async(_save)()
+    given = {"name": name, "email": email, "phone": phone, "label": label}
+    other = [key for key, value in given.items() if value and value.lower() != str(getattr(contact, key) or "").lower()]
+    if other:
+        return {"status": "needs_clarification", "created": False, "message": (
+            f"'{contact.name}' is already in the contacts with this email or phone. These details are different there "
+            f"and nothing was changed: {', '.join(other)}. Do not save it again under another name. "
+            "If it matters, ask the person which is right.")}
     action_word = "saved" if created else "already exists"
     return {
         "status": "success",

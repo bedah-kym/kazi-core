@@ -673,7 +673,11 @@ function runViewCases() {
             each: words(saved([{ ...note, name: 'archive_note', effect: 'failed', target: '12' }, { ...note, effect: 'missing' },
                 { ...note, effect: 'unknown', target: 'x' }])),
             theirs: words(saved([{ name: 'generate_speech', effect: 'verified' }, { name: 'post_it', effect: 'accepted' }])),
+            both: words(saved([{ ...reminder, effect: 'failed' }, reminder])),
+            cut: words(saved([{ ...note, effect: 'failed', target: 'a long\u2026' }, { ...note, target: 'a long\u2026' }])),
+            other_twice: ['alice', 'bob'].map((who) => words(live(who, [{ ...note, effect: 'missing' }, note], done).strip)),
             again: words(saved([{ ...note, effect: 'missing' }, { ...note, target: 'other', effect: 'failed' }, note])),
+            twice: words(saved([{ ...note, effect: 'missing' }, { ...note, effect: 'missing' }, { ...note, name: 'complete_note', target: '#7' }])),
             more: [words(five).map((line) => line[0]), five.childNodes.length, Boolean(five.childNodes[3].open), five.childNodes[3].textContent],
             none: [saved([]), saved(undefined), saved([{ name: 'get_weather', status: 'ok' }]), saved([{ name: 'x', effect: 'constructor' }])],
         };
@@ -1936,6 +1940,34 @@ function runMainExtraCases() {
             ids: p.list.childNodes.map((el) => String(el.id || '')).filter((id) => id.indexOf('message-') === 0) };
     }
 
+    // a turn that saves, asks, and saves again: each row keeps its own saves, and an opened list stays open
+    {
+        const p = bootMain();
+        let seq = 0;
+        const turn = (type, extra) => p.emit(Object.assign({ v: 2, type, turn_id: 't-saves', seq: seq++ }, extra));
+        const human = (id, content) => p.emit({ v: 2, type: 'message.created', message: { id, member: 'alice', content,
+            turn_id: null, parent_id: null, timestamp: '2026-12-21T10:00:00Z' } });
+        const save = (target) => {
+            turn('tool.started', { call_id: target, name: 'create_note', kind: 'tool', summary: '' });
+            turn('tool.result', { call_id: target, status: 'ok', duration_ms: null, effect: 'verified', target });
+        };
+        const strips = () => p.list.querySelectorAll('.kazi-saves').map((el) => el.querySelectorAll('.kazi-save-target').map((x) => x.textContent));
+        human(1, 'Save these');
+        turn('turn.started', { request_message_id: 1, model: 'm', user: p.sandbox.usernameGlobal, persona: null });
+        ['a', 'b', 'c', 'd'].forEach(save);
+        turn('approval.requested', { approval_id: 'a1', owner: 'alice', prompt_text: 'Go on?', calls: [], effects: null, tier: 'bounded', expires_at: null });
+        turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a1' });
+        const waiting = strips();
+        p.list.querySelector('.kazi-saves-more').open = true;
+        human(2, 'Yes');
+        turn('approval.resolved', { approval_id: 'a1', decision: 'approved', by: 'alice' });
+        const open = Boolean(p.list.querySelector('.kazi-saves-more').open);
+        turn('turn.resumed', { request_message_id: 2 });
+        save('e');
+        turn('turn.completed', { final_message_id: 3, final_text: 'All saved.', end_reason: 'finished' });
+        out.savesAroundAPause = { waiting, open, ended: strips() };
+    }
+
     // the page fetched afresh while a second question waits: nothing earlier is left out
     {
         const p = bootMain();
@@ -2678,9 +2710,29 @@ class TodayPageNodeTests(SimpleTestCase):
         saves = self._view()["saves"]
         self.assertEqual(saves["more"], [["warn", "", "", "", ""], 4, False,
                                          "and 2 moreVerified: note saved, \u201cc\u201dVerified: note saved, \u201cd\u201d"])
+        self.assertEqual(saves["twice"], [["warn", "Did not happen: saving a note, \u201cRent is due\u201d"],
+                                          ["", "Verified: note marked done, #7"]])
         self.assertEqual(saves["wrong"], ["warn"] * 4 + ["kazi-saves-more"])
         self.assertEqual(saves["again"], [["warn", "Not done: saving a note, \u201cother\u201d"],
                                           ["", "Verified: note saved, \u201cRent is due\u201d"]])
+
+    def test_two_saves_that_only_look_the_same_are_both_shown(self):
+        # Two reminders can say the same words for two times, and a long text is cut.
+        saves = self._view()["saves"]
+        self.assertEqual(saves["both"], [["warn", "Not done: saving a reminder, \u201cCall mum\u201dReceipt"],
+                                         ["", "Verified: reminder saved, \u201cCall mum\u201dReceipt"]])
+        self.assertEqual([line[0] for line in saves["cut"]], ["warn", ""])
+
+    def test_others_see_the_same_lines_live_as_after_a_reload(self):
+        self.assertEqual(self._view()["saves"]["other_twice"], [
+            [["", "Verified: note saved, \u201cRent is due\u201d"]],
+            [["warn", "Did not happen: saving a note"], ["", "Verified: note saved"]]])
+
+    def test_saves_before_and_after_a_question_stay_with_their_own_row(self):
+        saves = self._scroll()["extra"]["savesAroundAPause"]
+        self.assertEqual(saves["waiting"], [[f"\u201c{one}\u201d" for one in "abcd"]])
+        self.assertTrue(saves["open"])
+        self.assertEqual(saves["ended"], [*saves["waiting"], ["\u201ce\u201d"]])
 
     def test_steps_fold_into_one_line_and_stay_open_once_opened(self):
         self.assertEqual(self._view()["folded"], {

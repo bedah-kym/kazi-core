@@ -213,6 +213,8 @@
         generate_speech: ['voice note is in the chat', 'sending a voice note'],
         save_skill: ['skill drafted, waiting for an OK', 'drafting a skill']
     };
+    // For these the target says the whole save. Two reminders can have the same words and other times.
+    var SAME_BY_TARGET = ['create_note', 'complete_note', 'archive_note', 'save_skill'];
     var EFFECTS = {
         verified: 'Verified: ', accepted: 'Sent: ', missing: 'Did not happen: ', failed: 'Not done: ', unknown: 'Not sure: '
     };
@@ -229,7 +231,7 @@
         panel.showTab('activity');
     }
 
-    function saveLine(tool, mine) {
+    function saveLine(tool) {
         var good = wentWell(tool);
         var line = make('div', 'kazi-save' + (good ? '' : ' warn'));
         var icon = make('i', 'fas ' + (good ? 'fa-check' : 'fa-exclamation-triangle'));
@@ -237,13 +239,13 @@
         line.appendChild(icon);
         var words = owns(SAVES, tool.name) ? SAVES[tool.name] : [toolName(tool), toolName(tool)];
         var text = make('span', 'kazi-save-text', EFFECTS[tool.effect] + words[good ? 0 : 1]);
-        if (mine && tool.target) {
+        if (tool.target) {
             text.appendChild(make('span', null, ', '));
-            text.appendChild(make('span', 'kazi-save-target', '\u201c' + tool.target + '\u201d'));
+            text.appendChild(make('span', 'kazi-save-target', /^#\d+$/.test(tool.target) ? tool.target : '\u201c' + tool.target + '\u201d'));
         }
         if (tool.effect === 'unknown') text.appendChild(make('span', null, '. Check before you ask again.'));
         line.appendChild(text);
-        if (mine && tool.receipt_id) {
+        if (tool.receipt_id) {
             var receipt = make('button', 'kazi-save-receipt', 'Receipt');
             receipt.type = 'button';
             receipt.addEventListener('click', openActivity);
@@ -253,12 +255,12 @@
     }
 
     // The saves of a reply, under its answer: what went wrong first and always open, then up to three in all.
-    function saveStrip(tools, mine) {
+    function saveStrip(tools) {
         var saves = tools.filter(function (tool) { return tool && owns(EFFECTS, tool.effect); });
         saves = saves.filter(function (tool, at) {
-            // The same save went well later on.
-            return wentWell(tool) || !tool.target || !saves.slice(at + 1).some(function (later) {
-                return wentWell(later) && later.name === tool.name && later.target === tool.target;
+            // The same save was tried again: only the last try counts.
+            return wentWell(tool) || !tool.target || SAME_BY_TARGET.indexOf(tool.name) === -1 || /\u2026$/.test(tool.target) || !saves.slice(at + 1).some(function (later) {
+                return later.name === tool.name && later.target === tool.target;
             });
         });
         if (!saves.length) return null;
@@ -273,7 +275,7 @@
                 into.appendChild(make('summary', null, 'and ' + (saves.length - open) + ' more'));
                 box.appendChild(into);
             }
-            into.appendChild(saveLine(tool, mine));
+            into.appendChild(saveLine(tool));
         });
         return box;
     }
@@ -281,12 +283,14 @@
     // Everyone in the room gets the live frames. What a save was about is for the person who asked.
     function liveStrip(turn) {
         var mine = Boolean(turn.user) && turn.user === host.usernameGlobal;
-        return saveStrip(Object.keys(turn.tools || {}).map(function (id) { return turn.tools[id]; }), mine);
+        return saveStrip(Object.keys(turn.tools || {}).map(function (id) {
+            return mine ? turn.tools[id] : Object.assign({}, turn.tools[id], { target: '', receipt_id: null }); // as after a reload
+        }));
     }
 
     // The history gives a step its target only for the person who asked.
     function savedStrip(steps) {
-        return Array.isArray(steps) ? saveStrip(steps, true) : null;
+        return Array.isArray(steps) ? saveStrip(steps) : null;
     }
 
     // The same line for a reply that comes from the saved messages.
@@ -645,6 +649,8 @@
             if (hasFinal && drawnFinals[turnId] === finalKey) return;
             drawnFinals[turnId] = finalKey;
             var fold = folds[turnId] = folds[turnId] || {};
+            var more = content.querySelector('.kazi-saves-more');
+            var moreOpen = Boolean(more && more.open);
             Array.prototype.slice.call(content.childNodes).forEach(function (node) {
                 if (node !== fold.box) content.removeChild(node);
             });
@@ -672,6 +678,8 @@
             }
             var saves = writing ? null : liveStrip(turn);
             if (saves) content.appendChild(saves);
+            more = moreOpen && content.querySelector('.kazi-saves-more');
+            if (more) more.open = true;
             if (writing && !content.childNodes.length) content.appendChild(workingDots());
         }
 

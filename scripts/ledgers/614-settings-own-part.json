@@ -1,0 +1,207 @@
+{
+  "pr": 614,
+  "branch": "fix/220-settings-own-part",
+  "suites": [
+    "users.test_settings_saves"
+  ],
+  "entries": [
+    {
+      "id": "S1",
+      "since": "r1",
+      "rule": "Saving the profile section changes only what that section shows.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_choice_made_meanwhile_stays",
+      "mutation": {
+        "file": "users/forms.py",
+        "old": "instance.save(update_fields=[*own, 'social_links', 'updated_at'])",
+        "new": "instance.save()"
+      }
+    },
+    {
+      "id": "S2",
+      "since": "r1",
+      "rule": "Saving the capabilities keeps a choice that was made after the page was opened.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_choice_made_meanwhile_stays",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "            change_preferences(request.user.id, set_capabilities)\n",
+        "new": "            set_capabilities(profile.notification_preferences)\n            profile.save(update_fields=['notification_preferences'])\n"
+      }
+    },
+    {
+      "id": "S3",
+      "since": "r1",
+      "rule": "Saving the notifications keeps a choice that was made after the page was opened.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_choice_made_meanwhile_stays",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "            nowhere_to_send = change_preferences(request.user.id, set_notifications)\n",
+        "new": "            nowhere_to_send = set_notifications(profile.notification_preferences)\n            profile.save(update_fields=['notification_preferences'])\n"
+      }
+    },
+    {
+      "id": "S4",
+      "since": "r1",
+      "rule": "Saving the account does not write an older copy of the profile over the stored one.",
+      "test": "users.test_settings_saves.OwnPartTests.test_saving_the_account_leaves_the_profile_alone",
+      "mutation": {
+        "file": "users/signals.py",
+        "old": "@receiver(user_logged_out)\n",
+        "new": "@receiver(post_save, sender=User)\ndef save_user_profile(sender, instance, **kwargs):\n    instance.profile.save()\n\n\n@receiver(user_logged_out)\n"
+      }
+    },
+    {
+      "id": "S5",
+      "since": "r1",
+      "rule": "The first steps after sign-up change their own fields only.",
+      "test": "users.test_settings_saves.OwnPartTests.test_the_first_steps_change_their_own_fields_only",
+      "mutation": {
+        "file": "users/auth_views.py",
+        "old": "profile.save(update_fields=['role', 'industry', 'avatar', 'updated_at'])",
+        "new": "profile.save()"
+      }
+    },
+    {
+      "id": "S6",
+      "since": "r1",
+      "rule": "A change of the preferences holds the person's row from the read to the save.",
+      "test": "users.test_settings_saves.OwnPartTests.test_every_change_of_the_preferences_holds_the_lock",
+      "mutation": {
+        "file": "orchestration/shell/profile_store.py",
+        "old": "    with locked_profile(user_id) as profile_obj:\n        if not profile_obj:\n            return None\n",
+        "new": "    for profile_obj in [profile(user_id)]:\n        if not profile_obj:\n            return None\n"
+      }
+    },
+    {
+      "id": "S7",
+      "since": "r1",
+      "rule": "Clearing Autopilot's rules says whether there were any.",
+      "test": "users.test_settings_saves.OwnPartTests.test_rules_and_learned_choices_still_come_and_go",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "return bool(change_preferences(user_id, lambda prefs: prefs.pop(APPROVED_RULES_KEY, None)))",
+        "new": "return change_preferences(user_id, lambda prefs: prefs.pop(APPROVED_RULES_KEY, None)) is None"
+      }
+    },
+    {
+      "id": "S8",
+      "since": "r1",
+      "rule": "A WhatsApp number is kept in one form, however it was typed.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_a_number_is_kept_in_one_form_and_shown_again",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "number = re.sub(r\"\\(0\\)|[\\s().-]\", \"\", typed)",
+        "new": "number = typed.strip()"
+      }
+    },
+    {
+      "id": "S9",
+      "since": "r1",
+      "rule": "A number that cannot work is refused, the old one stays, and the field says so with what was typed.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_a_number_that_cannot_work_is_refused_and_the_rest_is_saved",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "re.fullmatch(r\"\\+[1-9][0-9]{7,14}\", number)",
+        "new": "number"
+      }
+    },
+    {
+      "id": "S10",
+      "since": "r1",
+      "rule": "Emptying the field takes the number away.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_an_empty_field_takes_the_number_away",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "                    if not number:\n                        prefs.pop(\"phone_number\")\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "S11",
+      "since": "r1",
+      "rule": "A save that does not send the field keeps the number.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_a_save_without_the_field_keeps_the_number",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "    if typed is None:\n        return None\n    if not typed.strip()",
+        "new": "    if not (typed or \"\").strip()"
+      }
+    },
+    {
+      "id": "S12",
+      "since": "r1",
+      "rule": "WhatsApp turned on without a number is said.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_whatsapp_without_a_number_is_said",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "return wants and not prefs.get(\"phone_number\")",
+        "new": "return False"
+      }
+    },
+    {
+      "id": "S13",
+      "since": "r1",
+      "rule": "A notification goes to the number from the settings page.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_a_notification_goes_to_the_number_and_the_model_never_sees_it",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "prefs[\"phone_number\"] = number\n",
+        "new": "prefs[\"phone_number\"] = \"+10000000000\"\n"
+      }
+    },
+    {
+      "id": "S14",
+      "since": "r1",
+      "rule": "A new profile picture changes the picture only.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_new_picture_changes_the_picture_only",
+      "mutation": {
+        "file": "users/avatar_views.py",
+        "old": "profile.save(update_fields=['avatar', 'updated_at'])",
+        "new": "profile.save()"
+      }
+    },
+    {
+      "id": "S15",
+      "since": "r1",
+      "rule": "Saving the profile section keeps a picture that was changed meanwhile.",
+      "test": "users.test_settings_saves.OwnPartTests.test_saving_the_profile_section_keeps_a_picture_changed_meanwhile",
+      "mutation": {
+        "file": "users/forms.py",
+        "old": "if name != 'avatar' or name in self.changed_data]",
+        "new": "]"
+      }
+    },
+    {
+      "id": "S16",
+      "since": "r1",
+      "rule": "A number that Twilio refuses does not reach the logs from the connector.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_a_number_twilio_refuses_is_not_in_the_logs",
+      "mutation": {
+        "file": "orchestration/connectors/whatsapp_connector.py",
+        "old": "\"Twilio refused a WhatsApp message: code %s, status %s\", e.code, e.status)",
+        "new": "\"Twilio refused a WhatsApp message: %s\", e)"
+      }
+    },
+    {
+      "id": "S17",
+      "since": "r1",
+      "rule": "A number that Twilio refuses does not reach the logs from the notification.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_a_number_twilio_refuses_is_not_in_the_logs",
+      "mutation": {
+        "file": "notifications/tasks.py",
+        "old": "result.get(\"code\") or result.get(\"message\")",
+        "new": "result.get(\"message\")"
+      }
+    },
+    {
+      "id": "S18",
+      "since": "r1",
+      "rule": "What is wrong with the number stands beside the field, once.",
+      "test": "users.test_settings_saves.WhatsAppNumberTests.test_whatsapp_without_a_number_is_said",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "request.session.pop(\"whatsapp_number_note\", {})",
+        "new": "request.session.get(\"whatsapp_number_note\", {})"
+      }
+    }
+  ]
+}

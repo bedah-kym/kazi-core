@@ -452,7 +452,7 @@ class AddsAndRemovalsTests(PeopleOutCase):
         return room_people.add_person(Chatroom.objects.get(pk=self.team.pk), by, self.dan)
 
     def test_a_removal_waits_for_an_add_that_is_being_saved(self):
-        self.assertEqual(self._removal_during(room_people, "persist_kazi_message", lambda: self._add(self.other_member.User)), "added")
+        self.assertEqual(self._removal_during(room_people, "is_here", lambda: self._add(self.other_member.User)), "added")
         self.assertEqual([person.pk for person in room_people.people_of(self.team.pk)], [self.other_member.User_id, self.dan.pk])
 
     def test_someone_who_is_being_taken_out_adds_nobody(self):

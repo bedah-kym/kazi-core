@@ -614,6 +614,39 @@
     "old": "return !people?.some(",
     "new": "return people && !people.some("
    }
+  },
+  {
+   "id": "H56",
+   "since": "r5",
+   "rule": "The old account of Kazi does not count as a person.",
+   "test": "chatbot.test_who_is_here.SharedRoomsMigrationTests.test_it_marks_the_rooms_that_had_two_people_and_can_be_undone",
+   "mutation": {
+    "file": "chatbot/migrations/0022_chatroom_has_been_shared.py",
+    "old": "\"mathia-legacy-\"",
+    "new": "\"x-legacy-\""
+   }
+  },
+  {
+   "id": "H57",
+   "since": "r5",
+   "rule": "An update from before Kazi had its name marks no private chat with it.",
+   "test": "chatbot.test_who_is_here.SharedRoomsMigrationTests.test_it_marks_the_rooms_that_had_two_people_and_can_be_undone",
+   "mutation": {
+    "file": "chatbot/migrations/0022_chatroom_has_been_shared.py",
+    "old": "__username\": \"mathia\"",
+    "new": "__username\": \"x\""
+   }
+  },
+  {
+   "id": "H58",
+   "since": "r5",
+   "rule": "A person with the name Kazi had before counts.",
+   "test": "chatbot.test_who_is_here.SharedRoomsMigrationTests.test_a_person_with_the_name_kazi_had_before_counts",
+   "mutation": {
+    "file": "chatbot/migrations/0022_chatroom_has_been_shared.py",
+    "old": ", f\"{path}__last_login\": None",
+    "new": ""
+   }
   }
  ]
 }

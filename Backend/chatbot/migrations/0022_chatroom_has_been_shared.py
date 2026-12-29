@@ -5,8 +5,14 @@ from django.db.models import Count, Q
 def mark_shared_rooms(apps, schema_editor):
     rooms = apps.get_model("chatbot", "Chatroom").objects.using(schema_editor.connection.alias)
     for path in ("participants__User", "chats__member__User"):
+        # Kazi was called "mathia" before users 0018, and never logs in. Where it had both accounts, 0018 kept the old one.
+        kazi = (
+            Q(**{f"{path}__username": "kazi"})
+            | Q(**{f"{path}__username": "mathia", f"{path}__last_login": None})
+            | Q(**{f"{path}__username__startswith": "mathia-legacy-"})
+        )
         shared = rooms.annotate(
-            people=Count(path, filter=~Q(**{f"{path}__username": "kazi"}), distinct=True),
+            people=Count(path, filter=~kazi, distinct=True),
         ).filter(people__gte=2)
         rooms.filter(pk__in=list(shared.values_list("pk", flat=True))).update(has_been_shared=True)
 

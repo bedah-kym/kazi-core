@@ -545,15 +545,25 @@ class SharedRoomsMigrationTests(TransactionTestCase):
         with connection.cursor() as cursor:
             return {column.name for column in connection.introspection.get_table_description(cursor, "chatbot_chatroom")}
 
+    def test_a_person_with_the_name_kazi_had_before_counts(self):
+        self.addCleanup(self._latest)
+        User.objects.bulk_create([User(username="amina"), User(username="mathia", last_login=datetime.now(dt_timezone.utc))])
+        old = self._migrate(self.BEFORE)
+        OldRoom, OldMember = (old.get_model("chatbot", name) for name in ("Chatroom", "Member"))
+        room = OldRoom.objects.create()
+        room.participants.add(*(OldMember.objects.create(User_id=pk) for pk in User.objects.values_list("pk", flat=True)))
+        self._migrate(self.AFTER)
+        self.assertTrue(Chatroom.objects.get(pk=room.pk).has_been_shared)
+
     def test_it_marks_the_rooms_that_had_two_people_and_can_be_undone(self):
         self.addCleanup(self._latest)
-        User.objects.bulk_create(User(username=name) for name in ("amina", "brian", "kazi"))  # without the room each gets
+        User.objects.bulk_create(User(username=name) for name in ("amina", "brian", "kazi", "mathia", "mathia-legacy-9"))  # without the room each gets
         old = self._migrate(self.BEFORE)
         self.assertNotIn("has_been_shared", self._columns())
         OldRoom, OldMember, OldMessage = (old.get_model("chatbot", name) for name in ("Chatroom", "Member", "Message"))
         people = {
             name: OldMember.objects.create(User_id=User.objects.get(username=name).pk)
-            for name in ("amina", "brian", "kazi")
+            for name in ("amina", "brian", "kazi", "mathia", "mathia-legacy-9")
         }
         people["amina again"] = OldMember.objects.create(User_id=people["amina"].User_id)
 
@@ -575,6 +585,9 @@ class SharedRoomsMigrationTests(TransactionTestCase):
             room(["amina", "brian", "kazi"], ["amina"]): True,
             room(["amina", "kazi"], ["amina", "brian"]): True,
             room(["amina", "kazi"], ["brian", "kazi"]): False,
+            room(["amina", "kazi"], ["amina", "mathia-legacy-9", "kazi"]): False,  # Kazi's account from before its new name
+            room(["amina", "mathia"], ["amina", "mathia"]): False,  # an update from before that name
+            room(["amina", "kazi"], ["amina", "brian", "mathia-legacy-9"]): True,
         }
         self._migrate(self.AFTER)
         self.assertEqual(dict(Chatroom.objects.values_list("pk", "has_been_shared")), expected)
@@ -585,4 +598,4 @@ class SharedRoomsMigrationTests(TransactionTestCase):
         self._migrate(self.BEFORE)
         self.assertNotIn("has_been_shared", self._columns())
         self.assertEqual(set(OldRoom.objects.values_list("pk", flat=True)), {*expected, made_by_the_old_version})
-        self.assertEqual(OldRoom.participants.through.objects.count(), 15)
+        self.assertEqual(OldRoom.participants.through.objects.count(), 21)

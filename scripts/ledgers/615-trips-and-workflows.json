@@ -1,0 +1,197 @@
+{
+  "pr": 615,
+  "branch": "feat/220-trips-and-workflows",
+  "suites": [
+    "orchestration.test_effects",
+    "travel.test_trip_tools"
+  ],
+  "entries": [
+    {
+      "id": "T1",
+      "since": "r1",
+      "rule": "A saved trip, an added item and a removal are looked up before they are called done.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_trip_its_items_and_a_removal_are_checked",
+      "mutation": {
+        "file": "orchestration/action_catalog.py",
+        "old": "    \"create_itinerary\": [\"title\"], \"add_to_itinerary\": [\"title\"], \"remove_from_itinerary\": [\"title\", \"item_id\"],\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "T2",
+      "since": "r1",
+      "rule": "A trip of someone else is not this trip.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_trip_or_item_that_is_not_there_as_asked_did_not_happen",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "Itinerary.objects.filter(id=saved, user_id=user_id, **_trip(parameters))",
+        "new": "Itinerary.objects.filter(id=saved, **_trip(parameters))"
+      }
+    },
+    {
+      "id": "T3",
+      "since": "r1",
+      "rule": "A trip with other details is not the trip that was asked for.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_trip_or_item_that_is_not_there_as_asked_did_not_happen",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "Itinerary.objects.filter(id=saved, user_id=user_id, **_trip(parameters))",
+        "new": "Itinerary.objects.filter(id=saved, user_id=user_id)"
+      }
+    },
+    {
+      "id": "T4",
+      "since": "r1",
+      "rule": "An item in the trip of someone else is not this item.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_trip_or_item_that_is_not_there_as_asked_did_not_happen",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "ItineraryItem.objects.filter(id=saved, itinerary__user_id=user_id, **_item(parameters))",
+        "new": "ItineraryItem.objects.filter(id=saved, **_item(parameters))"
+      }
+    },
+    {
+      "id": "T5",
+      "since": "r1",
+      "rule": "An item with other details is not the item that was asked for.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_trip_or_item_that_is_not_there_as_asked_did_not_happen",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "ItineraryItem.objects.filter(id=saved, itinerary__user_id=user_id, **_item(parameters))",
+        "new": "ItineraryItem.objects.filter(id=saved, itinerary__user_id=user_id)"
+      }
+    },
+    {
+      "id": "T6",
+      "since": "r1",
+      "rule": "An item that is still there was not removed.",
+      "test": "orchestration.test_effects.EffectsTests.test_an_item_that_is_still_there_was_not_removed",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "return not await sync_to_async(ItineraryItem.objects.filter(id=saved).exists)()",
+        "new": "return True"
+      }
+    },
+    {
+      "id": "T7",
+      "since": "r1",
+      "rule": "When the answer names no trip or item, Kazi says that it is not sure.",
+      "test": "orchestration.test_effects.EffectsTests.test_an_answer_that_names_no_trip_or_item_is_not_sure",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "        if not saved:\n            return None\n",
+        "new": "        if not saved:\n            return False\n"
+      }
+    },
+    {
+      "id": "T8",
+      "since": "r1",
+      "rule": "An item whose name is not the one given is not removed.",
+      "test": "travel.test_trip_tools.TripToolTests.test_an_item_with_another_name_than_the_one_given_is_not_removed",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "if named not in has and has not in named:",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "T9",
+      "since": "r1",
+      "rule": "A workflow that the loop saves is looked up before it is called done.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_schedule_is_verified_when_its_trigger_is_registered",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "return await settle(tool_name, tool_input, await _create_workflow_handoff(tool_input, context), context)",
+        "new": "return await _create_workflow_handoff(tool_input, context)"
+      }
+    },
+    {
+      "id": "T10",
+      "since": "r1",
+      "rule": "A schedule whose trigger was never registered did not happen.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_schedule_whose_trigger_was_never_registered_did_not_happen",
+      "mutation": {
+        "file": "workflows/creation.py",
+        "old": ", \"temporal_schedule_id__gt\": \"\"}",
+        "new": "}"
+      }
+    },
+    {
+      "id": "T11",
+      "since": "r1",
+      "rule": "A schedule at another time is not the one that was asked for.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_schedule_at_another_time_or_of_another_person_is_not_this_one",
+      "mutation": {
+        "file": "workflows/creation.py",
+        "old": "\"schedule_cron\": given.get(\"schedule\"), ",
+        "new": ""
+      }
+    },
+    {
+      "id": "T12",
+      "since": "r1",
+      "rule": "A schedule in another timezone is not the one that was asked for.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_schedule_at_another_time_or_of_another_person_is_not_this_one",
+      "mutation": {
+        "file": "workflows/creation.py",
+        "old": "            at[\"schedule_timezone\"] = given[\"timezone\"]\n",
+        "new": "            pass\n"
+      }
+    },
+    {
+      "id": "T13",
+      "since": "r1",
+      "rule": "A workflow of someone else is not this workflow.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_schedule_at_another_time_or_of_another_person_is_not_this_one",
+      "mutation": {
+        "file": "workflows/creation.py",
+        "old": "found = UserWorkflow.objects.filter(id=result[\"workflow_id\"], user_id=context.get(\"user_id\"))",
+        "new": "found = UserWorkflow.objects.filter(id=result[\"workflow_id\"])"
+      }
+    },
+    {
+      "id": "T14",
+      "since": "r1",
+      "rule": "A schedule of a workflow that is not active did not happen.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_schedule_at_another_time_or_of_another_person_is_not_this_one",
+      "mutation": {
+        "file": "workflows/creation.py",
+        "old": "found = found.filter(status=\"active\", **{",
+        "new": "found = found.filter(**{"
+      }
+    },
+    {
+      "id": "T15",
+      "since": "r1",
+      "rule": "When the answer names no workflow, Kazi says that it is not sure.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_workflow_that_runs_now_is_there_or_kazi_is_not_sure",
+      "mutation": {
+        "file": "workflows/creation.py",
+        "old": "    if not result.get(\"workflow_id\") or (given.get(\"schedule\") and not scheduled):\n        return None",
+        "new": "    if not result.get(\"workflow_id\") or (given.get(\"schedule\") and not scheduled):\n        return True"
+      }
+    },
+    {
+      "id": "T16",
+      "since": "r1",
+      "rule": "A time that was asked for and is in no schedule is not called done.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_time_without_a_schedule_is_not_called_scheduled",
+      "mutation": {
+        "file": "workflows/creation.py",
+        "old": " or (given.get(\"schedule\") and not scheduled):",
+        "new": ":"
+      }
+    },
+    {
+      "id": "T17",
+      "since": "r1",
+      "rule": "Every action that is looked up has its own words under the answer.",
+      "test": "orchestration.test_effects.DeclarationTests.test_every_check_that_is_declared_exists",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "        remove_from_itinerary: ['removed from the trip', 'removing from a trip'],\n",
+        "new": ""
+      }
+    }
+  ]
+}

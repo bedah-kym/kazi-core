@@ -6,6 +6,9 @@ neither is the time it took: the record has only a command's own time, not the o
 import logging
 from collections import defaultdict
 
+from django.db.models import Exists, OuterRef
+from django.utils.functional import SimpleLazyObject
+
 from orchestration.models import TurnToolCall
 from orchestration.tool_calls import decrypt_body
 
@@ -71,10 +74,16 @@ def steps_for_messages(room, message_ids):
     return {message_id: _helpers_calls_below(found) for message_id, found in steps.items()}
 
 
+def with_steps_flag(messages):
+    """The messages' own query also says which of them have steps, so a page without any costs nothing more."""
+    return messages.annotate(has_steps=Exists(TurnToolCall.objects.filter(message=OuterRef("pk"))))
+
+
 def steps_for_history(room_id, messages):
-    """The same, for a page of messages. A reply without its steps is better than no replies."""
+    """The same, for a page read ``with_steps_flag``. A reply without its steps is better than no replies."""
+    room = SimpleLazyObject(lambda: Chatroom.objects.get(id=room_id))  # only a stopped helper needs its key
     try:
-        return steps_for_messages(Chatroom.objects.get(id=room_id), [message.id for message in messages if message.turn_id])
+        return steps_for_messages(room, [message.id for message in messages if message.has_steps])
     except Exception:
         logger.exception("The steps of room %s could not be read", room_id)
         return {}

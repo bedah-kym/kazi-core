@@ -2,6 +2,7 @@
 import json
 from unittest import mock
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import connection
@@ -9,7 +10,8 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from chatbot.message_steps import steps_for_messages
+from chatbot.consumers import ChatConsumer
+from chatbot.message_steps import steps_for_history, steps_for_messages
 from chatbot.models import Chatroom, Member, Message
 from orchestration.models import ActionReceipt, Turn, TurnToolCall
 from orchestration.tool_calls import encrypt_body, record_tool_calls
@@ -99,6 +101,27 @@ class ActivityTests(TestCase):
         plain = {"call_id", "name", "kind", "status"}
         self.assertEqual([{k: v for k, v in step.items() if k not in plain} for step in steps_for_messages(self.room, [reply.id])[reply.id]], [
             {"no_receipt": True}, {}, {}, {}, {"stopped_early": None}])
+
+    def test_a_page_costs_one_query_for_all_its_steps_and_none_when_it_has_none(self):
+        def page():
+            return async_to_sync(ChatConsumer.get_paginated_messages)(self.room.id)["messages"]
+
+        me = Member.objects.get(User=self.user)
+        replies = [Message.objects.create(member=me, content="x", timestamp=timezone.now(), turn=self.turn) for _ in range(3)]
+        self.room.chats.add(*replies)
+        messages = page()
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(steps_for_history(self.room.id, messages), {})
+        self.assertEqual(len(queries), 0)
+        for reply in replies[:2]:
+            call = self._call(name="get_weather")
+            TurnToolCall.objects.filter(id=call.id).update(message=reply)
+        messages = page()
+        with CaptureQueriesContext(connection) as queries:
+            steps = steps_for_history(self.room.id, messages)
+        self.assertEqual(len(queries), 1)
+        self.assertEqual({key: [step["name"] for step in found] for key, found in steps.items()},
+                         {reply.id: ["get_weather"] for reply in replies[:2]})
 
     def test_the_steps_are_read_without_what_the_tools_were_given(self):
         reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())

@@ -252,6 +252,17 @@
         "old": "could not be read\", room_id)\n        return {}",
         "new": "could not be read\", room_id)\n        raise"
       }
+    },
+    {
+      "id": "S23",
+      "since": "r2",
+      "rule": "A page of messages costs one query more for all its steps, and none when it has none.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_page_costs_one_query_for_all_its_steps_and_none_when_it_has_none",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "[message.id for message in messages if message.has_steps]",
+        "new": "[message.id for message in messages]"
+      }
     }
   ]
 }

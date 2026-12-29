@@ -1974,12 +1974,14 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         Returns:
             Dict with 'messages', 'has_more', 'oldest_id'
         """
+        from .message_steps import with_steps_flag
+
         def _fetch():
             qs = Message.objects.filter(chatroom__id=chatid)
             if before_id:
                 qs = qs.filter(id__lt=before_id)
             # Optimize: select_related to avoid N+1 queries on member.User
-            qs = qs.select_related('member__User').order_by('-timestamp')[:limit + 1]
+            qs = with_steps_flag(qs.select_related('member__User')).order_by('-timestamp')[:limit + 1]
             msgs = list(qs)
             # Check if there are more messages beyond this page
             has_more = len(msgs) > limit

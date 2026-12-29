@@ -29,6 +29,18 @@ class _Ended:
     pauses: Dict[Any, Optional[dict]] = field(default_factory=dict)
 
 
+def hold_seats(room_ids, user_ids) -> None:
+    """Lock every seat these people have in the rooms, before one of them goes.
+
+    A write that needs a seat then comes before what ends, or not at all. Of two
+    seats that go at the same moment, the second removal sees that the first is gone.
+    """
+    list(
+        Seat.objects.select_for_update(no_key=True, of=("self",))
+        .filter(chatroom_id__in=room_ids, member__User_id__in=user_ids).order_by("pk")
+    )
+
+
 def people_left(room_id, user_ids, member_ids) -> None:
     """End everything these people had going in the room.
 
@@ -55,9 +67,9 @@ def person_deleted(member) -> List[Any]:
     the same delete, so ask ``people_left`` again once the rows are gone.
     """
     still_seated = []
-    # Held from here: a write that needs the seat comes before what ends below, or not at all.
-    seats = list(Seat.objects.select_for_update(no_key=True).filter(member=member).order_by("pk"))
-    for room_id in [seat.chatroom_id for seat in seats]:
+    room_ids = list(Seat.objects.filter(member=member).order_by("pk").values_list("chatroom_id", flat=True))
+    hold_seats(room_ids, [member.User_id])
+    for room_id in room_ids:
         if _without_another_seat(room_id, [member.User_id], [member.pk]):
             people_left(room_id, [member.User_id], [member.pk])
         else:

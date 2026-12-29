@@ -68,6 +68,11 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
         _bump_room_access_epoch_now_and_after_commit()
         _after_commit(instance.id, {"type": "membership_recheck"})
         return
+    if action == "pre_remove" and not kwargs.get("reverse"):
+        from chatbot.room_people import hold_seats
+
+        hold_seats([instance.id], Member.objects.filter(id__in=pk_set or set()).values("User_id"))
+        return
     if action not in ("post_add", "post_remove"):
         return
 

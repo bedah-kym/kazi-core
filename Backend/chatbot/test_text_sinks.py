@@ -724,7 +724,7 @@ async function runSearch() {
         messageEl.appendChild(doc.createTextNode(item.message));
         if (item.menu) {
             const menu = doc.createElement('div');
-            menu.className = 'message-actions-dropdown';
+            menu.className = item.menuClass || 'message-actions-dropdown';
             menu.appendChild(doc.createTextNode(item.menu));
             messageEl.appendChild(menu);
         }
@@ -1151,6 +1151,15 @@ class TextSinkNodeTests(SimpleTestCase):
         self.assertTrue(both["shown"])
         self.assertEqual(menu_only["highlights"], [])
         self.assertFalse(menu_only["shown"])
+
+    def test_search_leaves_the_steps_of_a_reply_alone(self):
+        results = _run_node_case(self.node, {
+            "mode": "search",
+            "source": SEARCH_JS.read_text(encoding="utf-8"),
+            "cases": [{"name": query, "message": "all done", "menu": "1 step: run command", "menuClass": "kazi-tool-timeline",
+                       "query": query} for query in ("done", "command")],
+        })["results"]
+        self.assertEqual([[h["text"] for h in r["afterSearch"]["highlights"]] for r in results], [["done"], []])
 
     def test_context_panel_values_stay_inside_their_attributes(self):
         source = _extract_methods(

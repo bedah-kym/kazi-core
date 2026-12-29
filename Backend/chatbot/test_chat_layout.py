@@ -249,7 +249,7 @@ class DetailsColumnTests(SimpleTestCase):
 
     GROUPS = """const panel = window.contextPanel; let id = 100;
         const step = (turn, summary, status = 'success', outcome = 'Done') => ({ id: id--, turn, summary, status, outcome, by_helper: false, created_at: '2026-12-26T09:00:00Z' });
-        const FAILED = ['error', 'Failed, exit code 7'], NO = ['cancelled', 'You said no, did not run'];
+        const FAILED = ['error', 'Failed, exit code 7'], NO = ['cancelled', 'Declined, did not run'];
         const groups = (actions, state = 'completed', steps = 0) => panel.groupActions({ actions, requests: { a: { asked: 'Clean up', state, steps }, b: { asked: '', state: 'completed', steps: 0 } } });
         """
 
@@ -269,7 +269,7 @@ class DetailsColumnTests(SimpleTestCase):
         ].map((actions) => { const [group] = groups(actions); return [group.count, group.bad, group.rest]; });""")
         self.assertEqual(seen, [
             ["2 steps", "", "all done"], ["1 step", "", "done"], ["3 steps", "1 failed", "1 did not run"],
-            ["1 step", "", "You said no, did not run"], ["1 step", "1 stopped", ""], ["2 steps", "", "1 undone"],
+            ["1 step", "", "Declined, did not run"], ["1 step", "1 stopped", ""], ["2 steps", "", "1 undone"],
             ["2 steps", "", "1 unclear"], ["2 steps", "", "1 unclear"], ["1 step", "", "Failed or did not run"]])
 
     def test_a_request_whose_older_steps_are_not_listed_does_not_claim_that_all_is_done(self):

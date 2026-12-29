@@ -125,7 +125,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_turn_that_ends_with_nothing_to_show_says_how_it_ended",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "if (isCutOff(turn) && content.childNodes.length) {",
+        "old": "if (isCutOff(turn) && !silent) {",
         "new": "if (isCutOff(turn)) {"
       }
     },

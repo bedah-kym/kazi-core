@@ -214,6 +214,45 @@ check('notice, 320px: a long name in it stays inside the notice', async (browser
     assert.deepStrictEqual(await cutOff(page, '.turn-notices'), WHOLE);
 });
 
+for (const theme of ['light', 'dark']) {
+    check(`steps, ${theme}, 320px: a failed one is red folded and open, and the counts stay in view`, async (browser) => {
+        const page = await open(browser, AI, { width: 320, height: 700, theme });
+        const ends = [['run_command', { status: 'error', exit_code: 2 }], ['delegate_task', { status: 'error', stopped_early: true }],
+            ['create_a_workflow_with_a_rather_long_name', { status: 'budget_skipped' }], ['create_note', { status: 'ok' }]];
+        await feedTurn(page, ends.flatMap(([name, end], n) => [
+            { type: 'tool.started', call_id: `c${n}`, name, kind: 'tool', summary: '' },
+            { type: 'tool.result', call_id: `c${n}`, duration_ms: 1200, ...end }]));
+        const seen = () => page.evaluate(() => {
+            const probe = document.body.appendChild(document.createElement('i'));
+            probe.style.color = 'var(--danger-text)';
+            const danger = getComputedStyle(probe).color;
+            probe.remove();
+            const red = (el) => el !== null && getComputedStyle(el).color === danger;
+            const text = document.querySelector('.kazi-steps-text');
+            const said = document.createRange();
+            said.setStart(text.firstChild, 0);
+            said.setEnd(text.firstChild, '4 steps, 1 failed'.length);
+            const room = Math.min(innerWidth, text.getBoundingClientRect().right);
+            return { line: text.textContent.split(':')[0], inView: said.getBoundingClientRect().right <= room,
+                fits: document.querySelector('.kazi-steps-line').getBoundingClientRect().right <= innerWidth,
+                red: red(document.querySelector('.kazi-steps-line .kazi-step-icon')),
+                steps: [...document.querySelectorAll('.kazi-step')].map((el) => [red(el.querySelector('.kazi-step-icon')), el.checkVisibility()]) };
+        });
+        assert.deepStrictEqual(await seen(), { line: '4 steps, 1 failed, 1 stopped, 1 did not run', inView: true, fits: true, red: true,
+            steps: [[true, false], [true, false], [false, false], [false, false]] });
+        await page.click('.kazi-steps-line');
+        assert.deepStrictEqual((await seen()).steps, [[true, true], [true, true], [false, true], [false, true]]);
+        assert.deepStrictEqual(await cutOff(page, '.kazi-step:nth-child(3)'), WHOLE);
+        const reloaded = await page.evaluate((steps) => {
+            createMessage({ id: 990101, member: 'kazi', content: 'All done.', timestamp: new Date().toISOString(), steps }, window.currentRoomId);
+            const parts = [...document.querySelectorAll('#message-990101 .message > *')];
+            const says = (el) => [...el.querySelectorAll('.kazi-steps-line > *, .kazi-step')].map((part) => part.textContent);
+            return { order: parts.slice(0, 2).map((el) => el.className), same: says(parts[1]).join('|') === says(document.querySelector('.kazi-tool-timeline')).join('|') };
+        }, ends.map(([name, end], n) => ({ call_id: `c${n}`, name, kind: 'tool', duration_ms: 1200, ...end })));
+        assert.deepStrictEqual(reloaded, { order: ['kazi-badge', 'kazi-tool-timeline'], same: true });
+    });
+}
+
 // #473: the live page and a page loaded afterwards show the same messages in the same order.
 check('answered approval: the live order is the order after a reload, and the newest text is last', async (browser) => {
     const at = new Date().toISOString();

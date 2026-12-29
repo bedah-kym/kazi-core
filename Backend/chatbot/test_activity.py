@@ -2,6 +2,7 @@
 import json
 from unittest import mock
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import connection
@@ -9,6 +10,8 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from chatbot.consumers import ChatConsumer
+from chatbot.message_steps import steps_for_history, steps_for_messages
 from chatbot.models import Chatroom, Member, Message
 from orchestration.models import ActionReceipt, Turn, TurnToolCall
 from orchestration.tool_calls import encrypt_body, record_tool_calls
@@ -45,6 +48,108 @@ class ActivityTests(TestCase):
                    shown='{"exit_code": 0, "status": "success"}')
         self.assertEqual(self._lines(), [("run command: sh -c 'exit 7'", "error", "Failed, exit code 7")])
         self.assertEqual(self.client.get(self.url).json()["actions"][0]["duration_ms"], 1200)
+
+    def test_a_helper_that_stopped_early_is_not_one_that_failed(self):
+        partial = {"status": "partial", "stopped_reason": "max_tool_calls", "summary": "half"}
+        self._call(name="delegate_task", given={"task": "a"}, result=partial, shown=json.dumps(partial))
+        failed = {"status": "error", "message": "no", "data": {"status": "partial"}}
+        self._call(name="delegate_task", given={"task": "b"}, result=failed, shown=json.dumps(failed))
+        self.assertEqual(self._lines(), [
+            ("delegate task: b", "error", "Failed"), ("delegate task: a", "error", "Stopped early")])
+
+    def test_the_steps_of_saved_replies_say_how_they_ended_and_nothing_the_tools_said(self):
+        me = Member.objects.get(User=self.user)
+        first, second = (Message.objects.create(member=me, content="x", timestamp=timezone.now()) for _ in range(2))
+        self._call(result={"status": "error"}, receipt={"exit_code": 7, "duration_ms": 1200, "stdout": "MARKER"}, shown="MARKER",
+                   given={"command": "MARKER"})
+        self._call(name="run_shell", receipt={"exit_code": 0})
+        self._call(name="create_note", receipt={"exit_code": 9}, result={"status": "declined"}, not_run=True)
+        TurnToolCall.objects.filter(turn=self.turn).update(message=first)
+        self._call(name="get_weather", turn=self.turn)
+        with CaptureQueriesContext(connection) as queries:
+            steps = steps_for_messages(self.room, [first.id, second.id, None])
+        self.assertEqual(len(queries), 1)
+        self.assertEqual(steps, {first.id: [
+            {"call_id": "c", "name": "run_command", "kind": "shell", "status": "error", "exit_code": 7},
+            {"call_id": "c", "name": "run_shell", "kind": "shell", "status": "ok", "exit_code": 0},
+            {"call_id": "c", "name": "create_note", "kind": "tool", "status": "declined"},
+        ]})
+        self.assertEqual(steps_for_messages(self.room, []), {})
+
+    def test_a_helpers_calls_come_below_it_and_none_is_lost_or_repeated(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())
+        for call_id, parent in (("a", ""), ("same", "same"), ("s2", "same"), ("same", ""), ("same", ""), ("lost", "gone")):
+            self._call(name="delegate_task" if call_id == "same" and not parent else "get_weather",
+                       call_id=call_id, parent_call_id=parent)
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+        steps = steps_for_messages(self.room, [reply.id])[reply.id]
+        self.assertEqual([(step["call_id"], step.get("parent_call_id", "")) for step in steps], [
+            ("a", ""), ("same", ""), ("same", "same"), ("s2", "same"), ("same", ""), ("lost", "gone")])
+
+    def test_a_saved_step_is_only_as_sure_as_activity(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())
+        self._call(name="set_reminder", given={"content": "a"})
+        self._call(name="set_reminder", given={"content": "b"}, receipt={})
+        self._call(name="run_shell", given={"command": "d"})
+        self._call(name="get_weather", given={"city": "e"})
+        partial = {"status": "partial", "summary": "half"}
+        self._call(name="delegate_task", given={"task": "f"}, result=partial, shown=json.dumps(partial))
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+        TurnToolCall.objects.filter(name="delegate_task").update(shown_enc="not readable")
+        self.assertEqual([outcome for _, _, outcome in self._lines()][::-1], [
+            "Ran, no receipt", "Done", "Ran, result not recorded", "Done", "Failed or stopped early"])
+        plain = {"call_id", "name", "kind", "status"}
+        self.assertEqual([{k: v for k, v in step.items() if k not in plain} for step in steps_for_messages(self.room, [reply.id])[reply.id]], [
+            {"no_receipt": True}, {}, {}, {}, {"stopped_early": None}])
+
+    def test_a_page_costs_one_query_for_all_its_steps_and_none_when_it_has_none(self):
+        def page():
+            return async_to_sync(ChatConsumer.get_paginated_messages)(self.room.id)["messages"]
+
+        me = Member.objects.get(User=self.user)
+        replies = [Message.objects.create(member=me, content="x", timestamp=timezone.now(), turn=self.turn) for _ in range(3)]
+        self.room.chats.add(*replies)
+        messages = page()
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(steps_for_history(self.room, messages), {})
+        self.assertEqual(len(queries), 0)
+        for reply in replies[:2]:
+            call = self._call(name="get_weather")
+            TurnToolCall.objects.filter(id=call.id).update(message=reply)
+        messages = page()
+        with CaptureQueriesContext(connection) as queries:
+            steps = steps_for_history(self.room, messages)
+        self.assertEqual(len(queries), 1)
+        self.assertEqual({key: [step["name"] for step in found] for key, found in steps.items()},
+                         {reply.id: ["get_weather"] for reply in replies[:2]})
+
+    def test_a_stopped_helper_costs_a_reload_no_more_than_any_other_step(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now(), turn=self.turn)
+        self.room.chats.add(reply)
+        partial = {"status": "partial", "summary": "half"}
+        self._call(name="delegate_task", given={"task": "a"}, result=partial, shown=json.dumps(partial))
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+
+        def reload():
+            consumer = ChatConsumer()
+            consumer.stream_protocol, consumer.room_name, consumer._room_row = 2, str(self.room.id), self.room
+            consumer.send_message = mock.AsyncMock()
+            with CaptureQueriesContext(connection) as queries:
+                async_to_sync(consumer.fetch_messages)({"chatid": self.room.id})
+            step, = consumer.send_message.await_args_list[0].args[0]["messages"][0]["steps"]
+            return len(queries), step.get("stopped_early")
+
+        helper = reload()
+        TurnToolCall.objects.filter(turn=self.turn).update(name="get_weather")
+        self.assertEqual((helper[1], helper[0] - reload()[0]), (True, 0))
+
+    def test_the_steps_are_read_without_what_the_tools_were_given(self):
+        reply = Message.objects.create(member=Member.objects.get(User=self.user), content="x", timestamp=timezone.now())
+        self._call(receipt={"exit_code": 0})
+        TurnToolCall.objects.filter(turn=self.turn).update(message=reply)
+        with CaptureQueriesContext(connection) as queries:
+            steps_for_messages(self.room, [reply.id])
+        self.assertEqual([word for word in ("input_enc", '"params"', "undo_params") if word in queries[0]["sql"]], [])
 
     def test_an_opened_command_shows_its_own_words_and_not_the_wrapper(self):
         shown = {"status": "success", "message": "Command exited with code 7.",

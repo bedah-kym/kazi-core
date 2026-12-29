@@ -1269,6 +1269,12 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             if getattr(self, "stream_protocol", 1) == 2:
                 for entry, message in zip(messages_json, messages):
                     entry["turn_id"] = str(message.turn_id) if message.turn_id else None
+                from .message_steps import steps_for_history
+
+                steps = await sync_to_async(steps_for_history)(self._room_row, messages)
+                for entry, message in zip(messages_json, messages):
+                    if message.id in steps:
+                        entry["steps"] = steps[message.id]
             await self.send_message({
                 'command': 'messages',
                 'messages': messages_json,
@@ -1968,12 +1974,14 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         Returns:
             Dict with 'messages', 'has_more', 'oldest_id'
         """
+        from .message_steps import with_steps_flag
+
         def _fetch():
             qs = Message.objects.filter(chatroom__id=chatid)
             if before_id:
                 qs = qs.filter(id__lt=before_id)
             # Optimize: select_related to avoid N+1 queries on member.User
-            qs = qs.select_related('member__User').order_by('-timestamp')[:limit + 1]
+            qs = with_steps_flag(qs.select_related('member__User')).order_by('-timestamp')[:limit + 1]
             msgs = list(qs)
             # Check if there are more messages beyond this page
             has_more = len(msgs) > limit

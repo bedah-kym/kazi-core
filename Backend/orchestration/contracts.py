@@ -66,13 +66,14 @@ def _write_declaration_errors(entry: Dict[str, Any]) -> List[str]:
     writes, reaches, check = (entry.get(key) for key in ("mutates_state", "reaches", "postcondition"))
     if writes is not None and not isinstance(writes, bool):
         errors.append("'mutates_state' must be a bool if provided")
-    if reaches is not None and reaches not in _VALID_REACHES:
+    if reaches is not None and (not isinstance(reaches, str) or reaches not in _VALID_REACHES):
         errors.append(f"reaches {reaches!r} not in {sorted(_VALID_REACHES)}")
     if writes is not True and (reaches is not None or check is not None):
         errors.append("'reaches' and 'postcondition' need 'mutates_state': True")
     if check is None:
         return errors
-    if not isinstance(check, dict) or check.get("kind") not in _VALID_POSTCONDITIONS:
+    kind = check.get("kind") if isinstance(check, dict) else None
+    if not isinstance(kind, str) or kind not in _VALID_POSTCONDITIONS:
         return errors + [f"'postcondition' must be a dict whose 'kind' is one of {sorted(_VALID_POSTCONDITIONS)}"]
     params, target, wait_s = entry.get("params"), check.get("target", []), check.get("wait_s", 0)
     if not isinstance(target, list) or not isinstance(params, dict) or any(name not in params for name in target):

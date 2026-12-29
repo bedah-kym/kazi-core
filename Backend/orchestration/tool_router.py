@@ -904,7 +904,8 @@ class ReminderConnector(BaseConnector):
             priority = "high"
 
         if not time_str:
-            return {"status": "needs_clarification", "clarification_question": "When should I remind you?"}
+            asked = "When should I remind you?"
+            return {"status": "needs_clarification", "message": asked, "clarification_question": asked}
 
         try:
             user = await sync_to_async(User.objects.get)(pk=user_id)
@@ -937,9 +938,11 @@ class ReminderConnector(BaseConnector):
 
             if parse_result.get("needs_clarification"):
                 # Return clarification needed response
+                asked = parse_result.get("clarification_question") or "Could you clarify the time?"
                 return {
                     "status": "needs_clarification",
-                    "clarification_question": parse_result.get("clarification_question", "Could you clarify the time?"),
+                    "message": asked,
+                    "clarification_question": asked,
                     "partial_interpretation": parse_result.get("interpretation", ""),
                     "partial_datetime": parse_result.get("datetime"),
                 }

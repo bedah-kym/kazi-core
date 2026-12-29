@@ -320,8 +320,13 @@ class EffectsTests(TransactionTestCase):
     def test_a_reminder_without_a_time_only_asks(self):
         result = self._run(_step(("set_reminder", {"content": "call the bank"})))[0]["result"]
 
-        self.assertEqual((result["status"], result.get("clarification_question")),
-                         ("needs_clarification", "When should I remind you?"))
+        self.assertEqual((result["status"], result.get("clarification_question"), result.get("message")),
+                         ("needs_clarification", "When should I remind you?", "When should I remind you?"))
+        with patch("orchestration.llm_client.get_llm_client", side_effect=RuntimeError):
+            unclear = self._run(_step(("set_reminder", {"content": "call the bank", "time": "whenever"}), start=1))[0]["result"]
+        self.assertEqual((unclear["status"], unclear.get("message")), ("needs_clarification", unclear["clarification_question"]))
+        self._forget()
+        self._run(_step(("set_reminder", {"content": "call the bank"})))
         self.assertEqual(self._rows(), [("set_reminder", "ok", "")])
         self.assertFalse(ActionReceipt.objects.filter(user=self.user).exists())
 
@@ -410,8 +415,8 @@ class DeclarationTests(SimpleTestCase):
                 "params": {"what": {"type": "string", "description": "d"}}, "mutates_state": True, "reaches": "self",
                 "postcondition": {"kind": "record", "target": ["what"], "wait_s": 1}}
         self.assertEqual(validate_catalog_entry(good), (True, []))
-        for bad in ({"mutates_state": "yes"}, {"reaches": "everyone"}, {"mutates_state": False}, {"mutates_state": None},
-                    {"postcondition": "record"}, {"postcondition": {"kind": "sent"}},
+        for bad in ({"mutates_state": "yes"}, {"reaches": "everyone"}, {"reaches": ["room"]}, {"mutates_state": False}, {"mutates_state": None},
+                    {"postcondition": "record"}, {"postcondition": {"kind": "sent"}}, {"postcondition": {"kind": ["record"]}},
                     {"postcondition": {"kind": "record", "target": ["who"]}}, {"postcondition": {"kind": "record", "target": "what"}},
                     {"postcondition": {"kind": "record", "wait_s": 3}}, {"postcondition": {"kind": "record", "wait_s": True}}):
             with self.subTest(bad):

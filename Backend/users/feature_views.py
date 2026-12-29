@@ -1,6 +1,8 @@
 """
 Wallet, Reminders, and Settings views with workspace guards
 """
+import re
+
 from django.conf import settings as django_settings
 from django.shortcuts import render, redirect
 from django.contrib import messages
@@ -10,6 +12,7 @@ from users.decorators import workspace_required
 from users.models import PlatformInvite
 from users.forms import UserForm, UserProfileForm
 from users.invites import invite_link
+from orchestration.shell.profile_store import change_preferences
 from chatbot.models import Reminder
 
 
@@ -36,6 +39,16 @@ def reminders(request):
     return render(request, 'users/reminders.html', context)
 
 
+def _whatsapp_number(typed):
+    """The number as + and digits, "" for an emptied field, None for one that is missing or cannot work."""
+    if typed is None:
+        return None
+    if not typed.strip():
+        return ""
+    number = re.sub(r"\(0\)|[\s().-]", "", typed)
+    return number if re.fullmatch(r"\+[1-9][0-9]{7,14}", number) else None
+
+
 def _hidden_event(event_type) -> bool:
     """A payment notice is not on the page while payments are off, and its saved choice is kept."""
     return not django_settings.PAYMENTS_ENABLED and str(event_type).startswith("payment.")
@@ -46,7 +59,6 @@ def settings(request):
     """Unified settings page with profile, AI, capabilities, integrations, workspace."""
     workspace = request.user.workspace
     profile = request.user.profile
-    prefs = profile.notification_preferences or {}
 
     capability_defaults = {
         "capability_mode": "custom",
@@ -109,6 +121,7 @@ def settings(request):
         """Build a full template context for settings page rendering."""
         from .models import UserIntegration, CalendlyProfile
 
+        note = request.session.pop("whatsapp_number_note", {})  # shown once, beside the field
         try:
             calendly_connected = request.user.calendly.is_connected
         except (CalendlyProfile.DoesNotExist, AttributeError):
@@ -182,6 +195,8 @@ def settings(request):
             'sent_invites': sent_invites,
             'invites_remaining': invites_remaining,
             'notify_matrix': notify_matrix,
+            'whatsapp_number': note.get('typed', (profile.notification_preferences or {}).get('phone_number', '')),
+            'whatsapp_number_error': note.get('error', ''),
             # Preserve table column order: In-App, Email, WhatsApp.
             'notify_channels': ['in_app', 'email', 'whatsapp'],
             'notify_event_labels': {
@@ -215,48 +230,48 @@ def settings(request):
             return redirect('/accounts/settings/#ai')
 
         elif section == 'capabilities':
-            mode = request.POST.get('capability_mode', prefs.get('capability_mode', 'custom'))
-            mode = mode if mode in capability_presets or mode == 'custom' else 'custom'
-            hidden = {key: prefs[key] for key in ("allow_payments",) if key in prefs}
-            prefs.update(capability_defaults)
-            prefs["capability_mode"] = mode
+            def set_capabilities(prefs):
+                mode = request.POST.get('capability_mode', prefs.get('capability_mode', 'custom'))
+                mode = mode if mode in capability_presets or mode == 'custom' else 'custom'
+                hidden = {key: prefs[key] for key in ("allow_payments",) if key in prefs}
+                prefs.update(capability_defaults)
+                prefs["capability_mode"] = mode
 
-            if mode in capability_presets:
-                prefs.update(capability_presets[mode])
-            else:
-                prefs["proactive_assistant_enabled"] = request.POST.get('proactive_assistant_enabled') == 'on'
-                prefs["ai_voice_enabled"] = request.POST.get('ai_voice_enabled') == 'on'
-                prefs["allow_web_search"] = request.POST.get('allow_web_search') == 'on'
-                prefs["allow_travel"] = request.POST.get('allow_travel') == 'on'
-                prefs["allow_payments"] = request.POST.get('allow_payments') == 'on'
-                prefs["allow_reminders"] = request.POST.get('allow_reminders') == 'on'
-                prefs["allow_whatsapp"] = request.POST.get('allow_whatsapp') == 'on'
-                prefs["allow_email"] = request.POST.get('allow_email') == 'on'
-                prefs["allow_calendar"] = request.POST.get('allow_calendar') == 'on'
-                prefs["nudge_frequency"] = request.POST.get('nudge_frequency', prefs.get('nudge_frequency', 'low'))
+                if mode in capability_presets:
+                    prefs.update(capability_presets[mode])
+                else:
+                    prefs["proactive_assistant_enabled"] = request.POST.get('proactive_assistant_enabled') == 'on'
+                    prefs["ai_voice_enabled"] = request.POST.get('ai_voice_enabled') == 'on'
+                    prefs["allow_web_search"] = request.POST.get('allow_web_search') == 'on'
+                    prefs["allow_travel"] = request.POST.get('allow_travel') == 'on'
+                    prefs["allow_payments"] = request.POST.get('allow_payments') == 'on'
+                    prefs["allow_reminders"] = request.POST.get('allow_reminders') == 'on'
+                    prefs["allow_whatsapp"] = request.POST.get('allow_whatsapp') == 'on'
+                    prefs["allow_email"] = request.POST.get('allow_email') == 'on'
+                    prefs["allow_calendar"] = request.POST.get('allow_calendar') == 'on'
+                    prefs["nudge_frequency"] = request.POST.get('nudge_frequency', prefs.get('nudge_frequency', 'low'))
 
-            if not django_settings.PAYMENTS_ENABLED:
-                # The form has no payments switch, so its absence says nothing.
-                prefs.pop("allow_payments", None)
-                prefs.update(hidden)
+                if not django_settings.PAYMENTS_ENABLED:
+                    # The form has no payments switch, so its absence says nothing.
+                    prefs.pop("allow_payments", None)
+                    prefs.update(hidden)
 
-            snooze_hours_raw = request.POST.get('proactive_snooze_hours', '0')
-            try:
-                snooze_hours = int(snooze_hours_raw)
-            except (TypeError, ValueError):
-                snooze_hours = 0
-            if snooze_hours > 0:
-                prefs["proactive_snooze_until"] = (timezone.now() + timedelta(hours=snooze_hours)).isoformat()
-            else:
-                prefs.pop("proactive_snooze_until", None)
+                snooze_hours_raw = request.POST.get('proactive_snooze_hours', '0')
+                try:
+                    snooze_hours = int(snooze_hours_raw)
+                except (TypeError, ValueError):
+                    snooze_hours = 0
+                if snooze_hours > 0:
+                    prefs["proactive_snooze_until"] = (timezone.now() + timedelta(hours=snooze_hours)).isoformat()
+                else:
+                    prefs.pop("proactive_snooze_until", None)
 
-            # T-F3: the old all-or-nothing caps switch is gone; the per-turn
-            # bound is now an install setting (AGENT_TURN_TOKEN_BUDGET). A
-            # legacy stored value is deliberately left untouched so an install
-            # that once turned caps off still maps to the largest bound.
+                # T-F3: the old all-or-nothing caps switch is gone; the per-turn
+                # bound is now an install setting (AGENT_TURN_TOKEN_BUDGET). A
+                # legacy stored value is deliberately left untouched so an install
+                # that once turned caps off still maps to the largest bound.
 
-            profile.notification_preferences = prefs
-            profile.save(update_fields=['notification_preferences'])
+            change_preferences(request.user.id, set_capabilities)
             from django.core.cache import cache
             cache.delete(f"agent_caps_enforced:{request.user.id}")
             messages.success(request, 'Capability settings updated.')
@@ -266,23 +281,39 @@ def settings(request):
             # Build notify_matrix from form checkboxes:
             # Each checkbox name is like "notif__payment.deposit__email"
             from orchestration.user_preferences import _DEFAULT_NOTIFY_MATRIX, _NOTIFY_CHANNELS
-            stored = prefs.get("notify_matrix")
-            stored = stored if isinstance(stored, dict) else {}
-            matrix = {event: channels for event, channels in stored.items() if _hidden_event(event)}
-            if not prefs.get("whatsapp_opt_in"):
-                # An older tick was not a choice, and this save cannot show the hidden ones.
-                matrix = {event: {**channels, "whatsapp": False} for event, channels in matrix.items()}
-            prefs["whatsapp_opt_in"] = True
-            for event_type in _DEFAULT_NOTIFY_MATRIX:
-                if _hidden_event(event_type):
-                    continue
-                matrix[event_type] = {}
-                for channel in _NOTIFY_CHANNELS:
-                    key = f"notif__{event_type}__{channel}"
-                    matrix[event_type][channel] = request.POST.get(key) == 'on'
-            prefs["notify_matrix"] = matrix
-            profile.notification_preferences = prefs
-            profile.save(update_fields=['notification_preferences'])
+
+            def set_notifications(prefs):
+                stored = prefs.get("notify_matrix")
+                stored = stored if isinstance(stored, dict) else {}
+                matrix = {event: channels for event, channels in stored.items() if _hidden_event(event)}
+                if not prefs.get("whatsapp_opt_in"):
+                    # An older tick was not a choice, and this save cannot show the hidden ones.
+                    matrix = {event: {**channels, "whatsapp": False} for event, channels in matrix.items()}
+                prefs["whatsapp_opt_in"] = True
+                for event_type in _DEFAULT_NOTIFY_MATRIX:
+                    if _hidden_event(event_type):
+                        continue
+                    matrix[event_type] = {}
+                    for channel in _NOTIFY_CHANNELS:
+                        key = f"notif__{event_type}__{channel}"
+                        matrix[event_type][channel] = request.POST.get(key) == 'on'
+                prefs["notify_matrix"] = matrix
+                if number is not None:
+                    prefs["phone_number"] = number
+                    if not number:
+                        prefs.pop("phone_number")
+                wants = any(channels["whatsapp"] for event, channels in matrix.items() if not _hidden_event(event))
+                return wants and not prefs.get("phone_number")
+
+            number = _whatsapp_number(request.POST.get("whatsapp_number"))
+            nowhere_to_send = change_preferences(request.user.id, set_notifications)
+            if number is None and "whatsapp_number" in request.POST:
+                request.session["whatsapp_number_note"] = {
+                    "typed": request.POST["whatsapp_number"][:40],
+                    "error": "This number was not saved. Start with + and the country code, for example +254712345678."}
+            elif nowhere_to_send:
+                request.session["whatsapp_number_note"] = {
+                    "typed": "", "error": "WhatsApp is on below, but there is no number to send to. Add yours here."}
             messages.success(request, 'Notification preferences updated.')
             return redirect('/accounts/settings/#notifications')
 

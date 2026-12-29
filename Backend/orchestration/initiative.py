@@ -371,34 +371,30 @@ def approved_rules(user_id: Optional[int]) -> List[Dict[str, Any]]:
 
 def promote_rule(user_id: int, rule: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Record a rule the human approved once, durably (JSON)."""
-    profile = _profile(user_id)
+    from orchestration.shell.profile_store import change_preferences
+
     action = str(rule.get("action") or "")
-    if not profile or not action:
+    if not action:
         return approved_rules(user_id)
-    prefs = dict(profile.notification_preferences or {})
-    rules = [
-        existing for existing in (prefs.get(APPROVED_RULES_KEY) or [])
-        if not (existing.get("action") == action and existing.get("room_id") == rule.get("room_id"))
-    ]
-    stored = dict(rule)
-    stored.setdefault("created_at", datetime.now(dt_timezone.utc).isoformat())
-    rules.append(stored)
-    prefs[APPROVED_RULES_KEY] = rules
-    profile.notification_preferences = prefs
-    profile.save(update_fields=["notification_preferences"])
-    return rules
+
+    def add(prefs):
+        rules = [
+            existing for existing in (prefs.get(APPROVED_RULES_KEY) or [])
+            if not (existing.get("action") == action and existing.get("room_id") == rule.get("room_id"))
+        ]
+        stored = dict(rule)
+        stored.setdefault("created_at", datetime.now(dt_timezone.utc).isoformat())
+        rules.append(stored)
+        prefs[APPROVED_RULES_KEY] = rules
+        return rules
+
+    return change_preferences(user_id, add) or []
 
 
 def clear_approved_rules(user_id: int) -> bool:
-    profile = _profile(user_id)
-    if not profile:
-        return False
-    prefs = dict(profile.notification_preferences or {})
-    existed = bool(prefs.get(APPROVED_RULES_KEY))
-    prefs.pop(APPROVED_RULES_KEY, None)
-    profile.notification_preferences = prefs
-    profile.save(update_fields=["notification_preferences"])
-    return existed
+    from orchestration.shell.profile_store import change_preferences
+
+    return bool(change_preferences(user_id, lambda prefs: prefs.pop(APPROVED_RULES_KEY, None)))
 
 
 def is_allowed_by_rule(user_id: Optional[int], action: str, room_id: Any = None) -> bool:

@@ -164,7 +164,7 @@ class WhatsAppConnector(BaseConnector):
                 from twilio.base.exceptions import TwilioRestException
 
                 if isinstance(e, TwilioRestException):
-                    logger.error(f"Twilio API Error: {e}")
+                    logger.error("Twilio refused a WhatsApp message: code %s, status %s", e.code, e.status)  # its words name the number
                     return {"status": "error", "message": f"Twilio Error: {e.msg}", "code": e.code}
                 logger.error(f"WhatsApp Connector Error: {str(e)}")
                 return {"status": "error", "message": "An unexpected error occurred. Please try again."}

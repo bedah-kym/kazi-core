@@ -216,7 +216,7 @@ def onboarding(request):
                 except Exception:
                     pass  # Skip avatar if processing fails
 
-            profile.save()
+            profile.save(update_fields=['role', 'industry', 'avatar', 'updated_at'])
             return redirect(reverse('users:onboarding') + '?step=3')
 
         elif step == 3:

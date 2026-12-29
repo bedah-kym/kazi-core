@@ -88,8 +88,7 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, bo
 
         profile = user.profile
         prefs = getattr(profile, "notification_preferences", None) or {}
-        # No dedicated phone column exists yet; the JSON preferences block is
-        # the only user-editable place to record one until a field lands.
+        # There is no column for it: the settings page keeps the number in the JSON preferences.
         phone = (
             getattr(profile, "phone_number", None)
             or getattr(profile, "phone", None)
@@ -114,7 +113,7 @@ def deliver_notification_whatsapp(self, notification_id, user_id, event_type, bo
         }, {})
         # The demo's simulated send is not a delivery.
         if result.get("status") not in ("success", "sent") or result.get("mock"):
-            logger.info("WhatsApp notification for user %s not sent: %s", user_id, result.get("message") or "simulated")
+            logger.info("WhatsApp notification for user %s not sent: %s", user_id, result.get("code") or result.get("message") or "simulated")
             return
         _mark_delivered(notification_id, "delivered_whatsapp")
 

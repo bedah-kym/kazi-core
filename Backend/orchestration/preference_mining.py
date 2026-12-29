@@ -78,13 +78,9 @@ def _profile(user_id: Any):
 
 
 def _write_learned(user_id: Any, rooms: Dict[str, Dict[str, str]]) -> None:
-    profile = _profile(user_id)
-    if not profile:
-        return
-    prefs = dict(profile.notification_preferences or {})
-    prefs[LEARNED_OVERRIDES_KEY] = rooms
-    profile.notification_preferences = prefs
-    profile.save(update_fields=["notification_preferences"])
+    from orchestration.shell.profile_store import change_preferences
+
+    change_preferences(user_id, lambda prefs: prefs.update({LEARNED_OVERRIDES_KEY: rooms}))
     _invalidate(user_id)
 
 
@@ -108,14 +104,9 @@ def clear_learned_overrides(user_id: Optional[int]) -> bool:
     """Reversal: drop every learned override for a user. Returns whether any existed."""
     if not user_id:
         return False
-    profile = _profile(user_id)
-    if not profile:
-        return False
-    prefs = dict(profile.notification_preferences or {})
-    existed = bool(prefs.get(LEARNED_OVERRIDES_KEY))
-    prefs.pop(LEARNED_OVERRIDES_KEY, None)
-    profile.notification_preferences = prefs
-    profile.save(update_fields=["notification_preferences"])
+    from orchestration.shell.profile_store import change_preferences
+
+    existed = bool(change_preferences(user_id, lambda prefs: prefs.pop(LEARNED_OVERRIDES_KEY, None)))
     _invalidate(user_id)
     return existed
 

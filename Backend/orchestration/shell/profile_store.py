@@ -1,15 +1,15 @@
-"""Shared atomic access to the shell-autonomy profile store.
+"""Shared atomic access to the preferences on a person's profile.
 
-Grants and autopilot both live in ``notification_preferences`` under different
-keys, and are written by the chat loop, the ops UI and the nightly sweep. A
-read-modify-write must lock the profile row or the later save discards the
-earlier change. SQLite (dev/tests) serializes writers; Postgres locks the row
+Grants, autopilot, learned rules and the settings page all live in
+``notification_preferences`` under different keys, and are written by the chat
+loop, the settings and ops pages and the nightly sweep. A read-modify-write must
+lock the profile row or the later save discards the earlier change. SQLite (dev/tests) serializes writers; Postgres locks the row
 with ``select_for_update``.
 """
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from django.db import transaction
 
@@ -56,3 +56,15 @@ def write_key(profile_obj, key: str, value: dict) -> None:
     prefs[key] = value
     profile_obj.notification_preferences = prefs
     profile_obj.save(update_fields=["notification_preferences"])
+
+
+def change_preferences(user_id: Optional[int], change: Callable[[dict], Any]) -> Any:
+    """Let ``change`` edit the stored preferences under the lock. Returns its answer, or None without a profile."""
+    with locked_profile(user_id) as profile_obj:
+        if not profile_obj:
+            return None
+        prefs = dict(profile_obj.notification_preferences or {})
+        answer = change(prefs)
+        profile_obj.notification_preferences = prefs
+        profile_obj.save(update_fields=["notification_preferences"])
+        return answer

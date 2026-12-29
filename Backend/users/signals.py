@@ -60,13 +60,6 @@ def create_user_profile(sender, instance, created, **kwargs):
                 print(f"Error adding Kazi to room: {e}")
 
 
-@receiver(post_save, sender=User)
-def save_user_profile(sender, instance, **kwargs):
-    """Save UserProfile when User is saved"""
-    if hasattr(instance, 'profile'):
-        instance.profile.save()
-
-
 @receiver(user_logged_out)
 def end_sockets_of_login(sender, request, **kwargs):
     """Django sends this just before it deletes the session, while the key is still known."""

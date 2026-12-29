@@ -8,6 +8,9 @@ Destructive and denied commands still gate inside the window.
 
 Stored per ``(user, room)`` in the profile (no migration). Default OFF. Reads
 are lock-free; writes lock the user row (see ``profile_store``).
+
+A window belongs to one stay in the room: it names the person's seats, and it is
+dead once they are gone, also when the person comes back.
 """
 from __future__ import annotations
 
@@ -95,7 +98,23 @@ def status(
     return _read(profile_obj).get(room_key(room_id))
 
 
+def _seats(user_id: Optional[int], room_id: Any):
+    from chatbot.models import Chatroom
+
+    return Chatroom.participants.through.objects.filter(chatroom_id=room_id, member__User_id=user_id)
+
+
+def _is_from_this_stay(user_id: Optional[int], room_id: Any, entry: Dict[str, Any]) -> bool:
+    return _seats(user_id, room_id).filter(pk__in=entry.get("seats") or []).exists()
+
+
+def armed_here(user_id: Optional[int], room_id: Any, entry: Any) -> bool:
+    """Is this window open, and from the person's present stay in the room?"""
+    return entry_is_armed(entry) and _is_from_this_stay(user_id, room_id, entry)
+
+
 def entry_is_armed(entry: Any) -> bool:
+    """Has its time not run out? Ask ``armed_here`` before anything runs on it."""
     if not isinstance(entry, dict):
         return False
     parsed = parse_datetime(str(entry.get("expires_at") or ""))
@@ -105,7 +124,7 @@ def entry_is_armed(entry: Any) -> bool:
 def is_armed(
     user_id: Optional[int], room_id: Any, *, profile_obj=_PROFILE_UNSET,
 ) -> bool:
-    return entry_is_armed(status(user_id, room_id, profile_obj=profile_obj))
+    return armed_here(user_id, room_id, status(user_id, room_id, profile_obj=profile_obj))
 
 
 def all_for_user(user_id: Optional[int]) -> Dict[str, Dict[str, Any]]:
@@ -136,6 +155,9 @@ def arm(
     with locked_profile(user_id) as profile_obj:
         if not profile_obj:
             return False
+        seats = list(_seats(user_id, room_id).values_list("pk", flat=True))
+        if not seats:
+            return False
         if not _receipt(user_id, room_id, ARM_ACTION, {"minutes": mins, "expires_at": expires_at, "armed_by": armed_by}):
             return False
         store = _read(profile_obj)
@@ -143,12 +165,18 @@ def arm(
             "armed_at": now.isoformat(),
             "expires_at": expires_at,
             "armed_by": armed_by,
+            "seats": seats,
         }
         write_key(profile_obj, AUTOPILOT_KEY, store)
     return True
 
 
-def disarm(user_id: Optional[int], room_id: Any, *, reason: str = "") -> bool:
+def end_old_window(user_id: Optional[int], room_id: Any) -> bool:
+    """Clear a window from an earlier stay. One armed since they came back stays."""
+    return disarm(user_id, room_id, reason="left_room", only_old=True)
+
+
+def disarm(user_id: Optional[int], room_id: Any, *, reason: str = "", only_old: bool = False) -> bool:
     if not user_id:
         return False
     with locked_profile(user_id) as profile_obj:
@@ -156,7 +184,7 @@ def disarm(user_id: Optional[int], room_id: Any, *, reason: str = "") -> bool:
             return False
         store = _read(profile_obj)
         key = room_key(room_id)
-        if key not in store:
+        if key not in store or (only_old and _is_from_this_stay(user_id, room_id, store[key])):
             return False
         store.pop(key, None)
         write_key(profile_obj, AUTOPILOT_KEY, store)

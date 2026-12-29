@@ -11,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from chatbot.models import Chatroom, Reminder
+from chatbot.models import Chatroom, Member, Reminder
 from chatbot import tasks as chatbot_tasks
 
 User = get_user_model()
@@ -44,6 +44,7 @@ class ReminderDeliveryRouterTests(TransactionTestCase):
             username="delivery-user", email="d@example.com", password="secret",  # nosec B106 — test fixture — fake credential
         )
         self.room = Chatroom.objects.create()
+        self.room.participants.add(Member.objects.get(User=self.user))
 
     def _reminder(self, via_email=False, via_whatsapp=False, priority="medium", room=_DEFAULT_ROOM):
         return Reminder.objects.create(
@@ -485,6 +486,7 @@ class ReminderChatFirstDeliveryTests(TransactionTestCase):
             username="chat-first-user", email="cf@example.com", password="secret",  # nosec B106 — test fixture — fake credential
         )
         self.room = Chatroom.objects.create()
+        self.room.participants.add(Member.objects.get(User=self.user))
 
     def _reminder(self, via_email, via_whatsapp, priority="medium"):
         reminder = Reminder.objects.create(
@@ -581,6 +583,7 @@ class ReminderCreationNamesChannelsTests(TransactionTestCase):
             username="channel-reply-user", email="cr@example.com", password="secret",  # nosec B106 — test fixture — fake credential
         )
         self.room = Chatroom.objects.create()
+        self.room.participants.add(Member.objects.get(User=self.user))
 
     def _execute(self, parameters):
         from orchestration.tool_router import ReminderConnector
@@ -675,6 +678,7 @@ class ReminderExtraChannelFailureTests(TransactionTestCase):
             username="extra-failure-user", email="ef@example.com", password="secret",  # nosec B106 — test fixture — fake credential
         )
         self.room = Chatroom.objects.create()
+        self.room.participants.add(Member.objects.get(User=self.user))
 
     def _reminder(self, via_email, via_whatsapp=False, priority="medium"):
         reminder = Reminder.objects.create(

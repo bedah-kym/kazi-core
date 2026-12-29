@@ -240,17 +240,23 @@ class ProfileObjectPassthroughTests(TestCase):
 
         from django.utils import timezone
 
+        from chatbot.models import Chatroom, Member
         from orchestration.shell.autopilot import is_armed
 
+        room = Chatroom.objects.create()
+        room.participants.add(Member.objects.create(User=self.user))
+        seat = Chatroom.participants.through.objects.get(chatroom=room)
         prefs = dict(self.user.profile.notification_preferences or {})
         prefs["shell_autopilot"] = {
-            "1": {"expires_at": (timezone.now() + timedelta(minutes=5)).isoformat()},
+            str(room.pk): {
+                "expires_at": (timezone.now() + timedelta(minutes=5)).isoformat(), "seats": [seat.pk],
+            },
         }
         self.user.profile.notification_preferences = prefs
         self.user.profile.save(update_fields=["notification_preferences"])
 
         with patch("orchestration.shell.autopilot.profile", side_effect=AssertionError("re-read")):
-            armed = is_armed(self.user.id, 1, profile_obj=self.user.profile)
+            armed = is_armed(self.user.id, room.pk, profile_obj=self.user.profile)
 
         self.assertTrue(armed)
 

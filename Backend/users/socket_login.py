@@ -93,18 +93,21 @@ class LoginBoundSocket:
 
     _login_over = False
 
-    async def refuse_signed_out(self) -> None:
-        """Tell the browser there is no login.
+    async def refuse(self, code) -> None:
+        """Give the browser a final answer.
 
         A close before accept reaches a browser as 1006, the same as a dropped
-        connection, so a page whose login ended while it was offline would
-        reconnect for ever. Accepting first lets 4001 through; nothing else is
-        sent or read.
+        connection, so a page that lost its login or its room while it was
+        offline would reconnect for ever. Accepting first lets the code
+        through; nothing else is sent or read.
         """
         self._login_over = True
         offered = self.scope.get("subprotocols") or []
         await self.accept(subprotocol=next((p for p in offered if p in SUBPROTOCOLS), None))
-        await self.close(code=LOGIN_ENDED)
+        await self.close(code=code)
+
+    async def refuse_signed_out(self) -> None:
+        await self.refuse(LOGIN_ENDED)
 
     async def close_if_login_ended(self) -> bool:
         """Close the socket when its login ended or cannot be checked; return whether it closed.

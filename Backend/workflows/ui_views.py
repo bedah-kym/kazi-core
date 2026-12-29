@@ -141,7 +141,7 @@ def _shell_rooms_for(user):
     for room_id in room_ids:
         profile = resolve_shell_profile(room_id, preferences)
         auto = auto_by_room.get(str(room_id))
-        armed = shell_autopilot.entry_is_armed(auto)
+        armed = shell_autopilot.armed_here(user.id, room_id, auto)
         if profile.backend != "local" and not armed:
             continue
         rooms.append({

@@ -787,6 +787,7 @@ class InProcessReminderConsumerTests(TransactionTestCase):
             password="secret",  # nosec B106 — test fixture
         )
         room = Chatroom.objects.create()
+        room.participants.add(Member.objects.get(User=user))
         now = timezone.now()
         reminder = Reminder.objects.create(
             user=user,

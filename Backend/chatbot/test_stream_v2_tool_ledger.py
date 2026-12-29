@@ -503,9 +503,11 @@ class ToolLedgerTests(ToolLedgerTestCase):
             with patch("chatbot.message_steps.steps_for_messages", side_effect=RuntimeError("down")) if broken else nullcontext():
                 await comm.send_json_to({"command": "fetch_messages", "chatid": str(self.room.id)})
                 await self._wait_for_socket(comm, lambda f: f.get("type") == "messages")
-            return [f for f in await self._drain(comm) if f.get("type") == "messages"][0]
+            return [f for f in await self._drain(comm) if f.get("type") == "messages"]
 
-        found = self._run(scenario())
+        pages = self._run(scenario())
+        self.assertEqual(len(pages), 1)
+        found = pages[0]
         self.assertNotIn("Paris", json.dumps(found))
         return {m["content"]: [step["name"] for step in m["steps"]] if "steps" in m else None
                 for m in found["messages"] if m["content"] in ("@kazi go", "Sunny.")}

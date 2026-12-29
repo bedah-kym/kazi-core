@@ -14,7 +14,7 @@ from django.db.models.query import QuerySet
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.urls import reverse
 
-from chatbot import room_people, views
+from chatbot import room_people, tasks, views
 from chatbot.consumers import ChatConsumer
 from chatbot.history import decrypt_stored
 from chatbot.kazi_messages import KaziMessageError, get_kazi_member, persist_kazi_message
@@ -256,6 +256,16 @@ class AfterAnAddTests(PeopleCase):
             self.assertEqual(self._add(room, "dan").status_code, 200)
         self.assertEqual((self._names(room), room.chats.count(), Notification.objects.count()), (["amina", "brian", "dan"], 0, 1))
 
+    def test_open_pages_learn_of_someone_new_also_without_a_line(self):
+        room = self._room(self.amina, self.brian)
+        layer = Mock(group_send=AsyncMock())
+        with patch.object(room_people, "persist_kazi_message", side_effect=KaziMessageError), \
+                patch("chatbot.room_people.get_channel_layer", return_value=layer, create=True):
+            self._add(room, "dan")
+        self.assertEqual([call.args for call in layer.group_send.await_args_list], [(f"chat_{room.pk}", {
+            "type": "presence_update", "user": "dan", "status": "offline", "last_seen": None, "kind": "human",
+        })])
+
     def test_nobody_is_told_of_an_add_that_was_not_saved(self):
         room = self._room(self.amina, self.brian)
         with patch.object(room_people, "_mark_shared", side_effect=DatabaseError):
@@ -378,6 +388,25 @@ class PeoplePartTests(SimpleTestCase):
         self.assertEqual((asked, urls), ([0, 1], ["http://test/chatbot/api/rooms/1/people/"]))
         self.assertEqual(now, ["a|amina|Owner|Online", "b|You", "d|dan|Away"])
 
+    def test_the_older_stream_tells_of_new_people_too(self):
+        self.assertEqual(self._run("""
+            await answer({ people: both, room: {} });
+            page.host.hear('1', 'ai_message_saved', { message: { content: 'hello' } });
+            const quiet = page.asked.length;
+            page.host.hear('1', 'ai_message_saved', { message: { about: 'people' } });
+            return [quiet, page.asked.length];"""), [0, 1])
+
+    def test_news_of_someone_who_is_not_on_the_list_reads_it_again(self):
+        self.assertEqual(self._run("""
+            await answer({ people: both, room: {} });
+            says('amina', 'offline');
+            const quiet = page.asked.length;
+            says('dan', 'offline');
+            const asked = page.asked.length;
+            if (asked) await answer({ people: [...both, person('dan')], room: {} });
+            says('dan', 'online');
+            return [quiet, asked, page.asked.length, shown()[2]];"""), [0, 1, 0, "d|dan|Online"])
+
     def test_an_older_answer_does_not_replace_a_newer_one(self):
         self.assertEqual(self._run("""
             page.host.hear('1', 'message.created', { message: { about: 'people' } });
@@ -454,6 +483,23 @@ class AddsAndRemovalsTests(PeopleOutCase):
     def test_a_removal_waits_for_an_add_that_is_being_saved(self):
         self.assertEqual(self._removal_during(room_people, "is_here", lambda: self._add(self.other_member.User)), "added")
         self.assertEqual([person.pk for person in room_people.people_of(self.team.pk)], [self.other_member.User_id, self.dan.pk])
+
+    def test_a_reminder_and_an_add_by_the_same_person_do_not_stop_each_other(self):
+        Chatroom.objects.filter(pk=self.team.pk).update(encryption_key="")  # both have a key to save
+        room, real, reminders = Chatroom.objects.get(pk=self.team.pk), room_people.is_here, []
+
+        def with_a_reminder(*args, **kwargs):  # the add has the room, and asks for the seat next
+            finish, done = self._start(lambda: tasks._post_while_here(room, self.user.pk, "Time to call", "reminder"))
+            self._wait_until_blocked(done)
+            reminders.append(finish)
+            return real(*args, **kwargs)
+
+        with patch.object(room_people, "is_here", with_a_reminder):
+            added = self._add(self.user)
+        self.assertEqual((added, [finish() for finish in reminders]), ("added", [True]))
+        saved = Chatroom.objects.get(pk=self.team.pk)
+        self.assertEqual([decrypt_stored(saved, line)[0] for line in saved.chats.order_by("pk")],
+                         [f"{self.user.username} added dan. dan can read everything here.", "Time to call"])
 
     def test_someone_who_is_being_taken_out_adds_nobody(self):
         self.assertEqual(self._during_a_removal(lambda: self._add(self.user)), "refused")

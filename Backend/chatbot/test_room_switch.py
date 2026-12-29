@@ -1225,8 +1225,8 @@ class RoomSwitchTests(TestCase):
             ("{ messages: 1, since: `${year}-11-03T09:00:00Z` }", 200, " That is 1 message from 3 November, with its files."),
             ("{ messages: 2, since: '2019-11-03T09:00:00Z' }", 200, " That is 2 messages since 3 November 2019, with their files."),
             ("{ messages: 0, since: null }", 200, " There are none yet."),
-            ("null", 200, ""),
-            ("{ messages: 5, since: '2019-11-03T09:00:00Z' }", 503, ""),
+            ("null", 200, " That includes the files."),
+            ("{ messages: 5, since: '2019-11-03T09:00:00Z' }", 503, " That includes the files."),
         ):
             with self.subTest(earlier=earlier, status=status):
                 seen = self._run(self.ADDING + f"open(); await page.answer('people', {{ earlier: {earlier} }}, {status}); return state();")
@@ -1234,7 +1234,7 @@ class RoomSwitchTests(TestCase):
 
     def test_the_button_works_without_a_number_when_no_answer_comes(self):
         seen = self._run(self.ADDING + "open(); page.timers.forEach((fn) => fn()); return state();")
-        self.assertEqual(seen, [False, "They will be able to read all earlier messages here.", "Add"])
+        self.assertEqual(seen, [False, "They will be able to read all earlier messages here. That includes the files.", "Add"])
 
     def test_what_someone_new_can_read_is_said_aloud_once(self):
         seen = self._run(self.ADDING + """const aloud = page.id('inviteAloud'); open(); const waiting = aloud.textContent;
@@ -1263,6 +1263,21 @@ class RoomSwitchTests(TestCase):
             const before = header(); face('3', 'amina, dan'); const other = header(); face('2', 'brian, dan');
             const row = page.id('room-li-3'); return [before, other, header(), [row.querySelector('.room-name').textContent, row.querySelector('.room-kind').textContent, row.dataset.shared]];""")
         self.assertEqual(seen, [["Room 2", False, ""], ["Room 2", False, ""], ["brian, dan", True, ""], ["amina, dan", "Group of 3", "true"]])
+
+    def test_a_new_picture_is_shown_also_when_nothing_else_changed(self):
+        seen = self._run("""const picture = () => page.id('room-li-3').querySelector('.avatar').childNodes.map((one) => one.src || one), seen = [];
+            const face = (avatar, initials) => { page.run(`roomFaceChanged('3', { name: 'brian', kind: 'Direct', initials: '${initials}', avatar: '${avatar}', peer: 'brian', is_ai: false, shared: true })`); seen.push(picture()); };
+            face('/one.png', 'B'); face('/two.png', 'B'); face('', 'B'); face('', 'BK'); return seen;""")
+        self.assertEqual(seen, [["/one.png"], ["/two.png"], ["B"], ["BK"]])
+
+    def test_on_the_older_stream_a_line_about_people_stays_in_its_room_and_out_of_the_reply(self):
+        seen = self._run("""const drawn = [], reply = []; page.sandbox.drawn = drawn;
+            page.sandbox.kaziAssistant = { handleMessage: (data) => reply.push(data.message.id), hideAIThinking: () => reply.push('hidden'), checkForTrigger() {} };
+            page.run("createMessage = (message, roomId) => drawn.push([message.id, roomId]); connectToChat('901')"); await page.go('2');
+            const hear = (message) => page.run(`activeRooms['901'].socket.onmessage({ data: ${JSON.stringify(JSON.stringify({ command: 'ai_message_saved', message }))} })`);
+            hear({ id: 7, member: 'kazi', content: 'amina added dan.', about: 'people' }); const line = [[...drawn], [...reply]];
+            hear({ id: 8, member: 'kazi', content: 'a reply' }); return [line, reply];""")
+        self.assertEqual(seen, [[[[7, "901"]], []], [8]])
 
     def test_a_direct_chat_that_becomes_a_group_is_not_online_as_one_person(self):
         seen = self._run("""const dot = page.id('room-li-3').querySelector('.sidebar-dot'); dot.classList.add('online');

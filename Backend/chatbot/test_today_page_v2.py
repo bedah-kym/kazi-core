@@ -1120,6 +1120,12 @@ function runScrollCases() {
         return [member, Boolean(row.querySelector('.kazi-message')), !author.classList.contains('visually-hidden')];
     });
 
+    // a line about who is in the room is not a message from Kazi, and its words are only words
+    run("createMessage({ id: 530, member: 'kazi', about: 'people', content: 'a<b>b added *dan*.', timestamp: '2026-12-21T10:00:00Z' }, '1')");
+    const line = doc.getElementById('message-530');
+    result.peopleLine = [line.classList.contains('room-line'), line.querySelectorAll('.content-text').map((el) => el.textContent),
+        line.querySelectorAll('.time-label').length, Boolean(line.querySelector('.kazi-badge') || line.querySelector('.message')), Boolean(line.dataset.timestamp)];
+
     // older messages keep the reader's place on the outer box
     scroller.scrollHeight = 2000;
     scroller.scrollTop = 300;
@@ -3013,6 +3019,10 @@ class TodayPageNodeTests(SimpleTestCase):
             ["kazi", True, False], ["KAZI", True, False], ["kazi-helper", False, True],
             ["@kazi", False, True], ["mykazi", False, True], ["bob", False, True],
         ])
+
+    def test_a_line_about_people_is_not_a_message_from_kazi(self):
+        # [its own look, its words as they are, one time, a message's look, it has a place in the days]
+        self.assertEqual(self._scroll()["peopleLine"], [True, ["a<b>b added *dan*."], 1, False, True])
 
     def test_a_live_message_follows_near_the_bottom_and_stays_put_when_scrolled_up(self):
         result = self._scroll()

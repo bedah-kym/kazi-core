@@ -133,8 +133,13 @@ def spoken_fields(message: Message) -> Dict[str, Any]:
     return {"spoken_url": kazi_sounds.url(message.audio_url)}
 
 
+def about_fields(origin: Any) -> Dict[str, str]:
+    """Tells a page that the people of the room changed, without reading the words."""
+    return {"about": "people"} if origin == ORIGIN_PEOPLE else {}
+
+
 def _default_frame(
-    message: Message, content: str, turn_continues: bool = False,
+    message: Message, content: str, turn_continues: bool = False, origin: str = "",
 ) -> Dict[str, Any]:
     frame = {
         "id": message.id,
@@ -143,6 +148,7 @@ def _default_frame(
         "timestamp": str(message.timestamp),
         "parent_id": message.parent_id,
         **spoken_fields(message),
+        **about_fields(origin),
     }
     if turn_continues:
         frame["turn_continues"] = True
@@ -152,7 +158,7 @@ def _default_frame(
 def broadcast_kazi_message(
     room: Chatroom, message: Message, content: str, *,
     channel_layer: Any = None, turn_continues: bool = False,
-    in_turn: bool = False,
+    in_turn: bool = False, origin: str = "",
 ) -> None:
     """Push one already-persisted Kazi message to the room's sockets.
 
@@ -165,7 +171,7 @@ def broadcast_kazi_message(
         layer = channel_layer if channel_layer is not None else get_channel_layer()
         if layer is None:
             return
-        frame = _default_frame(message, content, turn_continues)
+        frame = _default_frame(message, content, turn_continues, origin)
         event: Dict[str, Any] = {"type": "ai_message_saved", "message": frame}
         if not in_turn:
             event["v2"] = [message_created_frame(frame, message.turn_id)]
@@ -248,6 +254,6 @@ def persist_kazi_message(
     if broadcast:
         broadcast_kazi_message(
             room, message, content, channel_layer=channel_layer,
-            turn_continues=turn_continues, in_turn=origin == ORIGIN_TURN,
+            turn_continues=turn_continues, in_turn=origin == ORIGIN_TURN, origin=origin,
         )
     return message

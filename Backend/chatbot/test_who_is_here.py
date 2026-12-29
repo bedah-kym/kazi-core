@@ -3,8 +3,9 @@ import json
 import threading
 from datetime import datetime, timezone as dt_timezone
 from unittest import skipUnless
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import DatabaseError, connection, transaction
@@ -14,9 +15,11 @@ from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.urls import reverse
 
 from chatbot import room_people, views
+from chatbot.consumers import ChatConsumer
 from chatbot.history import decrypt_stored
 from chatbot.kazi_messages import KaziMessageError, get_kazi_member, persist_kazi_message
 from chatbot.models import Chatroom, Member, Message
+from chatbot.stream_schema import validate_frame
 from chatbot.test_people_out import PeopleOutCase, needs_row_locks
 from chatbot.test_room_modules import HERE, JS
 from chatbot.test_today_page_v2 import _require_node
@@ -54,6 +57,9 @@ class PeopleCase(TestCase):
 
     def _names(self, room):
         return [person.username for person in room_people.people_of(room.pk)]
+
+    def _stored(self, room):
+        return list(Message.objects.filter(chatroom=room).select_related("member__User").order_by("pk"))
 
     def _lines(self, room):
         return [decrypt_stored(room, line) for line in room.chats.order_by("pk")]
@@ -227,6 +233,22 @@ class AfterAnAddTests(PeopleCase):
         self.assertEqual([(group, event["v2"][0]["message"]["content"]) for group, event in sent], [(f"chat_{room.pk}", line)])
         told = Notification.objects.get()
         self.assertEqual((told.user, told.title, told.body, told.related_room), (self.dan, "amina added you to a room", "", room))
+
+    def test_the_line_says_what_it_is_about_live_and_after_a_reload(self):
+        room = self._room(self.amina, self.brian)
+        layer = Mock(group_send=AsyncMock())
+        with patch("chatbot.kazi_messages.get_channel_layer", return_value=layer):
+            self._add(room, "dan")
+            persist_kazi_message(room, content="Time to call", origin="reminder")
+        live = [frame["message"] for call in layer.group_send.await_args_list for frame in call.args[1].get("v2", [])]
+        self.assertEqual([(told["content"], told.get("about")) for told in live],
+                         [("amina added dan. dan can read everything here.", "people"), ("Time to call", None)])
+        consumer = ChatConsumer()
+        consumer.decrypt_message = AsyncMock(side_effect=[decrypt_stored(room, line)[1] for line in self._stored(room)])
+        again = [async_to_sync(consumer.message_to_json)(line) for line in self._stored(room)]
+        self.assertEqual([told.get("about") for told in again], ["people", None])
+        self.assertEqual([validate_frame(frame) for call in layer.group_send.await_args_list for frame in call.args[1].get("v2", [])],
+                         [[], []])
 
     def test_someone_is_added_also_when_the_line_cannot_be_saved(self):
         room = self._room(self.amina, self.brian)

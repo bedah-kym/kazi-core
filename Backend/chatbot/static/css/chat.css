@@ -987,6 +987,26 @@
     font-weight: 600;
 }
 
+/* Who came or went. */
+#chatApp .room-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 2px 8px;
+    margin: 4px auto 16px;
+    padding: 0 16px;
+    color: var(--ink-soft);
+    font-size: var(--text-meta);
+    text-align: center;
+}
+
+#chatApp .room-line .content-text {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
 #chatApp .history-sentinel {
     height: 1px;
     visibility: hidden;

@@ -699,7 +699,7 @@ function handleMessageCreated(data, roomId, wasNear) {
         const room = activeRooms[roomId];
         putInOrder(document.getElementById(`messages-room-${roomId}`), (room && room.turnState && room.turnState.turns) || {});
     }
-    if (!owned && isKaziName(data.message.member) && window.kaziAssistant) {
+    if (!owned && isKaziName(data.message.member) && !data.message.about && window.kaziAssistant) {
         window.kaziAssistant.hideAIThinking();
     }
     if (owned && window.kaziAssistant) {
@@ -1162,6 +1162,20 @@ window.addEventListener('load', function () {
     }
 });
 
+// Who came or went: a small line between the messages, not something Kazi says.
+function asRoomLine(row, words, time) {
+    const line = document.createElement('p');
+    line.className = 'content-text'; // where the search looks
+    line.textContent = words;
+    const at = document.createElement('span');
+    at.className = 'time-label';
+    at.textContent = time;
+    row.classList.add('room-line');
+    row.textContent = '';
+    row.appendChild(line);
+    row.appendChild(at);
+}
+
 // FIX: createMessage now accepts roomId parameter and prepend flag
 function createMessage(data, roomId, prepend = false) {
     const hasAudio = data && data.audio_url && data.audio_url !== "null";
@@ -1266,6 +1280,7 @@ function createMessage(data, roomId, prepend = false) {
     msgDivTag.appendChild(msgSpanTag);
     msgSpanTag.appendChild(msgTextTag);
     window.KaziSound?.drawn(msgListTag);
+    if (data.about === 'people') asRoomLine(msgListTag, data.content, formattedTime);
 
     if (targetRoomId === window.currentRoomId &&
         window.notificationCenter &&

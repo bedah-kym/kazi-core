@@ -182,7 +182,7 @@
    "test": "chatbot.test_who_is_here.AfterAnAddTests.test_a_line_says_who_added_whom_and_the_person_is_told",
    "mutation": {
     "file": "chatbot/room_people.py",
-    "old": "        broadcast_kazi_message(room, line, text)\n",
+    "old": "        broadcast_kazi_message(room, line, text, origin=ORIGIN_PEOPLE)\n",
     "new": "        pass\n"
    }
   },
@@ -481,6 +481,50 @@
     "file": "chatbot/static/js/main.js",
     "old": "    if (dot.getAttribute('data-user') !== shown.peer) { // it told about someone else\n",
     "new": "    dot.setAttribute('data-user', shown.peer);\n    if (false) {\n"
+   }
+  },
+  {
+   "id": "H44",
+   "since": "r3",
+   "rule": "The line about someone new says on the live line that the people changed.",
+   "test": "chatbot.test_who_is_here.AfterAnAddTests.test_the_line_says_what_it_is_about_live_and_after_a_reload",
+   "mutation": {
+    "file": "chatbot/kazi_messages.py",
+    "old": "        **about_fields(origin),\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H45",
+   "since": "r3",
+   "rule": "The line about someone new still says so after a reload.",
+   "test": "chatbot.test_who_is_here.AfterAnAddTests.test_the_line_says_what_it_is_about_live_and_after_a_reload",
+   "mutation": {
+    "file": "chatbot/consumers.py",
+    "old": "                **about_fields(payload.get('origin')),\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H46",
+   "since": "r3",
+   "rule": "A line about people is drawn small between the messages, not as Kazi speaking, and its words are only words.",
+   "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_line_about_people_is_not_a_message_from_kazi",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (data.about === 'people') asRoomLine(msgListTag, data.content, formattedTime);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H47",
+   "since": "r3",
+   "rule": "A line about people leaves a reply that is being written alone.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_line_about_people_leaves_a_reply_that_is_being_written_alone",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "isKaziName(data.message.member) && !data.message.about && window",
+    "new": "isKaziName(data.message.member) && window"
    }
   }
  ]

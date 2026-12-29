@@ -2058,9 +2058,9 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
         """Decrypts message content before sending to the client."""
         try:
             username = await sync_to_async(lambda: message.member.User.username)()
-            final_content, _payload = await self._decrypt_stored(message)
+            final_content, payload = await self._decrypt_stored(message)
             from .history import voice_fields
-            from .kazi_messages import spoken_fields
+            from .kazi_messages import about_fields, spoken_fields
 
             return {
                 'id': message.id,
@@ -2070,6 +2070,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
                 'parent_id': message.parent_id,
                 **voice_fields(message, final_content),
                 **spoken_fields(message),
+                **about_fields(payload.get('origin')),
             }
         except Exception as e:
             logger.error(f"Error in message_to_json: {e}")

@@ -98,7 +98,7 @@ def _after_adding(room, by, person, line, text) -> None:
     from notifications.services import NotificationService
 
     if line is not None:
-        broadcast_kazi_message(room, line, text)
+        broadcast_kazi_message(room, line, text, origin=ORIGIN_PEOPLE)
     if person.username != KAZI_USERNAME:
         _try(
             NotificationService.notify, person, "system.info", f"{by.username} added you to a room",

@@ -1251,6 +1251,11 @@ class RoomSwitchTests(TestCase):
             await page.answer('rooms/2/people', { earlier: { messages: 0, since: null } }); return [before, state()];""")
         self.assertEqual(seen, [[True, "", "Add"], [False, "They will be able to read all earlier messages here. There are none yet.", "Add"]])
 
+    def test_a_line_about_people_leaves_a_reply_that_is_being_written_alone(self):
+        self.assertEqual(self._run("""const hidden = []; page.sandbox.kaziAssistant = { hideAIThinking: () => hidden.push(1), checkForTrigger() {} }; page.run('createMessage = () => {}');
+            const told = (more) => { page.run(`handleMessageCreated(${JSON.stringify({ message: { id: 9, member: 'kazi', content: 'x', ...more } })}, '901', false)`); return hidden.length; };
+            return [told({ about: 'people' }), told({})];"""), [0, 1])
+
     def test_a_room_shows_its_new_people_and_the_header_only_when_it_is_on_screen(self):
         seen = self._run("""await page.go('2'); page.id('room-li-2').classList.add('active');
             const header = () => [page.run("document.querySelector('.chat-header h6').textContent"), page.run('document.body').classList.contains('had-people'), page.run('otherUser')];

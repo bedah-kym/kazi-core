@@ -27,7 +27,7 @@ _ACTIVE_PART = {
 }
 _MSG_PROPS = {
     "id": _INT, "member": _STR, "content": _STR, "timestamp": _STR,
-    "parent_id": _NINT, "spoken_url": _STR,
+    "parent_id": _NINT, "spoken_url": _STR, "about": {"const": "people"},
 }
 _MSG_REQ = ["id", "member", "content", "timestamp", "parent_id"]
 

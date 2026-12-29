@@ -526,6 +526,83 @@
     "old": "isKaziName(data.message.member) && !data.message.about && window",
     "new": "isKaziName(data.message.member) && window"
    }
+  },
+  {
+   "id": "H48",
+   "since": "r4",
+   "rule": "Open pages learn of someone new also when the line about them could not be saved.",
+   "test": "chatbot.test_who_is_here.AfterAnAddTests.test_open_pages_learn_of_someone_new_also_without_a_line",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "\"type\": \"presence_update\", \"user\": person.username",
+    "new": "\"type\": \"presence_update\", \"user\": by.username"
+   }
+  },
+  {
+   "id": "H49",
+   "since": "r4",
+   "rule": "News of someone who is not on the list makes the page read the people again.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_news_of_someone_who_is_not_on_the_list_reads_it_again",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "return people && !people.some(({ name }) => name === user) ? read() : undefined;",
+    "new": "return undefined;"
+   }
+  },
+  {
+   "id": "H50",
+   "since": "r4",
+   "rule": "The older stream tells the page of new people too.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_the_older_stream_tells_of_new_people_too",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "        room.on('ai_message_saved', cameOrWent);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H51",
+   "since": "r4",
+   "rule": "On the older stream a line about people stays in its room and out of the reply.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_on_the_older_stream_a_line_about_people_stays_in_its_room_and_out_of_the_reply",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "data.command === 'ai_message_saved' && data.message?.about)",
+    "new": "false)"
+   }
+  },
+  {
+   "id": "H52",
+   "since": "r4",
+   "rule": "A new picture is shown also when nothing else about the room changed.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_new_picture_is_shown_also_when_nothing_else_changed",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": " && pictured === (shown.avatar || shown.initials)",
+    "new": ""
+   }
+  },
+  {
+   "id": "H53",
+   "since": "r4",
+   "rule": "The files are named also when no count comes.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_words_fit_the_number_of_messages",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "return ' That includes the files.';",
+    "new": "return '';"
+   }
+  },
+  {
+   "id": "H54",
+   "since": "r4",
+   "rule": "A chat part that reads into another room when its own opens is refused.",
+   "test": "chatbot.test_room_modules.RoomModuleTests.test_each_bad_example_is_refused_for_its_own_reason",
+   "mutation": {
+    "file": "chatbot/room_contract.js",
+    "old": "            if (page.views[beside].print() !== quiet) found.add('it changed another room');\n",
+    "new": ""
+   }
   }
  ]
 }

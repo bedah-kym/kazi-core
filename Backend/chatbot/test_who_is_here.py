@@ -260,7 +260,7 @@ class AfterAnAddTests(PeopleCase):
         room = self._room(self.amina, self.brian)
         layer = Mock(group_send=AsyncMock())
         with patch.object(room_people, "persist_kazi_message", side_effect=KaziMessageError), \
-                patch("chatbot.room_people.get_channel_layer", return_value=layer, create=True):
+                patch("chatbot.room_people.get_channel_layer", return_value=layer):
             self._add(room, "dan")
         self.assertEqual([call.args for call in layer.group_send.await_args_list], [(f"chat_{room.pk}", {
             "type": "presence_update", "user": "dan", "status": "offline", "last_seen": None, "kind": "human",

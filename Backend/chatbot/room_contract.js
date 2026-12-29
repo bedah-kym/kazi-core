@@ -85,14 +85,18 @@ async function broken(part) {
             page.views[room].all().forEach((el) => { if (['input', 'textarea'].includes(el.tag)) { el.value = `${own} typed`; el.fire('input'); } el.fire('click'); });
         };
         await settle();
-        for (let round = 0; round < 5; round += 1) { // what a part reads when its room opens, each room with its own words
-            page.asked.splice(0).forEach(({ url, answer, proof }) => {
-                const [, room] = url.match(/^http:\/\/test\/chatbot\/api\/rooms\/([12])\//) || [];
-                if (!room) found.add('it asked outside its room');
-                page.unproven = page.unproven || !proof;
-                answer(page.answerTo(url, `words-of-${room}`));
+        for (let round = 0; round < 10; round += 1) { // what a part reads when its room opens: one room, then the other
+            const [room, beside] = round % 2 ? [other, mine] : [mine, other];
+            const quiet = page.views[beside].print();
+            page.asked.splice(0).forEach((asked) => {
+                const [, from] = asked.url.match(/^http:\/\/test\/chatbot\/api\/rooms\/([12])\//) || [];
+                if (!from) found.add('it asked outside its room');
+                if (from && from !== room) { page.asked.push(asked); return; } // its turn is next
+                page.unproven = page.unproven || !asked.proof;
+                asked.answer(page.answerTo(asked.url, `words-of-${room}`));
             });
             await settle();
+            if (page.views[beside].print() !== quiet) found.add('it changed another room');
         }
         if (page.sent.some((frame) => frame.through !== frame.chatid)) found.add('it sent to another room');
         page.sent.length = 0;

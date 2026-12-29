@@ -1265,7 +1265,7 @@ class RoomSwitchTests(TestCase):
         self.assertEqual(seen, [["Room 2", False, ""], ["Room 2", False, ""], ["brian, dan", True, ""], ["amina, dan", "Group of 3", "true"]])
 
     def test_a_new_picture_is_shown_also_when_nothing_else_changed(self):
-        seen = self._run("""const picture = () => page.id('room-li-3').querySelector('.avatar').childNodes.map((one) => one.src || one), seen = [];
+        seen = self._run("""const picture = () => page.id('room-li-3').querySelector('.avatar').childNodes.map((one) => one.getAttribute?.('src') || one.src || one), seen = [];
             const face = (avatar, initials) => { page.run(`roomFaceChanged('3', { name: 'brian', kind: 'Direct', initials: '${initials}', avatar: '${avatar}', peer: 'brian', is_ai: false, shared: true })`); seen.push(picture()); };
             face('/one.png', 'B'); face('/two.png', 'B'); face('', 'B'); face('', 'BK'); return seen;""")
         self.assertEqual(seen, [["/one.png"], ["/two.png"], ["B"], ["BK"]])

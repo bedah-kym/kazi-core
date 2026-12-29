@@ -3,6 +3,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from channels.layers import get_channel_layer
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import transaction
@@ -21,6 +22,7 @@ from workflows.models import Persona, WorkflowApprovalRecord
 from .kazi_messages import KAZI_USERNAME, ORIGIN_PEOPLE, broadcast_kazi_message, persist_kazi_message
 from .models import Chatroom, Member
 from .room_access import is_here
+from .stream_protocol import send_group_sync
 from .turn_runner import record_held_calls_not_run
 
 logger = logging.getLogger(__name__)
@@ -99,6 +101,10 @@ def _after_adding(room, by, person, line, text) -> None:
 
     if line is not None:
         broadcast_kazi_message(room, line, text, origin=ORIGIN_PEOPLE)
+    else:  # open pages read the people again when they hear of someone they do not know
+        send_group_sync(get_channel_layer(), f"chat_{room.pk}", {
+            "type": "presence_update", "user": person.username, "status": "offline", "last_seen": None, "kind": "human",
+        }, kind="presence", room_id=room.pk)
     if person.username != KAZI_USERNAME:
         _try(
             NotificationService.notify, person, "system.info", f"{by.username} added you to a room",

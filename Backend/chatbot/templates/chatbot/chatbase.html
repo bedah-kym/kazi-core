@@ -651,7 +651,7 @@
             var earlier = null; // null: it could not be read
 
             function howMany() {
-                if (!earlier) return '';
+                if (!earlier) return ' That includes the files.';
                 if (!earlier.messages) return ' There are none yet.';
                 var since = new Date(earlier.since);
                 var day = { day: 'numeric', month: 'long' };

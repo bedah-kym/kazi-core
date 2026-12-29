@@ -101,6 +101,8 @@ def room_cipher(room: Chatroom) -> Optional[AESGCM]:
 
 def _ensure_room_key(room: Chatroom) -> None:
     if not getattr(room, "encryption_key", ""):
+        room.refresh_from_db(fields=["encryption_key"])  # another line may have made one since
+    if not getattr(room, "encryption_key", ""):
         room.save(update_fields=["encryption_key"])  # the rest of a room loaded earlier may be old
 
 

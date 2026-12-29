@@ -6,6 +6,7 @@ KaziRooms.module({
         presence_snapshot: { presence: [{ user: 'sam', status: 'online' }, { user: 'kim', status: 'offline' }] },
         presence: { user: 'kim', status: 'online' },
         'message.created': { message: { about: 'people' } },
+        ai_message_saved: { message: { about: 'people' } }, // the same line on the older stream
     },
     fixed: ['status', 'about', 'owner', 'you'],
     answers: {
@@ -86,8 +87,11 @@ KaziRooms.module({
             if (status === 'online') online.add(user);
             else online.delete(user);
             draw();
+            return people && !people.some(({ name }) => name === user) ? read() : undefined; // someone new
         });
-        room.on('message.created', ({ message }) => (message.about === 'people' ? read() : undefined));
+        const cameOrWent = ({ message }) => (message.about === 'people' ? read() : undefined);
+        room.on('message.created', cameOrWent);
+        room.on('ai_message_saved', cameOrWent);
         return read();
     },
 });

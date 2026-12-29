@@ -1010,6 +1010,10 @@ function connectToChat(roomId) {
             handleMessageCreated({ message: data.message }, rId, isChatNearBottom());
             return;
         }
+        if (data.command === 'ai_message_saved' && data.message?.about) { // who came or went: not a reply of Kazi
+            handleMessageCreated({ message: data.message }, rId, isChatNearBottom());
+            return;
+        }
         // AI Integration
         if (data.command === 'ai_stream' || data.command === 'ai_message_saved' || data.command === 'ai_voice_ready' || data.command === 'orchestration_step') {
             if (window.kaziAssistant) {
@@ -1072,7 +1076,9 @@ function roomFaceChanged(roomId, shown) {
     const now = { ai: String(shown.is_ai), shared: String(shown.shared), peer: shown.peer };
     const name = row.querySelector('.room-name');
     const kind = row.querySelector('.room-kind');
-    if (kind.textContent === shown.kind && row.dataset.name === shown.name
+    const face = row.querySelector('.avatar');
+    const pictured = face.querySelector('img')?.getAttribute('src') || face.textContent.trim();
+    if (kind.textContent === shown.kind && row.dataset.name === shown.name && pictured === (shown.avatar || shown.initials)
         && Object.keys(now).every((key) => row.dataset[key] === now[key])) return;
     Object.assign(row.dataset, now, { name: shown.name });
     name.textContent = shown.name;
@@ -1087,9 +1093,9 @@ function roomFaceChanged(roomId, shown) {
     }
     row.querySelector('.room-row').onclick = (event) => switchRoom(event, String(roomId), shown.name);
     const picture = document.createElement('img');
-    picture.src = shown.avatar;
+    picture.setAttribute('src', shown.avatar);
     picture.alt = '';
-    row.querySelector('.avatar').replaceChildren(shown.avatar ? picture : shown.initials);
+    face.replaceChildren(shown.avatar ? picture : shown.initials);
     if (row.classList.contains('active')) showInHeader(roomId, shown.name);
     if (typeof window.contextPanel?.peopleChanged === 'function') window.contextPanel.peopleChanged(roomId);
 }

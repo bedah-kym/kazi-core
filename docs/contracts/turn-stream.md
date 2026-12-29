@@ -532,7 +532,7 @@ A turn's own saved reply still arrives in this shape: `ai_message_saved` (`{"v":
 {"v": 2, "type": "message.created", "message": {"id": 123, "member": "amina", "content": "…", "timestamp": "…", "parent_id": null, "turn_id": null}}
 ```
 
-A message was saved in the room and no turn's terminal names it. `message` has the fields v1 sends for the same message (a file or voice message keeps its file or audio fields), plus `turn_id`. A message that Kazi says aloud also has `spoken_url`, the address of its sound; its `content` is the words. It has no `seq`, and it never breaks a running turn's `seq`: a reminder that lands mid-turn arrives between that turn's frames.
+A message was saved in the room and no turn's terminal names it. `message` has the fields v1 sends for the same message (a file or voice message keeps its file or audio fields), plus `turn_id`. A message that Kazi says aloud also has `spoken_url`, the address of its sound; its `content` is the words. A line about who is in the room also has `about: "people"`, here and in `messages`. A client that shows the people reads them again when it gets one. It has no `seq`, and it never breaks a running turn's `seq`: a reminder that lands mid-turn arrives between that turn's frames.
 
 - **Human messages.** Every saved text, file or voice message reaches every v2 socket in the room, the sender's included, exactly once. `turn_id` is null, also for a message that starts a turn: the `turn.started` that follows carries the turn.
 - **Kazi messages outside a turn:** reminders, idle nudges, `@admin` acknowledgements, out-of-turn notices, and a voice note Kazi made, which can arrive while its turn runs. `turn_id` is null.

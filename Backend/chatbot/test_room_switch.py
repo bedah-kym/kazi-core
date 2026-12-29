@@ -400,6 +400,11 @@ class RoomSwitchTests(TestCase):
         self.room.participants.add(Member.objects.get_or_create(User=kazi)[0])
         html = self.client.get(reverse("chatbot:bot-home", args=[self.room.id])).content.decode()
         self.assertIn('<body class="chat-page ai-only-room">', html)  # ai-assistant.css hides the button here
+        self.assertIn('id="contextTab-people" data-tab="people" aria-controls="contextPanelContent" aria-selected="false" tabindex="-1" hidden>', html)
+        Chatroom.objects.filter(pk=self.room.pk).update(has_been_shared=True)
+        again = self.client.get(reverse("chatbot:bot-home", args=[self.room.id])).content.decode()
+        self.assertIn('<body class="chat-page ai-only-room had-people">', again)  # and shows it where others have been
+        self.assertIn('aria-selected="false" tabindex="-1">Who\'s here</button>', again)
         self.assertEqual(html.count("invite-user-action"), 1)
 
     def test_a_search_ends_when_the_room_changes(self):
@@ -1196,6 +1201,64 @@ class RoomSwitchTests(TestCase):
     def test_an_invite_address_goes_when_the_room_changes(self):
         seen = self._run("page.id('inviteEmail').value = 'first@example.com'; await page.go('2'); return page.id('inviteEmail').value;")
         self.assertEqual(seen, "")
+
+    ADDING = """const [note, add, who] = ['inviteNote', 'inviteAdd', 'inviteEmail'].map(page.id), open = () => page.run("KaziOverlay.open(document.getElementById('inviteUserModal'))");
+        let said = []; note.appendChild = (el) => said.push(el.textContent); page.run('document').createTextNode = (words) => ({ textContent: words });
+        const state = () => [Boolean(add.disabled), said.splice(0).join(''), add.textContent];
+        const type = (words) => { who.value = words; who.dispatchEvent({ type: 'input' }); }; const year = new Date().getFullYear();
+    """
+
+    def test_what_someone_new_can_read_is_said_before_the_button_works(self):
+        seen = self._run(self.ADDING + """open(); type('dan'); const waiting = [...state(), note.textContent, page.asked.pop().url];
+            page.asked.push({ url: 'x' }); page.id('inviteUserModal').close(); open();
+            await page.answer('people', { earlier: { messages: 1214, since: `${year}-11-03T09:00:00Z` } }); const ready = state();
+            type(''); return [waiting, ready, state()];""")
+        self.assertEqual(seen, [
+            [True, "", "Add", "Checking what they will be able to read...", "/chatbot/api/rooms/901/people/?earlier=1"],
+            [False, "dan will be able to read all earlier messages here. That is 1,214 messages since 3 November, with their files.", "Add dan"],
+            [False, "They will be able to read all earlier messages here. That is 1,214 messages since 3 November, with their files.", "Add"],
+        ])
+
+    def test_the_words_fit_the_number_of_messages(self):
+        read = "They will be able to read all earlier messages here."
+        for earlier, status, words in (
+            ("{ messages: 1, since: `${year}-11-03T09:00:00Z` }", 200, " That is 1 message from 3 November, with its files."),
+            ("{ messages: 2, since: '2019-11-03T09:00:00Z' }", 200, " That is 2 messages since 3 November 2019, with their files."),
+            ("{ messages: 0, since: null }", 200, " There are none yet."),
+            ("null", 200, ""),
+            ("{ messages: 5, since: '2019-11-03T09:00:00Z' }", 503, ""),
+        ):
+            with self.subTest(earlier=earlier, status=status):
+                seen = self._run(self.ADDING + f"open(); await page.answer('people', {{ earlier: {earlier} }}, {status}); return state();")
+                self.assertEqual(seen, [False, read + words, "Add"])
+
+    def test_the_button_works_without_a_number_when_no_answer_comes(self):
+        seen = self._run(self.ADDING + "open(); page.timers.forEach((fn) => fn()); return state();")
+        self.assertEqual(seen, [False, "They will be able to read all earlier messages here.", "Add"])
+
+    def test_what_one_room_holds_is_not_said_in_another(self):
+        seen = self._run(self.ADDING + """open(); await page.go('2'); page.id('inviteUserModal').close(); open();
+            await page.answer('rooms/901/people', { earlier: { messages: 9, since: `${year}-11-03T09:00:00Z` } }); const before = state();
+            await page.answer('rooms/2/people', { earlier: { messages: 0, since: null } }); return [before, state()];""")
+        self.assertEqual(seen, [[True, "", "Add"], [False, "They will be able to read all earlier messages here. There are none yet.", "Add"]])
+
+    def test_a_room_shows_its_new_people_and_the_header_only_when_it_is_on_screen(self):
+        seen = self._run("""await page.go('2'); page.id('room-li-2').classList.add('active');
+            const header = () => [page.run("document.querySelector('.chat-header h6').textContent"), page.run('document.body').classList.contains('had-people'), page.run('otherUser')];
+            const face = (id, name) => page.run(`roomFaceChanged('${id}', { name: '${name}', kind: 'Group of 3', initials: 'X', avatar: '', peer: '', is_ai: false, shared: true })`);
+            const before = header(); face('3', 'amina, dan'); const other = header(); face('2', 'brian, dan');
+            const row = page.id('room-li-3'); return [before, other, header(), [row.querySelector('.room-name').textContent, row.querySelector('.room-kind').textContent, row.dataset.shared]];""")
+        self.assertEqual(seen, [["Room 2", False, ""], ["Room 2", False, ""], ["brian, dan", True, ""], ["amina, dan", "Group of 3", "true"]])
+
+    def test_the_list_of_people_is_a_tab_only_where_there_have_been_others(self):
+        seen = self._run("""const tab = new page.El(); tab.dataset.tab = 'people'; page.id('contextPanelTabs').querySelectorAll = () => [tab];
+            page.sandbox.KaziRooms = { aside: (id) => `people of ${id}` }; page.id('room-li-3').dataset.shared = 'true';
+            const at = () => [page.run('contextPanel.tab'), tab.hidden, page.id('contextPanelContent').childNodes], seen = [];
+            page.run("contextPanel.updateRoom('3'); contextPanel.showTab('people')"); seen.push(at());
+            page.run("contextPanel.updateRoom('2')"); seen.push(at().slice(0, 2)); page.run("contextPanel.updateRoom('3'); contextPanel.renderContext()"); seen.push(at());
+            page.id('room-li-3').dataset.shared = 'false'; page.run("contextPanel.peopleChanged('2')"); seen.push(tab.hidden); page.run("contextPanel.peopleChanged('3')"); seen.push(tab.hidden);
+            return seen;""", boot=["new ContextPanel"])
+        self.assertEqual(seen, [["people", False, ["people of 3"]], ["activity", True], ["people", False, ["people of 3"]], False, True])
 
     def _late_save(self, method, field, flag, url):
         return self._run("""page.id('%s').value = 'text'; page.run("contextPanel.%s = true; contextPanel.%s(new (document.body.constructor)())");

@@ -1,0 +1,421 @@
+{
+ "pr": 611,
+ "branch": "feat/608-whos-here",
+ "suites": [
+  "chatbot.test_who_is_here",
+  "chatbot.test_room_switch",
+  "chatbot.test_room_modules",
+  "chatbot.test_text_sinks",
+  "chatbot.test_people_out",
+  "chatbot.test_room_faces"
+ ],
+ "entries": [
+  {
+   "id": "H01",
+   "since": "r1",
+   "rule": "The person who has been in a room longest owns it, and someone who comes back is last in line.",
+   "test": "chatbot.test_who_is_here.OwnerTests.test_who_has_been_in_the_room_longest_owns_it",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": ".select_related(\"member__User__profile\").order_by(\"pk\")",
+    "new": ".select_related(\"member__User__profile\").order_by(\"member__User_id\")"
+   }
+  },
+  {
+   "id": "H02",
+   "since": "r1",
+   "rule": "Someone whose account is off is not one of the people and owns nothing.",
+   "test": "chatbot.test_who_is_here.OwnerTests.test_an_account_that_is_off_owns_nothing_until_it_is_on_again",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "filter(chatroom_id=room_id, member__User__is_active=True)\n        .exclude",
+    "new": "filter(chatroom_id=room_id)\n        .exclude"
+   }
+  },
+  {
+   "id": "H03",
+   "since": "r1",
+   "rule": "Two seats of one person count once, from the older one.",
+   "test": "chatbot.test_who_is_here.OwnerTests.test_two_places_of_one_person_count_once_from_the_older_one",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "return list({seat.member.User_id: seat.member.User for seat in seats}.values())",
+    "new": "return [seat.member.User for seat in seats]"
+   }
+  },
+  {
+   "id": "H04",
+   "since": "r1",
+   "rule": "An exact username, or an email in any case, adds that person.",
+   "test": "chatbot.test_who_is_here.WhoCanBeAddedTests.test_a_name_or_an_email_adds_that_person",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "Q(username=who) | Q(email__iexact=who)",
+    "new": "Q(username=who) | Q(email=who)"
+   }
+  },
+  {
+   "id": "H05",
+   "since": "r1",
+   "rule": "Two accounts with one email are never guessed between.",
+   "test": "chatbot.test_who_is_here.WhoCanBeAddedTests.test_everyone_who_cannot_be_added_gets_the_same_answer",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "if len(found) == 1 and found[0].is_active else None",
+    "new": "if found and found[0].is_active else None"
+   }
+  },
+  {
+   "id": "H06",
+   "since": "r1",
+   "rule": "Someone whose account is off gets the same answer as someone who does not exist.",
+   "test": "chatbot.test_who_is_here.WhoCanBeAddedTests.test_everyone_who_cannot_be_added_gets_the_same_answer",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "if len(found) == 1 and found[0].is_active else None",
+    "new": "if len(found) == 1 else None"
+   }
+  },
+  {
+   "id": "H07",
+   "since": "r1",
+   "rule": "Someone who is there is not added again, and nothing is said.",
+   "test": "chatbot.test_who_is_here.WhoCanBeAddedTests.test_someone_who_is_there_is_not_added_again",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "            return \"here\"\n",
+    "new": "            pass\n"
+   }
+  },
+  {
+   "id": "H08",
+   "since": "r1",
+   "rule": "The tries of one person are limited, also for a name that exists.",
+   "test": "chatbot.test_who_is_here.WhoCanBeAddedTests.test_the_tries_of_one_person_are_limited",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "return tries <= ADD_TRIES_AN_HOUR",
+    "new": "return True"
+   }
+  },
+  {
+   "id": "H09",
+   "since": "r1",
+   "rule": "Nobody is added when the tries cannot be counted.",
+   "test": "chatbot.test_who_is_here.WhoCanBeAddedTests.test_nobody_is_added_when_the_tries_cannot_be_counted",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        raise RuntimeError(\"the tries to add someone cannot be counted\")",
+    "new": "        return True"
+   }
+  },
+  {
+   "id": "H10",
+   "since": "r1",
+   "rule": "A private chat with Kazi takes nobody.",
+   "test": "chatbot.test_who_is_here.WhichRoomsTests.test_a_private_chat_with_kazi_stays_closed",
+   "mutation": {
+    "file": "chatbot/views.py",
+    "old": "            if not room.has_been_shared:\n",
+    "new": "            if False:\n"
+   }
+  },
+  {
+   "id": "H11",
+   "since": "r1",
+   "rule": "A room that has had other people takes people again when one is left.",
+   "test": "chatbot.test_who_is_here.WhichRoomsTests.test_a_room_that_had_other_people_can_get_people_again",
+   "mutation": {
+    "file": "chatbot/views.py",
+    "old": "            if not room.has_been_shared:\n",
+    "new": "            if True:\n"
+   }
+  },
+  {
+   "id": "H12",
+   "since": "r1",
+   "rule": "A room filled by an older version counts as shared when someone goes.",
+   "test": "chatbot.test_who_is_here.WhichRoomsTests.test_a_room_filled_by_an_older_version_counts_when_someone_goes",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "    _mark_shared(room_ids)  #",
+    "new": "    pass  #"
+   }
+  },
+  {
+   "id": "H13",
+   "since": "r1",
+   "rule": "Two seats of one person do not make a shared room.",
+   "test": "chatbot.test_who_is_here.WhichRoomsTests.test_two_places_of_one_person_do_not_make_a_shared_room",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "Count(\"member__User_id\", distinct=True)",
+    "new": "Count(\"member__User_id\")"
+   }
+  },
+  {
+   "id": "H14",
+   "since": "r1",
+   "rule": "Kazi does not join by itself a room people had without it.",
+   "test": "chatbot.test_who_is_here.WhichRoomsTests.test_kazi_does_not_join_a_room_people_had_without_it",
+   "mutation": {
+    "file": "chatbot/views.py",
+    "old": "    if room.has_been_shared:  #",
+    "new": "    if False:  #"
+   }
+  },
+  {
+   "id": "H15",
+   "since": "r1",
+   "rule": "Someone taken out of the room at that moment adds nobody.",
+   "test": "chatbot.test_who_is_here.WhichRoomsTests.test_someone_taken_out_at_that_moment_adds_nobody",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        if not is_here(room.pk, by.pk, hold=True):",
+    "new": "        if False:"
+   }
+  },
+  {
+   "id": "H16",
+   "since": "r1",
+   "rule": "A line in the chat says who added whom.",
+   "test": "chatbot.test_who_is_here.AfterAnAddTests.test_a_line_says_who_added_whom_and_the_person_is_told",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        broadcast_kazi_message(room, line, text)\n",
+    "new": "        pass\n"
+   }
+  },
+  {
+   "id": "H17",
+   "since": "r1",
+   "rule": "The person who was added gets one notification, without chat text.",
+   "test": "chatbot.test_who_is_here.AfterAnAddTests.test_a_line_says_who_added_whom_and_the_person_is_told",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "    if person.username != KAZI_USERNAME:\n",
+    "new": "    if False:\n"
+   }
+  },
+  {
+   "id": "H18",
+   "since": "r1",
+   "rule": "Someone is added also when the line cannot be saved.",
+   "test": "chatbot.test_who_is_here.AfterAnAddTests.test_someone_is_added_also_when_the_line_cannot_be_saved",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "            logger.warning(\"The line about someone new",
+    "new": "            raise\n            logger.warning(\"The line about someone new"
+   }
+  },
+  {
+   "id": "H19",
+   "since": "r1",
+   "rule": "Nobody is told of an add that was not saved.",
+   "test": "chatbot.test_who_is_here.AfterAnAddTests.test_nobody_is_told_of_an_add_that_was_not_saved",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "    _mark_shared([room_id])\n",
+    "new": "    transaction.on_commit(lambda: _mark_shared([room_id]), robust=True)\n"
+   }
+  },
+  {
+   "id": "H20",
+   "since": "r1",
+   "rule": "The people address names the people, the owner and how the room shows.",
+   "test": "chatbot.test_who_is_here.PeopleAddressTests.test_it_lists_the_people_and_how_the_room_shows",
+   "mutation": {
+    "file": "chatbot/people_api.py",
+    "old": "\"owner\": person == people[0]",
+    "new": "\"owner\": person == request.user"
+   }
+  },
+  {
+   "id": "H21",
+   "since": "r1",
+   "rule": "Someone who is not in the room learns nothing about who is.",
+   "test": "chatbot.test_who_is_here.PeopleAddressTests.test_someone_who_is_not_there_learns_nothing",
+   "mutation": {
+    "file": "chatbot/people_api.py",
+    "old": "        if request.user not in people:\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "H22",
+   "since": "r1",
+   "rule": "The page learns how many messages someone new could read, and since when.",
+   "test": "chatbot.test_who_is_here.PeopleAddressTests.test_it_counts_what_someone_new_could_read",
+   "mutation": {
+    "file": "chatbot/people_api.py",
+    "old": "{\"messages\": found[\"messages\"],",
+    "new": "{\"messages\": 0,"
+   }
+  },
+  {
+   "id": "H23",
+   "since": "r1",
+   "rule": "A count that fails does not hide the people.",
+   "test": "chatbot.test_who_is_here.PeopleAddressTests.test_a_count_that_fails_does_not_hide_the_people",
+   "mutation": {
+    "file": "chatbot/people_api.py",
+    "old": "room.pk)\n        return None",
+    "new": "room.pk)\n        raise"
+   }
+  },
+  {
+   "id": "H24",
+   "since": "r1",
+   "rule": "People who cannot be read are not guessed: the page is told to try again.",
+   "test": "chatbot.test_who_is_here.PeopleAddressTests.test_people_who_cannot_be_read_are_not_guessed",
+   "mutation": {
+    "file": "chatbot/people_api.py",
+    "old": "status=status.HTTP_503_SERVICE_UNAVAILABLE",
+    "new": "status=status.HTTP_200_OK"
+   }
+  },
+  {
+   "id": "H25",
+   "since": "r1",
+   "rule": "A bigger room costs no more queries.",
+   "test": "chatbot.test_who_is_here.PeopleAddressTests.test_a_bigger_room_costs_no_more_queries",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        .select_related(\"member__User__profile\").order_by(\"pk\")",
+    "new": "        .order_by(\"pk\")"
+   }
+  },
+  {
+   "id": "H26",
+   "since": "r1",
+   "rule": "The migration marks the rooms that have had two people, also when one of them only wrote there.",
+   "test": "chatbot.test_who_is_here.SharedRoomsMigrationTests.test_it_marks_the_rooms_that_had_two_people_and_can_be_undone",
+   "mutation": {
+    "file": "chatbot/migrations/0022_chatroom_has_been_shared.py",
+    "old": "(\"participants__User\", \"chats__member__User\")",
+    "new": "(\"participants__User\",)"
+   }
+  },
+  {
+   "id": "H27",
+   "since": "r1",
+   "rule": "A room made by the older version while the new one starts is saved, as not shared.",
+   "test": "chatbot.test_who_is_here.SharedRoomsMigrationTests.test_it_marks_the_rooms_that_had_two_people_and_can_be_undone",
+   "mutation": {
+    "file": "chatbot/migrations/0022_chatroom_has_been_shared.py",
+    "old": "models.BooleanField(db_default=False, default=False)",
+    "new": "models.BooleanField(default=False)"
+   }
+  },
+  {
+   "id": "H28",
+   "since": "r1",
+   "rule": "The tab shows each person, the owner, and who is online now.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_it_shows_who_is_there_who_owns_the_room_and_who_is_online",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "            else online.delete(user);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H29",
+   "since": "r1",
+   "rule": "A line about the people makes the page read them again.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_a_line_about_people_reads_them_again_and_other_lines_do_not",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "message.about === 'people' ?",
+    "new": "false ?"
+   }
+  },
+  {
+   "id": "H30",
+   "since": "r1",
+   "rule": "An older answer does not replace a newer one.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_an_older_answer_does_not_replace_a_newer_one",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "if (mine !== latest || room.signal.aborted) return;",
+    "new": "if (room.signal.aborted) return;"
+   }
+  },
+  {
+   "id": "H31",
+   "since": "r1",
+   "rule": "A list that cannot be read says so and can be asked again.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_a_list_that_cannot_be_read_says_so_and_can_be_asked_again",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "            failed = !answer;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H32",
+   "since": "r1",
+   "rule": "What someone new can read is said before the button works.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_what_someone_new_can_read_is_said_before_the_button_works",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "                add.disabled = true;\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H33",
+   "since": "r1",
+   "rule": "The words fit the number of messages, and no number is made up.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_words_fit_the_number_of_messages",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "                if (!earlier.messages) return ' There are none yet.';\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H34",
+   "since": "r1",
+   "rule": "The button works without a number when no answer comes.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_button_works_without_a_number_when_no_answer_comes",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "                setTimeout(function () { ready(time, null); }, 5000);\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "H35",
+   "since": "r1",
+   "rule": "What one room holds is not said in another.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_what_one_room_holds_is_not_said_in_another",
+   "mutation": {
+    "file": "chatbot/templates/chatbot/chatbase.html",
+    "old": "if (time !== opened || !add.disabled) return;",
+    "new": "if (!add.disabled) return;"
+   }
+  },
+  {
+   "id": "H36",
+   "since": "r1",
+   "rule": "A room shows its new people, and the header only when that room is on screen.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_room_shows_its_new_people_and_the_header_only_when_it_is_on_screen",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    if (row.classList.contains('active')) showInHeader(",
+    "new": "    showInHeader("
+   }
+  },
+  {
+   "id": "H37",
+   "since": "r1",
+   "rule": "The list of people is a tab only where there have been others, and it is there again on the way back.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_the_list_of_people_is_a_tab_only_where_there_have_been_others",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "return this.chosenTab === 'people' && !this.hasPeople() ? 'activity' : this.chosenTab;",
+    "new": "return this.chosenTab;"
+   }
+  }
+ ]
+}

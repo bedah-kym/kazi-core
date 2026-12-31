@@ -1,0 +1,76 @@
+{
+  "pr": 623,
+  "branch": "fix/220-request-addresses",
+  "suites": [
+    "orchestration.test_request_addresses",
+    "tests.test_log_settings"
+  ],
+  "entries": [
+    {
+      "id": "R1",
+      "since": "r1",
+      "rule": "The address of a request to Telegram is in no log line and no result, accepted or refused.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_telegram",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "for name in ('httpx', 'httpx2')}",
+        "new": "for name in ('httpx2',)}"
+      }
+    },
+    {
+      "id": "R2",
+      "since": "r1",
+      "rule": "The same holds for the other services that take a key in the address.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_other_services_that_take_their_key_in_the_address",
+      "mutation": {
+        "file": "Backend/log_filters.py",
+        "old": "return record.levelno >= logging.WARNING",
+        "new": "return record.levelno >= logging.INFO"
+      }
+    },
+    {
+      "id": "R3",
+      "since": "r1",
+      "rule": "The web and the worker process keep the rule after their own logging is set up.",
+      "test": "tests.test_log_settings.LogSettingsTests.test_a_process_that_logs_at_info_does_not_print_them",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "for name in ('httpx', 'httpx2')}",
+        "new": "for name in ('httpx',)}"
+      }
+    },
+    {
+      "id": "R4",
+      "since": "r1",
+      "rule": "A refusal gives Telegram's own reason.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_refusal_still_says_why",
+      "mutation": {
+        "file": "orchestration/connectors/telegram_bot_connector.py",
+        "old": "        if isinstance(data, dict) and \"ok\" in data:\n",
+        "new": "        resp.raise_for_status()\n        if isinstance(data, dict) and \"ok\" in data:\n"
+      }
+    },
+    {
+      "id": "R5",
+      "since": "r1",
+      "rule": "A Telegram that cannot be reached is named by the kind of error only.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_telegram_that_cannot_be_reached_is_named_without_its_address",
+      "mutation": {
+        "file": "orchestration/connectors/telegram_bot_connector.py",
+        "old": "clarification_prompt=f\"Telegram could not be reached ({type(exc).__name__}).\",\n            )\n        except Exception as exc:\n",
+        "new": "clarification_prompt=str(exc),\n            )\n        except Exception as exc:\n"
+      }
+    },
+    {
+      "id": "R6",
+      "since": "r1",
+      "rule": "An unexpected Telegram error is named by its kind only, in the log and in the answer.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_an_unexpected_error_is_named_without_its_text",
+      "mutation": {
+        "file": "orchestration/connectors/telegram_bot_connector.py",
+        "old": "logger.error(\"Telegram action=%s failed: %s\", action, type(exc).__name__)",
+        "new": "logger.error(\"Telegram action=%s failed: %s\", action, exc)"
+      }
+    }
+  ]
+}

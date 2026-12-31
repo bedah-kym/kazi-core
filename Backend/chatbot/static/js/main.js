@@ -949,6 +949,11 @@ function connectToChat(roomId) {
             if (onScreen) window.location.assign('/chatbot/redirect/#chats');
             else document.getElementById(`room-li-${roomId}`)?.remove();
         },
+        ended: () => { // its window to leave went with it
+            const row = document.getElementById(`room-li-${roomId}`);
+            if (row) row.dataset.leave = 'false';
+            if (row?.classList.contains('active')) document.getElementById('leaveRoomItem').hidden = true;
+        },
         name: () => document.querySelector(`#room-li-${roomId} .room-name`)?.textContent || 'Another chat',
         send: (frame) => {
             const line = activeRooms[roomId].socket; // a later connection may have taken this one's place

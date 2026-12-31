@@ -3,6 +3,7 @@
 // room is lost with work under way. Reads { host, parts: { name: source } }, writes { name: [broken promises] }.
 // With a `scenario`, code that is handed the open page and `settle`, it writes for each part what that gives back.
 const vm = require('vm');
+let focused = null;
 const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 
 class El {
@@ -12,7 +13,7 @@ class El {
     append(...els) { els.forEach((el) => { if (typeof el === 'string') { this.words += el; return; } el.remove(); el.parentElement = this; this.kids.push(el); }); }
     appendChild(el) { this.append(el); return el; }
     replaceChildren(...els) { this.textContent = ''; this.append(...els); }
-    focus() {}
+    focus() { focused = this; }
     remove() { if (this.parentElement) this.parentElement.kids = this.parentElement.kids.filter((kid) => kid !== this); this.parentElement = null; }
     setAttribute(name, value) { this.attrs[name] = String(value); }
     removeAttribute(name) { delete this.attrs[name]; }
@@ -28,8 +29,9 @@ class El {
 const settle = () => new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
 
 function open(part) {
+    focused = null;
     const views = { 1: new El('div'), 2: new El('div') }, stage = new El('main');
-    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], left: [], errors: [], onScreen: null, samples: null, fixed: [], answers: {}, look() {} };
+    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], left: [], errors: [], onScreen: null, focused: () => focused, samples: null, fixed: [], answers: {}, look() {} };
     stage.append(views[1], views[2]);
     const sandbox = {
         URL, Headers, AbortController, location: { origin: 'http://test' }, usernameGlobal: 'me', getCookie: () => 'token',
@@ -44,7 +46,11 @@ function open(part) {
             options?.signal?.addEventListener('abort', () => { asked.cut = true; reject(new Error('aborted')); });
         }),
         KaziOverlay: { icon: () => new El('svg'), make: (id, title, className, into) => {
-            const dialog = Object.assign(new El('dialog'), { id, close() { this.closed = true; } }), heading = new El('h2'), body = new El('div');
+            const dialog = Object.assign(new El('dialog'), {
+                id, open: false,
+                showModal() { this.open = true; this.fire('kazi:open'); },
+                close() { this.open = false; this.closedOnPage = Boolean(this.parentElement?.parentElement); },
+            }), heading = new El('h2'), body = new El('div');
             heading.textContent = title;
             dialog.append(heading, body);
             into.append(dialog);
@@ -91,7 +97,7 @@ async function broken(part) {
         const work = (room = mine) => {
             const own = `words-of-${room}`;
             Object.entries(page.samples).forEach(([type, frame]) => page.host.hear(room, type, { ...marked(frame, own), type }));
-            page.views[room].all().forEach((el) => { if (['input', 'textarea'].includes(el.tag)) { el.value = `${own} typed`; el.fire('input'); } el.fire('click'); });
+            page.views[room].all().forEach((el) => { if (['input', 'textarea'].includes(el.tag)) { el.value = `${own} typed`; el.fire('input'); } el.fire('click'); el.showModal?.(); });
         };
         await settle();
         for (let round = 0; round < 10; round += 1) { // what a part reads when its room opens: one room, then the other

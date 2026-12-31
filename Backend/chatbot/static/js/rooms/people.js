@@ -106,6 +106,7 @@ KaziRooms.module({
         // A window that says what stops before its button works. `words` gets who goes and what stops, or null for what is not known; `go` does it.
         function ask(name, words, go) {
             const { dialog, heading, body } = room.dialog(name, words(null).title);
+            const aloud = room.el('div'); // read out when the list in it changes
             const points = room.el('ul', 'what-stops');
             const after = room.el('p', 'what-stops-after');
             const problem = room.el('p', 'what-stops-problem');
@@ -113,20 +114,22 @@ KaziRooms.module({
             const stay = room.el('button', 'pill-btn is-plain', words(null).stay);
             const sure = room.el('button', 'pill-btn is-danger', words(null).sure);
             let opened = 0;
-            points.setAttribute('role', 'status');
+            aloud.setAttribute('role', 'status');
+            aloud.append(points);
             problem.setAttribute('role', 'alert');
             stay.type = 'button';
             stay.setAttribute('data-close', '');
             sure.type = 'button';
             sure.disabled = true;
             actions.append(stay, sure);
-            body.append(points, after, problem, actions);
+            body.append(aloud, after, problem, actions);
 
             dialog.addEventListener('kazi:open', async () => {
                 opened += 1;
                 const time = opened;
                 const person = name === 'leave' ? people?.find(({ you }) => you) : chosen;
                 sure.disabled = true;
+                stay.disabled = false;
                 problem.textContent = '';
                 points.replaceChildren(room.el('li', '', 'Checking what stops...'));
                 heading.textContent = words(person).title;
@@ -144,6 +147,7 @@ KaziRooms.module({
             sure.addEventListener('click', async () => {
                 const time = opened;
                 sure.disabled = true;
+                stay.disabled = true;
                 problem.textContent = '';
                 let why = 'Could not check this room. Try again.';
                 try {
@@ -151,8 +155,13 @@ KaziRooms.module({
                     if (response.ok) why = '';
                     else why = (await response.json()).error || why;
                 } catch { /* offline: said below */ }
-                if (room.signal.aborted || time !== opened) return;
+                if (room.signal.aborted) return;
+                if (time !== opened || !dialog.open) { // closed meanwhile: a line in the chat tells of the change
+                    if (why) room.say(why, 'error');
+                    return;
+                }
                 sure.disabled = false;
+                stay.disabled = false;
                 problem.textContent = why;
                 if (why) return;
                 dialog.close();

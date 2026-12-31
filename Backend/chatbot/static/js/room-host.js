@@ -87,7 +87,7 @@
             modules.push(module);
             rooms.forEach((room) => mount(room, module));
         },
-        // `page` is what main.js lends the room: { view, name(), send(frame), face(shown), left(shownNow) }.
+        // `page` is what main.js lends the room: { view, name(), send(frame), face(shown), left(shownNow), ended() }.
         open(id, page) {
             if (rooms.has(String(id))) return;
             const room = { ...page, id: String(id), aside: document.createElement('div'), ending: new AbortController(), heard: new Map(), roots: [] };
@@ -103,7 +103,10 @@
             if (!room) return;
             rooms.delete(room.id);
             room.ending.abort();
+            // A window that is taken away while it is open would keep the keys.
+            room.roots.forEach((root) => root.querySelectorAll('dialog').forEach((dialog) => { if (dialog.open) dialog.close(); }));
             room.roots.forEach((root) => root.remove());
+            room.ended?.();
             if (room.leaving) room.left(onScreen === room.id);
         },
     };

@@ -1,10 +1,14 @@
 """Leaving a room, and the owner removing someone (#608). The rows, the signal and the addresses are real."""
 import threading
+from datetime import timedelta
 from unittest.mock import patch
 
+from asgiref.sync import async_to_sync
+from django.contrib.auth import get_user_model
 from django.db import DatabaseError
 from django.test import SimpleTestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from chatbot import people_api, room_people
 from chatbot.kazi_messages import get_kazi_member
@@ -13,6 +17,7 @@ from chatbot.test_people_out import PeopleOutCase, needs_row_locks
 from chatbot.test_who_is_here import PeopleCase, PeoplePartTests
 from notifications.models import Notification
 from orchestration.models import Turn
+from orchestration.tool_executor import execute_tool
 from workflows.models import WorkflowApprovalRecord
 
 NO_ACCESS = (403, {"error": "You don't have access to this room"})
@@ -34,9 +39,9 @@ class LeaveCase(PeopleCase):
     def _remove(self, room, by, person):
         return self._ask("delete", "room-person", by, room.pk, getattr(person, "pk", person))
 
-    def _turn(self, room, person, state="queued"):
+    def _turn(self, room, person, state="queued", approval=True):
         turn = Turn.objects.create(room=room, user=person, state=state)
-        if state == "paused":
+        if state == "paused" and approval:
             WorkflowApprovalRecord.objects.create(
                 kind=room_people.AGENT_LOOP_APPROVAL_KIND, room_id=room.pk, requested_by=person, status="pending",
             )
@@ -108,6 +113,31 @@ class WhatIsSaidTests(LeaveCase):
                 self.assertEqual(self._leave(room, self.brian), OUT)
                 self.assertEqual(self._words(room), [f"brian left the room.{said}"])
 
+    def test_the_line_leaves_out_what_was_settled_a_moment_before(self):
+        real = room_people.hold_seats
+        for state, settle, said in (
+            # A "yes" that was given just before: the approval is used, so it was not cancelled.
+            ("running", lambda turn: WorkflowApprovalRecord.objects.update(status="approved"),
+             " Work Kazi was doing for brian here has stopped."),
+            # An answer that is being saved: it is not stopped.
+            ("running", lambda turn: (WorkflowApprovalRecord.objects.update(status="approved"),
+                                      Turn.objects.filter(pk=turn.pk).update(state="committing")), ""),
+        ):
+            with self.subTest(said=said):
+                room = self._room(self.amina, self.brian, self.dan)
+                WorkflowApprovalRecord.objects.all().delete()
+                self._turn(room, self.brian, "paused")
+                turn = Turn.objects.get(room=room)
+                Turn.objects.filter(pk=turn.pk).update(state=state)
+
+                def settled_first(*args):
+                    real(*args)
+                    settle(turn)
+
+                with patch.object(room_people, "hold_seats", settled_first):
+                    self.assertEqual(self._remove(room, self.amina, self.brian), OUT)
+                self.assertEqual(self._words(room), [f"amina removed brian from the room.{said}"])
+
     def test_the_line_says_who_removed_them_and_that_one_person_is_left(self):
         for kazi, last in ((True, ONLY_YOU), (False, "")):
             room = self._room(self.amina, self.brian, kazi=kazi)
@@ -166,6 +196,22 @@ class WhatStopsTests(LeaveCase):
         self.assertEqual(self._leaving(room, self.brian, self.brian), {**nothing, "working": True, "approvals": 1})
         self.assertEqual(self._leaving(room, self.dan, self.dan), nothing)
 
+    def test_an_approval_that_ran_out_does_not_wait_and_is_not_work(self):
+        room = self._room(self.amina, self.brian, self.dan)
+        self._turn(room, self.brian, "paused")
+        WorkflowApprovalRecord.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(self._leaving(room, self.brian, self.brian), {"working": False, "approvals": 0, "next_owner": None})
+        self.assertEqual(self._leave(room, self.brian), OUT)
+        self.assertEqual(self._words(room), ["brian left the room."])
+        self.assertEqual(list(WorkflowApprovalRecord.objects.values_list("status", flat=True)), ["cancelled"])
+
+    def test_a_pause_that_asks_for_nothing_is_work(self):
+        room = self._room(self.amina, self.brian, self.dan)
+        self._turn(room, self.brian, "paused", approval=False)
+        self.assertEqual(self._leaving(room, self.brian, self.brian), {"working": True, "approvals": 0, "next_owner": None})
+        self.assertEqual(self._leave(room, self.brian), OUT)
+        self.assertEqual(self._words(room), ["brian left the room. Work Kazi was doing for brian here has stopped."])
+
     def test_nobody_else_is_told_what_kazi_does_for_someone(self):
         room = self._room(self.amina, self.brian, self.dan)
         self._turn(room, self.brian)
@@ -188,6 +234,14 @@ class WhatStopsTests(LeaveCase):
         self.assertEqual((self._names(room), turn.state, room.chats.count()), (["amina", "brian"], "queued", 0))
         self.assertEqual((sent.call_count, Notification.objects.count()), (0, 0))
 
+    def test_kazi_has_no_tool_that_changes_who_is_in_a_room(self):
+        room = self._room(self.amina, self.brian)
+        for tool in ("remove_person", "add_person", "leave_room"):  # what a mail could tell it to call
+            asked = {"name": "brian", "user_id": self.brian.pk, "room_id": room.pk}
+            answer = async_to_sync(execute_tool)(tool, asked, {"user_id": self.amina.pk, "room_id": room.pk, "username": "amina"})
+            self.assertEqual(answer["status"], "error")
+        self.assertEqual(self._names(room), ["amina", "brian"])
+
     def test_who_comes_back_owns_nothing_and_has_no_old_work(self):
         room = self._room(self.amina, self.brian)
         turn = self._turn(room, self.amina, "paused")
@@ -207,9 +261,10 @@ class WindowTests(SimpleTestCase):
         const team = (...more) => ({ people: more, room: { can_leave: more.length > 1 } });
         const amina = person('amina', { id: 1, owner: true, you: true }), brian = person('brian', { id: 2 });
         const says_ = (box) => [box.querySelector('h2').textContent, ...box.querySelectorAll('li').map((one) => one.textContent), box.querySelector('.what-stops-after').textContent];
+        const removeButtons = () => tab.querySelectorAll('button').filter((one) => one.textContent === 'Remove from room');
         const leaveButton = () => button(tab, 'Leave room');
         const openWindow = async (name, leaving) => {
-            window_(name).fire('kazi:open');
+            window_(name).showModal();
             await settle();
             const waits = window_(name).querySelectorAll('button').find((one) => one.className.includes('is-danger')).disabled;
             const url = page.asked[0].url;
@@ -321,25 +376,104 @@ class WindowTests(SimpleTestCase):
             page.host.close('1');
             return [off, why, sure.disabled, page.left];"""), [True, "You are the last person here.", False, []])
 
+    def test_what_stops_for_one_person_is_not_shown_for_the_next(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian, person('dan', { id: 3 })));
+            const box = window_('remove');
+            removeButtons()[0].fire('click'); box.showModal(); await settle(); box.close();
+            removeButtons()[1].fire('click'); box.showModal(); await settle();
+            await answer({ leaving: { working: true, approvals: 0, next_owner: null } }, 0); // brian's, late
+            const late = [says_(box)[1], button(box, 'Remove dan').disabled];
+            await answer({ leaving: { working: false, approvals: 1, next_owner: null } });
+            return [late, says_(box).slice(0, 3), button(box, 'Remove dan').disabled];"""),
+                         [["Checking what stops...", True],
+                          ["Remove dan?", "dan can no longer open this room.", "For dan, 1 waiting approval is cancelled."], False])
+
+    def test_after_a_removal_the_keyboard_is_on_add_someone(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian, person('dan', { id: 3 })));
+            removeButtons()[0].fire('click');
+            await openWindow('remove', null);
+            button(window_('remove'), 'Remove brian').fire('click');
+            await settle();
+            await answer({ status: 'out' });
+            return [window_('remove').open, page.focused()?.textContent, page.notices];"""), [False, "Add someone", []])
+
+    def test_a_window_that_was_closed_meanwhile_leaves_the_keyboard_alone_and_a_refusal_is_still_said(self):
+        done, refused = self._run("""
+            await answer(team(amina, brian, person('dan', { id: 3 })));
+            const send = async () => {
+                removeButtons()[0].fire('click');
+                await openWindow('remove', null);
+                button(window_('remove'), 'Remove brian').fire('click');
+                window_('remove').close();
+                await settle();
+            };
+            await send();
+            await answer({ status: 'out' });
+            while (page.asked.length) await answer(team(amina, brian, person('dan', { id: 3 })));
+            const done = [page.focused()?.textContent ?? null, page.notices.map(({ text }) => text)];
+            await send();
+            page.asked.splice(0, 1)[0].refuse({ error: 'Only the owner can remove someone.' });
+            await settle();
+            return [done, [page.focused()?.textContent ?? null, page.notices.map(({ text }) => text)]];""")
+        self.assertEqual(done, [None, []])
+        self.assertEqual(refused, [None, ["Only the owner can remove someone."]])
+
+    def test_stay_cannot_be_chosen_once_the_person_is_leaving(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            await openWindow('leave', null);
+            const stay = button(window_('leave'), 'Stay'), seen = [stay.disabled];
+            button(window_('leave'), 'Leave room').fire('click');
+            await settle();
+            seen.push(stay.disabled);
+            page.asked.splice(0, 1)[0].refuse({ error: 'You are the last person here.' });
+            await settle();
+            return [...seen, stay.disabled];"""), [False, True, False])
+
+    def test_a_window_that_is_open_when_the_room_closes_is_closed_first(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            await openWindow('leave', null);
+            const box = window_('leave'), before = box.open;
+            page.host.close('1');
+            return [before, box.open, box.closedOnPage];"""), [True, False, True])
+
+    def test_what_stops_is_a_list_inside_the_place_that_is_read_out(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            await openWindow('leave', null);
+            const list = window_('leave').querySelector('.what-stops');
+            return [list.tag, list.attrs.role ?? null, list.parentElement.attrs.role ?? null];"""), ["ul", None, "status"])
+
 
 @needs_row_locks
 class AtTheSameMomentTests(PeopleOutCase):
-    def test_when_both_leave_at_once_one_stays(self):
-        both = threading.Barrier(2, timeout=10)
+    def _all_leave(self, people):
+        everyone = threading.Barrier(len(people), timeout=10)
         real = room_people.hold_rooms
         first = threading.local()
 
-        def together(room_ids):  # both are at the room's row before either has it
+        def together(room_ids):  # all are at the room's row before any of them has it
             if not getattr(first, "met", False):
                 first.met = True
-                both.wait()
+                everyone.wait()
             return real(room_ids)
 
         def leave(user):
             return lambda: room_people.take_out(Chatroom.objects.get(pk=self.team.pk), user, user.pk)
 
         with patch.object(room_people, "hold_rooms", together):
-            finish = [self._start(leave(user))[0] for user in (self.user, self.other)]
-            results = [end() for end in finish]
-        self.assertEqual(sorted(results), ["last", "out"])
+            finish = [self._start(leave(user))[0] for user in people]
+            return sorted(end() for end in finish)
+
+    def test_when_both_leave_at_once_one_stays(self):
+        self.assertEqual(self._all_leave([self.user, self.other]), ["last", "out"])
+        self.assertEqual(len(room_people.people_of(self.team.pk)), 1)
+
+    def test_when_twenty_leave_at_once_one_stays(self):
+        more = [get_user_model().objects.create_user(f"guest-{n}", password="fake-pass") for n in range(18)]
+        self.team.participants.add(*(Member.objects.get_or_create(User=user)[0] for user in more))
+        self.assertEqual(self._all_leave([self.user, self.other, *more]), ["last"] + ["out"] * 19)
         self.assertEqual(len(room_people.people_of(self.team.pk)), 1)

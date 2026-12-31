@@ -64,8 +64,8 @@
    "test": "chatbot.test_people_out.WorkEndsTests.test_a_yes_that_only_restarted_the_turn_does_not_run_the_action",
    "mutation": {
     "file": "chatbot/room_people.py",
-    "old": ").update(status=\"cancelled\", reviewed_at=timezone.now())",
-    "new": ").update(status=\"pending\")"
+    "old": "asking.update(status=\"cancelled\", reviewed_at=timezone.now())",
+    "new": "asking.update(status=\"pending\")"
    }
   },
   {

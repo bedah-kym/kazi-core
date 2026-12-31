@@ -1,6 +1,6 @@
 """Who is in a room, and what changes with that. What Kazi does for a person there ends with their place (#608)."""
 import logging
-from collections import Counter
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -36,6 +36,19 @@ class _Ended:
     running: List[Any] = field(default_factory=list)
     waiting: List[Any] = field(default_factory=list)
     pauses: Dict[Any, Optional[dict]] = field(default_factory=dict)
+    approvals: int = 0  # those that still waited
+    ran_out: int = 0
+
+    @property
+    def work(self) -> bool:
+        # A pause that asks for an approval is that approval, also when it ran out; any other pause is work.
+        return bool(self.running or self.waiting or len(self.pauses) > self.approvals + self.ran_out)
+
+    def asked(self, expires_at) -> None:
+        if expires_at is None or expires_at > timezone.now():
+            self.approvals += 1
+        else:
+            self.ran_out += 1
 
 
 def people_of(room_id) -> List[Any]:
@@ -113,23 +126,19 @@ def _after_adding(room, by, person, line, text) -> None:
         )
 
 
-def work_in(room_id) -> Dict[int, Any]:
-    """What would stop for each person who goes: {user id: (Kazi is working for them, approvals that wait)}."""
-    turns = Counter(
-        Turn.objects.filter(room_id=room_id).exclude(state__in=TERMINAL_STATES).values_list("user_id", "state")
-    )
-    approvals = Counter(
-        WorkflowApprovalRecord.objects.filter(kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, status="pending")
-        .values_list("requested_by_id", flat=True)
-    )
-    return {
-        user_id: (
-            # A pause that waits for an approval is that approval; any other pause is work.
-            bool(turns[user_id, "running"] or turns[user_id, "queued"] or turns[user_id, "paused"] > approvals[user_id]),
-            approvals[user_id],
-        )
-        for user_id in {*(user_id for user_id, _ in turns), *approvals}
-    }
+def work_in(room_id) -> Dict[int, _Ended]:
+    """What would stop for each person who goes, by user id. Nothing is ended or locked."""
+    found: Dict[int, _Ended] = defaultdict(_Ended)
+    turns = Turn.objects.filter(room_id=room_id).exclude(state__in=(*TERMINAL_STATES, "committing"))  # that one is saved
+    for turn_id, user_id, state in turns.values_list("pk", "user_id", "state"):
+        if state == "paused":
+            found[user_id].pauses[turn_id] = None
+        else:
+            found[user_id].running.append(turn_id)
+    asking = WorkflowApprovalRecord.objects.filter(kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, status="pending")
+    for user_id, expires_at in asking.values_list("requested_by_id", "expires_at"):
+        found[user_id].asked(expires_at)
+    return found
 
 
 def take_out(room, by, user_id) -> str:
@@ -138,7 +147,6 @@ def take_out(room, by, user_id) -> str:
     "out", or why not: "refused" (who asks is not in the room), "not owner", "gone" (they are not there), or "last".
     """
     with transaction.atomic():
-        hold_rooms([room.pk])
         people = people_of(room.pk)
         if by not in people:
             return "refused"
@@ -149,11 +157,11 @@ def take_out(room, by, user_id) -> str:
             return "gone"
         if len(people) == 1:
             return "last"
-        stopped = work_in(room.pk).get(user_id, (False, 0))
         room.participants.remove(*Member.objects.filter(User=person))
+        ended = getattr(room, "_kazi_ended", {}).get(user_id) or _Ended()  # the signal's: what it really stopped
         text = " ".join(filter(None, (
             f"{person.username} left the room." if person == by else f"{by.username} removed {person.username} from the room.",
-            _stopped_words(person.username, *stopped),
+            _stopped_words(person.username, ended.work, ended.approvals),
             _alone_words(room.pk),
         )))
         line = None
@@ -227,17 +235,21 @@ def hold_seats(room_ids, user_ids) -> None:
     )
 
 
-def people_left(room_id, user_ids, member_ids) -> None:
+def people_left(room_id, user_ids, member_ids) -> Dict[int, _Ended]:
     """End everything these people had going in the room.
 
     Runs in the transaction that takes them out, so either both are saved or
     neither is. Someone with a second seat (old data can hold two) is not out.
+    Returns what stopped for each person who is out.
     """
+    stopped = {}
     for user_id in _without_another_seat(room_id, user_ids, member_ids):
         ended = _stop_turns(room_id, user_id)
         hosts = host_grants.end_all_from(user_id, room_id)
         Persona.objects.filter(room_id=room_id, user_id=user_id).update(room=None)
         _once_saved(_after_leaving, room_id, user_id, ended, hosts)
+        stopped[user_id] = ended
+    return stopped
 
 
 def people_joined(room_id, user_ids, member_ids) -> None:
@@ -301,9 +313,13 @@ def _stop_turns(room_id, user_id) -> _Ended:
                 raise RuntimeError("a turn moved while its person was leaving the room")
             if ended.pauses.get(turn.pk):
                 _try(_record_not_run, turn.pk, room_id, ended.pauses[turn.pk])
-        WorkflowApprovalRecord.objects.filter(
+        asking = WorkflowApprovalRecord.objects.filter(
             kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, requested_by_id=user_id, status="pending",
-        ).update(status="cancelled", reviewed_at=timezone.now())
+        )
+        # Locked: a "yes" that came first is not counted, and one that comes now finds nothing to agree to.
+        for approval in asking.select_for_update(no_key=True).order_by("pk"):
+            ended.asked(approval.expires_at)
+        asking.update(status="cancelled", reviewed_at=timezone.now())
     return ended
 
 

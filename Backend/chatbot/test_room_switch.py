@@ -1132,6 +1132,17 @@ class RoomSwitchTests(TestCase):
             for (const at of [first, first + 1]) { page.timers[at](); shown.push(sign.style.display); } return shown;""", extra=("room-host.js", "rooms/typing-sign.js"))
         self.assertEqual(seen, ["none", "flex", "none"])
 
+    def test_a_room_that_closed_for_you_does_not_offer_to_leave_it(self):
+        seen = self._run("""await page.go('2'); const row = page.id('room-li-2'), item = page.id('leaveRoomItem'), at = () => [row.dataset.leave, item.hidden]; row.dataset.leave = 'true'; item.hidden = false;
+            const ends = (code) => page.run(`connectToChat('2'); activeRooms['2'].socket.onclose({ code: ${code} })`); ends(1006); const down = at(); ends(4003); return [down, at()];""",
+                         extra=("room-host.js", "access-close.js"))
+        self.assertEqual(seen, [["true", False], ["false", True]])
+
+    def test_leaving_moves_the_page_on_only_when_that_room_is_on_screen(self):
+        seen = self._run("""page.run("location.assign = (url) => { window.went = url; }; KaziRooms = { open: (id, lent) => { window.lent = lent; } }; connectToChat('2')");
+            const row = page.id('room-li-2'), at = () => [Boolean(row.gone), page.run('window.went') || null]; page.run('lent.left(false)'); const beside = at(); row.gone = false; page.run('lent.left(true)'); return [beside, at()];""")
+        self.assertEqual(seen, [[True, None], [False, "/chatbot/redirect/#chats"]])
+
     def test_the_at_popup_and_the_quick_actions_go_when_the_room_changes(self):
         seen = self._run("""const popup = page.run("document.querySelector('.kazi-autocomplete')"), panel = page.run("document.querySelector('.kazi-quick-prompts')");
             page.run("new KaziAssistant('me')"); panel.classList.add('active'); const before = [!!popup.gone, panel.classList.contains('active')];

@@ -91,9 +91,9 @@ def _leaving(room_id, people, me, user_id):
         person = next((person for person in people if str(person.pk) == user_id), None)
         if person is None or len(people) == 1 or me not in (person, people[0]):
             return None
-        working, approvals = work_in(room_id).get(person.pk, (False, 0))
+        stops = work_in(room_id)[person.pk]
         return {
-            "working": working, "approvals": approvals,
+            "working": stops.work, "approvals": stops.approvals,
             "next_owner": people[1].username if person == people[0] else None,
         }
     except Exception:

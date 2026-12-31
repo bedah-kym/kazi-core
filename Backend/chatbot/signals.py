@@ -96,7 +96,7 @@ def _invalidate_room_access_on_membership_change(sender, instance, action, pk_se
             if not kwargs.get("reverse"):
                 from chatbot.room_people import people_left
 
-                people_left(instance.id, user_ids, pk_set)
+                instance._kazi_ended = people_left(instance.id, user_ids, pk_set)
         return
     invalidate_room_access_cache(user_ids, [instance.id])
     transaction.on_commit(

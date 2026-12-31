@@ -73,7 +73,7 @@ class SendEndingsTests(SimpleTestCase):
         connector.client_id, connector.client_secret = "id", "fake-secret"  # nosec B105 - test fixture
         linked = SimpleNamespace(is_connected=True, encrypted_credentials="enc", metadata={"gmail_address": "me@example.com"})
         for name, value in (("_get_integration", AsyncMock(return_value=linked)),
-                            ("_decrypt_credentials", lambda *_: {"access_token": "fake-token", **more})):
+                            ("_decrypt_credentials", lambda *_: {"access_token": "fake-token", **more})):  # nosec B105 - a made-up token for the test
             setattr(connector, name, value)
         return connector
 

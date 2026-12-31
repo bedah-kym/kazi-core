@@ -736,7 +736,10 @@ class ToolLedgerAdapterTests(SimpleTestCase):
         self.assertEqual(said("create_note", checked, **note), {"effect": "verified", "target": "Rent is due"})
         self.assertEqual(said("create_note", {"status": "error", "effect": "failed"}, **note), {"effect": "failed", "target": "Rent is due"})
         self.assertEqual(said("get_weather", checked), {})
-        self.assertEqual(said("send_email", checked), {})
+        self.assertEqual(said("send_message", checked), {})
+        mail = {"to": "ann@example.com", "subject": "Rent", "text": "Hello"}
+        self.assertEqual(said("send_email", {"status": "success", "effect": "accepted"}, input=mail),
+                         {"effect": "accepted", "target": "Rent"})
         self.assertEqual(said("create_note", {**checked, "repeated": True}, **note), {})
         self.assertEqual(said("create_note", {**checked, "effect": "<b>"}, **note), {})
         self.assertEqual(said("create_note", {"status": "declined", "effect": "verified"}, not_run=True, **note), {})

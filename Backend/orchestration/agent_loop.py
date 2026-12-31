@@ -29,7 +29,8 @@ from orchestration.agent_prompts import (
     build_confirmation_prompt_many,
     build_system_prompt,
 )
-from orchestration.ask_first import AFTER_UNTRUSTED, REASON, contact_looked_up, say_why_a_note_asks, sends_on_telegram
+from orchestration.ask_first import AFTER_UNTRUSTED, REASON, add_reason, contact_looked_up, say_why_a_note_asks, sends_on_telegram
+from orchestration.not_twice import SAME_STEP, look_back, note_send, once_each, start_run
 from orchestration.llm_client import TokenQuotaExceeded, _humanize_seconds, get_llm_client
 from orchestration.memory_state import update_memory_state_batch
 from orchestration.model_catalog import find_model, parse_model_id, provider_configured
@@ -490,7 +491,7 @@ def _bucket_tool_calls(
             # One tier up: a tainted run never lets a stored rule skip the ask.
             # Shell is excluded: its risk fn already gates a tainted egress
             # step, and a command with no way out of the sandbox cannot leak.
-            tc[REASON] = AFTER_UNTRUSTED
+            add_reason(tc, AFTER_UNTRUSTED)
             pause.append((tc, tier))
         elif risk.get("requires_confirmation") or tc.get(REASON):
             pause.append((tc, tier))
@@ -1850,6 +1851,7 @@ async def _execute_with_timeout(
             "message": "You've reached today's web search limit. Try again tomorrow.",
             "results": [],
         }
+    on_its_way = note_send(context, tool_name, tool_input)
     try:
         result = await asyncio.wait_for(
             execute_tool(tool_name, tool_input, context),
@@ -1864,7 +1866,8 @@ async def _execute_with_timeout(
         }
     if is_search and result.get("status") == "success":
         _record_search_usage(context.get("user_id"), 1)
-    return await settle(tool_name, tool_input, result, context)
+    on_its_way["output"] = await settle(tool_name, tool_input, result, context)
+    return on_its_way["output"]
 
 
 # --------------------------------------------------------------------------- #
@@ -2358,6 +2361,8 @@ async def _execute_scoped_tool_calls(
             auto, denied = [], [(tc, NOT_OFFERED_REASON.format(name=tc["name"]))]
         else:
             await say_why_a_note_asks([tc], looked_up, context)
+            for _done, earlier in await look_back([tc], [], context):
+                unsure[_dedup_key(tc["name"], tc["input"])] = earlier
             auto, _pause, denied = _bucket_tool_calls(
                 [tc], preferences, persona=persona, tainted=run_tainted,
             )
@@ -2531,6 +2536,8 @@ async def _run_sub_agent(
                 "status": "error",
                 "message": f"Sub-agent LLM error: {exc}",
                 "tokens_used": tokens_used,
+                "_delegated_calls": list(sub_tool_log),
+                "_server_tool_uses": server_searches,
             }
 
         content_blocks = response.get("content", [])
@@ -2858,6 +2865,7 @@ async def run_agent_loop(
         await sync_to_async(enforce_agent_caps)(user_id),
     )
     context["caps_enforced"] = caps_enforced
+    start_run(context)
     default_budget = _turn_token_budget(caps_enforced)
 
     # Claude native web search is an Anthropic server-side tool. No other
@@ -2967,9 +2975,12 @@ async def run_agent_loop(
         # dispatched before a crash is marked outcome_unknown and never retried.
         held = list(state.pending_tools or [state.pending_tool])
         gated_blocks: Dict[str, Dict[str, Any]] = {}
+        answered: Dict[str, Dict[str, Any]] = {}
         for pending in held:
             call_id = str(pending.get("id") or "")
             not_run = False
+            same_call = _dedup_key(pending["name"], pending["input"])
+            again = same_call in answered and pending["name"] not in _SHELL_TOOL_NAMES
             # A call that will really be dispatched is announced before the
             # fence check (#217a, R-H1). One dispatched before a restart, or
             # refused for an unavailable persona, never starts again.
@@ -2991,9 +3002,11 @@ async def run_agent_loop(
                 break
             duration_ms = None
             if call_id and call_id in state.dispatched_calls:
+                note_send(context, pending["name"], pending["input"])
                 result = {
                     "status": "error",
                     "outcome_unknown": True,
+                    "effect": "unknown",
                     "message": (
                         "outcome_unknown: this call was dispatched before a "
                         "restart, so it was not run again."
@@ -3002,6 +3015,8 @@ async def run_agent_loop(
             elif persona_unavailable:
                 granted = None
                 result = {"status": "error", "message": PERSONA_LOOKUP_DENIED_REASON}
+            elif again:
+                result = {**answered[same_call], "repeated": True, "note": SAME_STEP}
             else:
                 # Mark the call as dispatched *before* it runs. A crash after
                 # this write is never retried automatically.
@@ -3042,6 +3057,8 @@ async def run_agent_loop(
 
             delegated_calls = _take_delegated_calls(pending["name"], result)
             server_tool_uses = _take_server_tool_uses(pending["name"], result)
+            if not not_run:
+                answered.setdefault(same_call, result)
             receipt_id = None
             if not persona_unavailable:
                 state.tool_call_count += 1
@@ -3051,7 +3068,7 @@ async def run_agent_loop(
                     "output": result,
                     "iteration": state.iteration,
                 })
-                if not not_run:
+                if not not_run and not again:
                     receipt_id = await _record_receipt(
                         pending["name"], pending["input"], result, context, basis="human",
                     )
@@ -3625,8 +3642,9 @@ async def run_agent_loop(
             # taint is snapshotted: this batch was decided on it.
             run_tainted = state.tainted
             await say_why_a_note_asks(tool_calls, contact_looked_up(state.messages), context)
+            already_sent = await look_back(tool_calls, state.tool_call_log, context)
             safe_calls, pause_calls, denied_calls = _bucket_tool_calls(
-                tool_calls, preferences,
+                [tc for tc in tool_calls if not any(tc is sent for sent, _earlier in already_sent)], preferences,
                 persona=persona,
                 tainted=run_tainted,
             )
@@ -3639,14 +3657,15 @@ async def run_agent_loop(
             # Announce each call before the fence check, so a slow consumer of
             # this event can never sit between the check and the dispatch
             # (#217a, R-H1).
-            for tc in safe_calls:
+            announced = [*safe_calls, *(tc for tc, _earlier in already_sent)]
+            for tc in announced:
                 yield _dispatch_event(tc, state.iteration)
 
             # Checked again immediately before dispatch: a reaper may have
             # fenced this owner while the batch was being decided (#216b-1).
             if not _lease_live():
                 state.end_reason = "lease_lost"
-                for tc in safe_calls:
+                for tc in announced:
                     yield _non_run_event(
                         tc, "not_started", NOT_STARTED_REASON, state.iteration,
                     )
@@ -3656,7 +3675,7 @@ async def run_agent_loop(
             # ---- Execute safe calls (possibly in parallel) ----------- #
             tool_results: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
 
-            if safe_calls:
+            if announced:
                 # Each call's own run time, so a parallel batch never reports
                 # the slowest call's time for every call (#217a).
                 durations: Dict[str, int] = {}
@@ -3709,6 +3728,14 @@ async def run_agent_loop(
                                 ),
                             }, None, False
                         await asyncio.sleep(_retry_backoff_seconds(retries))
+                        # A helper may have sent it while this call waited.
+                        for _tc, sent in await look_back([tc], state.tool_call_log, context):
+                            return tc, sent, None, False
+                        if tc.get(REASON):
+                            return tc, {
+                                "status": "error",
+                                "message": f"{tc[REASON]} It was not sent again. Ask the person first.",
+                            }, None, False
                     seen_calls.add(dedup)
 
                     granted = None
@@ -3739,19 +3766,22 @@ async def run_agent_loop(
 
                 # Run in parallel. Delegations in one batch share a single
                 # delegated share, so they cannot together outspend the parent.
-                batch_grants = _batch_delegated_grants(state, safe_calls)
+                # Two identical calls in one step run once: the second gets the first one's result.
+                run_calls, answer_all = once_each(safe_calls, _dedup_key, _SHELL_TOOL_NAMES)
+                batch_grants = _batch_delegated_grants(state, run_calls)
                 tasks = [
                     _run_safe(tc, batch_grants.get(index))
-                    for index, tc in enumerate(safe_calls)
+                    for index, tc in enumerate(run_calls)
                 ]
-                completed = await asyncio.gather(*tasks, return_exceptions=True)
+                completed = answer_all(await asyncio.gather(*tasks, return_exceptions=True))
+                completed += [(tc, earlier, None, False) for tc, earlier in already_sent]
 
                 for item in completed:
                     if isinstance(item, Exception):
                         logger.error("Parallel tool error: %s", item)
                         continue
                     tc, result, granted, ran = item
-                    if tc["name"] == "delegate_task":
+                    if tc["name"] == "delegate_task" and ran:
                         # Charge the sub-run's work tokens to the turn so the
                         # single bound reflects them (T-F3).
                         _apply_delegated_spend(state, result, granted)

@@ -26,7 +26,10 @@ from orchestration.action_catalog import ACTION_CATALOG
 from orchestration.agent_loop import LoopState, reset_circuit_breakers, run_agent_loop
 from orchestration.base_connector import BaseConnector
 from orchestration.connector_registry import discover_connectors
+from orchestration.connectors.gmail_connector import GmailConnector
 from orchestration.connectors.itinerary_connector import ItineraryConnector
+from orchestration.connectors.mailgun_connector import MailgunConnector
+from orchestration.connectors.telegram_bot_connector import TelegramBotConnector
 from orchestration.contact_tools import CONTACT_TOOL_CATALOG
 from orchestration.contracts import validate_catalog_entry
 from orchestration.memory_tools import MEMORY_TOOL_CATALOG
@@ -240,7 +243,7 @@ class EffectsTests(TransactionTestCase):
 
     def test_a_tool_that_declares_no_check_answers_exactly_as_before(self):
         claimed = {"status": "success", "effect": "verified", "data": {"x": 1}}
-        for name in ("get_weather", "send_email", "run_command", "not_a_tool"):
+        for name in ("get_weather", "send_message", "run_command", "not_a_tool"):
             result = dict(claimed)
             self.assertIs(async_to_sync(effects.settle)(name, {}, result, {}), result)
             self.assertEqual((result, effects.effect_of(name, result)), (claimed, ""))
@@ -577,17 +580,27 @@ class DeclarationTests(SimpleTestCase):
 
     def test_every_check_that_is_declared_exists(self):
         entries = (*ACTION_CATALOG, *MEMORY_TOOL_CATALOG, *CONTACT_TOOL_CATALOG)
-        declared = {entry["action"] for entry in entries if entry.get("postcondition")} | {"save_skill", "handoff_to_workflow"}
+        checks = {entry["action"]: entry["postcondition"]["kind"] for entry in entries if entry.get("postcondition")}
+        sends = {name for name, kind in checks.items() if kind == "accepted"}
+        declared = (set(checks) - sends) | {"save_skill", "handoff_to_workflow"}
 
+        self.assertEqual(sends, {"send_email", "send_telegram_message", "send_telegram_media", "send_telegram_keyboard",
+                                 "edit_telegram_message", "delete_telegram_message"})
         self.assertEqual(declared, {"create_note", "complete_note", "update_note", "archive_note", "save_contact",
                                     "set_reminder", "generate_speech", "save_skill", "create_itinerary", "add_to_itinerary",
                                     "remove_from_itinerary", "handoff_to_workflow"})
         self.assertEqual([name for name in declared if effects.check_for(name) is None], [])
+        # Telegram is in the connector map only when it is set up.
+        senders = {**dict.fromkeys(sends, TelegramBotConnector()), "send_email": MailgunConnector()}
+        for mail in (MailgunConnector(), GmailConnector()):
+            with patch("orchestration.tool_executor._get_connector_map", return_value={**senders, "send_email": mail}):
+                self.assertEqual([name for name in sends if effects.check_for(name) is None], [])
 
         # The line under the answer has plain words for each of them.
         page = (Path(__file__).parents[1] / "chatbot/static/js/turn-view.js").read_text(encoding="utf-8")
-        words = page.split("var SAVES = {")[1].split("};")[0]
-        self.assertEqual(set(re.findall(r"^\s+(\w+): \[", words, re.M)), declared)
+        for part, names in (("SAVES", declared), ("SENDS", sends)):
+            words = page.split(f"var {part} = {{")[1].split("};")[0]
+            self.assertEqual(set(re.findall(r"^\s+(\w+): \[", words, re.M)), names)
 
     def test_the_contract_refuses_a_declaration_that_cannot_work(self):
         good = {"action": "keep_it", "service": "x", "description": "d", "risk_level": "low",

@@ -191,7 +191,8 @@ class DelegatedOfferedToolsTests(_Base):
         self.assertIn("not one of the tools offered", returned[0]["content"])
 
     def test_an_offered_call_still_runs(self):
-        _result, executor, _returned = self._delegate({"task": "email them"}, [_tool("send_email")])
+        with patch("orchestration.not_twice._rows", return_value=[]):  # nothing was sent before; no database here
+            _result, executor, _returned = self._delegate({"task": "email them"}, [_tool("send_email")])
 
         executor.assert_awaited_once()
 

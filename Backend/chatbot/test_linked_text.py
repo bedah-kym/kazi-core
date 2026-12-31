@@ -142,13 +142,13 @@ class WhatKaziIsToldTests(LinkedRoomsCase):
         self.assertIn("- John | 2", lines)
 
     def test_the_three_newest_summaries_are_read(self):
-        self._summary(self.team, "day-3", days=3)
-        for days in (4, 2, 1):
+        self._summary(self.team, "day-5", days=5)
+        for days in (7, 3, 1):
             room = self._room(self.alice)
             self._link(self.own, room)
             self._summary(room, f"day-{days}", days=days)
-            self._summary(room, f"older-{days}", days=days + 10)
-        self.assertEqual(re.findall(r"day-\d|older-\d", self._block(self.own)), ["day-1", "day-2", "day-3"])
+            self._summary(room, f"older-{days}", days=days + 1)
+        self.assertEqual(re.findall(r"day-\d|older-\d", self._block(self.own)), ["day-1", "day-3", "day-5"])
 
 
 class AFullRoomTests(LinkedRoomsCase):
@@ -207,7 +207,11 @@ class AFullRoomTests(LinkedRoomsCase):
             Contact.objects.create(user=self.alice.User, room=self.team, name=name * 12, phone="1")
         read = sum(f"{name * 12} | 1 (from" in self._prompt(self.own) for name in ("Ann", "Ben"))
         self.assertEqual(read, 1)
-        self.assertEqual(self._cards(self.own, self.alice)[self.team.id]["contacts"], 1)
+        with mock.patch("orchestration.telemetry.record_event") as recorded:
+            self.assertEqual(self._cards(self.own, self.alice)[self.team.id]["contacts"], 1)
+            self.assertFalse(recorded.called)  # a page that was opened is not a turn that was cut
+            self._prompt(self.own)
+            self.assertEqual(recorded.call_args.args[0], "context_truncated")
 
 
 class WhatALinkSaysTests(LinkedRoomsCase):

@@ -244,7 +244,24 @@ class ContextManager:
             if room is None:
                 room = Chatroom.objects.get(id=room_id)
             data = ContextManager.get_context_for_ai(room, participants=participants)
-            return ContextManager._prompt_of(room_id, data)[0]
+            prompt = ContextManager._prompt_of(data)[0]
+
+            # Cap context size so a runaway room can't silently blow the
+            # context window (the "context collapse" production failure mode).
+            max_chars = int(getattr(settings, "CONTEXT_PROMPT_MAX_CHARS", 8000))
+            if len(prompt) > max_chars:
+                prompt = prompt[:max_chars] + "\n\n[context truncated for size]"
+                try:
+                    from orchestration.telemetry import record_event
+                    record_event("context_truncated", {
+                        "room_id": room_id,
+                        "size": len(prompt),
+                        "limit": max_chars,
+                    })
+                except Exception:
+                    pass
+
+            return prompt
         except Exception as e:
             logger.error(f"Error building context prompt: {e}")
             return ""
@@ -258,7 +275,7 @@ class ContextManager:
         data = ContextManager.get_context_for_ai(room)
         if "recent_notes" not in data:
             raise RuntimeError("the context of the room could not be read")
-        return ContextManager._prompt_of(room.pk, data)[1]
+        return ContextManager._prompt_of(data)[1]
 
     @staticmethod
     def _length(prompt_parts):
@@ -396,8 +413,8 @@ class ContextManager:
         return prompt_parts
 
     @staticmethod
-    def _prompt_of(room_id, data):
-        """The text for the system prompt, and what it holds of each linked room."""
+    def _prompt_of(data):
+        """The text for the system prompt before the cut at the end, and what is left of each linked room after it."""
         read = {
             linked_id: {"notes": 0, "summary_date": None, "contacts": 0, "left_out": False}
             for linked_id in data["linked_rooms"]
@@ -445,24 +462,7 @@ class ContextManager:
         if not prompt_parts:
             return "", read
 
-        prompt = "\n\n" + "\n".join(prompt_parts)
-
-        # Cap context size so a runaway room can't silently blow the
-        # context window (the "context collapse" production failure mode).
-        max_chars = int(getattr(settings, "CONTEXT_PROMPT_MAX_CHARS", 8000))
-        if len(prompt) > max_chars:
-            prompt = prompt[:max_chars] + "\n\n[context truncated for size]"
-            try:
-                from orchestration.telemetry import record_event
-                record_event("context_truncated", {
-                    "room_id": room_id,
-                    "size": len(prompt),
-                    "limit": max_chars,
-                })
-            except Exception:
-                pass
-
-        return prompt, read
+        return "\n\n" + "\n".join(prompt_parts), read
 
     @staticmethod
     def add_note(chatroom, note_type, content, created_by, tags=None, priority='medium', is_private=False):

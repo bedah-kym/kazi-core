@@ -25,6 +25,12 @@ _TOOLS_USED = re.compile(r'(?<!\\)"tools_used":\s*\[([^\]]*)\]')
 _NEVER_STARTED = re.compile(r'(?<!\\)"harness_refusal":\s*true')
 
 
+def add_reason(call: Dict[str, Any], why: str) -> None:
+    said = call.get(REASON) or ""
+    if why not in said:
+        call[REASON] = f"{said} {why}".strip()
+
+
 def _action(name: Any) -> str:
     return resolve_action_alias(str(name or "").strip().lower())
 

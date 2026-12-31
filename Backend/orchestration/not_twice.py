@@ -11,10 +11,11 @@ from datetime import timedelta
 from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Tuple
 
 from asgiref.sync import sync_to_async
+from django.db.models import Q
 from django.utils import timezone
 
 from orchestration.action_catalog import get_action_definition, resolve_action_alias
-from orchestration.ask_first import REASON
+from orchestration.ask_first import add_reason
 from orchestration.effects import _postcondition
 from orchestration.tool_record import tool_record_input
 
@@ -26,7 +27,7 @@ NOT_READ = "Kazi could not check whether this already went out."
 SAME_STEP = "This exact call was made twice in one step. It ran once, and this is its result."
 IN_THIS_TURN = "This exact send already went out in this turn, so it was not sent again. A new message can send it again."
 REMEMBERED = timedelta(hours=24)
-_ROWS_READ = 50
+SENDS = "sends_of_this_run"  # in the run's context, so its helpers see it too
 
 
 def _is_send(name: str) -> bool:
@@ -43,38 +44,52 @@ def _word(result: Any) -> str:
     return "unknown" if result.get("outcome_unknown") else "sent" if result.get("effect") == "accepted" else ""
 
 
-def _rows(action: str, context: Dict[str, Any]) -> List[Any]:
+def note_send(context: Dict[str, Any], name: str, given: Any) -> Dict[str, Any]:
+    """Note a send as it leaves, where the whole run sees it. Until its ``output`` is set, nobody knows how it ended."""
+    entry = {"name": name, "input": given, "output": {"outcome_unknown": True}}
+    if SENDS in context and _is_send(resolve_action_alias(name)):
+        context[SENDS].append(entry)
+    return entry
+
+
+def _rows(action: str, context: Dict[str, Any], which: Q) -> List[Any]:
     from orchestration.models import TurnToolCall
     from orchestration.tool_calls import RAN_STATUSES
 
     names = {action, *((get_action_definition(action) or {}).get("aliases") or [])}
     return list(TurnToolCall.objects.filter(
-        turn__room_id=context.get("room_id"), turn__user_id=context.get("user_id"), name__in=names,
-        status__in=RAN_STATUSES, effect__in=("unknown", "accepted"), created_at__gte=timezone.now() - REMEMBERED,
-    ).select_related("turn__room").order_by("-id")[:_ROWS_READ])
+        which, turn__room_id=context.get("room_id"), turn__user_id=context.get("user_id"), name__in=names,
+        status__in=RAN_STATUSES, created_at__gte=timezone.now() - REMEMBERED,
+    ).select_related("turn__room").order_by("-id"))
+
+
+def _stored(row: Any) -> Optional[str]:
+    from orchestration.tool_calls import decrypt_body
+
+    stored = decrypt_body(row.turn.room, row.input_enc, turn_id=row.turn_id, seq=row.seq)
+    return None if stored is None else _text(stored)
 
 
 def _from_record(action: str, given: Any, context: Dict[str, Any], logged: bool) -> str:
     """The record hides addresses and shortens long texts. A match on such an input only says "like"."""
-    from orchestration.tool_calls import decrypt_body
-
     wanted = _text(tool_record_input(given))
     exact = wanted == _text(given)
-    for row in _rows(action, context):
-        this_turn = str(row.turn_id) == str(context.get("turn_id"))
-        if this_turn and logged and row.provenance == "main":
+    this_turn = Q(turn_id=context.get("turn_id"))
+    for row in _rows(action, context, Q(effect="unknown") | this_turn & Q(effect="accepted")):
+        ours = str(row.turn_id) == str(context.get("turn_id"))
+        if ours and logged and row.provenance == "main":
             continue  # the run's own log has it, in full
-        stored = decrypt_body(row.turn.room, row.input_enc, turn_id=row.turn_id, seq=row.seq)
-        if stored is None and row.effect == "unknown":
-            return "unknown"
-        if stored is None or _text(stored) != wanted:
+        stored = _stored(row)
+        if stored is None:
+            return "unknown" if row.effect == "unknown" else "like"
+        if stored != wanted:
             continue
-        if row.effect == "unknown":
-            return "unknown" if exact else "like"
-        if this_turn:
-            return "sent" if exact else "like"
-        if exact:
-            return ""
+        if not exact:
+            return "like"
+        if row.effect == "accepted":
+            return "sent"
+        since = _rows(action, context, Q(effect="accepted", id__gt=row.id))
+        return "" if any(_stored(later) == wanted for later in since) else "unknown"
     return ""
 
 
@@ -91,19 +106,26 @@ async def look_back(
         if not _is_send(action):
             continue
         wanted = _text(tc.get("input"))
-        tries = (entry["output"] for entry in reversed(log)
-                 if resolve_action_alias(entry["name"]) == action and _text(entry["input"]) == wanted)
-        earlier: Optional[Dict[str, Any]] = next((output for output in tries if _word(output)), None)
+
+        def latest() -> Optional[Dict[str, Any]]:
+            tries = (entry["output"] for entry in reversed([*log, *context.get(SENDS, ())])
+                     if resolve_action_alias(entry["name"]) == action and _text(entry["input"]) == wanted)
+            return next((output for output in tries if _word(output)), None)
+
+        earlier = latest()
         word = _word(earlier)
         if not word:
             try:
                 word = await sync_to_async(_from_record)(action, tc.get("input"), context, bool(log))
             except Exception as exc:
                 logger.error("Earlier sends could not be read: %s", type(exc).__name__)
-                tc[REASON] = NOT_READ
+                add_reason(tc, NOT_READ)
                 continue
+            if not word:  # another helper may have sent it meanwhile
+                earlier = latest()
+                word = _word(earlier)
         if word in ("unknown", "like"):
-            tc[REASON] = MAY_HAVE_GONE if word == "unknown" else LIKE_THIS
+            add_reason(tc, MAY_HAVE_GONE if word == "unknown" else LIKE_THIS)
         elif word == "sent":
             done.append((tc, {**(earlier or {"status": "success"}), "repeated": True, "note": IN_THIS_TURN}))
     return done
@@ -131,7 +153,8 @@ def once_each(
             if again and not isinstance(outcome, BaseException):
                 # A helper's private log and search count belong to the call that ran.
                 shown = {key: value for key, value in outcome[1].items() if not key.startswith("_")}
-                outcome = (tc, {**shown, "repeated": True, "note": SAME_STEP}, None, False)
+                ran = {"repeated": True, "note": SAME_STEP} if outcome[3] else {}
+                outcome = (tc, {**shown, **ran}, None, False)
             answered.append(outcome)
         return answered
 

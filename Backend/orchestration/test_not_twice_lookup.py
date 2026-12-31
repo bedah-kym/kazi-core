@@ -113,6 +113,44 @@ class EarlierSendTests(TransactionTestCase):
         self._was(SENT, given=ben)
         self.assertEqual(self._look(given=ann), (not_twice.LIKE_THIS, []))
 
+    def test_many_later_sends_do_not_hide_an_unknown_one(self):
+        self._was(UNKNOWN)
+        for number in range(55):
+            self._was(SENT, given={**HELLO, "message": f"number {number}"})
+        self.assertEqual(self._look(), (not_twice.MAY_HAVE_GONE, []))
+
+    def test_a_send_on_its_way_counts_as_unknown_until_its_answer_is_in(self):
+        context = {"room_id": self.room.id, "user_id": self.user.id, "turn_id": str(self.now.id), not_twice.SENDS: []}
+
+        def look():
+            call = {"id": "new", "name": SEND, "input": HELLO}
+            done = async_to_sync(not_twice.look_back)([call], [], dict(context))
+            return call.get(REASON), len(done)
+
+        on_its_way = not_twice.note_send(dict(context), SEND, HELLO)
+        self.assertEqual(look(), (not_twice.MAY_HAVE_GONE, 0))
+        on_its_way["output"] = FAILED
+        self.assertEqual(look(), (None, 0))
+        on_its_way["output"] = SENT
+        self.assertEqual(look(), (None, 1))
+
+    def test_a_send_that_leaves_while_the_record_is_read_counts(self):
+        context = {"room_id": self.room.id, "user_id": self.user.id, "turn_id": str(self.now.id), not_twice.SENDS: []}
+        call = {"id": "new", "name": SEND, "input": HELLO}
+
+        def rows(*_given):
+            not_twice.note_send(context, SEND, HELLO)
+            return []
+
+        with patch.object(not_twice, "_rows", side_effect=rows):
+            async_to_sync(not_twice.look_back)([call], [], context)
+        self.assertEqual(call.get(REASON), not_twice.MAY_HAVE_GONE)
+
+    def test_a_send_of_this_turn_that_cannot_be_read_asks(self):
+        row = self._was(SENT, turn=self.now, provenance="delegated")
+        TurnToolCall.objects.filter(pk=row.pk).update(input_enc=None)
+        self.assertEqual(self._look(), (not_twice.LIKE_THIS, []))
+
     def test_an_old_unknown_send_no_longer_asks(self):
         row = self._was(UNKNOWN)
         TurnToolCall.objects.filter(pk=row.pk).update(created_at=timezone.now() - not_twice.REMEMBERED - timedelta(minutes=1))
@@ -147,6 +185,12 @@ class SameStepTests(SimpleTestCase):
         self.assertEqual(done[2][1], {"status": "success", "repeated": True, "note": not_twice.SAME_STEP})
         self.assertIsNone(done[2][2])
         self.assertNotIn("repeated", result)
+
+    def test_the_repeat_of_a_call_that_did_not_run_did_not_run_either(self):
+        calls = self._calls("a", "a")
+        _first, answer = not_twice.once_each(calls, lambda name, given: name, ())
+        refused = {"status": "error", "message": "The service is resting."}
+        self.assertEqual(answer([(calls[0], refused, None, False)])[1], (calls[1], refused, None, False))
 
     def test_commands_each_run(self):
         calls = self._calls("run_command", "run_command")

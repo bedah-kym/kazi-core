@@ -1,8 +1,6 @@
 """
 Wallet, Reminders, and Settings views with workspace guards
 """
-import re
-
 from django.conf import settings as django_settings
 from django.shortcuts import render, redirect
 from django.contrib import messages
@@ -37,16 +35,6 @@ def reminders(request):
     }
 
     return render(request, 'users/reminders.html', context)
-
-
-def _whatsapp_number(typed):
-    """The number as + and digits, "" for an emptied field, None for one that is missing or cannot work."""
-    if typed is None:
-        return None
-    if not typed.strip():
-        return ""
-    number = re.sub(r"\(0\)|[\s().-]", "", typed)
-    return number if re.fullmatch(r"\+[1-9][0-9]{7,14}", number) else None
 
 
 def _hidden_event(event_type) -> bool:
@@ -121,7 +109,6 @@ def settings(request):
         """Build a full template context for settings page rendering."""
         from .models import UserIntegration, CalendlyProfile
 
-        note = request.session.pop("whatsapp_number_note", {})  # shown once, beside the field
         try:
             calendly_connected = request.user.calendly.is_connected
         except (CalendlyProfile.DoesNotExist, AttributeError):
@@ -195,8 +182,6 @@ def settings(request):
             'sent_invites': sent_invites,
             'invites_remaining': invites_remaining,
             'notify_matrix': notify_matrix,
-            'whatsapp_number': note.get('typed', (profile.notification_preferences or {}).get('phone_number', '')),
-            'whatsapp_number_error': note.get('error', ''),
             # Preserve table column order: In-App, Email, WhatsApp.
             'notify_channels': ['in_app', 'email', 'whatsapp'],
             'notify_event_labels': {
@@ -298,22 +283,8 @@ def settings(request):
                         key = f"notif__{event_type}__{channel}"
                         matrix[event_type][channel] = request.POST.get(key) == 'on'
                 prefs["notify_matrix"] = matrix
-                if number is not None:
-                    prefs["phone_number"] = number
-                    if not number:
-                        prefs.pop("phone_number")
-                wants = any(channels["whatsapp"] for event, channels in matrix.items() if not _hidden_event(event))
-                return wants and not prefs.get("phone_number")
 
-            number = _whatsapp_number(request.POST.get("whatsapp_number"))
-            nowhere_to_send = change_preferences(request.user.id, set_notifications)
-            if number is None and "whatsapp_number" in request.POST:
-                request.session["whatsapp_number_note"] = {
-                    "typed": request.POST["whatsapp_number"][:40],
-                    "error": "This number was not saved. Start with + and the country code, for example +254712345678."}
-            elif nowhere_to_send:
-                request.session["whatsapp_number_note"] = {
-                    "typed": "", "error": "WhatsApp is on below, but there is no number to send to. Add yours here."}
+            change_preferences(request.user.id, set_notifications)
             messages.success(request, 'Notification preferences updated.')
             return redirect('/accounts/settings/#notifications')
 

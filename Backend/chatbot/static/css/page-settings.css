@@ -52,10 +52,6 @@
     color: var(--ink);
 }
 
-.settings-section .field input {
-    background: var(--surface); /* like the page's other fields */
-}
-
 .form-input:focus {
     border-color: var(--clay-fg);
     box-shadow: 0 0 0 3px var(--clay-tint);

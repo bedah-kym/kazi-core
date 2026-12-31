@@ -9,7 +9,7 @@ messages — route to in-app, email, or WhatsApp based on user preference.
 |---|---|
 | In-app | Real-time WebSocket push |
 | Email | Via the mail connector |
-| WhatsApp | Via the WhatsApp connector, to the number in Settings > Notifications |
+| WhatsApp | Via the WhatsApp connector |
 
 A built-in debounce stops notification spam when one event fires many times.
 
@@ -25,9 +25,6 @@ A built-in debounce stops notification spam when one event fires many times.
 Channels are per-user preference, not global flags. The routing logic lives in
 the `notifications/` app; connectors for the actual delivery (email, WhatsApp)
 come from the connector registry.
-
-The WhatsApp number is typed by the person and Kazi does not check that it is
-theirs. On an install with people you do not know, leave `TWILIO_ACCOUNT_SID` empty.
 
 ## In-app notification center
 

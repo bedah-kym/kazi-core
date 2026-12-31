@@ -351,9 +351,6 @@
             <form method="post">
                 {% csrf_token %}
                 <input type="hidden" name="section" value="notifications">
-                <div class="mb-4" style="max-width: 24rem">
-                    {% include "kit/field.html" with id="whatsappNumber" name="whatsapp_number" type="tel" label="Your WhatsApp number" value=whatsapp_number placeholder="+254712345678" error=whatsapp_number_error hint="With the country code. Kazi uses it for the WhatsApp column below, and for reminders you ask to get on WhatsApp." only %}
-                </div>
                 <div class="table-responsive">
                     <table class="table table-sm align-middle">
                         <thead>

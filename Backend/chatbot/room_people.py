@@ -147,6 +147,7 @@ def take_out(room, by, user_id) -> str:
     "out", or why not: "refused" (who asks is not in the room), "not owner", "gone" (they are not there), or "last".
     """
     with transaction.atomic():
+        hold_rooms([room.pk])
         people = people_of(room.pk)
         if by not in people:
             return "refused"

@@ -17,6 +17,7 @@ from orchestration.shell.profile_store import profile, write_key
 from users.auth_views import onboarding
 from users.avatar_views import avatar_upload
 from users.feature_views import settings as settings_page
+from users.forms import UserProfileForm
 from users.models import UserProfile, Workspace
 
 User = get_user_model()
@@ -30,6 +31,12 @@ def _person():
     user = User.objects.create_user(username="settler", email="settler@example.com")
     Workspace.objects.create(user=user, onboarding_completed=True)
     return user
+
+
+def _picture():
+    sent = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(sent, "PNG")
+    return SimpleUploadedFile("me.png", sent.getvalue(), "image/png")
 
 
 class OwnPartTests(TransactionTestCase):
@@ -104,14 +111,52 @@ class OwnPartTests(TransactionTestCase):
         self.assertEqual((stored.role, stored.industry), ("Founder", "Farming"))
         self.assertEqual(stored.notification_preferences, {"elsewhere": {"on": False}})
 
+    def _second_step(self, data):
+        """The first steps read the profile, then it changed elsewhere, then they save. Returns the stored row."""
+        Workspace.objects.filter(user=self.user).delete()
+        row = UserProfile.objects.filter(user=self.user)
+        row.update(role="old", industry="old", avatar="avatars/old.webp")
+        opened = User.objects.get(id=self.user.id)
+        self.assertEqual(opened.profile.role, "old")
+        row.update(role="new", industry="new", avatar="avatars/new.webp")
+        request = RequestFactory().post("/accounts/onboarding/?step=2", data)
+        request.user, request.session = opened, {}
+        with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder):
+            self.assertEqual(onboarding(request).status_code, 302)
+        return row.get()
+
+    def test_the_first_steps_leave_what_was_not_filled_in(self):
+        for data, expected in (({}, ("new", "new")), ({"role": "Founder"}, ("Founder", "new")),
+                               ({"industry": "Farming"}, ("new", "Farming"))):
+            with self.subTest(data):
+                stored = self._second_step(data)
+                self.assertEqual((stored.role, stored.industry, stored.avatar.name), (*expected, "avatars/new.webp"))
+
+        stored = self._second_step({"avatar": _picture()})
+        self.assertEqual((stored.role, stored.industry), ("new", "new"))
+        self.assertIn(f"avatar_{self.user.id}_", stored.avatar.name)
+
+    def test_a_picture_that_could_not_be_kept_leaves_no_link_to_the_deleted_one(self):
+        with patch("django.db.models.fields.files.FieldFile.save", side_effect=OSError("disk full")):
+            self.assertFalse(self._second_step({"avatar": _picture()}).avatar)
+
+    def test_the_profile_form_gives_back_what_it_saved(self):
+        row = UserProfile.objects.filter(user=self.user)
+        for commit, stored in ((True, "warm"), (False, "formal")):
+            with self.subTest(commit=commit):
+                row.update(notification_preferences={"assistant_tone": "formal", "elsewhere": 1})
+                form = UserProfileForm({**PROFILE, "assistant_tone": "warm"}, instance=row.get())
+                self.assertTrue(form.is_valid(), form.errors)
+                row.update(notification_preferences={"assistant_tone": "formal", "elsewhere": 2})
+                given = form.save(commit=commit).notification_preferences
+                self.assertEqual((given["assistant_tone"], given["elsewhere"]), ("warm", 2 if commit else 1))
+                self.assertEqual((self._stored()["assistant_tone"], self._stored()["elsewhere"]), (stored, 2))
+
     def test_a_new_picture_changes_the_picture_only(self):
         opened = User.objects.get(id=self.user.id)
         self.assertIsNotNone(opened.profile)
         write_key(profile(self.user.id), "elsewhere", {"on": False})
-        sent = io.BytesIO()
-        Image.new("RGB", (8, 8)).save(sent, "PNG")
-        request = RequestFactory().post("/accounts/avatar/upload/", {
-            "avatar": SimpleUploadedFile("me.png", sent.getvalue(), "image/png")})
+        request = RequestFactory().post("/accounts/avatar/upload/", {"avatar": _picture()})
         request.user = opened
         with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder):
             self.assertEqual(avatar_upload(request).status_code, 200)

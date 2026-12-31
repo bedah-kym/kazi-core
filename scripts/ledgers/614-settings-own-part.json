@@ -56,7 +56,7 @@
       "test": "users.test_settings_saves.OwnPartTests.test_the_first_steps_change_their_own_fields_only",
       "mutation": {
         "file": "users/auth_views.py",
-        "old": "profile.save(update_fields=['role', 'industry', 'avatar', 'updated_at'])",
+        "old": "profile.save(update_fields=changed)",
         "new": "profile.save()"
       }
     },
@@ -113,6 +113,50 @@
         "file": "orchestration/shell/profile_store.py",
         "old": "            return None\n        prefs = dict(profile_obj.notification_preferences or {})\n        answer = change(prefs)\n",
         "new": "            return None\n        prefs = {}\n        answer = change(prefs)\n"
+      }
+    },
+    {
+      "id": "S20",
+      "since": "r3",
+      "rule": "The first steps after sign-up leave a field that was not filled in as it is stored.",
+      "test": "users.test_settings_saves.OwnPartTests.test_the_first_steps_leave_what_was_not_filled_in",
+      "mutation": {
+        "file": "users/auth_views.py",
+        "old": "            changed = ['updated_at']",
+        "new": "            changed = ['updated_at', 'role', 'industry', 'avatar']"
+      }
+    },
+    {
+      "id": "S21",
+      "since": "r3",
+      "rule": "When a new picture cannot be kept, the profile has no link to the deleted one.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_picture_that_could_not_be_kept_leaves_no_link_to_the_deleted_one",
+      "mutation": {
+        "file": "users/auth_views.py",
+        "old": "                    changed.append('avatar')  # before",
+        "new": "                    # before"
+      }
+    },
+    {
+      "id": "S22",
+      "since": "r3",
+      "rule": "The profile form gives back the preferences that it saved.",
+      "test": "users.test_settings_saves.OwnPartTests.test_the_profile_form_gives_back_what_it_saved",
+      "mutation": {
+        "file": "users/forms.py",
+        "old": "            instance.notification_preferences = change_preferences(instance.user_id, self._set_preferences)",
+        "new": "            change_preferences(instance.user_id, self._set_preferences)"
+      }
+    },
+    {
+      "id": "S23",
+      "since": "r3",
+      "rule": "The profile form gives back the chosen preferences when it does not save yet.",
+      "test": "users.test_settings_saves.OwnPartTests.test_the_profile_form_gives_back_what_it_saved",
+      "mutation": {
+        "file": "users/forms.py",
+        "old": "            instance.notification_preferences = self._set_preferences(dict(instance.notification_preferences or {}))",
+        "new": "            pass"
       }
     }
   ]

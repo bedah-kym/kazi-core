@@ -185,10 +185,13 @@ def onboarding(request):
             request.user.save(update_fields=['first_name', 'last_name'])
 
             profile = request.user.profile
+            changed = ['updated_at']
             if role:
                 profile.role = role
+                changed.append('role')
             if industry:
                 profile.industry = industry
+                changed.append('industry')
 
             # Handle avatar upload
             avatar_file = request.FILES.get('avatar')
@@ -207,6 +210,7 @@ def onboarding(request):
                     buf.seek(0)
                     # Use a versioned filename to avoid stale browser/CDN caches after updates.
                     filename = f"avatar_{request.user.id}_{uuid4().hex[:12]}.webp"
+                    changed.append('avatar')  # before the old file goes: a failed save must not leave a link to it
                     if profile.avatar:
                         try:
                             profile.avatar.delete(save=False)
@@ -216,7 +220,7 @@ def onboarding(request):
                 except Exception:
                     pass  # Skip avatar if processing fails
 
-            profile.save(update_fields=['role', 'industry', 'avatar', 'updated_at'])
+            profile.save(update_fields=changed)
             return redirect(reverse('users:onboarding') + '?step=3')
 
         elif step == 3:

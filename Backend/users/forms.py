@@ -271,7 +271,9 @@ class UserProfileForm(forms.ModelForm):
             # Only what this form shows. The rest may have changed since the page was opened.
             own = [name for name in self.Meta.fields if name != 'avatar' or name in self.changed_data]
             instance.save(update_fields=[*own, 'social_links', 'updated_at'])
-            change_preferences(instance.user_id, self._set_preferences)
+            instance.notification_preferences = change_preferences(instance.user_id, self._set_preferences)
+        else:
+            instance.notification_preferences = self._set_preferences(dict(instance.notification_preferences or {}))
         return instance
 
     def _set_preferences(self, prefs):
@@ -314,6 +316,7 @@ class UserProfileForm(forms.ModelForm):
             prefs['assistant_currency'] = currency
         else:
             prefs.pop('assistant_currency', None)
+        return prefs
 
 
 class TrialApplicationForm(forms.ModelForm):

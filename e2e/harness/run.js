@@ -101,6 +101,8 @@ async function visit(browser, args, seed, pageDef, viewport) {
     if (!pageDef.signedOut) {
         await context.addCookies([{ name: seed.session_cookie, value: seed.session_key, url: args.baseUrl }]);
     }
+    // The tour opens by itself 1.5 s after a first visit: on a slow load it would be counted.
+    await context.addInitScript(() => localStorage.setItem('kazi_tour_seen', 'true'));
     const external = [];
     await context.route('**/*', (route) => {
         const url = new URL(route.request().url());
@@ -274,7 +276,7 @@ async function main() {
     process.exit(exit);
 }
 
-module.exports = { parseArgs };
+module.exports = { parseArgs, visit };
 
 if (require.main === module) {
     main().catch((err) => {

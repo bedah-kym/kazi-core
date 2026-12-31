@@ -5,6 +5,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
+const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const vm = require('vm');
@@ -13,7 +14,7 @@ const { launchBrowser } = require('./browser');
 const { collectPageMetrics } = require('./metrics');
 const { findUnreadable, openEverything, openPage, report, tooWide } = require('./contrast');
 const { compareToBaseline, updatedBaseline } = require('./baseline');
-const { parseArgs } = require('./run');
+const { parseArgs, visit } = require('./run');
 let accessClose = null;
 try {
     accessClose = require('../../Backend/chatbot/static/js/access-close.js');
@@ -233,6 +234,25 @@ async function main() {
             });
         }
         server.close();
+        // The real tour with its real library, on a page that took longer to load than the tour waits.
+        const files = path.join(__dirname, '../../Backend/chatbot/static');
+        const slowPage = `<style>${fs.readFileSync(path.join(files, 'vendor/driver.js-1.0.1/driver.css'), 'utf8')}</style>
+            <script>((later) => { window.setTimeout = (run) => later(run); })(window.setTimeout);</script>
+            <script>${fs.readFileSync(path.join(files, 'vendor/driver.js-1.0.1/driver.js.iife.js'), 'utf8')}</script>
+            <script>${fs.readFileSync(path.join(files, 'js/onboarding.js'), 'utf8')}</script><p>A page</p>`;
+        const slow = http.createServer((request, response) => {
+            response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+            response.end(slowPage);
+        });
+        await new Promise((ready) => { slow.listen(0, '127.0.0.1', ready); });
+        await check('run counts a slow page without the tour that opens on a first visit', async () => {
+            const out = fs.mkdtempSync(path.join(os.tmpdir(), 'kazi-visit-'));
+            const seen = await visit(browser, { baseUrl: `http://127.0.0.1:${slow.address().port}`, out }, {},
+                { name: 'slow', path: '/', signedOut: true }, { width: 1280, height: 800 });
+            assert.deepStrictEqual([seen.problems, seen.errors], [[], []]);
+            assert.deepStrictEqual(seen.details.smallTapTargets.map(({ selector }) => selector), []);
+        });
+        slow.close();
         await check('contrast names what is wider than the screen, and nothing when all fits', async () => {
             const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
             await page.setContent('<body style="margin: 0"><p>Fits</p><div style="overflow: auto"><div style="width: 900px">Scrolls in its own box</div></div>');

@@ -71,8 +71,8 @@
    "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_the_line_says_what_stopped_and_nothing_else",
    "mutation": {
     "file": "chatbot/room_people.py",
-    "old": "len(self.pauses) > self.approvals + self.ran_out",
-    "new": "len(self.pauses)"
+    "old": "set(self.pauses) - self.asking",
+    "new": "self.pauses"
    }
   },
   {
@@ -93,8 +93,8 @@
    "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_the_line_tells_the_open_pages_that_the_people_changed",
    "mutation": {
     "file": "chatbot/room_people.py",
-    "old": "_try(broadcast_kazi_message, room, line, text, origin=ORIGIN_PEOPLE)\n    if person != by:",
-    "new": "_try(broadcast_kazi_message, room, line, text)\n    if person != by:"
+    "old": "_try(broadcast_kazi_message, room, line, text, origin=ORIGIN_PEOPLE)",
+    "new": "_try(broadcast_kazi_message, room, line, text)"
    }
   },
   {
@@ -280,8 +280,8 @@
    "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_an_approval_that_ran_out_does_not_wait_and_is_not_work",
    "mutation": {
     "file": "chatbot/room_people.py",
-    "old": "if expires_at is None or expires_at > timezone.now():",
-    "new": "if True:"
+    "old": "self.approvals += expires_at is None or expires_at > timezone.now()",
+    "new": "self.approvals += 1"
    }
   },
   {
@@ -291,7 +291,7 @@
    "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_a_pause_that_asks_for_nothing_is_work",
    "mutation": {
     "file": "chatbot/room_people.py",
-    "old": " or len(self.pauses) > self.approvals + self.ran_out)",
+    "old": " or set(self.pauses) - self.asking)",
     "new": ")"
    }
   },
@@ -381,6 +381,50 @@
     "file": "chatbot/static/js/main.js",
     "old": "if (onScreen) window.location.assign('/chatbot/redirect/#chats');",
     "new": "if (true) window.location.assign('/chatbot/redirect/#chats');"
+   }
+  },
+  {
+   "id": "J35",
+   "since": "r3",
+   "rule": "An old approval does not hide a later pause.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_an_old_approval_does_not_hide_a_later_pause",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "set(self.pauses) - self.asking",
+    "new": "len(self.pauses) > len(self.asking)"
+   }
+  },
+  {
+   "id": "J36",
+   "since": "r3",
+   "rule": "Open pages learn that someone went, also when the line could not be saved.",
+   "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_open_pages_learn_that_someone_went_also_without_a_line",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        _try(_tell_without_a_line, room, person)",
+    "new": "        pass"
+   }
+  },
+  {
+   "id": "J37",
+   "since": "r3",
+   "rule": "The list is read again when someone who is away goes offline once more.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_the_list_is_read_again_when_someone_who_is_away_goes_offline_once_more",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "if (status !== 'online' && wasAway) return read();",
+    "new": ""
+   }
+  },
+  {
+   "id": "J38",
+   "since": "r3",
+   "rule": "A second try to leave that fails does not keep the page there.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_a_second_try_that_fails_does_not_keep_the_page_there",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "room.leaving -= 1;",
+    "new": "room.leaving = 0;"
    }
   }
  ]

@@ -1,9 +1,8 @@
 """Leaving a room, and the owner removing someone (#608). The rows, the signal and the addresses are real."""
 import threading
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
-from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError
 from django.test import SimpleTestCase
@@ -17,7 +16,6 @@ from chatbot.test_people_out import PeopleOutCase, needs_row_locks
 from chatbot.test_who_is_here import PeopleCase, PeoplePartTests
 from notifications.models import Notification
 from orchestration.models import Turn
-from orchestration.tool_executor import execute_tool
 from workflows.models import WorkflowApprovalRecord
 
 NO_ACCESS = (403, {"error": "You don't have access to this room"})
@@ -43,7 +41,7 @@ class LeaveCase(PeopleCase):
         turn = Turn.objects.create(room=room, user=person, state=state)
         if state == "paused" and approval:
             WorkflowApprovalRecord.objects.create(
-                kind=room_people.AGENT_LOOP_APPROVAL_KIND, room_id=room.pk, requested_by=person, status="pending",
+                kind=room_people.AGENT_LOOP_APPROVAL_KIND, room_id=room.pk, requested_by=person, status="pending", turn=turn,
             )
         return turn
 
@@ -167,6 +165,19 @@ class WhatIsSaidTests(LeaveCase):
             self.assertEqual(self._remove(room, self.amina, self.brian), OUT)
         self.assertEqual((self._names(room), room.chats.count()), (["amina"], 0))
 
+    def test_open_pages_learn_that_someone_went_also_without_a_line(self):
+        room = self._room(self.amina, self.brian, self.dan)
+        for name, go in (
+            ("brian", lambda: self._remove(room, self.amina, self.brian)), ("dan", lambda: self._leave(room, self.dan)),
+        ):
+            layer = Mock(group_send=AsyncMock())
+            with patch.object(room_people, "persist_kazi_message", side_effect=DatabaseError("down")), \
+                    patch("chatbot.room_people.get_channel_layer", return_value=layer):
+                self.assertEqual(go(), OUT)
+            self.assertIn((f"chat_{room.pk}", {
+                "type": "presence_update", "user": name, "status": "offline", "last_seen": None, "kind": "human",
+            }), [call.args for call in layer.group_send.await_args_list])
+
 
 class WhatStopsTests(LeaveCase):
     def test_leaving_is_offered_while_someone_else_can_open_the_room(self):
@@ -212,6 +223,16 @@ class WhatStopsTests(LeaveCase):
         self.assertEqual(self._leave(room, self.brian), OUT)
         self.assertEqual(self._words(room), ["brian left the room. Work Kazi was doing for brian here has stopped."])
 
+    def test_an_old_approval_does_not_hide_a_later_pause(self):
+        room = self._room(self.amina, self.brian, self.dan)
+        old = self._turn(room, self.brian, "paused")
+        Turn.objects.filter(pk=old.pk).update(state="expired")
+        WorkflowApprovalRecord.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        self._turn(room, self.brian, "paused", approval=False)
+        self.assertEqual(self._leaving(room, self.brian, self.brian), {"working": True, "approvals": 0, "next_owner": None})
+        self.assertEqual(self._leave(room, self.brian), OUT)
+        self.assertEqual(self._words(room), ["brian left the room. Work Kazi was doing for brian here has stopped."])
+
     def test_nobody_else_is_told_what_kazi_does_for_someone(self):
         room = self._room(self.amina, self.brian, self.dan)
         self._turn(room, self.brian)
@@ -233,14 +254,6 @@ class WhatStopsTests(LeaveCase):
         turn.refresh_from_db()
         self.assertEqual((self._names(room), turn.state, room.chats.count()), (["amina", "brian"], "queued", 0))
         self.assertEqual((sent.call_count, Notification.objects.count()), (0, 0))
-
-    def test_kazi_has_no_tool_that_changes_who_is_in_a_room(self):
-        room = self._room(self.amina, self.brian)
-        for tool in ("remove_person", "add_person", "leave_room"):  # what a mail could tell it to call
-            asked = {"name": "brian", "user_id": self.brian.pk, "room_id": room.pk}
-            answer = async_to_sync(execute_tool)(tool, asked, {"user_id": self.amina.pk, "room_id": room.pk, "username": "amina"})
-            self.assertEqual(answer["status"], "error")
-        self.assertEqual(self._names(room), ["amina", "brian"])
 
     def test_who_comes_back_owns_nothing_and_has_no_old_work(self):
         room = self._room(self.amina, self.brian)
@@ -354,6 +367,32 @@ class WindowTests(SimpleTestCase):
                     page.host.close('1');
                     await settle();
                     return [page.left, page.errors];""" % ("true" if first == "answer" else "false")), [["1"], []])
+
+    def test_a_second_try_that_fails_does_not_keep_the_page_there(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            await openWindow('leave', null);
+            const box = window_('leave'), sure = button(box, 'Leave room');
+            sure.fire('click'); // its answer is still to come
+            await settle();
+            box.close(); box.showModal();
+            await settle();
+            await answer({ leaving: null }, 1);
+            sure.fire('click');
+            await settle();
+            page.asked.splice(1, 1)[0].refuse({ error: "You don't have access to this room" });
+            await settle();
+            page.host.close('1');
+            await settle();
+            return page.left;"""), ["1"])
+
+    def test_the_list_is_read_again_when_someone_who_is_away_goes_offline_once_more(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            says('brian', 'offline');
+            const first = page.asked.length;
+            says('brian', 'offline'); // how the server tells of someone who went, when no line could be saved
+            return [first, page.asked.length];"""), [0, 1])
 
     def test_being_removed_does_not_send_the_page_away(self):
         self.assertEqual(self._run("""

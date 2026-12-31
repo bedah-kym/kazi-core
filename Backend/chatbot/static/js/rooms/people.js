@@ -231,9 +231,11 @@ KaziRooms.module({
             return read();
         });
         room.on('presence', ({ user, status }) => {
+            const wasAway = !online.has(user);
             if (status === 'online') online.add(user);
             else online.delete(user);
             draw();
+            if (status !== 'online' && wasAway) return read(); // someone went, and no line in the chat could say so
             return !people?.some(({ name }) => name === user) ? read() : undefined; // someone new, or not read yet
         });
         const cameOrWent = ({ message }) => (message.about === 'people' ? read() : undefined);

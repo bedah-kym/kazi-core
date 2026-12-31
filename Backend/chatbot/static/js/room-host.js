@@ -60,13 +60,13 @@
             dialog: (name, title) => window.KaziOverlay.make(`${name}-${room.id}`, title, 'is-sheet', root),
             // This person leaves, and the page goes on to their other chats. The server may close the room before it answers.
             async leave() {
-                room.leaving = true;
+                room.leaving += 1; // the window can be opened, and sent, again before the first answer
                 try {
                     const response = await this.fetch('leave/', { method: 'POST' });
                     if (response.ok) room.left(onScreen === room.id);
                     return response;
                 } finally {
-                    if (!signal.aborted) room.leaving = false;
+                    if (!signal.aborted) room.leaving -= 1;
                 }
             },
             // Gives back a function that calls it off.
@@ -90,7 +90,7 @@
         // `page` is what main.js lends the room: { view, name(), send(frame), face(shown), left(shownNow), ended() }.
         open(id, page) {
             if (rooms.has(String(id))) return;
-            const room = { ...page, id: String(id), aside: document.createElement('div'), ending: new AbortController(), heard: new Map(), roots: [] };
+            const room = { ...page, id: String(id), aside: document.createElement('div'), ending: new AbortController(), heard: new Map(), roots: [], leaving: 0 };
             rooms.set(room.id, room);
             modules.forEach((module) => mount(room, module));
         },

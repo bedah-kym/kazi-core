@@ -37,18 +37,16 @@ class _Ended:
     waiting: List[Any] = field(default_factory=list)
     pauses: Dict[Any, Optional[dict]] = field(default_factory=dict)
     approvals: int = 0  # those that still waited
-    ran_out: int = 0
+    asking: set = field(default_factory=set)  # the turns that asked, also when their approval ran out
 
     @property
     def work(self) -> bool:
-        # A pause that asks for an approval is that approval, also when it ran out; any other pause is work.
-        return bool(self.running or self.waiting or len(self.pauses) > self.approvals + self.ran_out)
+        # A pause that asks for an approval is that approval; any other pause is work.
+        return bool(self.running or self.waiting or set(self.pauses) - self.asking)
 
-    def asked(self, expires_at) -> None:
-        if expires_at is None or expires_at > timezone.now():
-            self.approvals += 1
-        else:
-            self.ran_out += 1
+    def asked(self, turn_id, expires_at) -> None:
+        self.asking.add(turn_id)
+        self.approvals += expires_at is None or expires_at > timezone.now()
 
 
 def people_of(room_id) -> List[Any]:
@@ -115,15 +113,20 @@ def _after_adding(room, by, person, line, text) -> None:
 
     if line is not None:
         broadcast_kazi_message(room, line, text, origin=ORIGIN_PEOPLE)
-    else:  # open pages read the people again when they hear of someone they do not know
-        send_group_sync(get_channel_layer(), f"chat_{room.pk}", {
-            "type": "presence_update", "user": person.username, "status": "offline", "last_seen": None, "kind": "human",
-        }, kind="presence", room_id=room.pk)
+    else:
+        _tell_without_a_line(room, person)
     if person.username != KAZI_USERNAME:
         _try(
             NotificationService.notify, person, "system.info", f"{by.username} added you to a room",
             related_room=room, channels={"in_app": True, "email": False, "whatsapp": False},
         )
+
+
+def _tell_without_a_line(room, person) -> None:
+    """Open pages read the people again when someone they do not know, or who is away already, goes offline."""
+    send_group_sync(get_channel_layer(), f"chat_{room.pk}", {
+        "type": "presence_update", "user": person.username, "status": "offline", "last_seen": None, "kind": "human",
+    }, kind="presence", room_id=room.pk)
 
 
 def work_in(room_id) -> Dict[int, _Ended]:
@@ -136,8 +139,8 @@ def work_in(room_id) -> Dict[int, _Ended]:
         else:
             found[user_id].running.append(turn_id)
     asking = WorkflowApprovalRecord.objects.filter(kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, status="pending")
-    for user_id, expires_at in asking.values_list("requested_by_id", "expires_at"):
-        found[user_id].asked(expires_at)
+    for user_id, turn_id, expires_at in asking.values_list("requested_by_id", "turn_id", "expires_at"):
+        found[user_id].asked(turn_id, expires_at)
     return found
 
 
@@ -195,6 +198,8 @@ def _after_taking_out(room, by, person, line, text) -> None:
 
     if line is not None:
         _try(broadcast_kazi_message, room, line, text, origin=ORIGIN_PEOPLE)
+    else:
+        _try(_tell_without_a_line, room, person)
     if person != by:  # without the room: they cannot open it any more
         _try(
             NotificationService.notify, person, "system.info", f"{by.username} removed you from a room",
@@ -319,7 +324,7 @@ def _stop_turns(room_id, user_id) -> _Ended:
         )
         # Locked: a "yes" that came first is not counted, and one that comes now finds nothing to agree to.
         for approval in asking.select_for_update(no_key=True).order_by("pk"):
-            ended.asked(approval.expires_at)
+            ended.asked(approval.turn_id, approval.expires_at)
         asking.update(status="cancelled", reviewed_at=timezone.now())
     return ended
 

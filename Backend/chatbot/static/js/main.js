@@ -699,7 +699,7 @@ function handleMessageCreated(data, roomId, wasNear) {
         const room = activeRooms[roomId];
         putInOrder(document.getElementById(`messages-room-${roomId}`), (room && room.turnState && room.turnState.turns) || {});
     }
-    if (!owned && isKaziName(data.message.member) && window.kaziAssistant) {
+    if (!owned && isKaziName(data.message.member) && !data.message.about && window.kaziAssistant) {
         window.kaziAssistant.hideAIThinking();
     }
     if (owned && window.kaziAssistant) {
@@ -944,6 +944,7 @@ function connectToChat(roomId) {
 
     window.KaziRooms?.open(roomId, {
         view: getOrCreateRoomUI(roomId),
+        face: (shown) => roomFaceChanged(roomId, shown),
         name: () => document.querySelector(`#room-li-${roomId} .room-name`)?.textContent || 'Another chat',
         send: (frame) => {
             const line = activeRooms[roomId].socket; // a later connection may have taken this one's place
@@ -1009,6 +1010,10 @@ function connectToChat(roomId) {
             handleMessageCreated({ message: data.message }, rId, isChatNearBottom());
             return;
         }
+        if (data.command === 'ai_message_saved' && data.message?.about) { // who came or went: not a reply of Kazi
+            handleMessageCreated({ message: data.message }, rId, isChatNearBottom());
+            return;
+        }
         // AI Integration
         if (data.command === 'ai_stream' || data.command === 'ai_message_saved' || data.command === 'ai_voice_ready' || data.command === 'orchestration_step') {
             if (window.kaziAssistant) {
@@ -1039,6 +1044,62 @@ function connectToChat(roomId) {
     };
 }
 
+// The header, the hint in the text box and what the menu offers, from the room's row in the list.
+function showInHeader(roomId, name) {
+    document.querySelector('.chat-header h6').textContent = name;
+    const rowAvatar = document.querySelector(`#room-li-${roomId} .avatar`);
+    const headerAvatar = document.getElementById('headerAvatar');
+    if (rowAvatar && headerAvatar) {
+        headerAvatar.replaceChildren(...Array.from(rowAvatar.childNodes, (node) => node.cloneNode(true)));
+    }
+    const row = document.getElementById(`room-li-${roomId}`);
+    if (row) {
+        document.querySelector('.chat-list [aria-current]')?.removeAttribute('aria-current');
+        row.querySelector('.room-row').setAttribute('aria-current', 'page');
+        window.isAiOnlyRoom = row.dataset.ai === 'true';
+        document.body.classList.toggle('ai-only-room', window.isAiOnlyRoom);
+        document.body.classList.toggle('had-people', row.dataset.shared === 'true');
+        document.getElementById('chat-message-input').placeholder = window.isAiOnlyRoom ? 'Message Kazi' : 'Message or @kazi';
+        // The last room's presence says nothing about this one.
+        window.otherUser = row.dataset.peer;
+        document.getElementById('header-presence').classList.remove('online', 'offline');
+        document.getElementById('header-lastseen').textContent = row.querySelector('.room-kind').textContent;
+        const known = userPresenceMap.get(window.otherUser);
+        if (known) updateHeaderPresence(window.otherUser, known.status, known.lastSeen);
+    }
+}
+
+// Someone came or went: the room's row, and the header while it is on screen, show what the server says now.
+function roomFaceChanged(roomId, shown) {
+    const row = document.getElementById(`room-li-${roomId}`);
+    if (!row) return;
+    const now = { ai: String(shown.is_ai), shared: String(shown.shared), peer: shown.peer };
+    const name = row.querySelector('.room-name');
+    const kind = row.querySelector('.room-kind');
+    const face = row.querySelector('.avatar');
+    const pictured = face.querySelector('img')?.getAttribute('src') || face.textContent.trim();
+    if (kind.textContent === shown.kind && row.dataset.name === shown.name && pictured === (shown.avatar || shown.initials)
+        && Object.keys(now).every((key) => row.dataset[key] === now[key])) return;
+    Object.assign(row.dataset, now, { name: shown.name });
+    name.textContent = shown.name;
+    delete name.dataset.originalName; // what the search box put aside
+    kind.textContent = shown.kind;
+    const dot = row.querySelector('.sidebar-dot');
+    if (dot.getAttribute('data-user') !== shown.peer) { // it told about someone else
+        const online = userPresenceMap.get(shown.peer)?.status === 'online';
+        dot.setAttribute('data-user', shown.peer);
+        dot.classList.toggle('online', online);
+        dot.classList.toggle('offline', !online);
+    }
+    row.querySelector('.room-row').onclick = (event) => switchRoom(event, String(roomId), shown.name);
+    const picture = document.createElement('img');
+    picture.setAttribute('src', shown.avatar);
+    picture.alt = '';
+    face.replaceChildren(shown.avatar ? picture : shown.initials);
+    if (row.classList.contains('active')) showInHeader(roomId, shown.name);
+    if (typeof window.contextPanel?.peopleChanged === 'function') window.contextPanel.peopleChanged(roomId);
+}
+
 /**
  * Switch Room Function (SPA Style + Concurrency)
  */
@@ -1052,27 +1113,7 @@ function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     document.querySelectorAll('.chat-list li').forEach(li => li.classList.remove('active'));
     document.getElementById(`room-li-${roomId}`)?.classList.add('active');
 
-    // Update Header
-    document.querySelector('.chat-header h6').textContent = roomDisplayName;
-    const rowAvatar = document.querySelector(`#room-li-${roomId} .avatar`);
-    const headerAvatar = document.getElementById('headerAvatar');
-    if (rowAvatar && headerAvatar) {
-        headerAvatar.replaceChildren(...Array.from(rowAvatar.childNodes, (node) => node.cloneNode(true)));
-    }
-    const row = document.getElementById(`room-li-${roomId}`);
-    if (row) {
-        document.querySelector('.chat-list [aria-current]')?.removeAttribute('aria-current');
-        row.querySelector('.room-row').setAttribute('aria-current', 'page');
-        window.isAiOnlyRoom = row.dataset.ai === 'true';
-        document.body.classList.toggle('ai-only-room', window.isAiOnlyRoom);
-        document.getElementById('chat-message-input').placeholder = window.isAiOnlyRoom ? 'Message Kazi' : 'Message or @kazi';
-        // The last room's presence says nothing about this one.
-        window.otherUser = row.dataset.peer;
-        document.getElementById('header-presence').classList.remove('online', 'offline');
-        document.getElementById('header-lastseen').textContent = row.querySelector('.room-kind').textContent;
-        const known = userPresenceMap.get(window.otherUser);
-        if (known) updateHeaderPresence(window.otherUser, known.status, known.lastSeen);
-    }
+    showInHeader(roomId, roomDisplayName);
 
     // 2. Update URL (without reload). After Back or Forward it already names this room.
     if (!fromHistory) window.history.pushState(null, '', `/chatbot/home/${roomId}/`);
@@ -1082,7 +1123,7 @@ function switchRoom(event, roomId, roomDisplayName, fromHistory = false) {
     window.currentRoomId = roomId;
     document.getElementById('exportChatLink').setAttribute('href', `/chatbot/rooms/${roomId}/export/`);
     // The model picker, the meeting button, the search and the invite form follow the room through this.
-    document.dispatchEvent(new CustomEvent('kazi:room-changed'));
+    document.dispatchEvent(new CustomEvent('kazi:room-changed', { detail: { roomId } }));
     initRoom(roomId);
 }
 
@@ -1126,6 +1167,20 @@ window.addEventListener('load', function () {
         if (window.matchMedia(PHONE).matches && !document.body.classList.contains('driver-active')) drawer.open();
     }
 });
+
+// Who came or went: a small line between the messages, not something Kazi says.
+function asRoomLine(row, words, time) {
+    const line = document.createElement('p');
+    line.className = 'content-text'; // where the search looks
+    line.textContent = words;
+    const at = document.createElement('span');
+    at.className = 'time-label';
+    at.textContent = time;
+    row.classList.add('room-line');
+    row.textContent = '';
+    row.appendChild(line);
+    row.appendChild(at);
+}
 
 // FIX: createMessage now accepts roomId parameter and prepend flag
 function createMessage(data, roomId, prepend = false) {
@@ -1233,6 +1288,7 @@ function createMessage(data, roomId, prepend = false) {
     msgDivTag.appendChild(msgSpanTag);
     msgSpanTag.appendChild(msgTextTag);
     window.KaziSound?.drawn(msgListTag);
+    if (data.about === 'people') asRoomLine(msgListTag, data.content, formattedTime);
 
     if (targetRoomId === window.currentRoomId &&
         window.notificationCenter &&

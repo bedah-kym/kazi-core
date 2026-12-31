@@ -3,7 +3,8 @@
 // still draws, sends and speaks in its own room, and stops when the server closes that room for this person (4001 and
 // 4003; not while the line is down). `samples` are frames that make the part do something:
 // chatbot/test_room_modules.py plays them in two rooms, with the room's own mark in every text. Name in `fixed` the
-// fields that choose what the part does ({ status: 'ready' } -> fixed: ['status']): those stay as they are.
+// fields that choose what the part does ({ status: 'ready' } -> fixed: ['status']): those stay as they are. `answers`
+// are what the server says there to room.fetch, by path.
 (function () {
     'use strict';
 
@@ -16,7 +17,10 @@
         const root = document.createElement('div');
         root.className = `room-part part-${module.name}`;
         room.view.append(root);
-        room.roots.push(root);
+        const aside = document.createElement('div');
+        aside.className = `room-part part-${module.name}`;
+        room.aside.append(aside);
+        room.roots.push(root, aside);
         // One part that fails must not stop the others, or the frame it was told about.
         const run = (fn) => async (...args) => {
             if (signal.aborted) return;
@@ -26,6 +30,7 @@
             id: room.id,
             me: window.usernameGlobal,
             root,
+            aside, // its place in the details panel
             signal,
             el(tag, className = '', text = '') {
                 const el = document.createElement(tag);
@@ -39,6 +44,8 @@
             },
             // False when it did not go out.
             send(frame) { return !signal.aborted && room.send({ ...frame, chatid: room.id }); },
+            // How the room shows on the page: what people_api.py says about it.
+            face(shown) { if (!signal.aborted) room.face(shown); },
             // `path` is inside this room's own address: 'documents/quota/'.
             async fetch(path, options = {}) {
                 const inside = new URL(`/chatbot/api/rooms/${room.id}/`, window.location.origin).href;
@@ -66,14 +73,16 @@
             modules.push(module);
             rooms.forEach((room) => mount(room, module));
         },
-        // `page` is what main.js lends the room: { view, name(), send(frame) }.
+        // `page` is what main.js lends the room: { view, name(), send(frame), face(shown) }.
         open(id, page) {
             if (rooms.has(String(id))) return;
-            const room = { ...page, id: String(id), ending: new AbortController(), heard: new Map(), roots: [] };
+            const room = { ...page, id: String(id), aside: document.createElement('div'), ending: new AbortController(), heard: new Map(), roots: [] };
             rooms.set(room.id, room);
             modules.forEach((module) => mount(room, module));
         },
         show(id) { onScreen = String(id); },
+        // This room's place in the details panel, for context-panel.js to show.
+        aside(id) { return rooms.get(String(id))?.aside || null; },
         hear(id, type, frame) { rooms.get(String(id))?.heard.get(type)?.forEach((fn) => fn(frame)); },
         close(id) {
             const room = rooms.get(String(id));

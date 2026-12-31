@@ -7,7 +7,7 @@ Callers never build a Kazi ``Message`` themselves.
 
 ``origin`` tells the transcript how to replay the row: ``turn`` and
 ``voice_note`` are the assistant speaking, everything else (a reminder, an idle nudge, an ``@admin``
-acknowledgement, a welcome) is a note the harness wrote.
+acknowledgement, a welcome, who came or went) is a note the harness wrote.
 """
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ ORIGIN_ADMIN_ACK = "admin_ack"
 ORIGIN_WELCOME = "welcome"
 ORIGIN_TURN_NOTICE = "turn_notice"
 ORIGIN_VOICE_NOTE = "voice_note"
+ORIGIN_PEOPLE = "people"
 ORIGINS = frozenset({
     ORIGIN_TURN,
     ORIGIN_REMINDER,
@@ -47,6 +48,7 @@ ORIGINS = frozenset({
     ORIGIN_WELCOME,
     ORIGIN_TURN_NOTICE,
     ORIGIN_VOICE_NOTE,
+    ORIGIN_PEOPLE,
 })
 
 # Narration is kept for the record but never replayed to the model, so its
@@ -99,7 +101,9 @@ def room_cipher(room: Chatroom) -> Optional[AESGCM]:
 
 def _ensure_room_key(room: Chatroom) -> None:
     if not getattr(room, "encryption_key", ""):
-        room.save()
+        room.refresh_from_db(fields=["encryption_key"])  # another line may have made one since
+    if not getattr(room, "encryption_key", ""):
+        room.save(update_fields=["encryption_key"])  # the rest of a room loaded earlier may be old
 
 
 def encrypt_for_room(room: Chatroom, payload: Dict[str, Any]) -> Optional[Dict[str, str]]:
@@ -131,8 +135,13 @@ def spoken_fields(message: Message) -> Dict[str, Any]:
     return {"spoken_url": kazi_sounds.url(message.audio_url)}
 
 
+def about_fields(origin: Any) -> Dict[str, str]:
+    """Tells a page that the people of the room changed, without reading the words."""
+    return {"about": "people"} if origin == ORIGIN_PEOPLE else {}
+
+
 def _default_frame(
-    message: Message, content: str, turn_continues: bool = False,
+    message: Message, content: str, turn_continues: bool = False, origin: str = "",
 ) -> Dict[str, Any]:
     frame = {
         "id": message.id,
@@ -141,6 +150,7 @@ def _default_frame(
         "timestamp": str(message.timestamp),
         "parent_id": message.parent_id,
         **spoken_fields(message),
+        **about_fields(origin),
     }
     if turn_continues:
         frame["turn_continues"] = True
@@ -150,7 +160,7 @@ def _default_frame(
 def broadcast_kazi_message(
     room: Chatroom, message: Message, content: str, *,
     channel_layer: Any = None, turn_continues: bool = False,
-    in_turn: bool = False,
+    in_turn: bool = False, origin: str = "",
 ) -> None:
     """Push one already-persisted Kazi message to the room's sockets.
 
@@ -163,7 +173,7 @@ def broadcast_kazi_message(
         layer = channel_layer if channel_layer is not None else get_channel_layer()
         if layer is None:
             return
-        frame = _default_frame(message, content, turn_continues)
+        frame = _default_frame(message, content, turn_continues, origin)
         event: Dict[str, Any] = {"type": "ai_message_saved", "message": frame}
         if not in_turn:
             event["v2"] = [message_created_frame(frame, message.turn_id)]
@@ -246,6 +256,6 @@ def persist_kazi_message(
     if broadcast:
         broadcast_kazi_message(
             room, message, content, channel_layer=channel_layer,
-            turn_continues=turn_continues, in_turn=origin == ORIGIN_TURN,
+            turn_continues=turn_continues, in_turn=origin == ORIGIN_TURN, origin=origin,
         )
     return message

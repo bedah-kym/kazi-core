@@ -1,8 +1,12 @@
 """Who will see this here, and may each of them see it there? Asked before text of one room is used in another."""
 import logging
+from collections import Counter
+
+from django.db.models import Max, Prefetch
+from django.utils import timezone
 
 from .kazi_messages import KAZI_USERNAME
-from .models import Chatroom
+from .models import Chatroom, Member
 
 logger = logging.getLogger(__name__)
 
@@ -52,3 +56,39 @@ def seen_by_everyone_in(context):
         return set(), set()
     here = people.pop(context.chatroom_id)
     return here, {other for other, there in people.items() if here and here <= there}
+
+
+def with_faces(path=""):
+    """Reads the people of many rooms at once, with what names and shows them."""
+    return Prefetch(f"{path}participants", Member.objects.select_related("User__profile"))
+
+
+def names_of(rooms, reader=None, clean=str):
+    """What each room is called for this reader, or for anyone: ``{room id: name}``.
+
+    Rooms have no name of their own yet, so those that would read the same get
+    the day they were last used, or their number when that is the same too.
+    """
+    from .views import room_face
+
+    names = {room.pk: clean(room_face(room, list(room.participants.all()), reader)["name"]) for room in rooms}
+
+    def alike():
+        count = Counter(names.values())
+        return [room_id for room_id, name in names.items() if count[name] > 1]
+
+    same = alike()
+    if not same:
+        return names
+    plain = dict(names)
+    used = Chatroom.objects.filter(pk__in=same).annotate(at=Max("chats__timestamp")).values_list("pk", "at")
+    for room_id, at in used:
+        if at:
+            day = timezone.localtime(at)
+            names[room_id] += f", last used {day.day} {day:%B}"
+    for room_id in alike():
+        names[room_id] = f"{plain[room_id]}, chat {room_id}"
+    while again := alike():  # someone can have named a persona just that
+        for room_id in again:
+            names[room_id] += f", chat {room_id}"
+    return names

@@ -674,6 +674,8 @@ function runViewCases() {
                 { ...note, effect: 'unknown', target: 'x' }])),
             theirs: words(saved([{ name: 'generate_speech', effect: 'verified' }, { name: 'post_it', effect: 'accepted' },
                 { name: 'handoff_to_workflow', effect: 'verified' }])),
+            sends: words(saved([{ name: 'send_email', effect: 'accepted', target: 'jo@example.com' },
+                { name: 'send_telegram_message', effect: 'unknown', target: 'hi' }, { name: 'send_email', effect: 'failed' }])),
             both: words(saved([{ ...reminder, effect: 'failed' }, reminder])),
             cut: words(saved([{ ...note, effect: 'failed', target: 'a long\u2026' }, { ...note, target: 'a long\u2026' }])),
             other_twice: ['alice', 'bob'].map((who) => words(live(who, [{ ...note, effect: 'missing' }, note], done).strip)),
@@ -2713,6 +2715,12 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(saves["other_link"], 0)
         self.assertEqual(saves["theirs"], [["", "Verified: voice note is in the chat"], ["", "Sent: post it"],
                                            ["", "Verified: workflow saved"]])
+
+    def test_a_send_says_who_accepted_it_or_that_nobody_knows(self):
+        self.assertEqual(self._view()["saves"]["sends"], [
+            ["warn", "Not sure: sending a Telegram message, \u201chi\u201d. It may or may not have gone. Check before you ask again."],
+            ["warn", "Not done: sending an email"],
+            ["", "Sent: the mail service accepted the email, \u201cjo@example.com\u201d"]])
 
     def test_what_went_wrong_is_never_folded_away_and_a_second_try_that_worked_replaces_the_first(self):
         saves = self._view()["saves"]

@@ -217,6 +217,15 @@
         remove_from_itinerary: ['removed from the trip', 'removing from a trip'],
         handoff_to_workflow: ['workflow saved', 'setting up and running a workflow']
     };
+    // A send can only be accepted by its service. Nobody can say that it was read, or that it arrived.
+    var SENDS = {
+        send_email: ['the mail service accepted the email', 'sending an email'],
+        send_telegram_message: ['Telegram accepted the message', 'sending a Telegram message'],
+        send_telegram_media: ['Telegram accepted the file', 'sending a file on Telegram'],
+        send_telegram_keyboard: ['Telegram accepted the message', 'sending a Telegram message'],
+        edit_telegram_message: ['Telegram accepted the change', 'changing a Telegram message'],
+        delete_telegram_message: ['Telegram accepted the deletion', 'deleting a Telegram message']
+    };
     // For these the line means the same again when the target is the same. Two reminders can have the same words and other times.
     var SAME_BY_TARGET = ['create_note', 'complete_note', 'archive_note', 'save_skill'];
     var EFFECTS = {
@@ -241,13 +250,14 @@
         var icon = make('i', 'fas ' + (good ? 'fa-check' : 'fa-exclamation-triangle'));
         icon.setAttribute('aria-hidden', 'true');
         line.appendChild(icon);
-        var words = owns(SAVES, tool.name) ? SAVES[tool.name] : [toolName(tool), toolName(tool)];
+        var sends = owns(SENDS, tool.name);
+        var words = sends ? SENDS[tool.name] : owns(SAVES, tool.name) ? SAVES[tool.name] : [toolName(tool), toolName(tool)];
         var text = make('span', 'kazi-save-text', EFFECTS[tool.effect] + words[good ? 0 : 1]);
         if (tool.target) {
             text.appendChild(make('span', null, ', '));
             text.appendChild(make('span', 'kazi-save-target', /^#\d+$/.test(tool.target) ? tool.target : '\u201c' + tool.target + '\u201d'));
         }
-        if (tool.effect === 'unknown') text.appendChild(make('span', null, '. Check before you ask again.'));
+        if (tool.effect === 'unknown') text.appendChild(make('span', null, (sends ? '. It may or may not have gone' : '') + '. Check before you ask again.'));
         line.appendChild(text);
         if (tool.receipt_id) {
             var receipt = make('button', 'kazi-save-receipt', 'Receipt');

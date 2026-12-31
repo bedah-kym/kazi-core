@@ -153,6 +153,12 @@ def _shown(at: Optional[datetime], date_only: bool = False) -> Optional[str]:
     return local.date().isoformat() if date_only else local.isoformat()
 
 
+def _fit(name: Any, title: str) -> tuple:
+    """How well a given name fits a saved one: the same is best, then the longer shared part. (False, 0): not at all."""
+    name, title = (" ".join(str(text or "").lower().split()) for text in (name, title))
+    return name == title, min(len(name), len(title)) if name in title or title in name else 0
+
+
 def _removed_facts(item) -> Dict[str, Any]:
     """No saved text: only view_itinerary returns that."""
     shown = _shown_item(item)
@@ -366,10 +372,12 @@ class ItineraryConnector:
                     id=item_id, itinerary__user_id=user_id
                 ).first()
                 if item:
-                    named, has = str(title or "").strip().lower(), item.title.lower()
-                    if named not in has and has not in named:
-                        return None, (f'Item {item.id} is "{item.title}", not "{title}". Nothing was removed. '
-                                      "View the itinerary and pass the item's id.")
+                    fit = _fit(title, item.title)
+                    best = max(_fit(title, other.title) for other in item.itinerary.items.all())
+                    if str(title or "").strip() and (not any(fit) or best > fit):
+                        # Without the item's own name: only view_itinerary returns saved text.
+                        return None, (f"The name you gave is not the name of item {item.id}. Nothing was removed. "
+                                      "View the itinerary and pass the id of the item you mean.")
                     facts = _removed_facts(item)
                     item.delete()
                     return facts, None
@@ -379,7 +387,7 @@ class ItineraryConnector:
             if not itin:
                 return None, "No itinerary found"
             if title:
-                item = itin.items.filter(title__icontains=title).first()
+                item = max(itin.items.filter(title__icontains=title), key=lambda item: _fit(title, item.title), default=None)
                 if item:
                     facts = _removed_facts(item)
                     item.delete()

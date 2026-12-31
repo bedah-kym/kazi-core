@@ -22,7 +22,7 @@ None is added. Every check only reads. No `risk_level` changes.
 2. The check wants the same person's trip with the same values. A removal wants the item gone.
 3. A workflow must exist and belong to the person. A schedule also needs an active workflow and a registered, active trigger with the same time and, when one was given, the same timezone.
 4. An answer that names no workflow or no item is "not sure", never "done". So is a time that was given without `trigger_type: schedule`: the tool runs that workflow now, as before.
-5. Found by the review: an item is not removed when the name that was given is not its name. Before, only the number counted.
+5. Found by the reviews: an item is not removed when the name that was given is not its name, or fits another item of the trip better. The refusal does not repeat the saved name, because only the trip view returns saved text. Before, only the number counted.
 
 ## What grows, what must hold
 - One read per save when the record is there; at most four in two seconds when it is not.

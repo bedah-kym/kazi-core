@@ -90,8 +90,8 @@
       "test": "travel.test_trip_tools.TripToolTests.test_an_item_with_another_name_than_the_one_given_is_not_removed",
       "mutation": {
         "file": "orchestration/connectors/itinerary_connector.py",
-        "old": "if named not in has and has not in named:",
-        "new": "if False:"
+        "old": "(not any(fit) or best > fit)",
+        "new": "best > fit"
       }
     },
     {
@@ -191,6 +191,50 @@
         "file": "chatbot/static/js/turn-view.js",
         "old": "        remove_from_itinerary: ['removed from the trip', 'removing from a trip'],\n",
         "new": ""
+      }
+    },
+    {
+      "id": "T18",
+      "since": "r2",
+      "rule": "A number is refused when the name fits another item of the trip better.",
+      "test": "travel.test_trip_tools.TripToolTests.test_a_number_is_refused_when_the_name_fits_another_item_of_the_trip_better",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": " or best > fit)",
+        "new": ")"
+      }
+    },
+    {
+      "id": "T19",
+      "since": "r2",
+      "rule": "A shorter or longer name than the saved one is accepted when no other item fits it better.",
+      "test": "travel.test_trip_tools.TripToolTests.test_a_number_is_refused_when_the_name_fits_another_item_of_the_trip_better",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "(not any(fit) or best > fit)",
+        "new": "not fit[0]"
+      }
+    },
+    {
+      "id": "T20",
+      "since": "r2",
+      "rule": "A name alone removes the item that it fits best.",
+      "test": "travel.test_trip_tools.TripToolTests.test_a_name_alone_removes_the_item_it_fits_best",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": ", key=lambda item: _fit(title, item.title), default=None)",
+        "new": ", key=lambda item: -item.sort_order, default=None)"
+      }
+    },
+    {
+      "id": "T21",
+      "since": "r2",
+      "rule": "A refusal to remove does not return the item's saved name.",
+      "test": "travel.test_trip_tools.TripToolTests.test_an_item_with_another_name_than_the_one_given_is_not_removed",
+      "mutation": {
+        "file": "orchestration/connectors/itinerary_connector.py",
+        "old": "is not the name of item {item.id}. Nothing",
+        "new": "is not {item.title}, item {item.id}. Nothing"
       }
     }
   ]

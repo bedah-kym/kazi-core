@@ -198,12 +198,50 @@ class TripToolTests(TestCase):
         item = ItineraryItem.objects.create(itinerary=self.trip, item_type="flight", title="Flight home", start_datetime=timezone.now())
         said = self._do("remove_from_itinerary", item_id=str(item.pk), title="Beach house")
         self.assertEqual((said["status"], said["message"]), (
-            "error", f'Item {item.pk} is "Flight home", not "Beach house". Nothing was removed. View the itinerary and pass the item\'s id.'))
+            "error", f"The name you gave is not the name of item {item.pk}. Nothing was removed. "
+                     "View the itinerary and pass the id of the item you mean."))
         self.assertTrue(ItineraryItem.objects.filter(pk=item.pk).exists())
         for title in ("flight", "The Flight home", ""):
             with self.subTest(title):
                 item.save(force_insert=not ItineraryItem.objects.filter(pk=item.pk).exists())
                 self.assertEqual(self._do("remove_from_itinerary", item_id=str(item.pk), title=title)["status"], "success")
+
+    def _items(self, *titles):
+        self.trip.items.all().delete()
+        return [ItineraryItem.objects.create(itinerary=self.trip, item_type="other", title=title, sort_order=at,
+                                             start_datetime=timezone.now()) for at, title in enumerate(titles)]
+
+    def test_a_number_is_refused_when_the_name_fits_another_item_of_the_trip_better(self):
+        for titles, name, removed in (
+            (("Hotel transfer", "Hotel"), "Hotel", False),
+            (("Hotel transfer", "Hotel"), "  hotel ", False),
+            (("Hotel", "Hotel transfer"), "Hotel transfer to town", False),
+            (("Hotel transfer", "Hotel"), "Hotel  Transfer", True),
+            (("Hotel transfer", "Hotel"), "Hotel trans", True),
+            (("Hotel transfer", "Hotel breakfast"), "Hotel", True),
+            (("Hotel", "Hotel"), "Hotel", True),
+        ):
+            with self.subTest(titles=titles, name=name):
+                first, second = self._items(*titles)
+                said = self._do("remove_from_itinerary", item_id=str(first.pk), title=name)
+                self.assertEqual(said["status"], "success" if removed else "error", said)
+                self.assertEqual(list(self.trip.items.values_list("pk", flat=True)), [second.pk] if removed else [first.pk, second.pk])
+
+    def test_a_name_alone_removes_the_item_it_fits_best(self):
+        for titles, name, left in (
+            (("Hotel transfer", "Hotel"), "hotel", ["Hotel transfer"]),
+            (("Hotel transfer", "Hotel breakfast"), "Hotel", ["Hotel breakfast"]),
+        ):
+            with self.subTest(titles=titles, name=name):
+                self._items(*titles)
+                self.assertEqual(self._do("remove_from_itinerary", title=name)["status"], "success")
+                self.assertEqual(list(self.trip.items.values_list("title", flat=True)), left)
+
+        self._items("Hotel")
+        said = self._do("remove_from_itinerary", title="Hotel transfer")
+        self.assertEqual((said["status"], said["message"]), (
+            "error", "Couldn't find that item — view the itinerary and pass the item's id."))
+        self.assertEqual(self.trip.items.count(), 1)
 
     def test_a_price_nobody_knew_is_not_shown_as_free(self):
         for title, metadata in (("searched", {"raw_result": {}}), ("free", {})):

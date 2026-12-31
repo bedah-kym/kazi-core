@@ -13,15 +13,15 @@
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_telegram",
       "mutation": {
         "file": "Backend/settings.py",
-        "old": "for name in ('httpx', 'httpx2')}",
-        "new": "for name in ('httpx2',)}"
+        "old": "('httpx', 'httpx2', 'twilio.http_client', 'urllib3.connectionpool')",
+        "new": "('httpx2', 'twilio.http_client', 'urllib3.connectionpool')"
       }
     },
     {
       "id": "R2",
       "since": "r1",
-      "rule": "The same holds for the other services that take a key in the address.",
-      "test": "orchestration.test_request_addresses.RequestAddressTests.test_other_services_that_take_their_key_in_the_address",
+      "rule": "The same holds for weather, GIF and currency requests.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_the_other_services_too",
       "mutation": {
         "file": "Backend/log_filters.py",
         "old": "return record.levelno >= logging.WARNING",
@@ -35,8 +35,8 @@
       "test": "tests.test_log_settings.LogSettingsTests.test_a_process_that_logs_at_info_does_not_print_them",
       "mutation": {
         "file": "Backend/settings.py",
-        "old": "for name in ('httpx', 'httpx2')}",
-        "new": "for name in ('httpx',)}"
+        "old": "('httpx', 'httpx2', 'twilio.http_client', 'urllib3.connectionpool')",
+        "new": "('httpx', 'twilio.http_client', 'urllib3.connectionpool')"
       }
     },
     {
@@ -57,8 +57,8 @@
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_telegram_that_cannot_be_reached_is_named_without_its_address",
       "mutation": {
         "file": "orchestration/connectors/telegram_bot_connector.py",
-        "old": "clarification_prompt=f\"Telegram could not be reached ({type(exc).__name__}).\",\n            )\n        except Exception as exc:\n",
-        "new": "clarification_prompt=str(exc),\n            )\n        except Exception as exc:\n"
+        "old": "clarification_prompt=f\"{what} ({type(exc).__name__}).\",",
+        "new": "clarification_prompt=str(exc),"
       }
     },
     {
@@ -70,6 +70,39 @@
         "file": "orchestration/connectors/telegram_bot_connector.py",
         "old": "logger.error(\"Telegram action=%s failed: %s\", action, type(exc).__name__)",
         "new": "logger.error(\"Telegram action=%s failed: %s\", action, exc)"
+      }
+    },
+    {
+      "id": "R7",
+      "since": "r1",
+      "rule": "A message whose answer is lost or unclear may have gone, and Kazi says so.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_message_without_a_clear_answer_may_have_gone",
+      "mutation": {
+        "file": "orchestration/connectors/telegram_bot_connector.py",
+        "old": "        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:\n",
+        "new": "        except httpx.HTTPError as exc:\n"
+      }
+    },
+    {
+      "id": "R8",
+      "since": "r1",
+      "rule": "A refusal without words gives its number.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_refusal_without_words_gives_its_number",
+      "mutation": {
+        "file": "orchestration/connectors/telegram_bot_connector.py",
+        "old": "        if resp.is_client_error:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "R9",
+      "since": "r1",
+      "rule": "A message id that is no number is named, and nothing is sent.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_message_id_that_is_no_number_is_named",
+      "mutation": {
+        "file": "orchestration/connectors/telegram_bot_connector.py",
+        "old": "        return int(value)\n    except (TypeError, ValueError):\n",
+        "new": "        return int(value)\n    except TypeError:\n"
       }
     }
   ]

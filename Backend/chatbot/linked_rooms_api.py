@@ -2,21 +2,52 @@
 Linked Rooms API Views
 Endpoints for bidirectional room linking (shared context).
 """
+import logging
+
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 
+from chatbot.context_manager import ContextManager
 from chatbot.models import Chatroom, RoomContext
+from chatbot.room_access import names_of, people_in, with_faces
+
+logger = logging.getLogger(__name__)
 
 
-def _get_room_name(chatroom):
-    """Return a human-readable room name."""
-    participants = chatroom.participants.all()
-    names = [m.User.username for m in participants[:3]]
-    if len(names) > 3:
-        names.append("...")
-    return ", ".join(names) if names else f"Room #{chatroom.id}"
+def _reading(ctx):
+    """The people in this room and in those linked to it, and what Kazi reads of each one here.
+
+    Raises when it cannot be told: a page must not say "Reading" on a guess.
+    """
+    people = people_in(ctx)
+    here = people.pop(ctx.chatroom_id)
+    read = ContextManager.read_from_links(ctx.chatroom, here)
+    if {other for other, there in people.items() if here <= there} != set(read):
+        raise RuntimeError("the people changed, or could not be read, meanwhile")
+    return here, people, read
+
+
+def _card(room, name, here, there, read, links_back):
+    """What the page says of one link."""
+    held = read or {"notes": 0, "summary_date": None, "contacts": 0, "left_out": False}
+    why = None
+    if read is None:
+        why = "not everyone"
+    elif held["left_out"] and not (held["notes"] or held["summary_date"] or held["contacts"]):
+        why = "no space"
+    return {
+        "id": room.pk,
+        "name": name,
+        "state": "quiet" if why else "reading",
+        "why": why,
+        "notes": held["notes"],
+        "summary_date": held["summary_date"],
+        "contacts": held["contacts"],
+        "cannot_see": sorted(m.User.username for m in room.participants.all() if m.User_id in there - here),
+        "reads_this": links_back and there <= here,
+    }
 
 
 @api_view(['GET', 'POST'])
@@ -34,29 +65,35 @@ def list_or_link_rooms(request, room_id):
 
     if request.method == 'GET':
         # Linked rooms, for people who are in them too
-        linked = []
-        for related_ctx in ctx.related_rooms.filter(
+        linked = [related_ctx.chatroom for related_ctx in ctx.related_rooms.filter(
             chatroom__participants__User=request.user
-        ).select_related('chatroom').distinct():
-            linked.append({
-                "id": related_ctx.chatroom_id,
-                "name": _get_room_name(related_ctx.chatroom),
-            })
+        ).select_related('chatroom__persona').prefetch_related(with_faces("chatroom__")).distinct()]
 
         # Linkable: user's other rooms minus already-linked and self
-        linked_ids = {r['id'] for r in linked}
-        linked_ids.add(room_id)
-
+        linked_ids = {room.pk for room in linked} | {room_id}
         user_rooms = Chatroom.objects.filter(
             participants__User=request.user
-        ).exclude(id__in=linked_ids).distinct()
+        ).exclude(id__in=linked_ids).select_related("persona").prefetch_related(with_faces()).distinct()
 
-        linkable = [
-            {"id": r.id, "name": _get_room_name(r)}
-            for r in user_rooms
-        ]
+        try:
+            here, people, read = _reading(ctx)
+            names = names_of([ctx.chatroom, *linked, *user_rooms], request.user)
+            back = set(RoomContext.objects.filter(related_rooms=ctx).values_list("chatroom_id", flat=True))
+            cards = [
+                _card(room, names[room.pk], here, people[room.pk], read.get(room.pk), room.pk in back)
+                for room in linked
+            ]
+        except Exception:
+            logger.exception("What Kazi reads in room %s could not be told", room_id)
+            return Response(
+                {"error": "Could not check which rooms Kazi reads. Try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
-        return Response({"linked": linked, "linkable": linkable})
+        return Response({
+            "linked": cards,
+            "linkable": [{"id": room.pk, "name": names[room.pk]} for room in user_rooms],
+        })
 
     # POST — link a room
     target_room_id = request.data.get('target_room_id')

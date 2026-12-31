@@ -1014,12 +1014,13 @@ check('tour: a phone that is turned keeps its step, on what can be seen there', 
 });
 
 for (const width of [390, 820, 1440]) {
-    check(`tour, ${width}px: every step points at something a person can see`, async (browser) => {
+    check(`tour, ${width}px: every step points at something a person can see, with buttons to tap`, async (browser) => {
         const page = await open(browser, TEAM, { width, height: 844 });
         await page.addStyleTag({ content: '.driver-active * { pointer-events: auto !important; }' }); // or elementsFromPoint cannot see them
         if (width < 768) await page.click('#menuToggle');
         await page.click('#startTour');
         const steps = [];
+        const small = new Set(); // the tour's own buttons a finger would miss
         for (let step = 1; step <= 10; step += 1) {
             await page.waitForFunction((n) => document.querySelector('.driver-popover-progress-text')?.textContent.startsWith(`${n} of`)
                 && document.querySelector('.driver-popover').style.display !== 'none', step);
@@ -1031,9 +1032,12 @@ for (const width of [390, 820, 1440]) {
                 const top = document.elementsFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 40)).find((el) => !el.closest('.driver-overlay, .driver-popover'));
                 return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1 && at.contains(top) ? 'seen' : `hidden: ${at.id || at.className}`;
             }));
+            (await page.$$eval('.driver-popover button', (all) => all.filter((one) => one.offsetWidth < 44 || one.offsetHeight < 44)
+                .map((one) => `${one.className} ${one.offsetWidth}x${one.offsetHeight}`))).forEach((one) => small.add(one));
             await page.click('.driver-popover-next-btn');
         }
         assert.deepStrictEqual(steps, ['middle', ...Array(8).fill('seen'), 'middle']);
+        assert.deepStrictEqual([...small], []);
         await page.waitForFunction(() => !document.querySelector('.driver-popover'));
         if (width < 768) assert.strictEqual(await page.isVisible('.people-list'), false);
     });

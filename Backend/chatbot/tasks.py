@@ -35,6 +35,7 @@ from .kazi_messages import (
     room_cipher,
 )
 from .room_access import is_here
+from .room_people import hold_rooms
 from orchestration.llm_client import get_llm_client, extract_json
 from django.contrib.auth import get_user_model
 import os
@@ -667,6 +668,7 @@ def _post_while_here(room: Chatroom, user_id: int, content: str, origin: str) ->
     A removal waits until the message is saved, so the room never gets it after they went.
     """
     with transaction.atomic():
+        hold_rooms([room.pk])
         if not is_here(room.pk, user_id, hold=True):
             return False
         message = persist_kazi_message(room, content=content, origin=origin, broadcast=False)

@@ -1,4 +1,4 @@
-// The details panel: Activity, Notes, and Context (what Kazi is told in this chat, and your own contacts).
+// The details panel: Who's here (js/rooms/people.js draws it), Activity, Notes, and Context (what Kazi is told in this chat, and your own contacts).
 class ContextPanel {
     constructor() {
         this.panel = document.getElementById('contextPanel');
@@ -7,7 +7,8 @@ class ContextPanel {
         this.roomId = window.currentRoomId || null;
         this.isAddingNote = false;
         this.isAddingContact = false;
-        this.tab = this.rememberedTab();
+        this.chosenTab = this.rememberedTab();
+        this.tab = this.tabHere();
         this.activity = null;
         this.openActions = new Set();
         this.folds = {}; // what the person folded or unfolded in Activity
@@ -155,7 +156,7 @@ class ContextPanel {
             console.error('Context load error:', error);
             if (gen !== this._requestGeneration) return;
             this.contextFailed = true;
-            if (this.tab === 'activity') this.renderContext(); // it has its own request
+            if (['activity', 'people'].includes(this.tab)) this.renderContext(); // each has its own request
             else this.renderError();
         }
     }
@@ -171,6 +172,11 @@ class ContextPanel {
         if (this.tab === 'activity') {
             this.renderActivity();
             this.loadActivity();
+            return;
+        }
+        if (this.tab === 'people') {
+            const list = window.KaziRooms.aside(this.roomId);
+            if (list && contentEl.firstChild !== list) contentEl.replaceChildren(list);
             return;
         }
         if (!this.contextData) { // not here yet, or it failed: never "No notes yet"
@@ -472,7 +478,7 @@ class ContextPanel {
             }
             this.isAddingNote = this.isAddingContact = false;
         }
-        this.tab = name;
+        this.tab = this.chosenTab = name;
         try { localStorage.setItem('kazi_panel_tab', name); }
         catch { /* storage is blocked: it starts on Activity next time */ }
         this.markTab();
@@ -482,14 +488,28 @@ class ContextPanel {
     rememberedTab() {
         try {
             const name = localStorage.getItem('kazi_panel_tab');
-            return ['activity', 'notes', 'context'].includes(name) ? name : 'activity';
+            return ['people', 'activity', 'notes', 'context'].includes(name) ? name : 'activity';
         } catch {
             return 'activity';
         }
     }
 
+    // Only a room that has had other people has a list of them.
+    hasPeople() {
+        return document.getElementById(`room-li-${this.roomId}`)?.dataset.shared === 'true';
+    }
+
+    tabHere() {
+        return this.chosenTab === 'people' && !this.hasPeople() ? 'activity' : this.chosenTab;
+    }
+
+    peopleChanged(roomId) {
+        if (String(roomId) === String(this.roomId)) this.markTab();
+    }
+
     markTab() {
         this.tabs?.querySelectorAll('[data-tab]').forEach((button) => {
+            if (button.dataset.tab === 'people') button.hidden = !this.hasPeople();
             const chosen = button.dataset.tab === this.tab;
             button.setAttribute('aria-selected', String(chosen));
             button.tabIndex = chosen ? 0 : -1;
@@ -498,7 +518,7 @@ class ContextPanel {
     }
 
     moveTab(event) {
-        const all = [...this.tabs.querySelectorAll('[data-tab]')];
+        const all = [...this.tabs.querySelectorAll('[data-tab]')].filter((button) => !button.hidden);
         const at = all.findIndex((button) => button.dataset.tab === this.tab);
         const to = { ArrowRight: (at + 1) % all.length, ArrowLeft: (at + all.length - 1) % all.length, Home: 0, End: all.length - 1 }[event.key];
         if (to === undefined) return;
@@ -1319,6 +1339,8 @@ class ContextPanel {
     updateRoom(newRoomId) {
         if (!newRoomId || this.roomId === newRoomId) return;
         this.roomId = newRoomId;
+        this.tab = this.tabHere();
+        this.markTab();
 
         // Cancel in-flight requests immediately
         this._requestGeneration++;

@@ -69,6 +69,8 @@ class Chatroom(models.Model):
         max_length=255, blank=True, null=True, default=None,
         help_text="Selected provider/model for this room; empty or null means Auto.",
     )
+    # Two people have been in it at once. Never cleared: such a room may get people again when one is left.
+    has_been_shared = models.BooleanField(db_default=False, default=False)
 
     def save(self, *args, **kwargs):
         # Generate a key for the room when it's first created

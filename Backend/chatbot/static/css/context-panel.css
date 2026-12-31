@@ -782,3 +782,71 @@
     flex: none;
     padding: 0 20px;
 }
+
+/* ---------- Who's here ---------- */
+.context-panel .tab[hidden] {
+    display: none;
+}
+
+.part-people [hidden],
+.part-people .people-said:empty {
+    display: none;
+}
+
+.part-people .people-rows {
+    margin: 4px 0 12px;
+    padding: 0;
+    list-style: none;
+}
+
+.part-people .person-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+}
+
+.part-people .avatar {
+    width: 34px;
+    height: 34px;
+    font-size: var(--text-secondary);
+}
+
+.part-people .person-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.part-people .person-note {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-soft);
+    font-size: var(--text-meta);
+}
+
+.part-people .person-note.is-online {
+    color: var(--success-text);
+}
+
+.part-people .person-note.is-online::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success-hex);
+}
+
+/* What someone new will be able to read, said before they are added. */
+.what-they-read {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--fill-1);
+    color: var(--ink);
+    font-size: var(--text-control);
+    overflow-wrap: anywhere;
+}

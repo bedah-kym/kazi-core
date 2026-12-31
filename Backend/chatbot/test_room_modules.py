@@ -69,6 +69,7 @@ class RoomModuleTests(SimpleTestCase):
             "climbs-out": ["it drew outside its room"],
             "climbs-out-by-name": ["it drew outside its room"],
             "hidden-share": ["it changed another room"],
+            "late-first-read": ["it changed another room"],
             "no-samples": [NOTHING],
             "other-address": ["it failed: Chat part other-address: Error: room.fetch takes a path inside this room, not ../2/documents/quota/"],
             "remembers-every-room": ["it carried words from one room to another", "its words are still there after access was lost"],

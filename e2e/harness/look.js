@@ -869,6 +869,8 @@ check('details: the tabs work with a mouse and the arrow keys, and a tab does no
     assert.deepStrictEqual(await chosen(), ['Activity']);
     await page.focus('#contextTab-activity');
     await page.keyboard.press('ArrowLeft');
+    assert.deepStrictEqual([await chosen(), await page.evaluate(() => document.activeElement.id)], [["Who's here"], 'contextTab-people']);
+    await page.keyboard.press('ArrowLeft');
     assert.deepStrictEqual([await chosen(), await page.evaluate(() => document.activeElement.id)], [['Context'], 'contextTab-context']);
     assert.deepStrictEqual(await page.locator('#contextPanel .context-section-label').allTextContents(), ['Summary', 'Contacts', 'Linked rooms']);
     // one scroll for the whole tab: a long summary is not cut inside its own box
@@ -879,6 +881,16 @@ check('details: the tabs work with a mouse and the arrow keys, and a tab does no
     await page.fill('#noteContent', 'Ask about chairs');
     await page.click('#contextTab-activity');
     assert.deepStrictEqual([await chosen(), await page.inputValue('#noteContent')], [['Notes'], 'Ask about chairs']);
+});
+
+check('details: a private chat has no list of people, and the arrow keys pass over it', async (browser) => {
+    const page = await open(browser, AI, { width: 1440, height: 900 });
+    await page.click('#contextPanelToggle');
+    assert.deepStrictEqual(await page.evaluate(() => [...document.querySelectorAll('#contextPanelTabs [role="tab"]')].filter((tab) => tab.checkVisibility()).map((tab) => tab.textContent)),
+        ['Activity', 'Notes', 'Context']);
+    await page.focus('#contextTab-activity');
+    await page.keyboard.press('ArrowLeft');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'contextTab-context');
 });
 
 check('phone: searching in a chat moves the messages and not the page', async (browser) => {

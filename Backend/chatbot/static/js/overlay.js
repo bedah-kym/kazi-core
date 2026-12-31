@@ -70,7 +70,7 @@
     }
 
     // The same frame as kit/dialog_head.html, for a dialog a script builds.
-    function make(id, title, className) {
+    function make(id, title, className, into = document.body) {
         const dialog = document.createElement('dialog');
         const head = document.createElement('div');
         const heading = document.createElement('h2');
@@ -93,8 +93,8 @@
         head.appendChild(shut);
         dialog.appendChild(head);
         dialog.appendChild(body);
-        document.body.appendChild(dialog);
-        return { dialog, body };
+        into.appendChild(dialog);
+        return { dialog, heading, body };
     }
 
     function onBackdrop(event) {
@@ -263,5 +263,5 @@
         reach[next].focus();
     });
 
-    window.KaziOverlay = { open, close, closeAll, covers, make, drawer };
+    window.KaziOverlay = { open, close, closeAll, covers, make, drawer, icon: iconOf };
 })();

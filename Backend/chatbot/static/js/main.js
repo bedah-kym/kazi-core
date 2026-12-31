@@ -945,6 +945,15 @@ function connectToChat(roomId) {
     window.KaziRooms?.open(roomId, {
         view: getOrCreateRoomUI(roomId),
         face: (shown) => roomFaceChanged(roomId, shown),
+        left: (onScreen) => {
+            if (onScreen) window.location.assign('/chatbot/redirect/#chats');
+            else document.getElementById(`room-li-${roomId}`)?.remove();
+        },
+        ended: () => { // its window to leave went with it
+            const row = document.getElementById(`room-li-${roomId}`);
+            if (row) row.dataset.leave = 'false';
+            if (row?.classList.contains('active')) document.getElementById('leaveRoomItem').hidden = true;
+        },
         name: () => document.querySelector(`#room-li-${roomId} .room-name`)?.textContent || 'Another chat',
         send: (frame) => {
             const line = activeRooms[roomId].socket; // a later connection may have taken this one's place
@@ -1059,6 +1068,9 @@ function showInHeader(roomId, name) {
         window.isAiOnlyRoom = row.dataset.ai === 'true';
         document.body.classList.toggle('ai-only-room', window.isAiOnlyRoom);
         document.body.classList.toggle('had-people', row.dataset.shared === 'true');
+        const leave = document.getElementById('leaveRoomItem');
+        leave.hidden = row.dataset.leave !== 'true';
+        leave.dataset.dialog = `leave-${roomId}`;
         document.getElementById('chat-message-input').placeholder = window.isAiOnlyRoom ? 'Message Kazi' : 'Message or @kazi';
         // The last room's presence says nothing about this one.
         window.otherUser = row.dataset.peer;
@@ -1073,7 +1085,7 @@ function showInHeader(roomId, name) {
 function roomFaceChanged(roomId, shown) {
     const row = document.getElementById(`room-li-${roomId}`);
     if (!row) return;
-    const now = { ai: String(shown.is_ai), shared: String(shown.shared), peer: shown.peer };
+    const now = { ai: String(shown.is_ai), shared: String(shown.shared), leave: String(shown.can_leave), peer: shown.peer };
     const name = row.querySelector('.room-name');
     const kind = row.querySelector('.room-kind');
     const face = row.querySelector('.avatar');

@@ -1,5 +1,6 @@
 """Who is in a room, and what changes with that. What Kazi does for a person there ends with their place (#608)."""
 import logging
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -16,7 +17,7 @@ from orchestration.shell import host_grants
 from orchestration.shell.autopilot import end_old_window
 from orchestration.stream_seq import broadcast_terminal, build_terminal_frame, emit_terminal
 from orchestration.turn_leases import request_cancel
-from orchestration.turns import USER_CANCEL, get_turn_paused_state, transition
+from orchestration.turns import TERMINAL_STATES, USER_CANCEL, get_turn_paused_state, transition
 from workflows.models import Persona, WorkflowApprovalRecord
 
 from .kazi_messages import KAZI_USERNAME, ORIGIN_PEOPLE, broadcast_kazi_message, persist_kazi_message
@@ -35,6 +36,17 @@ class _Ended:
     running: List[Any] = field(default_factory=list)
     waiting: List[Any] = field(default_factory=list)
     pauses: Dict[Any, Optional[dict]] = field(default_factory=dict)
+    approvals: int = 0  # those that still waited
+    asking: set = field(default_factory=set)  # the turns that asked, also when their approval ran out
+
+    @property
+    def work(self) -> bool:
+        # A pause that asks for an approval is that approval; any other pause is work.
+        return bool(self.running or self.waiting or set(self.pauses) - self.asking)
+
+    def asked(self, turn_id, expires_at) -> None:
+        self.asking.add(turn_id)
+        self.approvals += expires_at is None or expires_at > timezone.now()
 
 
 def people_of(room_id) -> List[Any]:
@@ -101,14 +113,97 @@ def _after_adding(room, by, person, line, text) -> None:
 
     if line is not None:
         broadcast_kazi_message(room, line, text, origin=ORIGIN_PEOPLE)
-    else:  # open pages read the people again when they hear of someone they do not know
-        send_group_sync(get_channel_layer(), f"chat_{room.pk}", {
-            "type": "presence_update", "user": person.username, "status": "offline", "last_seen": None, "kind": "human",
-        }, kind="presence", room_id=room.pk)
+    else:
+        _tell_without_a_line(room, person)
     if person.username != KAZI_USERNAME:
         _try(
             NotificationService.notify, person, "system.info", f"{by.username} added you to a room",
             related_room=room, channels={"in_app": True, "email": False, "whatsapp": False},
+        )
+
+
+def _tell_without_a_line(room, person) -> None:
+    """Open pages read the people again when someone they do not know, or who is away already, goes offline."""
+    send_group_sync(get_channel_layer(), f"chat_{room.pk}", {
+        "type": "presence_update", "user": person.username, "status": "offline", "last_seen": None, "kind": "human",
+    }, kind="presence", room_id=room.pk)
+
+
+def work_in(room_id) -> Dict[int, _Ended]:
+    """What would stop for each person who goes, by user id. Nothing is ended or locked."""
+    found: Dict[int, _Ended] = defaultdict(_Ended)
+    turns = Turn.objects.filter(room_id=room_id).exclude(state__in=(*TERMINAL_STATES, "committing"))  # that one is saved
+    for turn_id, user_id, state in turns.values_list("pk", "user_id", "state"):
+        if state == "paused":
+            found[user_id].pauses[turn_id] = None
+        else:
+            found[user_id].running.append(turn_id)
+    asking = WorkflowApprovalRecord.objects.filter(kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, status="pending")
+    for user_id, turn_id, expires_at in asking.values_list("requested_by_id", "turn_id", "expires_at"):
+        found[user_id].asked(turn_id, expires_at)
+    return found
+
+
+def take_out(room, by, user_id) -> str:
+    """Someone leaves, or the owner removes them.
+
+    "out", or why not: "refused" (who asks is not in the room), "not owner", "gone" (they are not there), or "last".
+    """
+    with transaction.atomic():
+        hold_rooms([room.pk])
+        people = people_of(room.pk)
+        if by not in people:
+            return "refused"
+        if user_id != by.pk and by != people[0]:
+            return "not owner"
+        person = next((person for person in people if person.pk == user_id), None)
+        if person is None:
+            return "gone"
+        if len(people) == 1:
+            return "last"
+        room.participants.remove(*Member.objects.filter(User=person))
+        ended = getattr(room, "_kazi_ended", {}).get(user_id) or _Ended()  # the signal's: what it really stopped
+        text = " ".join(filter(None, (
+            f"{person.username} left the room." if person == by else f"{by.username} removed {person.username} from the room.",
+            _stopped_words(person.username, ended.work, ended.approvals),
+            _alone_words(room.pk),
+        )))
+        line = None
+        try:
+            with transaction.atomic():
+                line = persist_kazi_message(room, content=text, origin=ORIGIN_PEOPLE, broadcast=False)
+        except Exception:
+            logger.warning("The line about someone who went from room %s was not saved", room.pk, exc_info=True)
+        _once_saved(_after_taking_out, room, by, person, line, text)
+    return "out"
+
+
+def _stopped_words(name, working, approvals) -> str:
+    cancelled = f"{approvals} waiting approval{'s were' if approvals > 1 else ' was'} cancelled." if approvals else ""
+    if not working:
+        return cancelled
+    return f"Work Kazi was doing for {name} here has stopped{f', and {cancelled}' if cancelled else '.'}"
+
+
+def _alone_words(room_id) -> str:
+    """Kazi answers every message once a room has one person, so the room says it."""
+    names = Seat.objects.filter(chatroom_id=room_id).values_list("member__User_id", "member__User__username")
+    left = {user_id: name for user_id, name in names}
+    alone = len(left) == 2 and KAZI_USERNAME in left.values()
+    return "Only you and Kazi are here now. Kazi answers every message." if alone else ""
+
+
+def _after_taking_out(room, by, person, line, text) -> None:
+    from notifications.services import NotificationService
+
+    if line is not None:
+        _try(broadcast_kazi_message, room, line, text, origin=ORIGIN_PEOPLE)
+    else:
+        _try(_tell_without_a_line, room, person)
+    if person != by:  # without the room: they cannot open it any more
+        _try(
+            NotificationService.notify, person, "system.info", f"{by.username} removed you from a room",
+            channels={"in_app": True, "email": False, "whatsapp": False},
         )
 
 
@@ -146,17 +241,21 @@ def hold_seats(room_ids, user_ids) -> None:
     )
 
 
-def people_left(room_id, user_ids, member_ids) -> None:
+def people_left(room_id, user_ids, member_ids) -> Dict[int, _Ended]:
     """End everything these people had going in the room.
 
     Runs in the transaction that takes them out, so either both are saved or
     neither is. Someone with a second seat (old data can hold two) is not out.
+    Returns what stopped for each person who is out.
     """
+    stopped = {}
     for user_id in _without_another_seat(room_id, user_ids, member_ids):
         ended = _stop_turns(room_id, user_id)
         hosts = host_grants.end_all_from(user_id, room_id)
         Persona.objects.filter(room_id=room_id, user_id=user_id).update(room=None)
         _once_saved(_after_leaving, room_id, user_id, ended, hosts)
+        stopped[user_id] = ended
+    return stopped
 
 
 def people_joined(room_id, user_ids, member_ids) -> None:
@@ -220,9 +319,13 @@ def _stop_turns(room_id, user_id) -> _Ended:
                 raise RuntimeError("a turn moved while its person was leaving the room")
             if ended.pauses.get(turn.pk):
                 _try(_record_not_run, turn.pk, room_id, ended.pauses[turn.pk])
-        WorkflowApprovalRecord.objects.filter(
+        asking = WorkflowApprovalRecord.objects.filter(
             kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, requested_by_id=user_id, status="pending",
-        ).update(status="cancelled", reviewed_at=timezone.now())
+        )
+        # Locked: a "yes" that came first is not counted, and one that comes now finds nothing to agree to.
+        for approval in asking.select_for_update(no_key=True).order_by("pk"):
+            ended.asked(approval.turn_id, approval.expires_at)
+        asking.update(status="cancelled", reviewed_at=timezone.now())
     return ended
 
 

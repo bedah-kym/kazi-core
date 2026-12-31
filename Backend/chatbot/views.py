@@ -115,6 +115,8 @@ def room_face(room, members, user):
         'is_ai': _is_ai_only_room_members(members),
         # An older version, still running during an update, adds people without the mark.
         'shared': room.has_been_shared or len({m.User_id for m in members if m.User.username != 'kazi'}) > 1,
+        # The last person who can open the room stays.
+        'can_leave': len({m.User_id for m in members if m.User.username != 'kazi' and m.User.is_active}) > 1,
         **_room_face(room, members, user),
     }
 

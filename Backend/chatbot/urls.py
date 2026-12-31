@@ -26,6 +26,8 @@ urlpatterns = [
 
     # Who is in the room
     path('api/rooms/<int:room_id>/people/', people_api.list_people, name='room-people'),
+    path('api/rooms/<int:room_id>/people/<int:user_id>/', people_api.remove_person, name='room-person'),
+    path('api/rooms/<int:room_id>/leave/', people_api.leave_room, name='room-leave'),
 
     # Model Selector API
     path('api/rooms/<int:room_id>/model/', model_api.room_model, name='room-model'),

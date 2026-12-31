@@ -146,6 +146,13 @@
     color: var(--clay-fg-strong);
 }
 
+.pill-btn.is-danger {
+    border-color: var(--danger-text);
+    background: transparent;
+    color: var(--danger-text);
+    font-weight: 600;
+}
+
 .pill-btn.is-plain {
     border-color: transparent;
     background: transparent;

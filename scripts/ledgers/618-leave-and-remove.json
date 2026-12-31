@@ -1,0 +1,442 @@
+{
+ "pr": 618,
+ "branch": "feat/608-leave-and-remove",
+ "suites": [
+  "chatbot.test_leave_and_remove",
+  "chatbot.test_who_is_here",
+  "chatbot.test_people_out",
+  "chatbot.test_room_modules",
+  "chatbot.test_room_faces"
+ ],
+ "entries": [
+  {
+   "id": "J01",
+   "since": "r1",
+   "rule": "Only the owner removes someone.",
+   "test": "chatbot.test_leave_and_remove.WhoMayGoTests.test_only_the_owner_removes_someone",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        if user_id != by.pk and by != people[0]:",
+    "new": "        if False:"
+   }
+  },
+  {
+   "id": "J02",
+   "since": "r1",
+   "rule": "Who is not in the room learns nothing and takes nobody out.",
+   "test": "chatbot.test_leave_and_remove.WhoMayGoTests.test_someone_outside_learns_nothing",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        if by not in people:\n            return \"refused\"\n",
+    "new": "        if by not in people and user_id == by.pk:\n            return \"refused\"\n"
+   }
+  },
+  {
+   "id": "J03",
+   "since": "r1",
+   "rule": "Kazi and people who are not there cannot be removed.",
+   "test": "chatbot.test_leave_and_remove.WhoMayGoTests.test_kazi_and_people_who_are_not_there_cannot_be_removed",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        if person is None:\n            return \"gone\"\n",
+    "new": "        if person is None:\n            person = get_user_model().objects.filter(pk=user_id).first()\n        if person is None:\n            return \"gone\"\n"
+   }
+  },
+  {
+   "id": "J04",
+   "since": "r1",
+   "rule": "The last person who can open the room stays.",
+   "test": "chatbot.test_leave_and_remove.WhoMayGoTests.test_the_last_person_stays",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        if len(people) == 1:\n            return \"last\"",
+    "new": "        if room.participants.count() == 1:\n            return \"last\""
+   }
+  },
+  {
+   "id": "J05",
+   "since": "r1",
+   "rule": "Every place of the person goes.",
+   "test": "chatbot.test_leave_and_remove.WhoMayGoTests.test_every_place_of_the_person_goes",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "participants.remove(*Member.objects.filter(User=person))",
+    "new": "participants.remove(*Member.objects.filter(User=person)[:1])"
+   }
+  },
+  {
+   "id": "J06",
+   "since": "r1",
+   "rule": "A pause that waits for an approval is not called work.",
+   "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_the_line_says_what_stopped_and_nothing_else",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "set(self.pauses) - self.asking",
+    "new": "self.pauses"
+   }
+  },
+  {
+   "id": "J07",
+   "since": "r1",
+   "rule": "The line says that one person and Kazi are left only when that is so.",
+   "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_the_line_says_who_removed_them_and_that_one_person_is_left",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "alone = len(left) == 2 and KAZI_USERNAME in left.values()",
+    "new": "alone = len(left) <= 2"
+   }
+  },
+  {
+   "id": "J08",
+   "since": "r1",
+   "rule": "Open pages get the line, marked as one about the people.",
+   "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_the_line_tells_the_open_pages_that_the_people_changed",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "_try(broadcast_kazi_message, room, line, text, origin=ORIGIN_PEOPLE)",
+    "new": "_try(broadcast_kazi_message, room, line, text)"
+   }
+  },
+  {
+   "id": "J09",
+   "since": "r1",
+   "rule": "A removed person is told, someone who leaves is not.",
+   "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_a_removed_person_is_told_once_and_someone_who_leaves_is_not",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "    if person != by:  # without",
+    "new": "    if True:  # without"
+   }
+  },
+  {
+   "id": "J10",
+   "since": "r1",
+   "rule": "A line that cannot be saved keeps nobody in the room.",
+   "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_a_line_that_cannot_be_saved_keeps_nobody_in_the_room",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "            logger.warning(\"The line about someone who went from room %s was not saved\", room.pk, exc_info=True)",
+    "new": "            raise"
+   }
+  },
+  {
+   "id": "J11",
+   "since": "r1",
+   "rule": "What Kazi does for someone is told to them and to the owner only.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_nobody_else_is_told_what_kazi_does_for_someone",
+   "mutation": {
+    "file": "chatbot/people_api.py",
+    "old": "or me not in (person, people[0])",
+    "new": "or me not in people"
+   }
+  },
+  {
+   "id": "J12",
+   "since": "r1",
+   "rule": "The next owner is named only when the owner goes.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_the_windows_are_told_only_what_is_true_now",
+   "mutation": {
+    "file": "chatbot/people_api.py",
+    "old": "people[1].username if person == people[0] else None",
+    "new": "people[1].username"
+   }
+  },
+  {
+   "id": "J13",
+   "since": "r1",
+   "rule": "When what stops cannot be read, the people still show.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_when_it_cannot_be_read_the_people_still_show",
+   "mutation": {
+    "file": "chatbot/people_api.py",
+    "old": "        logger.exception(\"What stops when someone leaves room %s could not be read\", room_id)\n        return None",
+    "new": "        raise"
+   }
+  },
+  {
+   "id": "J14",
+   "since": "r1",
+   "rule": "When the work cannot be stopped, nobody goes and nothing is sent.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_when_the_work_cannot_be_stopped_nobody_goes_and_nothing_is_sent",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "                raise RuntimeError(\"a turn moved while its person was leaving the room\")",
+    "new": "                continue"
+   }
+  },
+  {
+   "id": "J15",
+   "since": "r1",
+   "rule": "The page offers to leave only while someone else can open the room.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_leaving_is_offered_while_someone_else_can_open_the_room",
+   "mutation": {
+    "file": "chatbot/views.py",
+    "old": " and m.User.is_active}) > 1,",
+    "new": "}) > 1,"
+   }
+  },
+  {
+   "id": "J16",
+   "since": "r1",
+   "rule": "The Leave button under Who's here shows only when the server says it may.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_leave_is_offered_only_when_someone_else_stays",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "leave.hidden = !answer?.room?.can_leave;",
+    "new": "leave.hidden = !answer;"
+   }
+  },
+  {
+   "id": "J17",
+   "since": "r1",
+   "rule": "Only the owner has a menu on the others.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_only_the_owner_has_a_menu_on_the_others",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "if (mine && !person.you) row.append",
+    "new": "if (!person.you) row.append"
+   }
+  },
+  {
+   "id": "J18",
+   "since": "r1",
+   "rule": "An open menu stays when someone comes online or is added.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_an_open_menu_stays_when_someone_comes_online",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "drawn.find((one) => one.key === key) || ",
+    "new": ""
+   }
+  },
+  {
+   "id": "J19",
+   "since": "r1",
+   "rule": "The Remove window is about the person whose menu was used.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_the_remove_window_is_about_the_person_that_was_chosen",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "{ chosen = person; }",
+    "new": "{ chosen = people[1]; }"
+   }
+  },
+  {
+   "id": "J20",
+   "since": "r1",
+   "rule": "The Leave window lists approvals only when some wait.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_the_leave_window_lists_what_is_true_now",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "stops?.approvals > 0 && `Your",
+    "new": "stops && `Your"
+   }
+  },
+  {
+   "id": "J21",
+   "since": "r1",
+   "rule": "After leaving the page goes on, also when the server closes the room before it answers.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_after_leaving_the_page_goes_on_whatever_comes_first",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "            if (room.leaving) room.left(",
+    "new": "            if (false) room.left("
+   }
+  },
+  {
+   "id": "J22",
+   "since": "r1",
+   "rule": "Someone who is removed stays on the page that says so.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_being_removed_does_not_send_the_page_away",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "            if (room.leaving) room.left(",
+    "new": "            room.left("
+   }
+  },
+  {
+   "id": "J23",
+   "since": "r1",
+   "rule": "A refusal is said in the window.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_a_refusal_is_said_in_the_window_and_the_button_works_again",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "problem.textContent = why;",
+    "new": "problem.textContent = '';"
+   }
+  },
+  {
+   "id": "J24",
+   "since": "r2",
+   "rule": "The line leaves out what was settled a moment before.",
+   "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_the_line_leaves_out_what_was_settled_a_moment_before",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        room.participants.remove(*Member.objects.filter(User=person))\n        ended = getattr(room, \"_kazi_ended\", {}).get(user_id) or _Ended()",
+    "new": "        ended = work_in(room.pk)[user_id]\n        room.participants.remove(*Member.objects.filter(User=person))\n"
+   }
+  },
+  {
+   "id": "J25",
+   "since": "r2",
+   "rule": "An approval that ran out does not count as waiting, and its pause is not work.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_an_approval_that_ran_out_does_not_wait_and_is_not_work",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "self.approvals += expires_at is None or expires_at > timezone.now()",
+    "new": "self.approvals += 1"
+   }
+  },
+  {
+   "id": "J26",
+   "since": "r2",
+   "rule": "A pause that asks for nothing is work.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_a_pause_that_asks_for_nothing_is_work",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": " or set(self.pauses) - self.asking)",
+    "new": ")"
+   }
+  },
+  {
+   "id": "J27",
+   "since": "r2",
+   "rule": "What stops for one person is not shown for the next.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_what_stops_for_one_person_is_not_shown_for_the_next",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "if (time !== opened || room.signal.aborted) return;",
+    "new": "if (room.signal.aborted) return;"
+   }
+  },
+  {
+   "id": "J28",
+   "since": "r2",
+   "rule": "After a removal the keyboard is on Add someone.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_after_a_removal_the_keyboard_is_on_add_someone",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "                if (name === 'leave') return;\n                add.focus();",
+    "new": "                if (name === 'leave') return;"
+   }
+  },
+  {
+   "id": "J29",
+   "since": "r2",
+   "rule": "A window that was closed meanwhile leaves the keyboard alone, and a refusal is still said.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_a_window_that_was_closed_meanwhile_leaves_the_keyboard_alone_and_a_refusal_is_still_said",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "if (time !== opened || !dialog.open) {",
+    "new": "if (time !== opened) {"
+   }
+  },
+  {
+   "id": "J30",
+   "since": "r2",
+   "rule": "Stay cannot be chosen once the person is leaving.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_stay_cannot_be_chosen_once_the_person_is_leaving",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "stay.disabled = true;",
+    "new": "stay.disabled = false;"
+   }
+  },
+  {
+   "id": "J31",
+   "since": "r2",
+   "rule": "A window that is open when the room closes is closed first.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_a_window_that_is_open_when_the_room_closes_is_closed_first",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "if (dialog.open) dialog.close();",
+    "new": ""
+   }
+  },
+  {
+   "id": "J32",
+   "since": "r2",
+   "rule": "What stops is a list inside the place that is read out.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_what_stops_is_a_list_inside_the_place_that_is_read_out",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "aloud.setAttribute('role', 'status');",
+    "new": "points.setAttribute('role', 'status');"
+   }
+  },
+  {
+   "id": "J33",
+   "since": "r2",
+   "rule": "A room that closed for you does not offer to leave it.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_room_that_closed_for_you_does_not_offer_to_leave_it",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "row.dataset.leave = 'false';",
+    "new": "row.dataset.leave = 'true';"
+   }
+  },
+  {
+   "id": "J34",
+   "since": "r2",
+   "rule": "Leaving moves the page on only when that room is on screen.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_leaving_moves_the_page_on_only_when_that_room_is_on_screen",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "if (onScreen) window.location.assign('/chatbot/redirect/#chats');",
+    "new": "if (true) window.location.assign('/chatbot/redirect/#chats');"
+   }
+  },
+  {
+   "id": "J35",
+   "since": "r3",
+   "rule": "An old approval does not hide a later pause.",
+   "test": "chatbot.test_leave_and_remove.WhatStopsTests.test_an_old_approval_does_not_hide_a_later_pause",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "set(self.pauses) - self.asking",
+    "new": "len(self.pauses) > len(self.asking)"
+   }
+  },
+  {
+   "id": "J36",
+   "since": "r3",
+   "rule": "Open pages learn that someone went, also when the line could not be saved.",
+   "test": "chatbot.test_leave_and_remove.WhatIsSaidTests.test_open_pages_learn_that_someone_went_also_without_a_line",
+   "mutation": {
+    "file": "chatbot/room_people.py",
+    "old": "        _try(_tell_without_a_line, room, person)",
+    "new": "        pass"
+   }
+  },
+  {
+   "id": "J37",
+   "since": "r3",
+   "rule": "The list is read again when someone who is away goes offline once more.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_the_list_is_read_again_when_someone_who_is_away_goes_offline_once_more",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "(wasAway || seen === null)",
+    "new": "(seen === null)"
+   }
+  },
+  {
+   "id": "J38",
+   "since": "r3",
+   "rule": "A second try to leave that fails does not keep the page there.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_a_second_try_that_fails_does_not_keep_the_page_there",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "room.leaving -= 1;",
+    "new": "room.leaving = 0;"
+   }
+  },
+  {
+   "id": "J39",
+   "since": "r3",
+   "rule": "The list is read again also when the one who went was online.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_the_list_is_read_again_also_when_who_went_was_online",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "(wasAway || seen === null)",
+    "new": "(wasAway)"
+   }
+  }
+ ]
+}

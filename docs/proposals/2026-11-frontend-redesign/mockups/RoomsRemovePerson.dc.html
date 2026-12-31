@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kazi: Remove someone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+button{font:inherit;cursor:pointer}
+a{color:#8a3016}a:hover{color:#a83c1e}
+:focus-visible{outline:2px solid #a83c1e;outline-offset:2px}
+::placeholder{color:#6e6a5e;opacity:1}
+.brick{background-image:url("Backend/chatbot/static/img/brick-wall.svg");background-size:96px 48px}
+</style>
+</helmet>
+<div class="brick" style="width: 540px; height: 400px; box-sizing: border-box; padding: 24px; display: flex; align-items: center; justify-content: center; background-color: #f6f3ec; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; color: #3d3929"><div role="dialog" aria-modal="true" aria-labelledby="remove-brian-" style="width: 480px; max-width: 100%; box-sizing: border-box; background: #fcfbf8; border: 1px solid #e5e0d5; border-radius: 24px; box-shadow: 0 24px 64px rgba(38,38,36,.35); padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px"><div style="display: flex; align-items: flex-start; gap: 12px"><div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px; padding-top: 6px"><h2 id="remove-brian-" style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3">Remove Brian?</h2></div><button aria-label="Close" style="width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: transparent; color: #57513f; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 15px"><li>Brian can no longer open this room.</li><li>Work Kazi is doing for Brian here stops, and waiting approvals are cancelled.</li><li>Brian's messages and shared notes stay, with Brian's name.</li></ul><span style="font-size: 14px; color: #57513f">Everyone in the room sees that you removed Brian.</span><div style="display: flex; justify-content: flex-end; gap: 8px"><button style="min-height: 44px; padding: 0 18px; border-radius: 999px; font-size: 14px; white-space: nowrap; border: 0; background: transparent; color: #57513f; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px">Cancel</button><button style="min-height: 44px; padding: 0 18px; border-radius: 999px; font-size: 14px; white-space: nowrap; border: 1px solid #a13a22; background: transparent; color: #a13a22; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px">Remove Brian</button></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 540, "height": 400}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

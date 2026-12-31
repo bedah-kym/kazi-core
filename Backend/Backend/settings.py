@@ -1120,12 +1120,13 @@ JAZZMIN_UI_TWEAKS = {
     "window_box_shadow_class": "card-shadow",
 }
 
-# The HTTP libraries log the full address of every request. Some services take more than a path there.
+# These libraries log the address of every request. Kazi's own lines say what it did.
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
     'filters': {'warnings_only': {'()': 'Backend.log_filters.WarningsOnly'}},
-    'loggers': {name: {'filters': ['warnings_only']} for name in ('httpx', 'httpx2')},
+    'loggers': {name: {'filters': ['warnings_only']}
+                for name in ('httpx', 'httpx2', 'twilio.http_client', 'urllib3.connectionpool')},
 }
 
 TEST_RUNNER = 'tests.runner.KaziDiscoverRunner'

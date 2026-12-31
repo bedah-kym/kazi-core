@@ -1,4 +1,4 @@
-"""Every process keeps request addresses out of its log, whoever set up its logging (#220)."""
+"""The web and the worker process keep request addresses out of their log (#220)."""
 import os
 import subprocess  # nosec B404 - test infra, fixed argv only
 import sys
@@ -13,10 +13,12 @@ PROCESSES = {
     "web": ("logging.basicConfig(level=logging.INFO)\n"
             "import Backend.asgi\n"),
 }
+LIBRARIES = ('httpx', 'httpx2', 'twilio.http_client', 'urllib3.connectionpool')
 SAYS = (
-    "for name in ('httpx', 'httpx2'):\n"
-    "    logging.getLogger(name).info('HTTP Request: GET address-of-%s', name)\n"
-    "    logging.getLogger(name).warning('warning-of-%s', name)\n"
+    f"for name in {LIBRARIES}:\n"
+    "    logging.getLogger(name).setLevel(logging.INFO)\n"
+    "    logging.getLogger(name).info('HTTP Request: GET address-of-%s.', name)\n"
+    "    logging.getLogger(name).warning('warning-of-%s.', name)\n"
     "logging.getLogger('orchestration').info('a line of Kazi')\n"
 )
 
@@ -32,6 +34,6 @@ class LogSettingsTests(SimpleTestCase):
                 said = done.stdout + done.stderr
                 self.assertEqual(done.returncode, 0, said)
                 self.assertIn("a line of Kazi", said)
-                for library in ("httpx", "httpx2"):
-                    self.assertIn(f"warning-of-{library}", said)
-                    self.assertNotIn(f"address-of-{library}", said)
+                for library in LIBRARIES:
+                    self.assertIn(f"warning-of-{library}.", said)
+                    self.assertNotIn(f"address-of-{library}.", said)

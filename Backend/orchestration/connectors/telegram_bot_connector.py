@@ -36,6 +36,13 @@ def _message_id(data: Dict[str, Any]) -> Optional[int]:
     return message.get("message_id") if isinstance(message, dict) else None
 
 
+def _number(value: Any) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class TelegramBotConnector(BaseConnector):
     """Send and receive messages via Telegram Bot API."""
 
@@ -500,19 +507,19 @@ class TelegramBotConnector(BaseConnector):
     async def _edit_message(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Edit an existing message (text only)."""
         chat_id = params.get("chat_id")
-        message_id = params.get("message_id")
+        message_id = _number(params.get("message_id"))
         text = params.get("text") or params.get("message", "")
 
         if not chat_id or not message_id or not text:
             return build_orchestration_result(
                 status="error",
                 action="edit_telegram_message",
-                clarification_prompt="chat_id, message_id, and text are required",
+                clarification_prompt="chat_id, message_id, and text are required. message_id must be a number",
             )
 
         payload: Dict[str, Any] = {
             "chat_id": chat_id,
-            "message_id": int(message_id),
+            "message_id": message_id,
             "text": str(text)[:4096],
             "parse_mode": "MarkdownV2",
         }
@@ -538,18 +545,18 @@ class TelegramBotConnector(BaseConnector):
     async def _delete_message(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Delete a message."""
         chat_id = params.get("chat_id")
-        message_id = params.get("message_id")
+        message_id = _number(params.get("message_id"))
 
         if not chat_id or not message_id:
             return build_orchestration_result(
                 status="error",
                 action="delete_telegram_message",
-                clarification_prompt="chat_id and message_id are required",
+                clarification_prompt="chat_id and message_id are required. message_id must be a number",
             )
 
         payload: Dict[str, Any] = {
             "chat_id": chat_id,
-            "message_id": int(message_id),
+            "message_id": message_id,
         }
 
         data = await self._tg_post("deleteMessage", payload)
@@ -564,7 +571,7 @@ class TelegramBotConnector(BaseConnector):
             status="success",
             action="delete_telegram_message",
             data={
-                "message_id": int(message_id),
+                "message_id": message_id,
                 "chat_id": chat_id,
                 "status": "deleted",
             },
@@ -605,10 +612,11 @@ class TelegramBotConnector(BaseConnector):
             )
         except Exception as exc:
             logger.error("Telegram health check failed: %s", type(exc).__name__)
+            what = "Telegram could not be reached" if isinstance(exc, (httpx.HTTPError, AnswerLost)) else "The Telegram check failed"
             return build_orchestration_result(
                 status="error",
                 action="telegram_health",
-                clarification_prompt=f"Telegram could not be reached ({type(exc).__name__}).",
+                clarification_prompt=f"{what} ({type(exc).__name__}).",
             )
 
     # ------------------------------------------------------------------

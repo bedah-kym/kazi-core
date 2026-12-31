@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
@@ -110,6 +110,32 @@ class RequestAddressTests(SimpleTestCase):
         self.answer = REFUSED
         self.assertEqual(self._ask(TelegramBotConnector(), *MESSAGE)["message"], "Bad Request: chat not found")
 
+    def test_a_message_without_a_clear_answer_may_have_gone(self):
+        def ask(case, answer=None, late=None):
+            self.answer = answer
+            post = patch.object(httpx.AsyncClient, "post", side_effect=late) if late else nullcontext()
+            with self.subTest(case), post, _everything_logged(logging.DEBUG) as lines:
+                result = self._ask(TelegramBotConnector(), *MESSAGE)
+                self.assertEqual(result["status"], "error")
+                self.assertIn("may or may not have gone", result["message"])
+                self._clean(lines, result)
+
+        for answer in ((502, "<html>"), (200, "<html>"), (200, "{}"), (200, "[]")):
+            ask(answer, answer=answer)
+        for late in (httpx.ReadTimeout("late"), httpx.ReadError("cut")):
+            ask(repr(late), late=late)
+
+    def test_a_refusal_without_words_gives_its_number(self):
+        self.answer = (404, "<html>")
+        self.assertIn("HTTP 404", self._ask(TelegramBotConnector(), *MESSAGE)["message"])
+
+    def test_a_message_id_that_is_no_number_is_named(self):
+        for name, given in (("edit_telegram_message", {"text": "new"}), ("delete_telegram_message", {})):
+            with self.subTest(name):
+                result = self._ask(TelegramBotConnector(), name, {"chat_id": "5", "message_id": "abc", **given})
+                self.assertEqual((result["status"], self.paths), ("error", []))
+                self.assertIn("message_id must be a number", result["message"])
+
     def test_a_telegram_that_cannot_be_reached_is_named_without_its_address(self):
         self._telegram_at("http://127.0.0.1:1")
         for name, given in (MESSAGE, ("telegram_health", {})):
@@ -125,10 +151,11 @@ class RequestAddressTests(SimpleTestCase):
             with self.subTest(name), broken, _everything_logged(logging.DEBUG) as lines:
                 result = self._ask(TelegramBotConnector(), name, given)
                 self.assertEqual(result["status"], "error")
+                self.assertRegex(result["message"], r"^The Telegram (action|check) failed \(RuntimeError\)\.$")
                 self._clean(lines, result)
                 self.assertIn("RuntimeError", "\n".join(lines))
 
-    def test_other_services_that_take_their_key_in_the_address(self):
+    def test_the_other_services_too(self):
         for connector, name, given, body in BY_ADDRESS:
             answers = ((httpx.Response(200, json=body), "success"), (httpx.Response(401, text="no"), "error"),
                        (httpx.ReadTimeout("late"), "error"))

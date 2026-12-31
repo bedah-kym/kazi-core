@@ -412,8 +412,8 @@
    "test": "chatbot.test_leave_and_remove.WindowTests.test_the_list_is_read_again_when_someone_who_is_away_goes_offline_once_more",
    "mutation": {
     "file": "chatbot/static/js/rooms/people.js",
-    "old": "if (status !== 'online' && wasAway && ",
-    "new": "if (false && "
+    "old": "(wasAway || seen === null)",
+    "new": "(seen === null)"
    }
   },
   {
@@ -425,6 +425,17 @@
     "file": "chatbot/static/js/room-host.js",
     "old": "room.leaving -= 1;",
     "new": "room.leaving = 0;"
+   }
+  },
+  {
+   "id": "J39",
+   "since": "r3",
+   "rule": "The list is read again also when the one who went was online.",
+   "test": "chatbot.test_leave_and_remove.WindowTests.test_the_list_is_read_again_also_when_who_went_was_online",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "(wasAway || seen === null)",
+    "new": "(wasAway)"
    }
   }
  ]

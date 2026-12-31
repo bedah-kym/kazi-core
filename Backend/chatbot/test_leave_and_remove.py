@@ -394,6 +394,16 @@ class WindowTests(SimpleTestCase):
             says('brian', 'offline'); // how the server tells of someone who went, when no line could be saved
             return [first, page.asked.length];"""), [0, 1])
 
+    def test_the_list_is_read_again_also_when_who_went_was_online(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            says('brian', 'online');
+            page.host.hear('1', 'presence', { user: 'brian', status: 'offline', last_seen: '2026-12-31T10:00:00Z' });
+            const closed = page.asked.length;
+            says('brian', 'online');
+            page.host.hear('1', 'presence', { user: 'brian', status: 'offline', last_seen: null });
+            return [closed, page.asked.length];"""), [0, 1])
+
     def test_being_removed_does_not_send_the_page_away(self):
         self.assertEqual(self._run("""
             await answer(team(amina, brian));

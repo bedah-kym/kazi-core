@@ -230,13 +230,13 @@ KaziRooms.module({
             draw();
             return read();
         });
-        room.on('presence', ({ user, status }) => {
+        room.on('presence', ({ user, status, last_seen: seen }) => {
             const wasAway = !online.has(user);
             if (status === 'online') online.add(user);
             else online.delete(user);
             draw();
-            // Someone on the list who was away already: they went, and no line in the chat could say so.
-            if (status !== 'online' && wasAway && people?.some(({ name }) => name === user)) return read();
+            // Away already, or without a time: someone on the list went, and no line in the chat could say so.
+            if (status !== 'online' && (wasAway || seen === null) && people?.some(({ name }) => name === user)) return read();
             return !people?.some(({ name }) => name === user) ? read() : undefined; // someone new, or not read yet
         });
         const cameOrWent = ({ message }) => (message.about === 'people' ? read() : undefined);

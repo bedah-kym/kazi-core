@@ -355,7 +355,7 @@ class ContextManager:
         while pieces:
             by_room = {}
             for item, line in pieces:
-                by_room.setdefault((item["room_id"], piece(item["room"], LINKED_NAME_MAX_CHARS)), []).append(line)
+                by_room.setdefault((item["room_id"], item["room"]), []).append(line)
             block = _LINKED_BLOCK.format("\n".join(
                 "\n".join([f'From "{name}":', *lines]) for (_, name), lines in by_room.items()
             ))
@@ -481,7 +481,7 @@ class ContextManager:
                 line = " | ".join(parts)
                 if c.get("room"):
                     line = ContextManager._linked_piece(line, LINKED_CONTACT_MAX_CHARS)
-                    line += f' (from "{ContextManager._linked_piece(c["room"], LINKED_NAME_MAX_CHARS)}")'
+                    line += f' (from "{c["room"]}")'
                 line = f"- {line}"
                 if c["room_id"] in read:
                     # Whole or not at all: cut at the end, it would lose its room

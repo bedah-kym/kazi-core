@@ -366,8 +366,8 @@
    "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_no_field_can_end_the_block",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": "piece(item[\"room\"], LINKED_NAME_MAX_CHARS)",
-    "new": "item[\"room\"]"
+    "old": "names_of(rooms, reader, clean=lambda name: ContextManager._linked_piece(name, LINKED_NAME_MAX_CHARS))",
+    "new": "names_of(rooms, reader)"
    }
   },
   {

@@ -756,20 +756,3 @@ html:has(dialog[open]) {
         animation: none;
     }
 }
-
-/* ---------- The tour (driver.js), with buttons a finger can hit ---------- */
-.driver-popover-title {
-    padding-right: 32px; /* clear of the close button */
-}
-
-.driver-popover-close-btn {
-    width: 44px;
-    height: 44px;
-    line-height: 44px;
-}
-
-.driver-popover-footer button {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 14px;
-}

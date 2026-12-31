@@ -2330,6 +2330,23 @@ body:not(.ai-only-room) #chatApp .chat-message:has(.recording) .recording-goes-t
     }
 }
 
+/* ---------- The tour (driver.js), with buttons a finger can hit ---------- */
+.chat-page .driver-popover-title {
+    padding-right: 32px; /* clear of the close button */
+}
+
+.chat-page .driver-popover-close-btn {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+}
+
+.chat-page .driver-popover-footer button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+}
+
 /* ---------- Motion ---------- */
 @keyframes chat-spin {
     to {

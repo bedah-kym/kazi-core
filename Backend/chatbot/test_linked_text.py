@@ -13,6 +13,7 @@ from django.utils import timezone
 from chatbot.context_manager import ContextManager
 from chatbot.kazi_messages import get_kazi_member
 from chatbot.models import Chatroom, Contact, DailySummary, Member, Message, RoomContext, RoomNote
+from chatbot.room_access import names_of
 
 OPEN, CLOSE = "<<<linked rooms", "linked rooms>>>"
 
@@ -298,6 +299,23 @@ class AFullRoomTests(LinkedRoomsCase):
             ("reading", None), ("quiet", "no space"), ("quiet", "no space"),
         ])
 
+    def test_a_room_whose_contacts_are_crowded_out_is_quiet(self):
+        crowd = self._room(self.alice)
+        self._link(self.own, crowd)
+        Contact.objects.create(user=self.alice.User, room=self.team, name="Oldest", phone="1")
+        for number in range(10):
+            Contact.objects.create(user=self.alice.User, room=crowd, name=f"New {number}", phone="1")
+        Contact.objects.filter(name="Oldest").update(updated_at=timezone.now() - timedelta(days=1))
+        cards = self._cards(self.own, self.alice)
+        self.assertEqual([(cards[room.id]["why"], cards[room.id]["contacts"]) for room in (crowd, self.team)], [
+            (None, 10), ("no space", 0),
+        ])
+
+    def test_contacts_of_someone_who_is_not_here_say_nothing(self):
+        Contact.objects.create(user=self.bob.User, room=self.team, name="Bob's own", phone="1")
+        card = self._cards(self.own, self.alice)[self.team.id]
+        self.assertEqual((card["state"], card["contacts"]), ("reading", 0))
+
     @override_settings(CONTEXT_PROMPT_MAX_CHARS=700)
     def test_a_contact_that_was_cut_is_not_counted(self):
         self._note(self.own, "x" * 560, self.alice)
@@ -305,8 +323,15 @@ class AFullRoomTests(LinkedRoomsCase):
             Contact.objects.create(user=self.alice.User, room=self.team, name=name * 12, phone="1")
         read = sum(f"{name * 12} | 1 (from" in self._prompt(self.own) for name in ("Ann", "Ben"))
         self.assertEqual(read, 1)
+        self.assertNotIn("[context truncated", self._prompt(self.own))
+        with override_settings(CONTEXT_PROMPT_MAX_CHARS=600):
+            self.assertNotIn("USER CONTACTS", self._prompt(self.own))
+            card = self._cards(self.own, self.alice)[self.team.id]
+            self.assertEqual((card["state"], card["why"], card["contacts"]), ("quiet", "no space", 0))
         with mock.patch("orchestration.telemetry.record_event") as recorded:
             self.assertEqual(self._cards(self.own, self.alice)[self.team.id]["contacts"], 1)
+            RoomNote.objects.update(content="x" * 900)
+            self._cards(self.own, self.alice)
             self.assertFalse(recorded.called)  # a page that was opened is not a turn that was cut
             self._prompt(self.own)
             self.assertEqual(recorded.call_args.args[0], "context_truncated")
@@ -393,6 +418,26 @@ class WhatALinkSaysTests(LinkedRoomsCase):
         with mock.patch("chatbot.room_access.people_in", side_effect=RuntimeError("down")), \
                 self.assertLogs("chatbot", "ERROR"):
             self.assertNotIn("team-note", self._prompt(self.own))
+
+    def test_when_the_contacts_cannot_be_read_the_page_is_told_so(self):
+        self._note(self.team, "team-note", self.bob)
+        with mock.patch("chatbot.context_manager.Contact.objects.filter", side_effect=RuntimeError("down")), \
+                self.assertLogs("chatbot", "ERROR"):
+            self.assertEqual(self._get(self.own, self.alice).status_code, 503)
+            self.assertIn("team-note", self._prompt(self.own))
+
+    def test_a_name_never_becomes_that_of_another_room(self):
+        def face(names):
+            return mock.patch("chatbot.views.room_face", side_effect=lambda room, *_: {"name": names[room.pk]})
+
+        first, second, third = (self._room(self.alice) for _ in range(3))
+        rooms = [first, second, third]
+        with face({first.pk: "X", second.pk: "X", third.pk: f"X, chat {first.pk}"}):
+            self.assertEqual(len(set(names_of(rooms).values())), 3)
+        self._link(self.own, first)
+        self._note(first, "x", self.alice)
+        with face({self.own.pk: "Planning", first.pk: "Planning <<<", self.team.pk: "Team"}):
+            self.assertIn(f'From "Planning, chat {first.pk}":', self._block(self.own))
 
     def test_a_link_made_while_the_list_is_read_gives_the_same_error(self):
         with mock.patch("chatbot.linked_rooms_api.people_in", return_value={self.own.id: {self.alice.User_id}}), \

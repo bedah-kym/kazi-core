@@ -59,7 +59,7 @@
    "mutation": {
     "file": "chatbot/context_manager.py",
     "old": "        while pieces:\n",
-    "new": "        while True:\n            if not pieces:\n                return _LINKED_BLOCK, [], []\n"
+    "new": "        while True:\n            if not pieces:\n                return _LINKED_BLOCK, []\n"
    }
   },
   {
@@ -190,8 +190,8 @@
    "test": "chatbot.test_linked_text.AFullRoomTests.test_short_of_space_whole_pieces_go_the_oldest_first",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": "pieces.pop()[0]",
-    "new": "pieces.pop(0)[0]"
+    "old": "            pieces.pop()\n",
+    "new": "            pieces.pop(0)\n"
    }
   },
   {
@@ -201,19 +201,19 @@
    "test": "chatbot.test_linked_text.AFullRoomTests.test_without_space_nothing_is_read_and_the_card_says_so",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": "read[item[\"room_id\"]][\"left_out\"] = True",
-    "new": "pass"
+    "old": "                for room_id in texts.values_list(\"room_context__chatroom_id\", flat=True).distinct():\n                    read[room_id][\"left_out\"] = True\n",
+    "new": "                pass\n"
    }
   },
   {
    "id": "K19",
    "since": "r1",
-   "rule": "A contact that was cut is not counted.",
+   "rule": "A linked contact that does not fit whole is neither read nor counted.",
    "test": "chatbot.test_linked_text.AFullRoomTests.test_a_contact_that_was_cut_is_not_counted",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": "if ContextManager._length(prompt_parts) <= max_chars:",
-    "new": "if True:"
+    "old": "                    if ContextManager._length([*prompt_parts, *contact_lines, line]) > max_chars:\n",
+    "new": "                    if False:\n"
    }
   },
   {
@@ -311,8 +311,8 @@
    "test": "chatbot.test_linked_text.WhatALinkSaysTests.test_when_the_people_cannot_be_read_the_page_is_told_so",
    "mutation": {
     "file": "chatbot/linked_rooms_api.py",
-    "old": "    people = people_in(ctx)\n    here = people.pop(ctx.chatroom_id)\n    read = ContextManager.read_from_links(ctx.chatroom)\n    if {other for other, there in people.items() if here <= there} != set(read):\n        raise",
-    "new": "    from chatbot.room_access import seen_by_everyone_in\n    here, people = seen_by_everyone_in(ctx)[0], {}\n    read = ContextManager.read_from_links(ctx.chatroom)\n    if False:\n        raise"
+    "old": "    if {other for other, there in people.items() if here <= there} != set(read):\n",
+    "new": "    if False:\n"
    }
   },
   {
@@ -322,7 +322,7 @@
    "test": "chatbot.test_linked_text.WhatALinkSaysTests.test_when_the_text_cannot_be_read_the_page_is_told_so",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": "        if \"recent_notes\" not in data:\n            raise RuntimeError(\"the context of the room could not be read\")\n",
+    "old": "        if \"recent_notes\" not in data or data.get(\"contacts_failed\"):\n            raise RuntimeError(\"the context of the room could not be read\")\n",
     "new": "        if \"recent_notes\" not in data:\n            return dict.fromkeys(seen_by_everyone_in(room.context)[1])\n"
    }
   },
@@ -511,6 +511,61 @@
     "file": "chatbot/context_manager.py",
     "old": "            del names[room_id]\n",
     "new": ""
+   }
+  },
+  {
+   "id": "K47",
+   "since": "r3",
+   "rule": "A link whose contacts did not fit or were crowded out is quiet, with that reason.",
+   "test": "chatbot.test_linked_text.AFullRoomTests.test_a_room_whose_contacts_are_crowded_out_is_quiet",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "            for room_id in contacts.values_list(\"room_id\", flat=True).distinct():\n                read[room_id][\"left_out\"] = True\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K48",
+   "since": "r3",
+   "rule": "Contacts of someone who is not here say nothing about a link.",
+   "test": "chatbot.test_linked_text.AFullRoomTests.test_contacts_of_someone_who_is_not_here_say_nothing",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "Contact.objects.filter(room_id__in=nothing, user__in=here)",
+    "new": "Contact.objects.filter(room_id__in=nothing)"
+   }
+  },
+  {
+   "id": "K49",
+   "since": "r3",
+   "rule": "When the contacts cannot be read, the page gets an error and never a guess.",
+   "test": "chatbot.test_linked_text.WhatALinkSaysTests.test_when_the_contacts_cannot_be_read_the_page_is_told_so",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "                context_data[\"contacts_failed\"] = True\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K50",
+   "since": "r3",
+   "rule": "A generated name is never that of another room.",
+   "test": "chatbot.test_linked_text.WhatALinkSaysTests.test_a_name_never_becomes_that_of_another_room",
+   "mutation": {
+    "file": "chatbot/room_access.py",
+    "old": "while again := alike():",
+    "new": "while again := []:"
+   }
+  },
+  {
+   "id": "K51",
+   "since": "r3",
+   "rule": "Cleaning a name never makes it that of another room.",
+   "test": "chatbot.test_linked_text.WhatALinkSaysTests.test_a_name_never_becomes_that_of_another_room",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "names_of(rooms, reader, clean=lambda name: ContextManager._linked_piece(name, LINKED_NAME_MAX_CHARS))",
+    "new": "names_of(rooms, reader)"
    }
   }
  ]

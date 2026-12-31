@@ -63,7 +63,7 @@ def with_faces(path=""):
     return Prefetch(f"{path}participants", Member.objects.select_related("User__profile"))
 
 
-def names_of(rooms, reader=None):
+def names_of(rooms, reader=None, clean=str):
     """What each room is called for this reader, or for anyone: ``{room id: name}``.
 
     Rooms have no name of their own yet, so those that would read the same get
@@ -71,7 +71,7 @@ def names_of(rooms, reader=None):
     """
     from .views import room_face
 
-    names = {room.pk: room_face(room, list(room.participants.all()), reader)["name"] for room in rooms}
+    names = {room.pk: clean(room_face(room, list(room.participants.all()), reader)["name"]) for room in rooms}
 
     def alike():
         count = Counter(names.values())
@@ -88,4 +88,7 @@ def names_of(rooms, reader=None):
             names[room_id] += f", last used {day.day} {day:%B}"
     for room_id in alike():
         names[room_id] = f"{plain[room_id]}, chat {room_id}"
+    while again := alike():  # someone can have named a persona just that
+        for room_id in again:
+            names[room_id] += f", chat {room_id}"
     return names

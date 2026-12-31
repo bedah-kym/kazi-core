@@ -213,6 +213,7 @@ class ContextManager:
                     ]
             except Exception as e:
                 logger.error(f"Error fetching contacts: {e}")
+                context_data["contacts_failed"] = True
 
             # 5. Get Processed Documents Context
             # Fetch the 3 most recent successfully processed documents for this room
@@ -267,16 +268,18 @@ class ContextManager:
             return ""
 
     @staticmethod
-    def read_from_links(room):
+    def read_from_links(room, here):
         """What Kazi's prompt for this room holds of each linked room it may read, by room id.
+
+        ``here`` is the people in this room: only their contacts count.
 
         ``left_out`` is whether something was there and did not fit. Raises when it cannot be read.
         """
         data = ContextManager.get_context_for_ai(room)
-        if "recent_notes" not in data:
+        if "recent_notes" not in data or data.get("contacts_failed"):
             raise RuntimeError("the context of the room could not be read")
         read = ContextManager._prompt_of(data)[1]
-        # The newest notes and summaries of all linked rooms are read together, so one room can fill the places
+        # This room, or the newer text of another link, can fill the space
         nothing = [room_id for room_id, held in read.items() if not (held["notes"] or held["summary_date"])]
         if nothing:
             of = {"room_context__chatroom__in": nothing}
@@ -286,6 +289,9 @@ class ContextManager:
             ):
                 for room_id in texts.values_list("room_context__chatroom_id", flat=True).distinct():
                     read[room_id]["left_out"] = True
+            contacts = Contact.objects.filter(room_id__in=nothing, user__in=here)
+            for room_id in contacts.values_list("room_id", flat=True).distinct():
+                read[room_id]["left_out"] = True
         return read
 
     @staticmethod
@@ -320,7 +326,8 @@ class ContextManager:
             reader = next(
                 (m.User for room in rooms for m in room.participants.all() if m.User_id in here), None,
             )
-        return names_of(rooms, reader)
+        # Cleaned first: two names must not become the same one afterwards
+        return names_of(rooms, reader, clean=lambda name: ContextManager._linked_piece(name, LINKED_NAME_MAX_CHARS))
 
     @staticmethod
     def _linked_piece(text, limit):
@@ -331,7 +338,7 @@ class ContextManager:
 
     @staticmethod
     def _linked_block(data, space):
-        """The marked block, in at most ``space`` characters, the pieces in it, and those left out.
+        """The marked block, in at most ``space`` characters, and the pieces in it.
 
         Whole pieces go when it is too long: the oldest notes first, then the summaries.
         """
@@ -345,7 +352,6 @@ class ContextManager:
                    f"{piece(item['content'], LINKED_NOTE_MAX_CHARS)}")
             for item in data.get("linked_notes") or []
         ]
-        left_out = []
         while pieces:
             by_room = {}
             for item, line in pieces:
@@ -354,9 +360,9 @@ class ContextManager:
                 "\n".join([f'From "{name}":', *lines]) for (_, name), lines in by_room.items()
             ))
             if len(block) <= min(space, LINKED_BLOCK_MAX_CHARS):
-                return block, [item for item, _ in pieces], left_out
-            left_out.append(pieces.pop()[0])
-        return "", [], left_out
+                return block, [item for item, _ in pieces]
+            pieces.pop()
+        return "", []
 
     @staticmethod
     def _own_parts(data):
@@ -454,7 +460,7 @@ class ContextManager:
         prompt_parts = ContextManager._own_parts(data)
 
         # Linked rooms get the space that the room's own text leaves
-        block, held, left_out = ContextManager._linked_block(data, max_chars - ContextManager._length(prompt_parts) - 1)
+        block, held = ContextManager._linked_block(data, max_chars - ContextManager._length(prompt_parts) - 1)
         if block:
             prompt_parts.append(block)
         for item in held:
@@ -462,12 +468,10 @@ class ContextManager:
                 read[item["room_id"]]["summary_date"] = item["date"]
             else:
                 read[item["room_id"]]["notes"] += 1
-        for item in left_out:
-            read[item["room_id"]]["left_out"] = True
 
         # Add User Contacts
         if data.get('contacts'):
-            prompt_parts.append("USER CONTACTS:")
+            contact_lines = ["USER CONTACTS:"]
             for c in data['contacts']:
                 parts = [c['name']]
                 if c.get('email'):
@@ -478,12 +482,15 @@ class ContextManager:
                 if c.get("room"):
                     line = ContextManager._linked_piece(line, LINKED_CONTACT_MAX_CHARS)
                     line += f' (from "{ContextManager._linked_piece(c["room"], LINKED_NAME_MAX_CHARS)}")'
-                prompt_parts.append(f"- {line}")
+                line = f"- {line}"
                 if c["room_id"] in read:
-                    if ContextManager._length(prompt_parts) <= max_chars:
-                        read[c["room_id"]]["contacts"] += 1
-                    else:
-                        read[c["room_id"]]["left_out"] = True
+                    # Whole or not at all: cut at the end, it would lose its room
+                    if ContextManager._length([*prompt_parts, *contact_lines, line]) > max_chars:
+                        continue
+                    read[c["room_id"]]["contacts"] += 1
+                contact_lines.append(line)
+            if len(contact_lines) > 1:
+                prompt_parts.extend(contact_lines)
 
         # Add Document Context
         if data.get('documents'):

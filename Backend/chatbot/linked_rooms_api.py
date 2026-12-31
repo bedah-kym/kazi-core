@@ -23,7 +23,7 @@ def _reading(ctx):
     """
     people = people_in(ctx)
     here = people.pop(ctx.chatroom_id)
-    read = ContextManager.read_from_links(ctx.chatroom)
+    read = ContextManager.read_from_links(ctx.chatroom, here)
     if {other for other, there in people.items() if here <= there} != set(read):
         raise RuntimeError("the people changed, or could not be read, meanwhile")
     return here, people, read

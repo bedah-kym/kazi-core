@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -315,7 +316,8 @@ class ResponsesContractTests(SimpleTestCase):
             def handler(request, fixture=fixture):
                 return httpx.Response(fixture["http_status"], json=fixture["body"])
 
-            with self.assertLogs(level="INFO") as captured:
+            with self.assertLogs(level="DEBUG") as captured:
+                logging.getLogger("orchestration.llm_client").debug("a line of the test")
                 with self.assertRaises(OpenAIResponsesError) as raised:
                     _run(_with_transport(
                         httpx.MockTransport(handler),
@@ -329,6 +331,7 @@ class ResponsesContractTests(SimpleTestCase):
                     ))
             message = str(raised.exception)
             logged = chr(10).join(captured.output)
+            self.assertIn("a line of the test", logged)
             self.assertNotIn("org-abc123", logged)
             self.assertNotIn("sk-proj-****abcd", logged)
             self.assertIn(f"OpenAI create_message Error {fixture['http_status']}: ", message)

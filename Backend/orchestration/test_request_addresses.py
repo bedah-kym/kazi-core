@@ -120,7 +120,7 @@ class RequestAddressTests(SimpleTestCase):
                 self.assertIn("may or may not have gone", result["message"])
                 self._clean(lines, result)
 
-        for answer in ((502, "<html>"), (200, "<html>"), (200, "{}"), (200, "[]")):
+        for answer in ((502, "<html>"), (500, REFUSED[1]), (200, "<html>"), (200, "{}"), (200, "[]")):
             ask(answer, answer=answer)
         for late in (httpx.ReadTimeout("late"), httpx.ReadError("cut")):
             ask(repr(late), late=late)

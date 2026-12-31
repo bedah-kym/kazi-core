@@ -175,6 +175,8 @@ class AskFirstTests(TransactionTestCase):
             with self.subTest(name):
                 self.assertNotEqual(getattr(note, field), value)
                 self.assertIsNone(self._run(_step(LOOKUP), _step((name, {"note_id": note.id, **given}), start=5)))
+                told = {event.data["name"]: event.data["result"]["status"] for event in self.events if event.kind == "tool_result"}
+                self.assertEqual(told[name], "success")
                 note.refresh_from_db()
                 self.assertEqual(getattr(note, field), value)
 

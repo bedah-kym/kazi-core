@@ -367,7 +367,7 @@
    "test": "chatbot.test_room_links.LinksPartTests.test_it_asks_again_when_people_or_links_change_and_when_the_line_is_back",
    "mutation": {
     "file": "chatbot/static/js/rooms/links.js",
-    "old": "        room.on('shown', () => read()); // the chat is on screen again\n",
+    "old": "        room.on('shown', look); // the chat is on screen again\n",
     "new": ""
    }
   },
@@ -380,6 +380,28 @@
     "file": "chatbot/static/js/main.js",
     "old": "    window.KaziRooms?.hear(roomId, 'shown', {}); // something may have changed while another chat was open\n",
     "new": ""
+   }
+  },
+  {
+   "id": "L35",
+   "since": "r1",
+   "rule": "A chat that opens asks once which rooms are read.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_chat_that_opens_asks_once_and_a_connection_that_is_back_asks_again",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "const look = () => (waiting ? undefined : read());",
+    "new": "const look = () => read();"
+   }
+  },
+  {
+   "id": "L36",
+   "since": "r1",
+   "rule": "A connection that is back asks again, also when an older question has no answer.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_chat_that_opens_asks_once_and_a_connection_that_is_back_asks_again",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "return back ? read() : look();",
+    "new": "return look();"
    }
   }
  ]

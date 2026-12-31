@@ -183,6 +183,7 @@ FakeElement.prototype.appendChild = function (child) {
 FakeElement.prototype.append = function () {
     for (const child of arguments) this.appendChild(child);
 };
+FakeElement.prototype.prepend = function (child) { this.insertBefore(child, this.childNodes[0] || null); };
 FakeElement.prototype.insertBefore = function (child, ref) {
     if (typeof child === 'string') child = new FakeText(this.ownerDocument, child);
     if (!ref) return this.appendChild(child);

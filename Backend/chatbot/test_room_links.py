@@ -294,13 +294,24 @@ class LinksPartTests(SimpleTestCase):
             for (const type of ['message.created', 'ai_message_saved']) for (const about of [undefined, 'people', 'links']) {
                 page.host.hear('1', type, { message: { about } }); counts.push(page.asked.length);
             }
-            page.host.hear('1', 'presence_snapshot', { presence: [] }); counts.push(page.asked.length);
-            page.host.hear('1', 'shown', {}); counts.push(page.asked.length);
-            return [counts, page.asked.every(({ url }) => url.endsWith('/rooms/1/linked/'))];"""), [[0, 1, 2, 2, 3, 4, 5, 6], True])
+            for (const type of ['shown', 'panel', 'presence_snapshot']) {
+                while (page.asked.length) await lists([]);
+                page.host.hear('1', type, { presence: [] }); counts.push(page.asked.length);
+            }
+            return [counts, page.asked.every(({ url }) => url.endsWith('/rooms/1/linked/'))];"""), [[0, 1, 2, 2, 3, 4, 1, 1, 1], True])
+
+    def test_a_chat_that_opens_asks_once_and_a_connection_that_is_back_asks_again(self):
+        self.assertEqual(self._run("""
+            page.host.open('3', { view: page.views[1], name: () => 'Room 3', send: () => true, face() {} });
+            const asked = () => page.asked.filter(({ url }) => url.includes('/rooms/3/')).length, counts = [asked()];
+            for (const type of ['presence_snapshot', 'panel', 'shown', 'presence_snapshot']) { page.host.hear('3', type, { presence: [] }); counts.push(asked()); }
+            page.host.hear('3', 'message.created', { message: { about: 'people' } }); counts.push(asked());
+            return counts;"""), [1, 1, 1, 1, 2, 3])
 
     def test_an_older_answer_does_not_replace_a_newer_one(self):
         self.assertEqual(self._run("""
-            page.host.hear('1', 'panel', {}); page.host.hear('1', 'panel', {});
+            const news = { message: { about: 'links' } };
+            page.host.hear('1', 'message.created', news); page.host.hear('1', 'message.created', news);
             await answer({ own: true, linked: [link({ notes: 2 })], linkable: [] }, 1); await lists([]);
             return cards();"""), ["2 notes."])
 

@@ -24,6 +24,8 @@ KaziRooms.module({
     },
     mount(room) {
         let latest = 0;
+        let waiting = false; // for the latest answer
+        let connected = false;
         let drawn = [];
 
         const top = room.el('p', 'also-reads');
@@ -173,12 +175,14 @@ KaziRooms.module({
         async function read(then) {
             latest += 1;
             const mine = latest;
+            waiting = true;
             let answer = null;
             try {
                 const response = await room.fetch('linked/');
                 if (response.ok) answer = await response.json();
             } catch { /* offline: said below */ }
             if (mine !== latest || room.signal.aborted) return;
+            waiting = false;
             const onAgain = document.activeElement === again;
             const links = answer ? answer.linked : [];
             draw(links);
@@ -191,11 +195,17 @@ KaziRooms.module({
         }
 
         const changed = ({ message }) => (['people', 'links'].includes(message.about) ? read() : undefined);
-        room.on('presence_snapshot', () => read());
+        // Several of these come together when a chat opens. A connection that is back may have missed news, so then it always asks.
+        const look = () => (waiting ? undefined : read());
+        room.on('presence_snapshot', () => {
+            const back = connected;
+            connected = true;
+            return back ? read() : look();
+        });
         room.on('message.created', changed);
         room.on('ai_message_saved', changed);
-        room.on('shown', () => read()); // the chat is on screen again
-        room.on('panel', () => read()); // the details panel shows it, or was loaded again
+        room.on('shown', look); // the chat is on screen again
+        room.on('panel', look); // the details panel shows it, or was loaded again
         return read();
     },
 });

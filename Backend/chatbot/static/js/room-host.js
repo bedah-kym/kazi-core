@@ -4,7 +4,8 @@
 // 4003; not while the line is down). `samples` are frames that make the part do something:
 // chatbot/test_room_modules.py plays them in two rooms, with the room's own mark in every text. Name in `fixed` the
 // fields that choose what the part does ({ status: 'ready' } -> fixed: ['status']): those stay as they are. `answers`
-// are what the server says there to room.fetch, by path.
+// are what the server says there to room.fetch, by path. With `first` its place in the chat is above
+// the messages, not under them, and in the details panel it is under the other parts.
 (function () {
     'use strict';
 
@@ -16,10 +17,13 @@
         const { signal } = room.ending;
         const root = document.createElement('div');
         root.className = `room-part part-${module.name}`;
-        room.view.append(root);
+        if (module.first) room.view.prepend(root);
+        else room.view.append(root);
         const aside = document.createElement('div');
         aside.className = `room-part part-${module.name}`;
-        room.aside.append(aside);
+        if (module.first) room.aside.append(aside);
+        else room.aside.prepend(aside);
+        room.asides.set(module.name, aside);
         room.roots.push(root, aside);
         // One part that fails must not stop the others, or the frame it was told about.
         const run = (fn) => async (...args) => {
@@ -90,13 +94,19 @@
         // `page` is what main.js lends the room: { view, name(), send(frame), face(shown), left(shownNow), ended() }.
         open(id, page) {
             if (rooms.has(String(id))) return;
-            const room = { ...page, id: String(id), aside: document.createElement('div'), ending: new AbortController(), heard: new Map(), roots: [], leaving: 0 };
+            const room = { ...page, id: String(id), aside: document.createElement('div'), asides: new Map(), ending: new AbortController(), heard: new Map(), roots: [], leaving: 0 };
             rooms.set(room.id, room);
             modules.forEach((module) => mount(room, module));
         },
         show(id) { onScreen = String(id); },
-        // This room's place in the details panel, for context-panel.js to show.
-        aside(id) { return rooms.get(String(id))?.aside || null; },
+        // This room's place in the details panel, for context-panel.js to show. With the name of a part only that part's, for a second tab:
+        // it is the same element, and goes back when the whole place is asked for.
+        aside(id, part) {
+            const room = rooms.get(String(id));
+            if (!room || part) return room?.asides.get(part) || null;
+            room.asides.forEach((aside) => { if (aside.parentElement !== room.aside) room.aside.append(aside); });
+            return room.aside;
+        },
         hear(id, type, frame) { rooms.get(String(id))?.heard.get(type)?.forEach((fn) => fn(frame)); },
         close(id) {
             const room = rooms.get(String(id));

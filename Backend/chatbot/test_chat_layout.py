@@ -241,11 +241,11 @@ class DetailsColumnTests(SimpleTestCase):
         seen = self._run("""const panel = window.contextPanel, loaded = [], part = { classList: { contains: () => false, toggle() {} } };
             panel._loadSectionState = panel._saveSectionState = panel._loadNotesSection = () => {}; panel.panel = { querySelector: () => part };
             panel.loadSection = (id) => { loaded.push(id); panel.sectionLoaded[id] = true; };
-            panel.contextData = {}; panel.sectionExpanded = { summary: false, contacts: true, linked_rooms: false };
-            panel.sectionLoaded = { summary: true, contacts: true, linked_rooms: true };
+            panel.contextData = {}; panel.sectionExpanded = { summary: false, contacts: true };
+            panel.sectionLoaded = { summary: true, contacts: true };
             panel.tab = 'notes'; panel.renderContext(); panel.tab = 'context'; panel.renderContext(); const shown = loaded.splice(0);
-            ['summary', 'contacts', 'linked_rooms'].forEach((id) => panel.toggleSection(id)); return [shown, loaded];""")
-        self.assertEqual(seen, [["contacts"], ["summary", "linked_rooms"]])
+            ['summary', 'contacts'].forEach((id) => panel.toggleSection(id)); return [shown, loaded];""")
+        self.assertEqual(seen, [["contacts"], ["summary"]])
 
     GROUPS = """const panel = window.contextPanel; let id = 100;
         const step = (turn, summary, status = 'success', outcome = 'Done') => ({ id: id--, turn, summary, status, outcome, by_helper: false, created_at: '2026-12-26T09:00:00Z' });

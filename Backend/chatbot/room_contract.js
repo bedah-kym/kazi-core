@@ -10,8 +10,9 @@ class El {
     constructor(tag) { Object.assign(this, { tag, className: '', id: '', value: '', hidden: false, style: {}, dataset: {}, attrs: {}, kids: [], words: '', heard: {}, parentElement: null }); }
     get textContent() { return this.words + this.kids.map((kid) => kid.textContent).join(''); }
     set textContent(words) { this.kids.slice().forEach((kid) => kid.remove()); this.words = String(words); }
-    append(...els) { els.forEach((el) => { if (typeof el === 'string') { this.words += el; return; } el.remove(); el.parentElement = this; this.kids.push(el); }); }
+    append(...els) { els.forEach((el) => { if (typeof el === 'string') { if (!this.kids.length) { this.words += el; return; } el = Object.assign(new El('#text'), { words: el }); } el.remove(); el.parentElement = this; this.kids.push(el); }); }
     appendChild(el) { this.append(el); return el; }
+    prepend(el) { this.append(el); this.kids.unshift(this.kids.pop()); }
     replaceChildren(...els) { this.textContent = ''; this.append(...els); }
     focus() { focused = this; }
     remove() { if (this.parentElement) this.parentElement.kids = this.parentElement.kids.filter((kid) => kid !== this); this.parentElement = null; }

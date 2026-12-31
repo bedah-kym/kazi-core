@@ -526,7 +526,8 @@ const still = (page, selector) => page.waitForFunction((at) => {
     return box && box.getClientRects().length && box.style.visibility !== 'hidden' && getComputedStyle(box).visibility === 'visible'
         && box.getAnimations().every((a) => a.playState === 'finished');
 }, selector, { timeout: 5000 });
-const hasFocus = (page, selector) => page.waitForFunction((at) => document.activeElement.matches(at), selector, { timeout: 3000 });
+const hasFocus = (page, selector) => page.waitForFunction((at) => document.activeElement.matches(at), selector, { timeout: 3000 })
+    .catch(async () => assert.fail(`the focus is not on ${selector} but on ${await page.evaluate(() => document.activeElement.outerHTML.slice(0, 160))}`));
 const onScreenWhole = (page, selector) => page.evaluate((at) => {
     const r = document.querySelector(at).getBoundingClientRect();
     return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1;
@@ -872,7 +873,7 @@ check('details: the tabs work with a mouse and the arrow keys, and a tab does no
     assert.deepStrictEqual([await chosen(), await page.evaluate(() => document.activeElement.id)], [["Who's here"], 'contextTab-people']);
     await page.keyboard.press('ArrowLeft');
     assert.deepStrictEqual([await chosen(), await page.evaluate(() => document.activeElement.id)], [['Context'], 'contextTab-context']);
-    assert.deepStrictEqual(await page.locator('#contextPanel .context-section-label').allTextContents(), ['Summary', 'Contacts', 'Linked rooms']);
+    assert.deepStrictEqual(await page.locator('#contextPanel .context-section-label').allTextContents(), ['Summary', 'Contacts']);
     // one scroll for the whole tab: a long summary is not cut inside its own box
     await page.evaluate(() => { document.querySelector('#contextPanel .context-summary-text').textContent = 'A long summary. '.repeat(120); });
     assert.ok(await page.evaluate(() => { const box = document.getElementById('section-content-summary'); return box.clientHeight === box.scrollHeight && box.clientHeight > 600; }));
@@ -891,6 +892,89 @@ check('details: a private chat has no list of people, and the arrow keys pass ov
     await page.focus('#contextTab-activity');
     await page.keyboard.press('ArrowLeft');
     assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'contextTab-context');
+});
+
+// The other rooms Kazi reads. The answers are made here: other checks use the same rooms.
+const linkedRoom = (more) => ({ id: 901, name: 'Spring campaign', state: 'reading', why: null, notes: 5, summary_date: null, contacts: 0, cannot_see: ['Amina'], only_you: false, reads_this: false, ...more });
+async function linked(browser, size, own) {
+    const page = await open(browser, TEAM, size);
+    const now = { own, linkable: [{ id: 903, name: 'Trip planning' }],
+        linked: [linkedRoom(), linkedRoom({ id: 902, name: 'Brand assets', state: 'quiet', why: 'not everyone', notes: 0, cannot_see: [] })] };
+    page.did = [];
+    await page.route(`**/api/rooms/${seed.team_room}/linked/**`, (route) => {
+        const method = route.request().method();
+        if (method === 'GET') return route.fulfill({ json: now });
+        page.did.push(method);
+        if (method === 'POST') now.linked = [linkedRoom({ id: 903, name: 'Trip planning' }), ...now.linked];
+        else now.linked = now.linked.slice(1);
+        return route.fulfill({ json: { success: true } });
+    });
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => !document.querySelector('.room-loader-overlay') && document.querySelectorAll('.message').length >= 3);
+    return page;
+}
+
+for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
+    check(`links, ${width}px: the line at the top stays in sight, and a card is stopped or added with the keyboard`, async (browser) => {
+        const page = await linked(browser, { width, height: 844, theme }, true);
+        await page.waitForSelector('.also-reads:visible');
+        const line = () => page.evaluate(() => {
+            const at = document.querySelector('.also-reads').getBoundingClientRect();
+            const box = document.getElementById('chat-rooms-container').getBoundingClientRect();
+            return { text: document.querySelector('.also-reads').textContent, whole: at.left >= box.left && at.right <= box.right && at.top >= box.top && at.bottom <= box.bottom };
+        });
+        assert.deepStrictEqual(await line(), { text: 'Kazi also reads Spring campaign', whole: true });
+        for (let i = 0; i < 12; i += 1) await say(page, 'demo', `Line ${i}. ${'More words. '.repeat(30)}`);
+        await page.evaluate(() => { const box = document.getElementById('chat-rooms-container'); box.scrollTop = box.scrollHeight; });
+        assert.strictEqual((await line()).whole, true);
+        await page.click('#contextPanelToggle');
+        await page.click('#contextTab-context');
+        await page.waitForSelector('#contextPanel .link-card');
+        assert.deepStrictEqual(await page.evaluate(() => {
+            const panel = document.getElementById('contextPanelContent');
+            const cards = [...panel.querySelectorAll('.link-card')];
+            return { first: panel.firstElementChild.className, words: cards.map((card) => card.querySelector('.link-words').textContent),
+                borders: cards.map((card) => getComputedStyle(card).borderTopStyle), wide: panel.scrollWidth > panel.clientWidth };
+        }), { first: 'room-part part-links', wide: false, borders: ['solid', 'dashed'],
+            words: ['5 notes. Amina cannot see this room.', 'Quiet: not everyone here is in Brand assets. It works again when they are.'] });
+        await page.focus('#contextPanel .part-links > .pill-btn');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('dialog[open] .link-choice');
+        await still(page, 'dialog[open]');
+        assert.ok(await page.evaluate(() => { const at = document.querySelector('dialog[open]').getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && at.bottom <= innerHeight + 1; }));
+        await page.focus('dialog[open] .link-choice');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => !document.querySelector('dialog[open]') && document.querySelectorAll('#contextPanel .link-card').length === 3);
+        if (width < 1360) { // the sheet made room for the window
+            await hasFocus(page, '#contextPanelToggle');
+            await page.keyboard.press('Enter');
+        } else await hasFocus(page, '#contextPanel .part-links > .pill-btn');
+        assert.strictEqual((await line()).text, 'Kazi also reads Trip planning and Spring campaign');
+        await page.focus('#contextPanel .link-card .pill-btn');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelectorAll('#contextPanel .link-card').length === 2);
+        await hasFocus(page, '#contextPanel .part-links > .pill-btn');
+        assert.deepStrictEqual(page.did, ['POST', 'DELETE']);
+    });
+}
+
+check("links: a room with others has the cards under Who's here, no line at the top, and a small line for a new link", async (browser) => {
+    const page = await linked(browser, { width: 1440, height: 900 }, false);
+    await page.click('#contextPanelToggle');
+    const order = () => page.evaluate(() => [...document.querySelectorAll('#contextPanelContent .room-part')].filter((el) => el.firstChild).map((el) => el.className));
+    await page.click('#contextTab-people');
+    await page.waitForSelector('#contextPanel .link-card');
+    assert.deepStrictEqual(await order(), ['room-part part-people', 'room-part part-links']);
+    assert.ok(await page.evaluate(() => document.querySelector('#contextPanel .part-links').getBoundingClientRect().top - document.querySelector('#contextPanel .part-people').getBoundingClientRect().bottom >= 24));
+    await page.click('#contextTab-context');
+    await page.waitForSelector('#contextPanel .link-card');
+    assert.deepStrictEqual(await order(), ['room-part part-links']);
+    await page.click('#contextTab-people');
+    await page.waitForSelector('#contextPanel .link-card');
+    assert.deepStrictEqual(await order(), ['room-part part-people', 'room-part part-links']);
+    assert.strictEqual(await page.locator('.also-reads').isVisible(), false);
+    await page.evaluate(() => createMessage({ id: 'look-link', member: 'kazi', content: 'Amina linked another room.', about: 'links', timestamp: new Date().toISOString() }, window.currentRoomId));
+    assert.deepStrictEqual(await page.locator('.room-line.is-link').last().evaluate((el) => [el.textContent.includes('Amina linked another room.'), Boolean(el.querySelector('.icon'))]), [true, true]);
 });
 
 // The room as its owner sees it. Nothing really stops: other checks use the same room.

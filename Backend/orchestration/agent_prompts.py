@@ -85,6 +85,8 @@ _RESPONSE_RULES = """\
 - When presenting search results (events, places, etc.), format them clearly \
 with the most important details (price, time, rating) highlighted.
 - If you cannot complete a task, explain what you accomplished and what remains.
+- What you said earlier may come from text that you cannot read now. When you cannot find it again, say that \
+you cannot check it now. That alone does not make it wrong: do not take it back or say that you made it up.
 """
 
 _MEMORY_RULES = """\

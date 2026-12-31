@@ -484,41 +484,6 @@
 }
 
 /* ================================================================
-   Linked Rooms
-   ================================================================ */
-
-.linked-room-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.5rem 0.25rem;
-    border-bottom: 1px solid hsl(var(--border));
-}
-
-.linked-room-item:last-child {
-    border-bottom: none;
-}
-
-.linked-room-name {
-    font-size: 0.85rem;
-    font-weight: 500;
-    color: hsl(var(--foreground));
-}
-
-.linked-room-select {
-    font-size: 0.8rem;
-    flex: 1;
-    background: hsl(var(--background));
-    border-color: var(--line-strong);
-    color: hsl(var(--foreground));
-}
-
-.linked-room-picker {
-    padding-top: 0.5rem;
-    border-top: 1px solid hsl(var(--border));
-}
-
-/* ================================================================
    Note Privacy Icon
    ================================================================ */
 
@@ -847,6 +812,124 @@
 
 .part-people > .pill-btn + .pill-btn:not([hidden]) {
     margin-left: 8px;
+}
+
+/* ---------- The other rooms Kazi reads: in Who's here and in Context ---------- */
+.part-links [hidden],
+.part-links .links-said:empty,
+.part-links .links-problem:empty {
+    display: none;
+}
+
+.context-panel .part-links {
+    margin-bottom: 24px;
+}
+
+.part-people ~ .part-links {
+    margin-top: 28px;
+}
+
+.context-panel .part-links .links-said {
+    margin: 8px 0;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+}
+
+.part-links .link-cards {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0;
+    padding: 0;
+    list-style: none;
+}
+
+.part-links .link-card {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+}
+
+.part-links .link-card.is-quiet {
+    border: 1px dashed var(--line-strong);
+    background: var(--paper);
+}
+
+.part-links .link-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+.part-links .link-head .icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+.part-links .link-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.part-links .link-words {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.part-links .links-about {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+}
+
+.part-links .link-choices {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.chat-page #chatApp dialog.dialog .link-choices li { /* over the message spacing of the room it is in */
+    margin: 0;
+}
+
+.part-links .link-choice {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.part-links .link-choice:hover {
+    border-color: var(--line-strong);
+}
+
+.part-links .link-choice:focus-visible {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: 2px;
+}
+
+.part-links .links-problem {
+    margin: 0;
+    color: var(--danger-text);
 }
 
 /* What stops when someone goes, said before the button works. */

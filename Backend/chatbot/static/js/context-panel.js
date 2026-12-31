@@ -1,4 +1,5 @@
-// The details panel: Who's here (js/rooms/people.js draws it), Activity, Notes, and Context (what Kazi is told in this chat, and your own contacts).
+// The details panel: Who's here (js/rooms/people.js and links.js draw it), Activity, Notes, and Context (what Kazi is told in this chat, the other rooms it reads,
+// and your own contacts).
 class ContextPanel {
     constructor() {
         this.panel = document.getElementById('contextPanel');
@@ -24,7 +25,6 @@ class ContextPanel {
         this.sections = [
             { id: 'summary', label: 'Summary', icon: 'fa-brain' },
             { id: 'contacts', label: 'Contacts', icon: 'fa-address-book' },
-            { id: 'linked_rooms', label: 'Linked rooms', icon: 'fa-link' },
         ];
 
         // Track loaded/expanded state per section
@@ -177,6 +177,7 @@ class ContextPanel {
         if (this.tab === 'people') {
             const list = window.KaziRooms.aside(this.roomId);
             if (list && contentEl.firstChild !== list) contentEl.replaceChildren(list);
+            window.KaziRooms.hear(this.roomId, 'panel', {});
             return;
         }
         if (!this.contextData) { // not here yet, or it failed: never "No notes yet"
@@ -214,7 +215,14 @@ class ContextPanel {
                 </div>
             `;
         }
-        contentEl.innerHTML = html;
+        // The other rooms Kazi reads come first. They stay while the rest is drawn again: someone may be on a button there.
+        const links = window.KaziRooms?.aside(this.roomId, 'links');
+        if (!links) contentEl.innerHTML = html;
+        else {
+            if (contentEl.firstChild !== links) contentEl.replaceChildren(links, document.createElement('div'));
+            contentEl.lastChild.innerHTML = html;
+            window.KaziRooms.hear(this.roomId, 'panel', {});
+        }
         this.sectionLoaded = {}; // the folded ones are empty again
 
         for (const section of this.sections) {
@@ -258,9 +266,6 @@ class ContextPanel {
         switch (sectionId) {
             case 'contacts':
                 await this._loadContactsSection(contentEl);
-                break;
-            case 'linked_rooms':
-                await this._loadLinkedRoomsSection(contentEl);
                 break;
             case 'summary':
                 this._loadSummarySection(contentEl);
@@ -876,109 +881,6 @@ class ContextPanel {
     }
 
     // ----------------------------------------------------------------
-    // Section: Linked Rooms (lazy)
-    // ----------------------------------------------------------------
-
-    async _loadLinkedRoomsSection(contentEl) {
-        const gen = this._requestGeneration;
-        try {
-            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/linked/`, {
-                signal: this._abortController?.signal,
-            });
-            if (gen !== this._requestGeneration) return;
-            if (!response.ok) {
-                contentEl.innerHTML = '<div class="receipts-empty">Could not load linked rooms.</div>';
-                return;
-            }
-            const data = await response.json();
-            contentEl.innerHTML = this._renderLinkedRoomsContent(data);
-        } catch (err) {
-            if (err.name === 'AbortError') return;
-            console.error('Linked rooms load error:', err);
-            contentEl.innerHTML = '<div class="receipts-empty">Could not load linked rooms.</div>';
-        }
-    }
-
-    _renderLinkedRoomsContent(data) {
-        const linked = data.linked || [];
-        const linkable = data.linkable || [];
-
-        let html = '';
-
-        // Current linked rooms
-        if (linked.length > 0) {
-            html += linked.map(r => `
-                <div class="linked-room-item">
-                    <div class="linked-room-name">
-                        <i class="fas fa-comments me-1"></i>
-                        ${this.escapeHtml(r.name || `Room #${r.id}`)}
-                    </div>
-                    <button class="btn btn-sm btn-link text-danger" data-unlink-room="${r.id}" title="Unlink">
-                        <i class="fas fa-unlink"></i>
-                    </button>
-                </div>
-            `).join('');
-        } else {
-            html += '<div class="receipts-empty mb-2">No linked rooms. Kazi reads the notes, contacts and summaries of a linked room when everyone here is in that room too.</div>';
-        }
-
-        // Link room picker
-        if (linkable.length > 0) {
-            html += `
-                <div class="linked-room-picker mt-2">
-                    <div class="d-flex gap-2">
-                        <select class="form-select form-select-sm linked-room-select" id="linkRoomSelect">
-                            <option value="">Select a room...</option>
-                            ${linkable.map(r => `<option value="${r.id}">${this.escapeHtml(r.name || `Room #${r.id}`)}</option>`).join('')}
-                        </select>
-                        <button class="btn btn-sm btn-outline-primary" data-confirm-link title="Link">
-                            <i class="fas fa-link"></i>
-                        </button>
-                    </div>
-                </div>
-            `;
-        }
-
-        return html;
-    }
-
-    async linkRoom(targetRoomId) {
-        if (!targetRoomId) return;
-        try {
-            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/linked/`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': this.getCookie('csrftoken'),
-                },
-                body: JSON.stringify({ target_room_id: parseInt(targetRoomId) }),
-            });
-            if (!response.ok) throw new Error('Failed to link room');
-            // Reload the linked rooms section
-            this.sectionLoaded['linked_rooms'] = false;
-            const contentEl = this.panel.querySelector('#section-content-linked_rooms');
-            if (contentEl) await this._loadLinkedRoomsSection(contentEl);
-        } catch (err) {
-            console.error('Error linking room:', err);
-        }
-    }
-
-    async unlinkRoom(targetRoomId) {
-        try {
-            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/linked/${targetRoomId}/`, {
-                method: 'DELETE',
-                headers: { 'X-CSRFToken': this.getCookie('csrftoken') },
-            });
-            if (!response.ok) throw new Error('Failed to unlink room');
-            this.sectionLoaded['linked_rooms'] = false;
-            const contentEl = this.panel.querySelector('#section-content-linked_rooms');
-            if (contentEl) await this._loadLinkedRoomsSection(contentEl);
-        } catch (err) {
-            console.error('Error unlinking room:', err);
-        }
-    }
-
-    // ----------------------------------------------------------------
     // Note form (reused from original)
     // ----------------------------------------------------------------
 
@@ -1227,23 +1129,6 @@ class ContextPanel {
             return;
         }
 
-        // Unlink room
-        const unlinkBtn = event.target.closest('[data-unlink-room]');
-        if (unlinkBtn) {
-            event.preventDefault();
-            this.unlinkRoom(unlinkBtn.dataset.unlinkRoom);
-            return;
-        }
-
-        // Confirm link room
-        if (event.target.closest('[data-confirm-link]')) {
-            event.preventDefault();
-            const select = this.panel.querySelector('#linkRoomSelect');
-            if (select && select.value) {
-                this.linkRoom(select.value);
-            }
-            return;
-        }
     }
 
     // Handle input events (search debounce)

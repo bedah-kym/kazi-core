@@ -3,6 +3,7 @@ import logging
 import os
 import httpx
 from ..base_connector import BaseConnector
+from ..send_endings import AnswerLost, answer_of, ending
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,10 @@ class MailgunConnector(BaseConnector):
             ],
         }
 
+    async def verify(self, parameters: dict, result: dict, context: dict):
+        """Mailgun took the mail when it gave it an id."""
+        return True if result.get("id") else None
+
     async def send_email(self, to, subject, text, html=None, from_email=None):
         if not to:
             return _not_sent("Recipient 'to' is required for send_email")
@@ -126,10 +131,11 @@ class MailgunConnector(BaseConnector):
             async with httpx.AsyncClient(timeout=20.0) as client:
                 response = await client.post(url, auth=auth, data=data)
 
-                if response.status_code == 200:
+                answer = answer_of(response)
+                if response.is_success:
                     return {
                         "status": "success",
-                        "id": response.json().get("id"),
+                        "id": answer.get("id"),
                         "message": "Email sent successfully",
                         "sandbox": self.use_sandbox
                     }
@@ -143,6 +149,10 @@ class MailgunConnector(BaseConnector):
                         details=response.text, sandbox=self.use_sandbox,
                     )
 
+        except (httpx.HTTPError, AnswerLost) as exc:
+            logger.error("Mailgun send had no clear answer: %s", type(exc).__name__)
+            ended = ending(exc)
+            return {**ended, "error": ended["message"]}
         except Exception as e:
             logger.error(f"Mailgun Connector Error: {str(e)}")
             return _not_sent("The email could not be sent. Please try again.")

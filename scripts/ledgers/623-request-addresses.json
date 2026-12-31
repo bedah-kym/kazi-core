@@ -46,8 +46,8 @@
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_refusal_still_says_why",
       "mutation": {
         "file": "orchestration/connectors/telegram_bot_connector.py",
-        "old": "        if isinstance(data, dict) and \"ok\" in data:\n",
-        "new": "        resp.raise_for_status()\n        if isinstance(data, dict) and \"ok\" in data:\n"
+        "old": "        data = answer_of(resp)\n",
+        "new": "        resp.raise_for_status()\n        data = answer_of(resp)\n"
       }
     },
     {
@@ -57,8 +57,8 @@
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_telegram_that_cannot_be_reached_is_named_without_its_address",
       "mutation": {
         "file": "orchestration/connectors/telegram_bot_connector.py",
-        "old": "clarification_prompt=f\"Telegram could not be reached ({type(exc).__name__}).\",\n            )\n        except Exception as exc:\n",
-        "new": "clarification_prompt=str(exc),\n            )\n        except Exception as exc:\n"
+        "old": "clarification_prompt=f\"Telegram could not be reached ({type(exc).__name__}).\",",
+        "new": "clarification_prompt=str(exc),"
       }
     },
     {

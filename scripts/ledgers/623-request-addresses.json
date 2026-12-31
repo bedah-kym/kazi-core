@@ -46,8 +46,8 @@
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_refusal_still_says_why",
       "mutation": {
         "file": "orchestration/connectors/telegram_bot_connector.py",
-        "old": "        if isinstance(data, dict) and \"ok\" in data:\n",
-        "new": "        resp.raise_for_status()\n        if isinstance(data, dict) and \"ok\" in data:\n"
+        "old": "        if isinstance(data, dict) and \"ok\" in data and not resp.is_server_error:\n",
+        "new": "        resp.raise_for_status()\n        if isinstance(data, dict) and \"ok\" in data and not resp.is_server_error:\n"
       }
     },
     {

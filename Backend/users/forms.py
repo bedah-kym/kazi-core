@@ -264,7 +264,19 @@ class UserProfileForm(forms.ModelForm):
         else:
             social_links.pop('github', None)
 
-        prefs = dict(instance.notification_preferences or {})
+        instance.social_links = social_links
+        if commit:
+            from orchestration.shell.profile_store import change_preferences
+
+            # Only what this form shows. The rest may have changed since the page was opened.
+            own = [name for name in self.Meta.fields if name != 'avatar' or name in self.changed_data]
+            instance.save(update_fields=[*own, 'social_links', 'updated_at'])
+            instance.notification_preferences = change_preferences(instance.user_id, self._set_preferences)
+        else:
+            instance.notification_preferences = self._set_preferences(dict(instance.notification_preferences or {}))
+        return instance
+
+    def _set_preferences(self, prefs):
         prefs['email_notifications'] = bool(self.cleaned_data.get('email_notifications'))
         prefs['push_notifications'] = bool(self.cleaned_data.get('push_notifications'))
         prefs['digest_frequency'] = self.cleaned_data.get('digest_frequency') or prefs.get('digest_frequency', 'weekly')
@@ -304,12 +316,7 @@ class UserProfileForm(forms.ModelForm):
             prefs['assistant_currency'] = currency
         else:
             prefs.pop('assistant_currency', None)
-        instance.social_links = social_links
-        instance.notification_preferences = prefs
-
-        if commit:
-            instance.save()
-        return instance
+        return prefs
 
 
 class TrialApplicationForm(forms.ModelForm):

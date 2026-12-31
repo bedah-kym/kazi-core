@@ -3,13 +3,14 @@ import threading
 from unittest.mock import patch
 
 from django.db import DatabaseError
+from django.test import SimpleTestCase
 from django.urls import reverse
 
 from chatbot import people_api, room_people
 from chatbot.kazi_messages import get_kazi_member
 from chatbot.models import Chatroom, Member
 from chatbot.test_people_out import PeopleOutCase, needs_row_locks
-from chatbot.test_who_is_here import PeopleCase
+from chatbot.test_who_is_here import PeopleCase, PeoplePartTests
 from notifications.models import Notification
 from orchestration.models import Turn
 from workflows.models import WorkflowApprovalRecord
@@ -185,6 +186,128 @@ class WhatStopsTests(LeaveCase):
         turn.refresh_from_db()
         self.assertEqual((self._names(room), turn.state), (["brian", "amina"], "cancelled"))
         self.assertEqual(list(WorkflowApprovalRecord.objects.values_list("status", flat=True)), ["cancelled"])
+
+
+class WindowTests(SimpleTestCase):
+    """The two windows of the shipped js/rooms/people.js."""
+
+    SETUP = """
+        const window_ = (name) => page.views[1].all().find((one) => one.id === `${name}-1`);
+        const button = (box, words) => box.querySelectorAll('button').find((one) => one.textContent === words);
+        const team = (...more) => ({ people: more, room: { can_leave: more.length > 1 } });
+        const amina = person('amina', { id: 1, owner: true, you: true }), brian = person('brian', { id: 2 });
+        const says_ = (box) => [box.querySelector('h2').textContent, ...box.querySelectorAll('li').map((one) => one.textContent), box.querySelector('.what-stops-after').textContent];
+        const leaveButton = () => button(tab, 'Leave room');
+        const openWindow = async (name, leaving) => {
+            window_(name).fire('kazi:open');
+            await settle();
+            const waits = window_(name).querySelectorAll('button').find((one) => one.className.includes('is-danger')).disabled;
+            const url = page.asked[0].url;
+            await answer({ leaving });
+            return [waits, url.split('/rooms/1/')[1]];
+        };
+    """
+
+    def _run(self, scenario):
+        return PeoplePartTests._run(self, self.SETUP + scenario)
+
+    START = PeoplePartTests.START
+
+    def test_the_leave_window_lists_what_is_true_now(self):
+        quiet, busy, asked = self._run("""
+            await answer(team(amina, brian));
+            const nothing = { working: false, approvals: 0, next_owner: null };
+            const asked = await openWindow('leave', nothing);
+            const quiet = says_(window_('leave'));
+            await openWindow('leave', { working: true, approvals: 2, next_owner: 'brian' });
+            return [quiet, says_(window_('leave')), asked];""")
+        stay = "Your messages and shared notes stay, with your name."
+        back = "To come back, someone in the room has to add you."
+        self.assertEqual(asked, [True, "people/?leaving=1"])
+        self.assertEqual(quiet, ["Leave this room?", stay, back])
+        self.assertEqual(busy, [
+            "Leave this room?", "Work Kazi is doing for you here stops.", "Your 2 waiting approvals here are cancelled.",
+            stay, "brian becomes the owner.", back,
+        ])
+
+    def test_the_remove_window_is_about_the_person_that_was_chosen(self):
+        asked, said, sent = self._run("""
+            await answer(team(amina, brian, person('dan', { id: 3 })));
+            tab.querySelectorAll('button').filter((one) => one.textContent === 'Remove from room')[1].fire('click');
+            const asked = await openWindow('remove', { working: true, approvals: 1, next_owner: null });
+            const words = says_(window_('remove'));
+            button(window_('remove'), 'Remove dan').fire('click');
+            await settle();
+            return [asked, words, page.asked.map(({ url }) => url.split('/rooms/1/')[1])];""")
+        self.assertEqual(asked, [True, "people/?leaving=3"])
+        self.assertEqual(said, [
+            "Remove dan?", "dan can no longer open this room.",
+            "Work Kazi is doing for dan here stops, and 1 waiting approval is cancelled.",
+            "dan's messages and shared notes stay, with dan's name.", "Everyone in the room sees that you removed dan.",
+        ])
+        self.assertEqual(sent, ["people/3/"])
+
+    def test_only_the_owner_has_a_menu_on_the_others(self):
+        self.assertEqual(self._run("""
+            const menus = () => tab.querySelectorAll('.person-more').map((one) => one.attrs['aria-label']);
+            await answer(team(amina, brian));
+            const owner = menus();
+            page.host.hear('1', 'message.created', { message: { about: 'people' } });
+            await answer(team({ ...amina, you: false }, { ...brian, you: true }));
+            return [owner, menus()];"""), [["More about brian"], []])
+
+    def test_leave_is_offered_only_when_someone_else_stays(self):
+        self.assertEqual(self._run("""
+            const before = leaveButton().hidden;
+            await answer(team(amina, brian));
+            const two = leaveButton().hidden;
+            page.host.hear('1', 'message.created', { message: { about: 'people' } });
+            await answer(team(amina));
+            return [before, two, leaveButton().hidden];"""), [True, False, True])
+
+    def test_an_open_menu_stays_when_someone_comes_online(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            const [menu] = tab.querySelectorAll('.menu');
+            says('brian', 'offline');
+            page.host.hear('1', 'message.created', { message: { about: 'people' } });
+            await answer(team(amina, brian, person('dan', { id: 3 })));
+            return [tab.querySelectorAll('.menu')[0] === menu, menu.parentElement.parentElement?.className, tab.querySelectorAll('.person-row').length];"""),
+                         [True, "people-rows", 3])
+
+    def test_after_leaving_the_page_goes_on_whatever_comes_first(self):
+        for first in ("answer", "close"):
+            with self.subTest(first=first):
+                self.assertEqual(self._run("""
+                    await answer(team(amina, brian));
+                    await openWindow('leave', null);
+                    button(window_('leave'), 'Leave room').fire('click');
+                    await settle();
+                    if (%s) await answer({ status: 'out' });
+                    page.host.close('1');
+                    await settle();
+                    return [page.left, page.errors];""" % ("true" if first == "answer" else "false")), [["1"], []])
+
+    def test_being_removed_does_not_send_the_page_away(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            page.host.close('1');
+            await settle();
+            return page.left;"""), [])
+
+    def test_a_refusal_is_said_in_the_window_and_the_button_works_again(self):
+        self.assertEqual(self._run("""
+            await answer(team(amina, brian));
+            await openWindow('leave', null);
+            const sure = button(window_('leave'), 'Leave room');
+            sure.fire('click');
+            const off = sure.disabled;
+            await settle();
+            page.asked.splice(0, 1)[0].refuse({ error: 'You are the last person here.' });
+            await settle();
+            const why = window_('leave').querySelector('.what-stops-problem').textContent;
+            page.host.close('1');
+            return [off, why, sure.disabled, page.left];"""), [True, "You are the last person here.", False, []])
 
 
 @needs_row_locks

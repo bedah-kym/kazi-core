@@ -893,6 +893,74 @@ check('details: a private chat has no list of people, and the arrow keys pass ov
     assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'contextTab-context');
 });
 
+// The room as its owner sees it. Nothing really stops: other checks use the same room.
+const PEOPLE = [{ id: 1, name: 'demo', owner: true, you: true }, { id: 2, name: 'demo-amina' }, { id: 3, name: 'demo-otieno' }]
+    .map((one) => ({ initials: 'D', avatar: '', owner: false, you: false, ...one }));
+async function owned(browser, size, answer) {
+    const page = await open(browser, AI, size); // on a page that is already open the people were read before the route
+    const face = { is_ai: false, shared: true, can_leave: true, name: 'demo-amina, demo-otieno', kind: 'Group of 4', avatar: '', initials: 'DA', peer: '' };
+    page.did = [];
+    await page.route(`**/api/rooms/${seed.team_room}/people/**`, (route) => {
+        const url = new URL(route.request().url());
+        if (route.request().method() !== 'GET') { page.did.push(`${route.request().method()} ${url.pathname.split('/people/')[1]}`); return route.fulfill(answer); }
+        const of = url.searchParams.get('leaving');
+        return route.fulfill({ json: { people: PEOPLE, room: face, ...(of && { leaving: { working: true, approvals: 1, next_owner: of === '1' ? 'demo-amina' : null } }) } });
+    });
+    await page.route(`**/api/rooms/${seed.team_room}/leave/`, (route) => { page.did.push('leave'); return route.fulfill(answer); });
+    await page.goto(base + TEAM, { waitUntil: 'load' });
+    await page.waitForFunction(() => !document.querySelector('.room-loader-overlay') && document.querySelector('.chat-header h6').textContent === 'demo-amina, demo-otieno');
+    return page;
+}
+const inWindow = (page) => page.evaluate(() => {
+    const box = document.querySelector('dialog[open]');
+    const at = box.getBoundingClientRect();
+    return { said: [...box.querySelectorAll('h2, li, .what-stops-after')].map((el) => el.textContent), whole: at.left >= 0 && at.right <= innerWidth && at.bottom <= innerHeight + 1,
+        small: [...box.querySelectorAll('button')].filter((el) => el.offsetHeight < 44).length,
+        gap: Math.round(box.querySelectorAll('li')[1].getBoundingClientRect().top - box.querySelector('li').getBoundingClientRect().bottom) };
+});
+const LEAVING = ['Leave this room?', 'Work Kazi is doing for you here stops.', 'Your 1 waiting approval here is cancelled.',
+    'Your messages and shared notes stay, with your name.', 'demo-amina becomes the owner.', 'To come back, someone in the room has to add you.'];
+
+for (const width of [390, 1440]) {
+    check(`leaving, ${width}px: the menu opens the window, a refusal is said there, and then the page goes on to the chats`, async (browser) => {
+        const answer = { status: 409, json: { error: 'You are the last person here.' } };
+        const page = await owned(browser, { width, height: 844 }, answer);
+        await page.click('#moreMenuButton');
+        await page.click('#leaveRoomItem');
+        await page.waitForSelector('dialog[open] .pill-btn.is-danger:enabled');
+        await still(page, 'dialog[open]');
+        assert.deepStrictEqual(await inWindow(page), { said: LEAVING, whole: true, small: 0, gap: 6 });
+        await page.keyboard.press('Escape');
+        await hasFocus(page, '#moreMenuButton');
+        assert.deepStrictEqual(page.did, []);
+        await page.click('#moreMenuButton');
+        await page.click('#leaveRoomItem');
+        await page.click('dialog[open] .pill-btn.is-danger:enabled');
+        await page.waitForFunction(() => document.querySelector('dialog[open] .what-stops-problem').textContent === 'You are the last person here.');
+        Object.assign(answer, { status: 200, json: { status: 'out' } });
+        await Promise.all([page.waitForURL((url) => !url.pathname.includes(`/home/${seed.team_room}/`)), page.click('dialog[open] .pill-btn.is-danger:enabled')]);
+        assert.deepStrictEqual(page.did, ['leave', 'leave']);
+        if (width < 768) await page.waitForFunction(() => document.body.classList.contains('people-open'));
+    });
+
+    check(`removing, ${width}px: the owner has a menu on each person, and the window names the one it was opened for`, async (browser) => {
+        const page = await owned(browser, { width, height: 844 }, { json: { status: 'out' } });
+        await page.click('#contextPanelToggle');
+        await page.click("#contextTab-people");
+        assert.strictEqual(await page.locator('.person-more').count(), 2);
+        await page.click('.person-more[aria-label="More about demo-otieno"]');
+        await page.click('.menu:popover-open .menu-item');
+        await page.waitForSelector('dialog[open] .pill-btn.is-danger:enabled');
+        await still(page, 'dialog[open]');
+        assert.deepStrictEqual(await inWindow(page), { said: ['Remove demo-otieno?', 'demo-otieno can no longer open this room.',
+            'Work Kazi is doing for demo-otieno here stops, and 1 waiting approval is cancelled.',
+            "demo-otieno's messages and shared notes stay, with demo-otieno's name.", 'Everyone in the room sees that you removed demo-otieno.'], whole: true, small: 0, gap: 6 });
+        await page.click('dialog[open] .pill-btn.is-danger');
+        await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+        assert.deepStrictEqual(page.did, ['DELETE 3/']);
+    });
+}
+
 check('phone: searching in a chat moves the messages and not the page', async (browser) => {
     const page = await open(browser, TEAM, { width: 390, height: 420 });
     await say(page, 'demo-amina', 'The very last word is pineapple');

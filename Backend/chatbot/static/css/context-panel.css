@@ -840,6 +840,45 @@
     background: var(--success-hex);
 }
 
+.part-people .person-more {
+    flex: none;
+    margin-right: -10px;
+}
+
+.part-people > .pill-btn + .pill-btn:not([hidden]) {
+    margin-left: 8px;
+}
+
+/* What stops when someone goes, said before the button works. */
+.dialog .what-stops {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding-left: 20px;
+    overflow-wrap: anywhere;
+}
+
+.chat-page #chatApp dialog.dialog .what-stops li { /* over the message spacing of the room it is in */
+    margin: 0;
+}
+
+.dialog .what-stops-after {
+    margin: 16px 0;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+    overflow-wrap: anywhere;
+}
+
+.dialog .what-stops-problem {
+    margin: 0 0 12px;
+    color: var(--danger-text);
+}
+
+.dialog .what-stops-problem:empty {
+    display: none;
+}
+
 /* What someone new will be able to read, said before they are added. */
 .what-they-read {
     margin: 0;

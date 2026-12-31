@@ -117,7 +117,7 @@
                 {% for chatroom in chatrooms %}
                 <li class="{% if chatroom.id == room_id %}active{% endif %}" id="room-li-{{ chatroom.id }}"
                     data-peer="{{ chatroom.peer }}" data-ai="{{ chatroom.is_ai|yesno:"true,false" }}"
-                    data-shared="{{ chatroom.shared|yesno:"true,false" }}" data-name="{{ chatroom.name }}">
+                    data-shared="{{ chatroom.shared|yesno:"true,false" }}" data-leave="{{ chatroom.can_leave|yesno:"true,false" }}" data-name="{{ chatroom.name }}">
                     <a class="room-row" href="{% url 'chatbot:bot-home' chatroom.id %}"
                         onclick="switchRoom(event, '{{ chatroom.id }}', '{{ chatroom.name|escapejs }}')"
                         {% if chatroom.id == room_id %}aria-current="page"{% endif %}>
@@ -254,6 +254,10 @@
                             </li>
                             <li><a class="menu-item" id="exportChatLink" href="{% url 'chatbot:export-chat' room_id %}">
                                     {% include "brand/icon.html" with name="download" only %}Export chat</a></li>
+                            <li>
+                                <button id="leaveRoomItem" class="menu-item is-danger" type="button" data-dialog="leave-{{ room_id }}"{% if not room_face.can_leave %} hidden{% endif %}>
+                                    {% include "brand/icon.html" with name="log-out" only %}Leave room</button>
+                            </li>
                         </ul>
                     </div>
                 </div>

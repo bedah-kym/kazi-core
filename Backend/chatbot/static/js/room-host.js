@@ -38,6 +38,7 @@
                 el.textContent = text;
                 return el;
             },
+            icon: (name) => window.KaziOverlay.icon(name),
             on(type, fn) {
                 if (!room.heard.has(type)) room.heard.set(type, []);
                 room.heard.get(type).push(run(fn));
@@ -54,6 +55,19 @@
                 const headers = new Headers(options.headers);
                 headers.set('X-CSRFToken', getCookie('csrftoken'));
                 return fetch(url, { ...options, headers, signal });
+            },
+            // A window of this room. A button opens it with data-dialog = its id; it hears `kazi:open`.
+            dialog: (name, title) => window.KaziOverlay.make(`${name}-${room.id}`, title, 'is-sheet', root),
+            // This person leaves, and the page goes on to their other chats. The server may close the room before it answers.
+            async leave() {
+                room.leaving = true;
+                try {
+                    const response = await this.fetch('leave/', { method: 'POST' });
+                    if (response.ok) room.left(onScreen === room.id);
+                    return response;
+                } finally {
+                    if (!signal.aborted) room.leaving = false;
+                }
             },
             // Gives back a function that calls it off.
             after(ms, fn) {
@@ -73,7 +87,7 @@
             modules.push(module);
             rooms.forEach((room) => mount(room, module));
         },
-        // `page` is what main.js lends the room: { view, name(), send(frame), face(shown) }.
+        // `page` is what main.js lends the room: { view, name(), send(frame), face(shown), left(shownNow) }.
         open(id, page) {
             if (rooms.has(String(id))) return;
             const room = { ...page, id: String(id), aside: document.createElement('div'), ending: new AbortController(), heard: new Map(), roots: [] };
@@ -90,6 +104,7 @@
             rooms.delete(room.id);
             room.ending.abort();
             room.roots.forEach((root) => root.remove());
+            if (room.leaving) room.left(onScreen === room.id);
         },
     };
 })();

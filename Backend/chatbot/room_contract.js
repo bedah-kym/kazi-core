@@ -12,6 +12,7 @@ class El {
     append(...els) { els.forEach((el) => { if (typeof el === 'string') { this.words += el; return; } el.remove(); el.parentElement = this; this.kids.push(el); }); }
     appendChild(el) { this.append(el); return el; }
     replaceChildren(...els) { this.textContent = ''; this.append(...els); }
+    focus() {}
     remove() { if (this.parentElement) this.parentElement.kids = this.parentElement.kids.filter((kid) => kid !== this); this.parentElement = null; }
     setAttribute(name, value) { this.attrs[name] = String(value); }
     removeAttribute(name) { delete this.attrs[name]; }
@@ -28,7 +29,7 @@ const settle = () => new Promise((resolve) => setImmediate(() => setImmediate(re
 
 function open(part) {
     const views = { 1: new El('div'), 2: new El('div') }, stage = new El('main');
-    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], errors: [], onScreen: null, samples: null, fixed: [], answers: {}, look() {} };
+    const page = { views, stage, sent: [], asked: [], timers: [], notices: [], left: [], errors: [], onScreen: null, samples: null, fixed: [], answers: {}, look() {} };
     stage.append(views[1], views[2]);
     const sandbox = {
         URL, Headers, AbortController, location: { origin: 'http://test' }, usernameGlobal: 'me', getCookie: () => 'token',
@@ -37,10 +38,18 @@ function open(part) {
         setTimeout: (fn) => page.timers.push(fn), clearTimeout: (id) => { page.timers[id - 1] = () => {}; },
         fetch: (url, options) => new Promise((resolve, reject) => {
             const answer = (json) => resolve({ ok: true, status: 200, json: async () => json, text: async () => JSON.stringify(json) });
-            const asked = { url: String(url), answer, proof: options?.headers?.get?.('X-CSRFToken') === 'token' };
+            const refuse = (json) => resolve({ ok: false, status: 409, json: async () => json });
+            const asked = { url: String(url), answer, refuse, proof: options?.headers?.get?.('X-CSRFToken') === 'token' };
             page.asked.push(asked);
             options?.signal?.addEventListener('abort', () => { asked.cut = true; reject(new Error('aborted')); });
         }),
+        KaziOverlay: { icon: () => new El('svg'), make: (id, title, className, into) => {
+            const dialog = Object.assign(new El('dialog'), { id, close() { this.closed = true; } }), heading = new El('h2'), body = new El('div');
+            heading.textContent = title;
+            dialog.append(heading, body);
+            into.append(dialog);
+            return { dialog, heading, body };
+        } },
         messageActions: { showToast: (text) => page.notices.push({ text, shown: page.onScreen }) },
     };
     sandbox.window = sandbox;
@@ -53,7 +62,7 @@ function open(part) {
     page.show = (id) => { page.onScreen = id; page.host.show(id); };
     for (const id of ['1', '2']) {
         const send = (frame) => { page.sent.push({ through: id, ...frame }); return true; };
-        page.host.open(id, { view: views[id], name: () => `Room ${id}`, send, face: (shown) => send({ chatid: id, shown }) });
+        page.host.open(id, { view: views[id], name: () => `Room ${id}`, send, face: (shown) => send({ chatid: id, shown }), left: () => page.left.push(id) });
         views[id].append(page.host.aside(id)); // what is drawn there counts as the room's too
     }
     page.finish = async (words) => {

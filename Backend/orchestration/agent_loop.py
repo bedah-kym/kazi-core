@@ -2189,7 +2189,9 @@ async def _execute_meta_tool(
             tool_input, context, preferences, parent_system, parent_tools,
         )
     elif tool_name == "handoff_to_workflow":
-        return await _create_workflow_handoff(tool_input, context)
+        from orchestration.effects import settle
+
+        return await settle(tool_name, tool_input, await _create_workflow_handoff(tool_input, context), context)
     elif tool_name == REQUEST_MORE_BUDGET_TOOL:
         # Intercepted by the main loop before execution; reaching here means it
         # was replayed outside that path.

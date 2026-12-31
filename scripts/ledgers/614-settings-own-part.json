@@ -1,0 +1,163 @@
+{
+  "pr": 614,
+  "branch": "fix/220-settings-own-part",
+  "suites": [
+    "users.test_settings_saves"
+  ],
+  "entries": [
+    {
+      "id": "S1",
+      "since": "r1",
+      "rule": "Saving the profile section changes only what that section shows.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_choice_made_meanwhile_stays",
+      "mutation": {
+        "file": "users/forms.py",
+        "old": "instance.save(update_fields=[*own, 'social_links', 'updated_at'])",
+        "new": "instance.save()"
+      }
+    },
+    {
+      "id": "S2",
+      "since": "r1",
+      "rule": "Saving the capabilities keeps a choice that was made after the page was opened.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_choice_made_meanwhile_stays",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "            change_preferences(request.user.id, set_capabilities)\n",
+        "new": "            set_capabilities(profile.notification_preferences)\n            profile.save(update_fields=['notification_preferences'])\n"
+      }
+    },
+    {
+      "id": "S3",
+      "since": "r1",
+      "rule": "Saving the notifications keeps a choice that was made after the page was opened.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_choice_made_meanwhile_stays",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "            change_preferences(request.user.id, set_notifications)\n",
+        "new": "            set_notifications(profile.notification_preferences)\n            profile.save(update_fields=['notification_preferences'])\n"
+      }
+    },
+    {
+      "id": "S4",
+      "since": "r1",
+      "rule": "Saving the account does not write an older copy of the profile over the stored one.",
+      "test": "users.test_settings_saves.OwnPartTests.test_saving_the_account_leaves_the_profile_alone",
+      "mutation": {
+        "file": "users/signals.py",
+        "old": "@receiver(user_logged_out)\n",
+        "new": "@receiver(post_save, sender=User)\ndef save_user_profile(sender, instance, **kwargs):\n    instance.profile.save()\n\n\n@receiver(user_logged_out)\n"
+      }
+    },
+    {
+      "id": "S5",
+      "since": "r1",
+      "rule": "The first steps after sign-up change their own fields only.",
+      "test": "users.test_settings_saves.OwnPartTests.test_the_first_steps_change_their_own_fields_only",
+      "mutation": {
+        "file": "users/auth_views.py",
+        "old": "profile.save(update_fields=changed)",
+        "new": "profile.save()"
+      }
+    },
+    {
+      "id": "S6",
+      "since": "r1",
+      "rule": "A change of the preferences holds the person's row from the read to the save.",
+      "test": "users.test_settings_saves.OwnPartTests.test_every_change_of_the_preferences_holds_the_lock",
+      "mutation": {
+        "file": "orchestration/shell/profile_store.py",
+        "old": "    with locked_profile(user_id) as profile_obj:\n        if not profile_obj:\n            return None\n",
+        "new": "    for profile_obj in [profile(user_id)]:\n        if not profile_obj:\n            return None\n"
+      }
+    },
+    {
+      "id": "S7",
+      "since": "r1",
+      "rule": "Clearing Autopilot's rules says whether there were any.",
+      "test": "users.test_settings_saves.OwnPartTests.test_rules_and_learned_choices_still_come_and_go",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "return bool(change_preferences(user_id, lambda prefs: prefs.pop(APPROVED_RULES_KEY, None)))",
+        "new": "return change_preferences(user_id, lambda prefs: prefs.pop(APPROVED_RULES_KEY, None)) is None"
+      }
+    },
+    {
+      "id": "S14",
+      "since": "r1",
+      "rule": "A new profile picture changes the picture only.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_new_picture_changes_the_picture_only",
+      "mutation": {
+        "file": "users/avatar_views.py",
+        "old": "profile.save(update_fields=['avatar', 'updated_at'])",
+        "new": "profile.save()"
+      }
+    },
+    {
+      "id": "S15",
+      "since": "r1",
+      "rule": "Saving the profile section keeps a picture that was changed meanwhile.",
+      "test": "users.test_settings_saves.OwnPartTests.test_saving_the_profile_section_keeps_a_picture_changed_meanwhile",
+      "mutation": {
+        "file": "users/forms.py",
+        "old": "if name != 'avatar' or name in self.changed_data]",
+        "new": "]"
+      }
+    },
+    {
+      "id": "S19",
+      "since": "r2",
+      "rule": "A WhatsApp tick and its number survive a save of another section.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_whatsapp_tick_saved_meanwhile_stays_with_its_number",
+      "mutation": {
+        "file": "orchestration/shell/profile_store.py",
+        "old": "            return None\n        prefs = dict(profile_obj.notification_preferences or {})\n        answer = change(prefs)\n",
+        "new": "            return None\n        prefs = {}\n        answer = change(prefs)\n"
+      }
+    },
+    {
+      "id": "S20",
+      "since": "r3",
+      "rule": "The first steps after sign-up leave a field that was not filled in as it is stored.",
+      "test": "users.test_settings_saves.OwnPartTests.test_the_first_steps_leave_what_was_not_filled_in",
+      "mutation": {
+        "file": "users/auth_views.py",
+        "old": "            changed = ['updated_at']",
+        "new": "            changed = ['updated_at', 'role', 'industry', 'avatar']"
+      }
+    },
+    {
+      "id": "S21",
+      "since": "r3",
+      "rule": "When a new picture cannot be kept, the profile has no link to the deleted one.",
+      "test": "users.test_settings_saves.OwnPartTests.test_a_picture_that_could_not_be_kept_leaves_no_link_to_the_deleted_one",
+      "mutation": {
+        "file": "users/auth_views.py",
+        "old": "                    changed.append('avatar')  # before",
+        "new": "                    # before"
+      }
+    },
+    {
+      "id": "S22",
+      "since": "r3",
+      "rule": "The profile form gives back the preferences that it saved.",
+      "test": "users.test_settings_saves.OwnPartTests.test_the_profile_form_gives_back_what_it_saved",
+      "mutation": {
+        "file": "users/forms.py",
+        "old": "            instance.notification_preferences = change_preferences(instance.user_id, self._set_preferences)",
+        "new": "            change_preferences(instance.user_id, self._set_preferences)"
+      }
+    },
+    {
+      "id": "S23",
+      "since": "r3",
+      "rule": "The profile form gives back the chosen preferences when it does not save yet.",
+      "test": "users.test_settings_saves.OwnPartTests.test_the_profile_form_gives_back_what_it_saved",
+      "mutation": {
+        "file": "users/forms.py",
+        "old": "            instance.notification_preferences = self._set_preferences(dict(instance.notification_preferences or {}))",
+        "new": "            pass"
+      }
+    }
+  ]
+}

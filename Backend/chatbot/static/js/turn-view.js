@@ -211,7 +211,11 @@
         save_contact: ['contact saved', 'saving a contact'],
         set_reminder: ['reminder saved', 'saving a reminder'],
         generate_speech: ['voice note is in the chat', 'sending a voice note'],
-        save_skill: ['skill drafted, waiting for an OK', 'drafting a skill']
+        save_skill: ['skill drafted, waiting for an OK', 'drafting a skill'],
+        create_itinerary: ['trip saved', 'saving a trip'],
+        add_to_itinerary: ['added to the trip', 'adding to a trip'],
+        remove_from_itinerary: ['removed from the trip', 'removing from a trip'],
+        handoff_to_workflow: ['workflow saved', 'setting up and running a workflow']
     };
     // For these the line means the same again when the target is the same. Two reminders can have the same words and other times.
     var SAME_BY_TARGET = ['create_note', 'complete_note', 'archive_note', 'save_skill'];

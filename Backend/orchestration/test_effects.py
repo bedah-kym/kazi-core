@@ -5,8 +5,10 @@ and a tool where the case needs one that says something untrue.
 """
 import asyncio
 import json
+import re
 import tempfile
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from asgiref.sync import async_to_sync
@@ -24,15 +26,23 @@ from orchestration.action_catalog import ACTION_CATALOG
 from orchestration.agent_loop import LoopState, reset_circuit_breakers, run_agent_loop
 from orchestration.base_connector import BaseConnector
 from orchestration.connector_registry import discover_connectors
+from orchestration.connectors.itinerary_connector import ItineraryConnector
 from orchestration.contact_tools import CONTACT_TOOL_CATALOG
 from orchestration.contracts import validate_catalog_entry
 from orchestration.memory_tools import MEMORY_TOOL_CATALOG
 from orchestration.models import ActionReceipt, Turn, TurnToolCall
 from orchestration.tool_calls import landed, receipt_status, record_from_event
-from workflows.models import WorkflowDraft
+from travel.models import Itinerary, ItineraryItem
+from workflows.models import UserWorkflow, WorkflowDraft, WorkflowTrigger
+from workflows.test_handoff_step_details import set_up_here
 
 NOTE = ("create_note", {"content": " Rent is due on Friday ", "note_type": "insight"})
 REMINDER = ("set_reminder", {"content": "call the bank", "time": "tomorrow at 9"})
+TRIP = ("create_itinerary", {"title": "Mombasa", "start_date": "2027-02-01", "end_date": "2027-02-04", "budget_ksh": 30000})
+STOP = ("add_to_itinerary", {"item_type": "Hotel", "title": "Beach house", "start_datetime": "2027-02-01T14:00", "price_ksh": "12000.5"})
+WEATHER = [{"id": "s1", "action": "get_weather", "params": {"city": "Nairobi"}}]
+DAILY = ("handoff_to_workflow", {"description": "Morning weather", "steps": WEATHER, "trigger_type": "schedule",
+                                 "schedule": "0 9 * * *", "timezone": "Africa/Nairobi"})
 SAID_YES = {"status": "success", "message": "Note #999999 created.", "note_id": 999999}
 
 
@@ -157,6 +167,9 @@ class EffectsTests(TransactionTestCase):
         self.assertEqual(effects.target_of("complete_note", {"note_id": 12}), "#12")
         self.assertEqual(effects.target_of("update_note", {"note_id": 12, "content": "Rent is paid"}), "Rent is paid")
         self.assertEqual(effects.target_of("update_note", {"note_id": 12, "priority": "high"}), "#12")
+        self.assertEqual(effects.target_of("remove_from_itinerary", {"item_id": 7}), "#7")
+        self.assertEqual(effects.target_of("remove_from_itinerary", {"item_id": 7, "title": "Beach house"}), "Beach house")
+        self.assertEqual(effects.target_of(*DAILY), "Morning weather")
 
     def test_a_contact_given_an_empty_email_is_still_that_contact(self):
         self._run(_step(("save_contact", {"name": "Jo", "email": "jo@example.com", "phone": "0700"})))
@@ -367,13 +380,143 @@ class EffectsTests(TransactionTestCase):
 
         self.assertEqual(self._rows(), [("save_skill", "ok", "verified"), ("save_skill", "error", "missing")])
 
+    # --- trips -------------------------------------------------------------- #
+
+    def test_a_trip_its_items_and_a_removal_are_checked(self):
+        self._run(_step(TRIP), _step(STOP, start=1))
+        item = ItineraryItem.objects.get(itinerary__user=self.user)
+        self._approved(("remove_from_itinerary", {"item_id": str(item.id)}))
+
+        self.assertEqual(self._rows(), [("create_itinerary", "ok", "verified"), ("add_to_itinerary", "ok", "verified"),
+                                        ("remove_from_itinerary", "ok", "verified")])
+        self.assertFalse(ItineraryItem.objects.exists())
+
+    def test_a_trip_or_item_that_is_not_there_as_asked_did_not_happen(self):
+        stranger = get_user_model().objects.create_user(username="stranger", password="pw")  # nosec B106 (fake)
+        dates = {"start_date": timezone.now(), "end_date": timezone.now()}
+        mine = Itinerary.objects.create(user=self.user, title="Mombasa", **dates)
+        other = ItineraryItem.objects.create(itinerary=mine, item_type="hotel", title="Beach house", start_datetime=timezone.now())
+        save = ItineraryConnector()
+        theirs = async_to_sync(save.create_itinerary)(TRIP[1], {"user_id": stranger.id})["itinerary_id"]
+        their_item = async_to_sync(save.add_to_itinerary)(STOP[1], {"user_id": stranger.id})["item_id"]
+        yes = {"status": "success", "message": "Saved"}
+        cases = ((TRIP, "create_itinerary", {**yes, "itinerary_id": theirs}), (TRIP, "create_itinerary", {**yes, "itinerary_id": mine.id}),
+                 (STOP, "add_to_itinerary", {**yes, "item_id": other.id, "itinerary_id": mine.id}),
+                 (STOP, "add_to_itinerary", {**yes, "item_id": their_item, "itinerary_id": theirs}))
+        for call, method, answer in cases:
+            with self.subTest(method, answer=answer), patch.object(ItineraryConnector, method, AsyncMock(return_value=answer)):
+                self._forget()
+                reset_circuit_breakers()
+                self._run(_step(call))
+                self.assertEqual(self._rows(), [(method, "error", "missing")])
+
+    def test_an_answer_that_names_no_trip_or_item_is_not_sure(self):
+        for call in (TRIP, STOP):
+            with self.subTest(call[0]), patch.object(ItineraryConnector, call[0], AsyncMock(return_value={"status": "success"})):
+                self._forget()
+                self._run(_step(call))
+                self.assertEqual(self._rows(), [(call[0], "outcome_unknown", "unknown")])
+
+    def test_an_item_that_is_still_there_was_not_removed(self):
+        self._run(_step(TRIP), _step(STOP, start=1))
+        item = ItineraryItem.objects.get(itinerary__user=self.user)
+        for answer, row in (({"status": "success", "item_id": item.id}, ("error", "missing")),
+                            ({"status": "success"}, ("outcome_unknown", "unknown"))):
+            with self.subTest(row), patch.object(ItineraryConnector, "remove_from_itinerary", AsyncMock(return_value=answer)):
+                self._forget()
+                self._approved(("remove_from_itinerary", {"item_id": str(item.id)}))
+                self.assertEqual(self._rows(), [("remove_from_itinerary", *row)])
+
+    def test_a_trip_without_a_date_was_not_done(self):
+        self._run(_step(("create_itinerary", {"title": "Mombasa"})))
+
+        self.assertEqual(self._rows(), [("create_itinerary", "error", "failed")])
+        self.assertIn("start_date is needed", self._told())
+
+    # --- workflows ---------------------------------------------------------- #
+
+    def test_a_schedule_is_verified_when_its_trigger_is_registered(self):
+        set_up_here(self, "get_weather")
+        self._patch("workflows.temporal_integration.get_temporal_client", new=AsyncMock(return_value=AsyncMock()))
+        self._approved(DAILY)
+
+        trigger = WorkflowTrigger.objects.get(workflow__user=self.user)
+        self.assertEqual((trigger.schedule_cron, trigger.schedule_status, bool(trigger.temporal_schedule_id)), ("0 9 * * *", "active", True))
+        self.assertEqual(self._rows(), [("handoff_to_workflow", "ok", "verified")])
+
+    def test_a_schedule_whose_trigger_was_never_registered_did_not_happen(self):
+        set_up_here(self, "get_weather")
+        self._patch("workflows.creation.create_schedule_for_trigger", new=AsyncMock())
+        self._approved(DAILY)
+
+        self.assertEqual(UserWorkflow.objects.filter(user=self.user).count(), 1)
+        self.assertEqual(self._rows(), [("handoff_to_workflow", "error", "missing")])
+        self.assertIn("the record does not show it", self._told())
+
+    def test_a_schedule_at_another_time_or_of_another_person_is_not_this_one(self):
+        set_up_here(self, "get_weather")
+        self._patch("workflows.temporal_integration.get_temporal_client", new=AsyncMock(return_value=AsyncMock()))
+        self._approved(DAILY)
+        workflow = UserWorkflow.objects.get(user=self.user)
+        stranger = get_user_model().objects.create_user(username="stranger", password="pw")  # nosec B106 (fake)
+        said = {"status": "success", "message": "Scheduled", "workflow_id": workflow.id}
+        self._patch("orchestration.agent_loop._create_workflow_handoff", new=AsyncMock(return_value=said))
+        for name, value in (("schedule", "0 10 * * *"), ("timezone", "UTC")):
+            with self.subTest(name):
+                self._forget()
+                self._approved((DAILY[0], {**DAILY[1], name: value}))
+                self.assertEqual(self._rows(), [("handoff_to_workflow", "error", "missing")])
+        for changed in ({"user": stranger}, {"status": "failed"}):
+            with self.subTest(changed=list(changed)):
+                self._forget()
+                UserWorkflow.objects.filter(id=workflow.id).update(**changed)
+                self._approved(DAILY)
+                self.assertEqual(self._rows(), [("handoff_to_workflow", "error", "missing")])
+                UserWorkflow.objects.filter(id=workflow.id).update(user=self.user, status="active")
+
+    def test_a_time_without_a_schedule_is_not_called_scheduled(self):
+        """The tool runs it now when the kind of trigger is missing, so the asked time is nowhere."""
+        ran = UserWorkflow.objects.create(user=self.user, name="Weather now", definition={"steps": WEATHER})
+        answer = {"status": "completed", "message": "Started", "workflow": ran}
+        with patch("orchestration.workflow_planner.execute_adhoc_workflow", AsyncMock(return_value=answer)):
+            self._run(_step((DAILY[0], {"description": "Morning weather", "steps": json.dumps(WEATHER), "schedule": "0 9 * * *"})))
+        self.assertEqual(self._rows(), [("handoff_to_workflow", "outcome_unknown", "unknown")])
+
+    def test_a_workflow_that_runs_now_is_there_or_kazi_is_not_sure(self):
+        now = (DAILY[0], {"description": "Weather now", "steps": json.dumps(WEATHER)})
+        started = UserWorkflow.objects.create(user=self.user, name="Weather now", definition={"steps": WEATHER})
+        for workflow, row in ((started, ("ok", "verified")), (None, ("outcome_unknown", "unknown")),
+                              (MagicMock(id=999999), ("error", "missing"))):
+            answer = {"status": "completed", "message": "Started", "workflow": workflow}
+            with self.subTest(row), patch("orchestration.workflow_planner.execute_adhoc_workflow", AsyncMock(return_value=answer)):
+                self._forget()
+                self._run(_step(now))
+                self.assertEqual(self._rows(), [("handoff_to_workflow", *row)])
+
+    @override_settings(TEMPORAL_DISABLED=False)
+    def test_a_workflow_that_has_not_finished_is_saved_and_the_model_reads_that_it_goes_on(self):
+        """The record shows that it was saved. That it ran to its end is another thing."""
+        for status, words in (("queued", "Your request is queued and will run when it is back up."),
+                              ("waiting", "The workflow is waiting for human approval before it can continue."),
+                              ("running", "Workflow 'Weather running' started.")):
+            start = AsyncMock(side_effect=ConnectionError("down")) if status == "queued" else AsyncMock(return_value=MagicMock(id=1))
+            with self.subTest(status), patch("orchestration.workflow_planner.start_workflow_execution", start), \
+                    patch("orchestration.workflow_planner._wait_for_execution", AsyncMock(return_value=MagicMock(status=status, result={}))):
+                self._forget()
+                self._run(_step((DAILY[0], {"description": f"Weather {status}", "steps": json.dumps(WEATHER)})))
+                self.assertEqual(self._rows(), [("handoff_to_workflow", "ok", "verified")])
+                self.assertIn(words, self._told())
+
     # --- every way into a tool ---------------------------------------------- #
 
-    def test_a_call_the_person_approved_is_checked_too(self):
-        held = {"id": "c0", "name": NOTE[0], "input": NOTE[1]}
-        state = LoopState(messages=[{"role": "user", "content": "go"}, {"role": "assistant", "content": _step(NOTE)["content"]}],
+    def _approved(self, call):
+        held = {"id": "c0", "name": call[0], "input": dict(call[1])}
+        state = LoopState(messages=[{"role": "user", "content": "go"}, {"role": "assistant", "content": _step(call)["content"]}],
                           pending_tools=[held], pending_tool=held, paused_for_confirmation=True)
-        self._run(resumed_state=state, confirmed_tool=True)
+        return self._run(resumed_state=state, confirmed_tool=True)
+
+    def test_a_call_the_person_approved_is_checked_too(self):
+        self._approved(NOTE)
 
         self.assertEqual(self._rows(), [("create_note", "ok", "verified")])
 
@@ -434,11 +577,17 @@ class DeclarationTests(SimpleTestCase):
 
     def test_every_check_that_is_declared_exists(self):
         entries = (*ACTION_CATALOG, *MEMORY_TOOL_CATALOG, *CONTACT_TOOL_CATALOG)
-        declared = {entry["action"] for entry in entries if entry.get("postcondition")} | {"save_skill"}
+        declared = {entry["action"] for entry in entries if entry.get("postcondition")} | {"save_skill", "handoff_to_workflow"}
 
         self.assertEqual(declared, {"create_note", "complete_note", "update_note", "archive_note", "save_contact",
-                                    "set_reminder", "generate_speech", "save_skill"})
+                                    "set_reminder", "generate_speech", "save_skill", "create_itinerary", "add_to_itinerary",
+                                    "remove_from_itinerary", "handoff_to_workflow"})
         self.assertEqual([name for name in declared if effects.check_for(name) is None], [])
+
+        # The line under the answer has plain words for each of them.
+        page = (Path(__file__).parents[1] / "chatbot/static/js/turn-view.js").read_text(encoding="utf-8")
+        words = page.split("var SAVES = {")[1].split("};")[0]
+        self.assertEqual(set(re.findall(r"^\s+(\w+): \[", words, re.M)), declared)
 
     def test_the_contract_refuses_a_declaration_that_cannot_work(self):
         good = {"action": "keep_it", "service": "x", "description": "d", "risk_level": "low",

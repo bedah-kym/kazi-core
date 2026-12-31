@@ -56,6 +56,7 @@ def avatar_upload(request):
         except Exception:
             pass
 
-    profile.avatar.save(filename, ContentFile(buf.read()), save=True)
+    profile.avatar.save(filename, ContentFile(buf.read()), save=False)
+    profile.save(update_fields=['avatar', 'updated_at'])
 
     return JsonResponse({'url': profile.get_avatar_url()})

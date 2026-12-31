@@ -546,7 +546,10 @@ _READS = {
     "schedule_meeting", "view_itinerary", "search_info", "get_weather", "search_gif", "convert_currency",
     "list_reminders", "list_notifications", "check_quotas", "telegram_health",
 }
-_CHECKED = {"set_reminder": ["content"], "generate_speech": ["text"]}
+_CHECKED = {
+    "set_reminder": ["content"], "generate_speech": ["text"],
+    "create_itinerary": ["title"], "add_to_itinerary": ["title"], "remove_from_itinerary": ["title", "item_id"],
+}
 
 _ACTION_INDEX: Dict[str, Dict[str, Any]] = {item["action"]: item for item in ACTION_CATALOG}
 _ALIAS_INDEX: Dict[str, str] = {}

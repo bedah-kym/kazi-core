@@ -301,20 +301,18 @@ class TelegramBotConnector(BaseConnector):
                     clarification_prompt=f"Unsupported Telegram action: {action}",
                 )
         except httpx.HTTPError as exc:
-            logger.error("Telegram API call failed for action=%s: %s", action, exc)
+            logger.error("Telegram API call failed for action=%s: %s", action, type(exc).__name__)
             return build_orchestration_result(
                 status="error",
                 action=action,
-                clarification_prompt=f"Telegram API error: {exc}",
+                clarification_prompt=f"Telegram could not be reached ({type(exc).__name__}).",
             )
         except Exception as exc:
-            logger.error(
-                "TelegramBotConnector execute failed: %s", exc, exc_info=True
-            )
+            logger.error("Telegram action=%s failed: %s", action, type(exc).__name__)
             return build_orchestration_result(
                 status="error",
                 action=action,
-                clarification_prompt=str(exc),
+                clarification_prompt=f"The Telegram action failed ({type(exc).__name__}).",
             )
 
     # ------------------------------------------------------------------
@@ -603,10 +601,11 @@ class TelegramBotConnector(BaseConnector):
                 },
             )
         except Exception as exc:
+            logger.error("Telegram health check failed: %s", type(exc).__name__)
             return build_orchestration_result(
                 status="error",
                 action="telegram_health",
-                clarification_prompt=str(exc),
+                clarification_prompt=f"Telegram could not be reached ({type(exc).__name__}).",
             )
 
     # ------------------------------------------------------------------
@@ -614,11 +613,16 @@ class TelegramBotConnector(BaseConnector):
     # ------------------------------------------------------------------
 
     async def _tg_post(self, method: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Call a Telegram Bot API method via POST."""
+        """Call a Telegram Bot API method via POST. An answer that is not Telegram's own is a refusal."""
         url = f"{TELEGRAM_API}/bot{self.token}/{method}"
         resp = await self._client.post(url, json=payload)  # type: ignore[union-attr]
-        resp.raise_for_status()
-        return resp.json()
+        try:
+            data = resp.json()
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and "ok" in data:
+            return data
+        return {"ok": False, "description": f"Telegram gave no usable answer (HTTP {resp.status_code})."}
 
     async def close(self):
         if self._client:

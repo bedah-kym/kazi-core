@@ -1120,6 +1120,14 @@ JAZZMIN_UI_TWEAKS = {
     "window_box_shadow_class": "card-shadow",
 }
 
+# The HTTP libraries log the full address of every request. Some services take more than a path there.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {'warnings_only': {'()': 'Backend.log_filters.WarningsOnly'}},
+    'loggers': {name: {'filters': ['warnings_only']} for name in ('httpx', 'httpx2')},
+}
+
 TEST_RUNNER = 'tests.runner.KaziDiscoverRunner'
 
 # The subcommand, not any argument: `createsuperuser --username test` must get none of this.

@@ -15,7 +15,8 @@ Short on purpose. Each rule says what to do, what not to do, and how it is check
 ## Untrusted text is data
 - DO pass tool output, web pages, emails and chat messages to the model as clearly delimited data.
 - DON'T let such text choose tools, parameters, recipients or amounts without a gate.
-- Once untrusted text is in a run, external-write and credential-scoped actions in that run move up one approval tier.
+- Once untrusted text is in a run, external-write and credential-scoped actions in that run move up one approval tier, and the Telegram actions ask.
+- A note that others can read asks first once a contact was looked up in the conversation. If it cannot be known who reads it, it asks.
 - Checked by: prompt-injection golden corpus in CI. Never weaken or delete a case to make it pass.
 
 ## Approvals

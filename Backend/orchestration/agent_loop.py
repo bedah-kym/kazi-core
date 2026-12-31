@@ -29,6 +29,7 @@ from orchestration.agent_prompts import (
     build_confirmation_prompt_many,
     build_system_prompt,
 )
+from orchestration.ask_first import AFTER_UNTRUSTED, REASON, contact_looked_up, say_why_a_note_asks, sends_on_telegram
 from orchestration.llm_client import TokenQuotaExceeded, _humanize_seconds, get_llm_client
 from orchestration.memory_state import update_memory_state_batch
 from orchestration.model_catalog import find_model, parse_model_id, provider_configured
@@ -357,7 +358,7 @@ def _taint_gated(action: str) -> bool:
     from orchestration.action_receipts import requires_confirmation
 
     resolved = resolve_action_alias(action)
-    return requires_confirmation(resolved) or is_high_risk_action(resolved)
+    return requires_confirmation(resolved) or is_high_risk_action(resolved) or sends_on_telegram(resolved)
 
 
 async def _resolve_persona(room_id: Optional[int], user_id: Optional[int]):
@@ -489,8 +490,9 @@ def _bucket_tool_calls(
             # One tier up: a tainted run never lets a stored rule skip the ask.
             # Shell is excluded: its risk fn already gates a tainted egress
             # step, and a command with no way out of the sandbox cannot leak.
+            tc[REASON] = AFTER_UNTRUSTED
             pause.append((tc, tier))
-        elif risk.get("requires_confirmation"):
+        elif risk.get("requires_confirmation") or tc.get(REASON):
             pause.append((tc, tier))
         else:
             auto.append(tc)
@@ -618,6 +620,7 @@ def _meta_tool_context(
     if tool_name != "delegate_task":
         return context
     child = dict(context)
+    child["contact_looked_up"] = contact_looked_up(state.messages)
     if delegated_grant is None:
         child["sub_agent_budget"] = _delegated_budget(state)
     else:
@@ -753,6 +756,7 @@ def _approval_prompt_calls(calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         {
             "name": str(call.get("name") or ""),
             "input": _approval_display_params(call.get("input")),
+            **({"reason": call[REASON]} if call.get(REASON) else {}),
         }
         for call in calls
     ]
@@ -2334,6 +2338,10 @@ async def _execute_scoped_tool_calls(
     tainted = bool(isinstance(preferences, dict) and preferences.get("_shell_tainted")) or any(
         _untrusted_source(entry.get("name")) for entry in sub_tool_log
     )
+    # A parent that does not say whether it looked up a contact counts as one that did.
+    looked_up = context.get("contact_looked_up", True) or any(
+        entry["name"] == "lookup_contact" and not entry["not_run"] for entry in sub_tool_log
+    )
     for tc in tool_calls:
         if len(sub_tool_log) >= effective_cap:
             return result_blocks, True
@@ -2349,6 +2357,7 @@ async def _execute_scoped_tool_calls(
         if tc["name"] not in offered:
             auto, denied = [], [(tc, NOT_OFFERED_REASON.format(name=tc["name"]))]
         else:
+            await say_why_a_note_asks([tc], looked_up, context)
             auto, _pause, denied = _bucket_tool_calls(
                 [tc], preferences, persona=persona, tainted=run_tainted,
             )
@@ -3615,6 +3624,7 @@ async def run_agent_loop(
             # Separate into auto-execute, needs-confirmation, and refused. The
             # taint is snapshotted: this batch was decided on it.
             run_tainted = state.tainted
+            await say_why_a_note_asks(tool_calls, contact_looked_up(state.messages), context)
             safe_calls, pause_calls, denied_calls = _bucket_tool_calls(
                 tool_calls, preferences,
                 persona=persona,
@@ -3819,7 +3829,7 @@ async def run_agent_loop(
                 state.approval_short_id = short_id
 
                 safe_calls = [
-                    {"name": tc["name"], "input": _display_params(tc["input"])}
+                    {"name": tc["name"], "input": _display_params(tc["input"]), "reason": tc.get(REASON)}
                     for tc in held_calls
                 ]
                 display_text = build_confirmation_prompt_many(

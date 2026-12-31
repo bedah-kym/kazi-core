@@ -104,6 +104,17 @@
         "old": "        return int(value)\n    except (TypeError, ValueError):\n",
         "new": "        return int(value)\n    except TypeError:\n"
       }
+    },
+    {
+      "id": "R10",
+      "since": "r2",
+      "rule": "A server error is no refusal, also when it comes with words.",
+      "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_message_without_a_clear_answer_may_have_gone",
+      "mutation": {
+        "file": "orchestration/connectors/telegram_bot_connector.py",
+        "old": "\"ok\" in data and not resp.is_server_error:",
+        "new": "\"ok\" in data:"
+      }
     }
   ]
 }

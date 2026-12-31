@@ -637,7 +637,7 @@ class TelegramBotConnector(BaseConnector):
             data = resp.json()
         except ValueError:
             data = None
-        if isinstance(data, dict) and "ok" in data:
+        if isinstance(data, dict) and "ok" in data and not resp.is_server_error:
             return data
         if resp.is_client_error:
             return {"ok": False, "description": f"Telegram refused the request (HTTP {resp.status_code})"}

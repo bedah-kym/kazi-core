@@ -17,7 +17,7 @@ from orchestration.shell import host_grants
 from orchestration.shell.autopilot import end_old_window
 from orchestration.stream_seq import broadcast_terminal, build_terminal_frame, emit_terminal
 from orchestration.turn_leases import request_cancel
-from orchestration.turns import USER_CANCEL, get_turn_paused_state, transition
+from orchestration.turns import TERMINAL_STATES, USER_CANCEL, get_turn_paused_state, transition
 from workflows.models import Persona, WorkflowApprovalRecord
 
 from .kazi_messages import KAZI_USERNAME, ORIGIN_PEOPLE, broadcast_kazi_message, persist_kazi_message
@@ -116,7 +116,7 @@ def _after_adding(room, by, person, line, text) -> None:
 def work_in(room_id) -> Dict[int, Any]:
     """What would stop for each person who goes: {user id: (Kazi is working for them, approvals that wait)}."""
     turns = Counter(
-        Turn.objects.filter(room_id=room_id, state__in=("running", "queued", "paused")).values_list("user_id", "state")
+        Turn.objects.filter(room_id=room_id).exclude(state__in=TERMINAL_STATES).values_list("user_id", "state")
     )
     approvals = Counter(
         WorkflowApprovalRecord.objects.filter(kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, status="pending")

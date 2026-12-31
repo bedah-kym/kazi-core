@@ -457,8 +457,8 @@
    "test": "chatbot.test_who_is_here.PeoplePartTests.test_the_button_stays_where_it_is_when_someone_comes_online",
    "mutation": {
     "file": "chatbot/static/js/rooms/people.js",
-    "old": "            if (people) list.replaceChildren(...people.map(rowOf));",
-    "new": "            if (people) { list.replaceChildren(...people.map(rowOf)); room.aside.replaceChildren(title, said, list, add.cloneNode?.(true) || room.el('button'), again); }"
+    "old": "            drawn = next;",
+    "new": "            drawn = next;\n            room.aside.replaceChildren(title, said, list, add.cloneNode?.(true) || room.el('button'), again);"
    }
   },
   {

@@ -139,6 +139,16 @@ class WhatIsSaidTests(LeaveCase):
 
 
 class WhatStopsTests(LeaveCase):
+    def test_leaving_is_offered_while_someone_else_can_open_the_room(self):
+        off = self._person("off", is_active=False)
+        for people, offered in (((self.amina,), False), ((self.amina, off), False), ((self.amina, self.brian), True)):
+            room = self._room(*people)
+            self.client.force_login(self.amina)
+            answer = self.client.get(reverse("chatbot:room-people", args=[room.pk])).json()
+            page = self.client.get(reverse("chatbot:bot-home", args=[room.pk])).content.decode()
+            item = page[page.index('id="leaveRoomItem"'):].split(">")[0]
+            self.assertEqual((answer["room"]["can_leave"], "hidden" not in item), (offered, offered))
+
     def _leaving(self, room, by, person):
         self.client.force_login(by)
         answer = self.client.get(reverse("chatbot:room-people", args=[room.pk]), {"leaving": getattr(person, "pk", person)})
@@ -220,10 +230,12 @@ class WindowTests(SimpleTestCase):
             const asked = await openWindow('leave', nothing);
             const quiet = says_(window_('leave'));
             await openWindow('leave', { working: true, approvals: 2, next_owner: 'brian' });
-            return [quiet, says_(window_('leave')), asked];""")
+            const busy = says_(window_('leave'));
+            const again = await openWindow('leave', nothing);
+            return [quiet, busy, [asked, again]];""")
         stay = "Your messages and shared notes stay, with your name."
         back = "To come back, someone in the room has to add you."
-        self.assertEqual(asked, [True, "people/?leaving=1"])
+        self.assertEqual(asked, [[True, "people/?leaving=1"]] * 2)
         self.assertEqual(quiet, ["Leave this room?", stay, back])
         self.assertEqual(busy, [
             "Leave this room?", "Work Kazi is doing for you here stops.", "Your 2 waiting approvals here are cancelled.",

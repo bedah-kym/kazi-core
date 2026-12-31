@@ -77,6 +77,12 @@ def list_or_link_rooms(request, room_id):
 
         try:
             here, people, read = _reading(ctx)
+            names = names_of([ctx.chatroom, *linked, *user_rooms], request.user)
+            back = set(RoomContext.objects.filter(related_rooms=ctx).values_list("chatroom_id", flat=True))
+            cards = [
+                _card(room, names[room.pk], here, people[room.pk], read.get(room.pk), room.pk in back)
+                for room in linked
+            ]
         except Exception:
             logger.exception("What Kazi reads in room %s could not be told", room_id)
             return Response(
@@ -84,13 +90,8 @@ def list_or_link_rooms(request, room_id):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        names = names_of([*linked, *user_rooms], request.user)
-        back = set(RoomContext.objects.filter(related_rooms=ctx).values_list("chatroom_id", flat=True))
         return Response({
-            "linked": [
-                _card(room, names[room.pk], here, people[room.pk], read.get(room.pk), room.pk in back)
-                for room in linked
-            ],
+            "linked": cards,
             "linkable": [{"id": room.pk, "name": names[room.pk]} for room in user_rooms],
         })
 

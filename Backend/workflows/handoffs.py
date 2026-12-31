@@ -230,6 +230,7 @@ def _publish_room_note(handoff: Handoff, text: str) -> None:
             text,
             created_by=handoff.requested_by,
             priority="medium",
+            is_ai_generated=True,
         )
     except Exception as exc:
         logger.warning("Handoff room note failed: %s", exc)

@@ -3,7 +3,8 @@
  "branch": "feat/620-linked-text",
  "suites": [
   "chatbot.test_linked_text",
-  "chatbot.test_room_context_members"
+  "chatbot.test_room_context_members",
+  "workflows.test_handoffs"
  ],
  "entries": [
   {
@@ -35,8 +36,8 @@
    "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_what_kazi_wrote_for_someone_is_not_theirs",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": "if n.created_by and not n.is_ai_generated else",
-    "new": "if n.created_by else"
+    "old": "        if note.is_ai_generated:\n            return \"Kazi\"\n",
+    "new": ""
    }
   },
   {
@@ -211,8 +212,8 @@
    "test": "chatbot.test_linked_text.AFullRoomTests.test_a_contact_that_was_cut_is_not_counted",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": "fits = ContextManager._length(prompt_parts) <= max_chars",
-    "new": "fits = True"
+    "old": "if ContextManager._length(prompt_parts) <= max_chars:",
+    "new": "if True:"
    }
   },
   {
@@ -343,8 +344,173 @@
    "test": "chatbot.test_linked_text.AFullRoomTests.test_a_contact_that_was_cut_is_not_counted",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": "        return ContextManager._prompt_of(data)[1]",
-    "new": "        ContextManager.get_context_prompt(room.pk)\n        return ContextManager._prompt_of(data)[1]"
+    "old": "        read = ContextManager._prompt_of(data)[1]\n",
+    "new": "        ContextManager.get_context_prompt(room.pk)\n        read = ContextManager._prompt_of(data)[1]\n"
+   }
+  },
+  {
+   "id": "K32",
+   "since": "r2",
+   "rule": "The type of a note cannot close the block.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_no_field_can_end_the_block",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "piece(item['type'], 20).upper()",
+    "new": "item['type'].upper()"
+   }
+  },
+  {
+   "id": "K33",
+   "since": "r2",
+   "rule": "The name of a room cannot close the block.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_no_field_can_end_the_block",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "piece(item[\"room\"], LINKED_NAME_MAX_CHARS)",
+    "new": "item[\"room\"]"
+   }
+  },
+  {
+   "id": "K34",
+   "since": "r2",
+   "rule": "The name of who saved a note cannot close the block.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_no_field_can_end_the_block",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "piece(item['saved_by'], LINKED_NAME_MAX_CHARS)",
+    "new": "item['saved_by']"
+   }
+  },
+  {
+   "id": "K35",
+   "since": "r2",
+   "rule": "A linked contact stays on its line.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_a_linked_contact_stays_on_its_line",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "                    line = ContextManager._linked_piece(line, LINKED_CONTACT_MAX_CHARS)\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K36",
+   "since": "r2",
+   "rule": "A note of someone whose account is gone is not shown as Kazi's.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_a_note_of_someone_whose_account_is_gone_is_not_kazis",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "else \"someone whose account is gone\"",
+    "new": "else \"Kazi\""
+   }
+  },
+  {
+   "id": "K37",
+   "since": "r2",
+   "rule": "A helper's result is saved as written by Kazi.",
+   "test": "workflows.test_handoffs.HandoffTests.test_completion_publishes_room_note",
+   "mutation": {
+    "file": "workflows/handoffs.py",
+    "old": "            is_ai_generated=True,\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "K38",
+   "since": "r2",
+   "rule": "An order in plain words stays inside the block.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_an_order_in_plain_words_stays_inside_the_block",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "            prompt_parts.append(block)",
+    "new": "            prompt_parts.append(\"LINKED ROOM CONTEXT:\\n<<<linked rooms\\nlinked rooms>>>\\n\" + block.split(\"<<<linked rooms\")[1].replace(\"linked rooms>>>\", \"\"))"
+   }
+  },
+  {
+   "id": "K39",
+   "since": "r2",
+   "rule": "The block has a limit of its own.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_the_block_never_passes_its_own_limit",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "LINKED_BLOCK_MAX_CHARS = 4500",
+    "new": "LINKED_BLOCK_MAX_CHARS = 45000"
+   }
+  },
+  {
+   "id": "K40",
+   "since": "r2",
+   "rule": "The space for the block is right to the character.",
+   "test": "chatbot.test_linked_text.AFullRoomTests.test_a_block_that_just_fits_is_read_and_one_more_character_is_too_much",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "max_chars - ContextManager._length(prompt_parts) - 1)",
+    "new": "max_chars - ContextManager._length(prompt_parts))"
+   }
+  },
+  {
+   "id": "K41",
+   "since": "r2",
+   "rule": "A linked room is never called what this room is called.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_a_linked_room_is_never_called_what_this_room_is_called",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "            names = ContextManager._names_for(list(rooms), here)\n            del names[room_id]\n",
+    "new": "            names = ContextManager._names_for([room for room in rooms if room.pk != room_id], here)\n"
+   }
+  },
+  {
+   "id": "K42",
+   "since": "r2",
+   "rule": "In a room with others, a linked room is named for everyone.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_in_a_room_with_others_a_linked_room_is_named_for_everyone",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "if len(here) == 1:  #",
+    "new": "if here:  #"
+   }
+  },
+  {
+   "id": "K43",
+   "since": "r2",
+   "rule": "A name that cannot be read costs the room nothing.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_a_name_that_cannot_be_read_costs_the_room_nothing",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "            return {context.chatroom_id: f\"chat {context.chatroom_id}\" for context in linked_contexts}",
+    "new": "            raise"
+   }
+  },
+  {
+   "id": "K44",
+   "since": "r2",
+   "rule": "A room crowded out by the other links is quiet.",
+   "test": "chatbot.test_linked_text.AFullRoomTests.test_a_room_crowded_out_by_the_other_links_is_quiet",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "        if nothing:\n",
+    "new": "        if False:\n"
+   }
+  },
+  {
+   "id": "K45",
+   "since": "r2",
+   "rule": "A link made while the list is read gives the promised error.",
+   "test": "chatbot.test_linked_text.WhatALinkSaysTests.test_a_link_made_while_the_list_is_read_gives_the_same_error",
+   "mutation": {
+    "file": "chatbot/linked_rooms_api.py",
+    "old": "here, people[room.pk], read",
+    "new": "here, people.get(room.pk, set()), read"
+   }
+  },
+  {
+   "id": "K46",
+   "since": "r2",
+   "rule": "The room's own contacts are not said to be from another room.",
+   "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_a_linked_contact_says_its_room",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "            del names[room_id]\n",
+    "new": ""
    }
   }
  ]

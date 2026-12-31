@@ -473,7 +473,7 @@ class AtTheSameMomentTests(PeopleOutCase):
         self.assertEqual(len(room_people.people_of(self.team.pk)), 1)
 
     def test_when_twenty_leave_at_once_one_stays(self):
-        more = [get_user_model().objects.create_user(f"guest-{n}", password="fake-pass") for n in range(18)]
+        more = [get_user_model().objects.create_user(f"guest-{n}") for n in range(18)]
         self.team.participants.add(*(Member.objects.get_or_create(User=user)[0] for user in more))
         self.assertEqual(self._all_leave([self.user, self.other, *more]), ["last"] + ["out"] * 19)
         self.assertEqual(len(room_people.people_of(self.team.pk)), 1)

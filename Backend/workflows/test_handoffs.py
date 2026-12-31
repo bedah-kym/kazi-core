@@ -238,3 +238,4 @@ class HandoffTests(TestCase):
         self.assertIsNotNone(note)
         self.assertIn("Handoff #", note.content)
         self.assertIn("All visible.", note.content)
+        self.assertTrue(note.is_ai_generated)  # a linked room says who wrote it

@@ -188,8 +188,8 @@
       "test": "orchestration.test_effects.EffectsTests.test_a_call_the_person_approved_is_checked_too",
       "mutation": {
         "file": "orchestration/agent_loop.py",
-        "old": "return await settle(tool_name, tool_input, result, context)",
-        "new": "return result"
+        "old": "await settle(tool_name, tool_input, result, context)",
+        "new": "result"
       }
     },
     {

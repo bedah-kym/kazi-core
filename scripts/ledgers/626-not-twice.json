@@ -1,0 +1,419 @@
+{
+  "pr": 626,
+  "branch": "feat/220-not-twice",
+  "suites": [
+    "orchestration.test_not_twice",
+    "orchestration.test_not_twice_lookup",
+    "orchestration.test_send_endings",
+    "orchestration.test_invoice_mail_ending"
+  ],
+  "entries": [
+    {
+      "id": "N1",
+      "since": "r1",
+      "rule": "A send whose answer was lost is not known, never failed.",
+      "test": "orchestration.test_send_endings.SendEndingsTests.test_a_lost_answer_is_not_known",
+      "mutation": {
+        "file": "orchestration/send_endings.py",
+        "old": "\"message\": NOT_KNOWN, \"outcome_unknown\": True}",
+        "new": "\"message\": NOT_KNOWN}"
+      }
+    },
+    {
+      "id": "N2",
+      "since": "r1",
+      "rule": "A send that never left is a plain failure.",
+      "test": "orchestration.test_send_endings.SendEndingsTests.test_no_connection_is_a_plain_failure",
+      "mutation": {
+        "file": "orchestration/send_endings.py",
+        "old": "_NEVER_LEFT = (httpx.ConnectError, ",
+        "new": "_NEVER_LEFT = ("
+      }
+    },
+    {
+      "id": "N3",
+      "since": "r1",
+      "rule": "A server error is no clear answer to a send.",
+      "test": "orchestration.test_send_endings.SendEndingsTests.test_a_lost_answer_is_not_known",
+      "mutation": {
+        "file": "orchestration/send_endings.py",
+        "old": "if 400 <= response.status_code < 500:",
+        "new": "if 400 <= response.status_code < 600:"
+      }
+    },
+    {
+      "id": "N5",
+      "since": "r1",
+      "rule": "A Gmail login that could not be renewed sent nothing, and says so.",
+      "test": "orchestration.test_send_endings.SendEndingsTests.test_a_late_new_gmail_login_sent_nothing",
+      "mutation": {
+        "file": "orchestration/connectors/gmail_connector.py",
+        "old": "                if refreshed is None:\n",
+        "new": "                if False:\n"
+      }
+    },
+    {
+      "id": "N6",
+      "since": "r1",
+      "rule": "Telegram accepted a message only when it gave the message an id.",
+      "test": "orchestration.test_send_endings.SendEndingsTests.test_telegram_is_accepted_only_with_its_message_id",
+      "mutation": {
+        "file": "orchestration/connectors/telegram_bot_connector.py",
+        "old": "return True if (result.get(\"data\") or {}).get(\"message_id\") else None",
+        "new": "return True"
+      }
+    },
+    {
+      "id": "N7",
+      "since": "r1",
+      "rule": "Mail is accepted only when the service gave it an id.",
+      "test": "orchestration.test_send_endings.SendEndingsTests.test_mail_is_accepted_only_with_its_message_id",
+      "mutation": {
+        "file": "orchestration/connectors/mailgun_connector.py",
+        "old": "return True if result.get(\"id\") else None",
+        "new": "return True"
+      }
+    },
+    {
+      "id": "N8",
+      "since": "r1",
+      "rule": "A send that may have gone out is not repeated without the person, whatever was allowed before.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_always_allow_does_not_skip_the_question",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "add_reason(tc, MAY_HAVE_GONE if word == \"unknown\" else LIKE_THIS)",
+        "new": "pass"
+      }
+    },
+    {
+      "id": "N9",
+      "since": "r1",
+      "rule": "One yes sends once more, and the question says why it asks.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_send_that_may_have_gone_is_not_repeated_without_the_person",
+      "mutation": {
+        "file": "orchestration/action_catalog.py",
+        "old": "\"kind\": \"accepted\", \"target\": _ACCEPTED[canonical]",
+        "new": "\"kind\": \"record\", \"target\": _ACCEPTED[canonical]"
+      }
+    },
+    {
+      "id": "N10",
+      "since": "r1",
+      "rule": "After untrusted text the question still says that the last try may have gone.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_the_question_says_so_after_untrusted_text_too",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "add_reason(tc, AFTER_UNTRUSTED)",
+        "new": "tc[REASON] = AFTER_UNTRUSTED"
+      }
+    },
+    {
+      "id": "N11",
+      "since": "r1",
+      "rule": "A later turn knows of a send that may have gone out.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_turn_that_failed_does_not_forget_the_send",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "Q(effect=\"unknown\") | this_turn & Q(effect=\"accepted\")",
+        "new": "this_turn & Q(effect=\"accepted\")"
+      }
+    },
+    {
+      "id": "N12",
+      "since": "r1",
+      "rule": "A plain failure after an unknown send does not clear the doubt.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_failure_after_an_unknown_send_does_not_clear_it",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "Q(effect=\"accepted\", id__gt=row.id)",
+        "new": "Q(effect__in=(\"accepted\", \"failed\"), id__gt=row.id)"
+      }
+    },
+    {
+      "id": "N13",
+      "since": "r1",
+      "rule": "What was sent in an earlier turn can be sent again, with no extra question.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_the_same_text_can_be_sent_again_in_a_new_message",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "this_turn & Q(effect=\"accepted\")",
+        "new": "Q(effect=\"accepted\")"
+      }
+    },
+    {
+      "id": "N14",
+      "since": "r1",
+      "rule": "When earlier sends cannot be read, a send asks.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_when_the_record_cannot_be_read_it_asks",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "add_reason(tc, NOT_READ)",
+        "new": "pass"
+      }
+    },
+    {
+      "id": "N15",
+      "since": "r1",
+      "rule": "Two identical calls in one step run once, and both get the result.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_two_identical_sends_in_one_step_go_out_once",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "again = key in place and tc[\"name\"] not in always_run",
+        "new": "again = False"
+      }
+    },
+    {
+      "id": "N16",
+      "since": "r1",
+      "rule": "One yes for two identical calls runs one.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_one_yes_for_two_identical_mails_sends_one",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "again = same_call in answered and pending[\"name\"] not in _SHELL_TOOL_NAMES",
+        "new": "again = False"
+      }
+    },
+    {
+      "id": "N17",
+      "since": "r1",
+      "rule": "A mail approved and sent is not asked about or sent again in the same turn.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_an_approved_mail_is_not_sent_again_in_the_same_turn_and_does_not_ask",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "[tc for tc in tool_calls if not any(tc is sent for sent, _earlier in already_sent)]",
+        "new": "tool_calls"
+      }
+    },
+    {
+      "id": "N18",
+      "since": "r1",
+      "rule": "A send cut off by a restart is not known in later turns too.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_send_cut_off_by_a_restart_is_not_known",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                    \"effect\": \"unknown\",\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "N19",
+      "since": "r1",
+      "rule": "A helper does not repeat a send that may have gone out.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_helper_does_not_repeat_what_may_have_gone",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            for _done, earlier in await look_back([tc], [], context):\n",
+        "new": "            for _done, earlier in []:\n"
+      }
+    },
+    {
+      "id": "N20",
+      "since": "r1",
+      "rule": "A helper sends the same thing once.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_helper_sends_once_and_the_main_conversation_does_not_repeat_it",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "on_its_way[\"output\"] = await settle(tool_name, tool_input, result, context)\n    return on_its_way[\"output\"]",
+        "new": "return await settle(tool_name, tool_input, result, context)"
+      }
+    },
+    {
+      "id": "N21",
+      "since": "r1",
+      "rule": "A repeated helper is charged to the turn once.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_repeated_helper_is_paid_for_once",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "if tc[\"name\"] == \"delegate_task\" and ran:",
+        "new": "if tc[\"name\"] == \"delegate_task\":"
+      }
+    },
+    {
+      "id": "N23",
+      "since": "r1",
+      "rule": "The same mail to someone else goes out too.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_the_same_mail_to_someone_else_goes_out_too",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "if ours and (in_this_run or logged and row.provenance == \"main\"):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "N24",
+      "since": "r1",
+      "rule": "Another message that only looks the same in the record is never answered as sent.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_another_message_that_looks_the_same_in_the_record_is_never_answered_from_it",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "        if not exact:\n",
+        "new": "        if not exact and row.effect == \"unknown\":\n"
+      }
+    },
+    {
+      "id": "N25",
+      "since": "r1",
+      "rule": "Another message that only looks the same does not clear the doubt.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_another_message_that_looks_the_same_does_not_clear_the_doubt",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "        if not exact:\n",
+        "new": "        if not exact and row.effect == \"accepted\":\n"
+      }
+    },
+    {
+      "id": "N22",
+      "since": "r1",
+      "rule": "The line under a reply says that nobody knows whether a send went.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_send_says_who_accepted_it_or_that_nobody_knows",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "(sends ? '. It may or may not have gone' : '')",
+        "new": "''"
+      }
+    },
+    {
+      "id": "N26",
+      "since": "r1",
+      "rule": "A helper whose model fails still tells what it sent.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_helper_whose_model_fails_does_not_forget_what_it_sent",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                \"_delegated_calls\": list(sub_tool_log),\n                \"_server_tool_uses\": server_searches,\n            }",
+        "new": "            }"
+      }
+    },
+    {
+      "id": "N27",
+      "since": "r1",
+      "rule": "Many later sends of other things do not hide an unknown one.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_many_later_sends_do_not_hide_an_unknown_one",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "any(_stored(later) == wanted for later in since)",
+        "new": "since"
+      }
+    },
+    {
+      "id": "N28",
+      "since": "r1",
+      "rule": "Two helpers at once send the same thing once.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_two_helpers_at_once_send_the_same_thing_once",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "note_send(context, tool_name, tool_input)",
+        "new": "note_send({}, tool_name, tool_input)"
+      }
+    },
+    {
+      "id": "N29",
+      "since": "r1",
+      "rule": "A send of this turn that cannot be read asks.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_send_of_this_turn_that_cannot_be_read_asks",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "return \"unknown\" if row.effect == \"unknown\" else \"like\"",
+        "new": "return \"unknown\" if row.effect == \"unknown\" else \"\""
+      }
+    },
+    {
+      "id": "N30",
+      "since": "r1",
+      "rule": "The repeat of a call that did not run is not said to have run.",
+      "test": "orchestration.test_not_twice_lookup.SameStepTests.test_the_repeat_of_a_call_that_did_not_run_did_not_run_either",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "if outcome[3] else {}",
+        "new": "if True else {}"
+      }
+    },
+    {
+      "id": "N31",
+      "since": "r1",
+      "rule": "The mail with an invoice is not called unsent when nobody knows.",
+      "test": "orchestration.test_invoice_mail_ending.InvoiceMailEndingTests.test_a_mail_whose_answer_was_lost_is_not_called_unsent",
+      "mutation": {
+        "file": "orchestration/connectors/invoice_connector.py",
+        "old": "if email_status.get(\"outcome_unknown\") else",
+        "new": "if False else"
+      }
+    },
+    {
+      "id": "N32",
+      "since": "r1",
+      "rule": "The line about a mail names its subject.",
+      "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_save_carries_what_the_record_said_and_nothing_else_does",
+      "mutation": {
+        "file": "orchestration/action_catalog.py",
+        "old": "\"send_email\": [\"subject\"]",
+        "new": "\"send_email\": [\"to\"]"
+      }
+    },
+    {
+      "id": "N33",
+      "since": "r1",
+      "rule": "A send that leaves while the record is read counts.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_send_that_leaves_while_the_record_is_read_counts",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "            if not word:  # another helper",
+        "new": "            if False:  # another helper"
+      }
+    },
+    {
+      "id": "N34",
+      "since": "r1",
+      "rule": "A retry that waited does not send what a helper sent meanwhile.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_retry_that_waits_does_not_send_what_a_helper_sent_meanwhile",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "for _tc, sent in await look_back([tc], state.tool_call_log, context):",
+        "new": "for _tc, sent in []:"
+      }
+    },
+    {
+      "id": "N35",
+      "since": "r1",
+      "rule": "A helper and the main conversation can mail two people the same.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_helper_and_the_main_conversation_can_mail_two_people_the_same",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "in_this_run = SINCE in context and row.created_at >= context[SINCE]",
+        "new": "in_this_run = False"
+      }
+    },
+    {
+      "id": "N36",
+      "since": "r1",
+      "rule": "A helper does not repeat a send cut off by a restart.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_helper_does_not_repeat_a_send_cut_off_by_a_restart",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                note_send(context, pending[\"name\"], pending[\"input\"])\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "N37",
+      "since": "r1",
+      "rule": "A helper whose model fails still tells what it searched.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_helper_whose_model_fails_still_tells_what_it_searched",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                \"_server_tool_uses\": server_searches,\n            }",
+        "new": "            }"
+      }
+    },
+    {
+      "id": "N38",
+      "since": "r1",
+      "rule": "No sends nothing, and a later yes does not either.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_no_sends_nothing",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "if is_cancel_request(query) or is_decline_reply(consent_query):",
+        "new": "if False:"
+      }
+    }
+  ]
+}

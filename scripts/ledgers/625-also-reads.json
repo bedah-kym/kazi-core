@@ -1,5 +1,5 @@
 {
- "pr": 0,
+ "pr": 625,
  "branch": "feat/620-also-reads",
  "suites": [
   "chatbot.test_room_links",

@@ -27,7 +27,7 @@ NOT_READ = "Kazi could not check whether this already went out."
 SAME_STEP = "This exact call was made twice in one step. It ran once, and this is its result."
 IN_THIS_TURN = "This exact send already went out in this turn, so it was not sent again. A new message can send it again."
 REMEMBERED = timedelta(hours=24)
-SENDS = "sends_of_this_run"  # in the run's context, so its helpers see it too
+SENDS, SINCE = "sends_of_this_run", "this_run_since"  # in the run's context, so its helpers see them too
 
 
 def _is_send(name: str) -> bool:
@@ -42,6 +42,10 @@ def _word(result: Any) -> str:
     if not isinstance(result, dict) or result.get("repeated"):
         return ""
     return "unknown" if result.get("outcome_unknown") else "sent" if result.get("effect") == "accepted" else ""
+
+
+def start_run(context: Dict[str, Any]) -> None:
+    context[SENDS], context[SINCE] = [], timezone.now()
 
 
 def note_send(context: Dict[str, Any], name: str, given: Any) -> Dict[str, Any]:
@@ -77,8 +81,9 @@ def _from_record(action: str, given: Any, context: Dict[str, Any], logged: bool)
     this_turn = Q(turn_id=context.get("turn_id"))
     for row in _rows(action, context, Q(effect="unknown") | this_turn & Q(effect="accepted")):
         ours = str(row.turn_id) == str(context.get("turn_id"))
-        if ours and logged and row.provenance == "main":
-            continue  # the run's own log has it, in full
+        in_this_run = SINCE in context and row.created_at >= context[SINCE]
+        if ours and (in_this_run or logged and row.provenance == "main"):
+            continue  # the run's list or its log has it, in full
         stored = _stored(row)
         if stored is None:
             return "unknown" if row.effect == "unknown" else "like"

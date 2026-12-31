@@ -89,9 +89,9 @@ class WhereALinkIsToldTests(LinkCase):
 
         with patch.object(room_links, "hold_rooms", went):
             self.assertEqual(self._post(self.team, mine).status_code, 403)
-        for room in (self.team, mine):
-            self.assertFalse(RoomContext.objects.filter(related_rooms__chatroom=mine, chatroom=self.team).exists())
-            self.assertEqual(self._words(room), [])
+        self.assertFalse(RoomContext.objects.filter(chatroom=mine, related_rooms__isnull=False).exists())
+        self.assertFalse(RoomContext.objects.filter(chatroom=self.team, related_rooms__chatroom=mine).exists())
+        self.assertEqual((self._words(self.team), self._words(mine)), ([], []))
 
 
 class WhoReadsTheNameTests(LinkCase):
@@ -295,7 +295,8 @@ class LinksPartTests(SimpleTestCase):
                 page.host.hear('1', type, { message: { about } }); counts.push(page.asked.length);
             }
             page.host.hear('1', 'presence_snapshot', { presence: [] }); counts.push(page.asked.length);
-            return [counts, page.asked.every(({ url }) => url.endsWith('/rooms/1/linked/'))];"""), [[0, 1, 2, 2, 3, 4, 5], True])
+            page.host.hear('1', 'shown', {}); counts.push(page.asked.length);
+            return [counts, page.asked.every(({ url }) => url.endsWith('/rooms/1/linked/'))];"""), [[0, 1, 2, 2, 3, 4, 5, 6], True])
 
     def test_an_older_answer_does_not_replace_a_newer_one(self):
         self.assertEqual(self._run("""
@@ -312,12 +313,16 @@ class LinksPartTests(SimpleTestCase):
                 [[], None, "Could not check which rooms Kazi reads.", ["Try again"]], ["1 note."], "",
         ])
 
-    def test_a_card_that_did_not_change_stays_where_it_is(self):
+    def test_the_keyboard_stays_on_a_card_when_the_list_changes(self):
         self.assertEqual(self._run("""
-            await again([link({ id: 1 }), link({ id: 2 })]); const [first, second] = buttons();
-            await again([link({ id: 1 }), link({ id: 2, notes: 3 })]);
-            return [buttons()[0] === first, buttons()[1] === second, cards()];"""),
-                         [True, False, ["Nothing to read there yet.", "3 notes."]])
+            await again([link({ id: 1, name: 'One' }), link({ id: 2, name: 'Two' })]); const [, second] = buttons(); second.focus();
+            await again([link({ id: 3, name: 'New' }), link({ id: 1, name: 'One' }), link({ id: 2, name: 'Two', notes: 3 })]);
+            const grown = [page.focused() === second, cards()];
+            await again([link({ id: 2, name: 'Zwei', state: 'quiet', why: 'not everyone' })]);
+            return [grown, page.focused() === second, second.textContent, second.attrs['aria-label'], cards().length, tab.querySelector('li').className,
+                    tab.querySelectorAll('.link-head').map((one) => one.textContent)];"""),
+                         [[True, ["Nothing to read there yet.", "Nothing to read there yet.", "3 notes."]], True, "Unlink", "Unlink: Zwei", 1,
+                          "link-card is-quiet", ["ZweiQuiet"]])
 
     def test_stop_reading_asks_the_server_and_moves_on_to_what_is_left(self):
         self.assertEqual(self._run("""
@@ -326,6 +331,13 @@ class LinksPartTests(SimpleTestCase):
             await answer({}); await lists([]);
             return [held, url, cards(), page.focused() === buttons()[0], buttons()[0].textContent, page.notices];"""),
                          [True, "http://test/chatbot/api/rooms/1/linked/8/", [], True, "Read another room", []])
+
+    def test_a_stop_that_ends_later_does_not_take_the_keyboard_from_the_message_box(self):
+        self.assertEqual(self._run("""
+            await again([link()]); buttons()[0].focus(); buttons()[0].fire('click'); await settle();
+            const box = view.querySelector('dialog'); box.focus();
+            await answer({}); await lists([]);
+            return [cards(), page.focused() === box];"""), [[], True])
 
     def test_a_stop_that_fails_says_so_and_the_card_stays(self):
         self.assertEqual(self._run("""
@@ -355,6 +367,12 @@ class LinksPartTests(SimpleTestCase):
             const seen = [dialog.open, problem(), page.notices.length]; choices()[1].fire('click'); await settle(); dialog.close();
             page.asked.shift().refuse({ error: 'You left it' }); await settle();
             return [seen, page.notices.map(({ text }) => text)];"""), [[True, "You left it", 0], ["You left it"]])
+
+    def test_a_failed_check_leaves_the_choices_of_an_open_window(self):
+        self.assertEqual(self._run("""
+            await again([], { linkable: [{ id: 5, name: 'Trip' }] }); view.querySelector('dialog').showModal();
+            page.host.hear('1', 'panel', {}); page.asked.shift().refuse({ error: 'no' }); await settle();
+            return [said(), view.querySelector('dialog').querySelector('ul').textContent];"""), ["Could not check which rooms Kazi reads.", "Trip"])
 
     def test_the_window_says_when_there_is_no_other_room(self):
         self.assertEqual(self._run("return view.querySelector('dialog').querySelector('.links-none').textContent;"),

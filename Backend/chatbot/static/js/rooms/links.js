@@ -1,6 +1,6 @@
 // Which other rooms Kazi also reads here: the line at the top of a person's own chat, the cards in the details panel, and the window to add a room.
 // The server says what is read. The list is asked for when the room opens, after every connection, when a line in the chat is about people or
-// links, and when the panel shows it.
+// links, when the chat is opened again, and when the panel shows it.
 KaziRooms.module({
     name: 'links',
     first: true, // above the messages; in the panel under Who's here
@@ -8,6 +8,8 @@ KaziRooms.module({
         presence_snapshot: { presence: [] },
         'message.created': { message: { about: 'links' } },
         ai_message_saved: { message: { about: 'links' } }, // the same line on the older stream
+        shown: {},
+        panel: {},
     },
     fixed: ['about', 'state', 'why', 'summary_date', 'own'],
     answers: {
@@ -28,7 +30,7 @@ KaziRooms.module({
         top.hidden = true;
         room.root.append(top);
 
-        // These stay, and only the cards that changed are drawn again: someone may be on a button with the keyboard.
+        // These stay, and so does the card of a room that is still linked: someone may be on a button with the keyboard.
         const title = room.el('h3', 'section-label', 'Kazi also reads');
         const said = room.el('p', 'links-said', 'Checking which rooms Kazi reads...');
         const list = room.el('ul', 'link-cards');
@@ -66,24 +68,34 @@ KaziRooms.module({
             ].filter(Boolean).join(' ');
         }
 
-        function cardOf(link) {
-            const quiet = link.state !== 'reading';
-            const card = room.el('li', quiet ? 'link-card is-quiet' : 'link-card');
+        function cardOf(id) {
+            const card = room.el('li');
             const head = room.el('div', 'link-head');
-            const stop = room.el('button', 'pill-btn', quiet ? 'Unlink' : 'Stop reading');
-            head.append(room.icon('link'), room.el('span', 'link-name', link.name), room.el('span', quiet ? 'state-pill' : 'state-pill is-done', quiet ? 'Quiet' : 'Reading'));
+            const name = room.el('span', 'link-name');
+            const state = room.el('span');
+            const words = room.el('p', 'link-words');
+            const stop = room.el('button', 'pill-btn');
+            head.append(room.icon('link'), name, state);
             stop.type = 'button';
-            stop.setAttribute('aria-label', `${stop.textContent}: ${link.name}`);
             stop.addEventListener('click', async () => {
                 stop.disabled = true;
-                const why = await ask(`linked/${link.id}/`, { method: 'DELETE' });
+                const why = await ask(`linked/${id}/`, { method: 'DELETE' });
                 if (room.signal.aborted) return;
                 stop.disabled = false;
                 if (why) room.say(why, 'error');
                 else await read(add);
             });
-            card.append(head, room.el('p', 'link-words', wordsOf(link)), stop);
-            return card;
+            card.append(head, words, stop);
+            return { id, card, fill(link) {
+                const quiet = link.state !== 'reading';
+                card.className = quiet ? 'link-card is-quiet' : 'link-card';
+                name.textContent = link.name;
+                state.className = quiet ? 'state-pill' : 'state-pill is-done';
+                state.textContent = quiet ? 'Quiet' : 'Reading';
+                words.textContent = wordsOf(link);
+                stop.textContent = quiet ? 'Unlink' : 'Stop reading';
+                stop.setAttribute('aria-label', `${stop.textContent}: ${link.name}`);
+            } };
         }
 
         // Why it did not work, or nothing.
@@ -98,10 +110,13 @@ KaziRooms.module({
 
         function draw(links) {
             const next = links.map((link) => {
-                const key = JSON.stringify([link, link.summary_date && dayOf(link.summary_date)]);
-                return drawn.find((one) => one.key === key) || { key, card: cardOf(link) };
+                const one = drawn.find(({ id }) => id === link.id) || cardOf(link.id);
+                one.fill(link);
+                return one;
             });
-            if (next.length !== drawn.length || next.some((one, at) => one !== drawn[at])) list.replaceChildren(...next.map(({ card }) => card));
+            drawn.filter((one) => !next.includes(one)).forEach(({ card }) => card.remove());
+            // A card that is in its place is not touched: taken out and put back it would lose the focus.
+            next.forEach(({ card }, at) => { if (list.children[at] !== card) list.insertBefore(card, list.children[at] || null); });
             drawn = next;
         }
 
@@ -154,7 +169,7 @@ KaziRooms.module({
             choices.replaceChildren(...(rooms.length ? rooms.map(choiceOf) : [room.el('li', 'links-none', 'You have no other room that is not linked yet.')]));
         }
 
-        // `then` gets the focus when the button that was on goes away.
+        // `then` gets the focus when the button that had it is gone, and nothing else has it by now.
         async function read(then) {
             latest += 1;
             const mine = latest;
@@ -164,21 +179,22 @@ KaziRooms.module({
                 if (response.ok) answer = await response.json();
             } catch { /* offline: said below */ }
             if (mine !== latest || room.signal.aborted) return;
-            const onAgain = again.matches?.(':focus');
+            const onAgain = document.activeElement === again;
             const links = answer ? answer.linked : [];
             draw(links);
             drawTop(answer?.own ? links.filter(({ state }) => state === 'reading').map(({ name }) => name) : []);
-            offer(answer ? answer.linkable : []);
+            if (answer) offer(answer.linkable);
             said.textContent = !answer ? 'Could not check which rooms Kazi reads.' : links.length ? '' : 'No other room. Kazi reads only this chat.';
             add.hidden = !answer;
             again.hidden = Boolean(answer);
-            if (answer && (onAgain || then === add)) add.focus();
+            if (answer && (onAgain || (then === add && document.activeElement === document.body))) add.focus();
         }
 
         const changed = ({ message }) => (['people', 'links'].includes(message.about) ? read() : undefined);
         room.on('presence_snapshot', () => read());
         room.on('message.created', changed);
         room.on('ai_message_saved', changed);
+        room.on('shown', () => read()); // the chat is on screen again
         room.on('panel', () => read()); // the details panel shows it, or was loaded again
         return read();
     },

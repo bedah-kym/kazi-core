@@ -15,7 +15,11 @@ class El {
     prepend(el) { this.append(el); this.kids.unshift(this.kids.pop()); }
     replaceChildren(...els) { this.textContent = ''; this.append(...els); }
     focus() { focused = this; }
-    remove() { if (this.parentElement) this.parentElement.kids = this.parentElement.kids.filter((kid) => kid !== this); this.parentElement = null; }
+    get children() { return this.kids; }
+    contains(el) { return this.all().includes(el); }
+    insertBefore(el, before) { this.append(el); if (before) { this.kids.pop(); this.kids.splice(this.kids.indexOf(before), 0, el); } }
+    // What is taken out of the page loses the focus, also when it is put back.
+    remove() { if (this.contains(focused)) focused = null; if (this.parentElement) this.parentElement.kids = this.parentElement.kids.filter((kid) => kid !== this); this.parentElement = null; }
     setAttribute(name, value) { this.attrs[name] = String(value); }
     removeAttribute(name) { delete this.attrs[name]; }
     addEventListener(type, fn) { (this.heard[type] = this.heard[type] || []).push(fn); }
@@ -37,7 +41,7 @@ function open(part) {
     const sandbox = {
         URL, Headers, AbortController, location: { origin: 'http://test' }, usernameGlobal: 'me', getCookie: () => 'token',
         console: { log() {}, warn() {}, error: (...args) => page.errors.push(args.map(String).join(' ')) },
-        document: { createElement: (tag) => new El(tag), querySelector: (selector) => views[page.onScreen].querySelector(selector) || views[page.onScreen] },
+        document: { body: stage, get activeElement() { return focused || stage; }, createElement: (tag) => new El(tag), querySelector: (selector) => views[page.onScreen].querySelector(selector) || views[page.onScreen] },
         setTimeout: (fn) => page.timers.push(fn), clearTimeout: (id) => { page.timers[id - 1] = () => {}; },
         fetch: (url, options) => new Promise((resolve, reject) => {
             const answer = (json) => resolve({ ok: true, status: 200, json: async () => json, text: async () => JSON.stringify(json) });

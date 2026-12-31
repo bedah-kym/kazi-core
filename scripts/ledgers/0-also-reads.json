@@ -253,12 +253,12 @@
   {
    "id": "L23",
    "since": "r1",
-   "rule": "A card that did not change stays, with the keyboard on it.",
-   "test": "chatbot.test_room_links.LinksPartTests.test_a_card_that_did_not_change_stays_where_it_is",
+   "rule": "The card of a room that is still linked stays, with the keyboard on it.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_the_keyboard_stays_on_a_card_when_the_list_changes",
    "mutation": {
     "file": "chatbot/static/js/rooms/links.js",
-    "old": "drawn.find((one) => one.key === key) || ",
-    "new": ""
+    "old": "if (list.children[at] !== card) list.insertBefore(card, list.children[at] || null);",
+    "new": "list.append(card);"
    }
   },
   {
@@ -336,6 +336,50 @@
     "file": "chatbot/history.py",
     "old": "                \"origin\": origin,\n",
     "new": "                \"origin\": origin, \"link\": payload.get(\"link\"),\n"
+   }
+  },
+  {
+   "id": "L31",
+   "since": "r1",
+   "rule": "A stop that ends later does not take the keyboard from where the person is.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_stop_that_ends_later_does_not_take_the_keyboard_from_the_message_box",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "(then === add && document.activeElement === document.body)",
+    "new": "then === add"
+   }
+  },
+  {
+   "id": "L32",
+   "since": "r1",
+   "rule": "A failed check leaves the choices of an open window.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_failed_check_leaves_the_choices_of_an_open_window",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "if (answer) offer(answer.linkable);",
+    "new": "offer(answer ? answer.linkable : []);"
+   }
+  },
+  {
+   "id": "L33",
+   "since": "r1",
+   "rule": "The rooms are read again when the chat is opened again.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_it_asks_again_when_people_or_links_change_and_when_the_line_is_back",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "        room.on('shown', () => read()); // the chat is on screen again\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L34",
+   "since": "r1",
+   "rule": "A chat that is opened again tells its parts.",
+   "test": "chatbot.test_room_switch.RoomSwitchTests.test_a_room_that_is_opened_again_tells_its_parts",
+   "mutation": {
+    "file": "chatbot/static/js/main.js",
+    "old": "    window.KaziRooms?.hear(roomId, 'shown', {}); // something may have changed while another chat was open\n",
+    "new": ""
    }
   }
  ]

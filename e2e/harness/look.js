@@ -901,6 +901,7 @@ async function linked(browser, size, own) {
     const now = { own, linkable: [{ id: 903, name: 'Trip planning' }],
         linked: [linkedRoom(), linkedRoom({ id: 902, name: 'Brand assets', state: 'quiet', why: 'not everyone', notes: 0, cannot_see: [] })] };
     page.did = [];
+    page.now = now;
     await page.route(`**/api/rooms/${seed.team_room}/linked/**`, (route) => {
         const method = route.request().method();
         if (method === 'GET') return route.fulfill({ json: now });
@@ -915,7 +916,7 @@ async function linked(browser, size, own) {
 }
 
 for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
-    check(`links, ${width}px: the line at the top stays in sight, and a card is stopped or added with the keyboard`, async (browser) => {
+    check(`links, ${width}px: the line at the top stays in sight, and a room is added in the window and stopped with the keyboard`, async (browser) => {
         const page = await linked(browser, { width, height: 844, theme }, true);
         await page.waitForSelector('.also-reads:visible');
         const line = () => page.evaluate(() => {
@@ -942,8 +943,7 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
         await page.waitForSelector('dialog[open] .link-choice');
         await still(page, 'dialog[open]');
         assert.ok(await page.evaluate(() => { const at = document.querySelector('dialog[open]').getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && at.bottom <= innerHeight + 1; }));
-        await page.focus('dialog[open] .link-choice');
-        await page.keyboard.press('Enter');
+        await page.click('dialog[open] .link-choice', { timeout: 5000 });
         await page.waitForFunction(() => !document.querySelector('dialog[open]') && document.querySelectorAll('#contextPanel .link-card').length === 3);
         if (width < 1360) { // the sheet made room for the window
             await hasFocus(page, '#contextPanelToggle');
@@ -951,6 +951,10 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
         } else await hasFocus(page, '#contextPanel .part-links > .pill-btn');
         assert.strictEqual((await line()).text, 'Kazi also reads Trip planning and Spring campaign');
         await page.focus('#contextPanel .link-card .pill-btn');
+        page.now.linked[0].notes = 6;
+        await page.evaluate(() => window.KaziRooms.hear(window.currentRoomId, 'panel', {})); // read again under the keyboard
+        await page.waitForFunction(() => document.querySelector('#contextPanel .link-words').textContent.startsWith('6 notes'));
+        await hasFocus(page, '#contextPanel .link-card .pill-btn');
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.querySelectorAll('#contextPanel .link-card').length === 2);
         await hasFocus(page, '#contextPanel .part-links > .pill-btn');

@@ -360,6 +360,7 @@ function activateRoomUI(roomId) {
     const target = getOrCreateRoomUI(roomId);
     if (target) target.style.display = 'block';
     window.KaziRooms?.show(roomId);
+    window.KaziRooms?.hear(roomId, 'shown', {}); // something may have changed while another chat was open
 
     const room = activeRooms[roomId];
     if (room) {

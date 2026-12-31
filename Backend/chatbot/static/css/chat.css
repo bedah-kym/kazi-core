@@ -1014,7 +1014,11 @@
     top: 0;
     display: flex;
     justify-content: center;
-    pointer-events: none;
+    pointer-events: none; /* what is beside the line stays in reach */
+}
+
+#chatApp .room-view > .part-links > * {
+    pointer-events: auto;
 }
 
 #chatApp .also-reads,
@@ -1034,7 +1038,6 @@
 #chatApp .also-reads {
     margin: 0 0 16px;
     overflow-wrap: anywhere;
-    pointer-events: auto;
 }
 
 #chatApp .also-reads[hidden] {

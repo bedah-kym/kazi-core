@@ -146,6 +146,7 @@ class AskFirstTests(TransactionTestCase):
         self._start_again()
         self._join("left", is_active=False)
         self.assertIsNone(self._run(_step(LOOKUP), _step(NOTE, start=5)))
+        self.assertEqual(RoomNote.objects.count(), 1)
 
         for name, words in (("bea", "1 other person can read it"), ("cy", "2 other people can read it")):
             with self.subTest(name):
@@ -159,6 +160,7 @@ class AskFirstTests(TransactionTestCase):
         always = {"approval_overrides": {"create_note": "auto"}}
         # The words of this note were written before the lookup answered.
         self.assertIsNone(self._run(_step(LOOKUP, NOTE), preferences=always))
+        self.assertEqual(RoomNote.objects.count(), 1)
         self._start_again()
         self.assertIsNotNone(self._run(_step(LOOKUP), _step(NOTE, start=5), preferences=always))
         self.assertEqual(RoomNote.objects.count(), 0)
@@ -167,10 +169,14 @@ class AskFirstTests(TransactionTestCase):
         self._join("bea")
         self.assertIsNone(self._run(_step(NOTE)))
         note = RoomNote.objects.get()
-        for call in (("complete_note", {"note_id": note.id}), ("update_note", {"note_id": note.id, "priority": "high"}),
-                     ("archive_note", {"note_id": note.id})):
-            with self.subTest(call[0]):
-                self.assertIsNone(self._run(_step(LOOKUP), _step(call, start=5)))
+        for name, given, field, value in (("complete_note", {}, "is_completed", True),
+                                          ("update_note", {"priority": "high"}, "priority", "high"),
+                                          ("archive_note", {}, "is_archived", True)):
+            with self.subTest(name):
+                self.assertNotEqual(getattr(note, field), value)
+                self.assertIsNone(self._run(_step(LOOKUP), _step((name, {"note_id": note.id, **given}), start=5)))
+                note.refresh_from_db()
+                self.assertEqual(getattr(note, field), value)
 
     def test_every_way_to_write_text_in_a_note_asks(self):
         self._join("bea")

@@ -54,10 +54,11 @@ credential-scoped actions move up one approval tier, stored "auto" rules ask
 again, and egress shell commands ask again — a stored rule can never skip the
 ask. A turn whose replayed history already contains untrusted output starts
 tainted; sub-agents inherit their parent's taint and acquire their own. A cache
-read failure counts as tainted. The Telegram actions that send, edit or delete ask
-only then. A note asks first when a contact was looked up in the conversation and
-someone else can read the room, tainted or not. The approval prompt says why it
-asks. *Read more:* [Security](security.md).
+read failure counts as tainted. The Telegram actions that send, edit or delete
+always ask then; at other times they ask only if a stored "always" rule says so.
+A note asks first when a contact was looked up in the conversation and someone
+else can read the room, tainted or not. The approval prompt says why it asks.
+*Read more:* [Security](security.md).
 
 ### 🎓 Skills and routines (v0.7)
 

@@ -212,8 +212,8 @@ approval tier, so no stored rule can skip the ask, and a shell command that
 needs egress asks again even for an approved host. A cache read failure counts
 as tainted. A turn whose replayed history contains untrusted output starts
 tainted, and sub-agents inherit their parent's taint and acquire their own.
-The Telegram actions that send, edit or delete run without asking in an untainted
-run, and ask in a tainted one.
+The Telegram actions that send, edit or delete always ask in a tainted run. In an
+untainted one they ask only if a stored "always" rule says so.
 
 A second rule does not depend on taint (`orchestration/ask_first.py`): once a
 contact was looked up, in this turn or in the history the model was given, a call

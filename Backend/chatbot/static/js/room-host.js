@@ -43,6 +43,8 @@
                 return el;
             },
             icon: (name) => window.KaziOverlay.icon(name),
+            // Whether the keyboard is on this element; with none given, whether it is on nothing at all.
+            hasFocus: (el = document.body) => document.activeElement === el,
             on(type, fn) {
                 if (!room.heard.has(type)) room.heard.set(type, []);
                 room.heard.get(type).push(run(fn));

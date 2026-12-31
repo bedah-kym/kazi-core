@@ -262,19 +262,19 @@ class LinksPartTests(SimpleTestCase):
                 link({ id: 3, notes: 1, contacts: 2, summary_date: '2020-12-31', cannot_see: ['amina'], reads_this: true }), link({ id: 4 }),
             ]);
             return [cards(), buttons().map((one) => one.textContent), said()];"""), [[
-                "5 notes and today's summary. amina and brian cannot see this room.",
-                "Today's summary. Only you are in that room.",
-                "1 note, 2 contacts and the summary of 31 December 2020. amina cannot see this room. In that room Kazi reads this one too.",
-                "Nothing to read there yet.",
-            ], ["Stop reading"] * 4 + ["Read another room"], ""])
+            "5 notes and today's summary. amina and brian cannot see this room.",
+            "Today's summary. Only you are in that room.",
+            "1 note, 2 contacts and the summary of 31 December 2020. amina cannot see this room. In that room Kazi reads this one too.",
+            "Nothing to read there yet.",
+        ], ["Stop reading"] * 4 + ["Read another room"], ""])
 
     def test_a_quiet_card_says_why(self):
         self.assertEqual(self._run("""
             await again([link({ state: 'quiet', why: 'not everyone' }), link({ id: 9, state: 'quiet', why: 'no space' })]);
             return [cards(), tab.querySelectorAll('.state-pill').map((one) => one.textContent), buttons().map((one) => [one.textContent, one.attrs['aria-label']]), top()];"""), [[
-                "Quiet: not everyone here is in Brand. It works again when they are.",
-                "Quiet: Kazi has no space left for it. This chat and its other linked rooms fill it.",
-            ], ["Quiet", "Quiet"], [["Unlink", "Unlink: Brand"]] * 2 + [["Read another room", None]], None])
+            "Quiet: not everyone here is in Brand. It works again when they are.",
+            "Quiet: Kazi has no space left for it. This chat and its other linked rooms fill it.",
+        ], ["Quiet", "Quiet"], [["Unlink", "Unlink: Brand"]] * 2 + [["Read another room", None]], None])
 
     def test_the_line_at_the_top_names_only_what_is_read_and_only_in_your_own_room(self):
         self.assertEqual(self._run("""
@@ -284,9 +284,9 @@ class LinksPartTests(SimpleTestCase):
             await again(rooms, { own: false }); seen.push(top());
             await again([]); seen.push(top(), said());
             return [seen, view.kids[0].className];"""), [[
-                "Kazi also reads A", "Kazi also reads A and B", "Kazi also reads A, B and C", "Kazi also reads A, B and 2 more",
-                "Kazi also reads A, B and 3 more", "Kazi also reads A", None, None, "No other room. Kazi reads only this chat.",
-            ], "room-part part-links"])
+            "Kazi also reads A", "Kazi also reads A and B", "Kazi also reads A, B and C", "Kazi also reads A, B and 2 more",
+            "Kazi also reads A, B and 3 more", "Kazi also reads A", None, None, "No other room. Kazi reads only this chat.",
+        ], "room-part part-links"])
 
     def test_it_asks_again_when_people_or_links_change_and_when_the_line_is_back(self):
         self.assertEqual(self._run("""
@@ -321,7 +321,7 @@ class LinksPartTests(SimpleTestCase):
             const failed = [cards(), top(), said(), buttons().map((one) => one.textContent)];
             buttons()[0].fire('click'); await lists([link({ notes: 1 })]);
             return [failed, cards(), said()];"""), [
-                [[], None, "Could not check which rooms Kazi reads.", ["Try again"]], ["1 note."], "",
+            [[], None, "Could not check which rooms Kazi reads.", ["Try again"]], ["1 note."], "",
         ])
 
     def test_the_keyboard_stays_on_a_card_when_the_list_changes(self):
@@ -369,7 +369,7 @@ class LinksPartTests(SimpleTestCase):
             const { url } = page.asked[0]; await answer({ success: true }); const open = dialog.open;
             await lists([link({ id: 6, name: 'Work' })], { linkable: [{ id: 5, name: 'Trip' }] });
             return [opened, url, open, top(), choices().map((one) => one.textContent)];"""), [
-                [True, ["Trip", "Work"]], "http://test/chatbot/api/rooms/1/linked/", False, "Kazi also reads Work", ["Trip"],
+            [True, ["Trip", "Work"]], "http://test/chatbot/api/rooms/1/linked/", False, "Kazi also reads Work", ["Trip"],
         ])
 
     def test_a_choice_that_fails_says_so_in_the_window_and_later_as_a_notice(self):

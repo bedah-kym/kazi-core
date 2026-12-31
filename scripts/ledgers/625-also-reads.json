@@ -345,7 +345,7 @@
    "test": "chatbot.test_room_links.LinksPartTests.test_a_stop_that_ends_later_does_not_take_the_keyboard_from_the_message_box",
    "mutation": {
     "file": "chatbot/static/js/rooms/links.js",
-    "old": "(then === add && document.activeElement === document.body)",
+    "old": "(then === add && room.hasFocus())",
     "new": "then === add"
    }
   },

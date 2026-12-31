@@ -183,7 +183,7 @@ KaziRooms.module({
             } catch { /* offline: said below */ }
             if (mine !== latest || room.signal.aborted) return;
             waiting = false;
-            const onAgain = document.activeElement === again;
+            const onAgain = room.hasFocus(again);
             const links = answer ? answer.linked : [];
             draw(links);
             drawTop(answer?.own ? links.filter(({ state }) => state === 'reading').map(({ name }) => name) : []);
@@ -191,7 +191,7 @@ KaziRooms.module({
             said.textContent = !answer ? 'Could not check which rooms Kazi reads.' : links.length ? '' : 'No other room. Kazi reads only this chat.';
             add.hidden = !answer;
             again.hidden = Boolean(answer);
-            if (answer && (onAgain || (then === add && document.activeElement === document.body))) add.focus();
+            if (answer && (onAgain || (then === add && room.hasFocus()))) add.focus();
         }
 
         const changed = ({ message }) => (['people', 'links'].includes(message.about) ? read() : undefined);

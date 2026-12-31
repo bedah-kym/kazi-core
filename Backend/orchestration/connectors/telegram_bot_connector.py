@@ -30,6 +30,13 @@ TELEGRAM_API = "https://api.telegram.org"
 # ---------------------------------------------------------------------------
 
 
+def _number(value: Any) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class TelegramBotConnector(BaseConnector):
     """Send and receive messages via Telegram Bot API."""
 
@@ -300,21 +307,26 @@ class TelegramBotConnector(BaseConnector):
                     action=action,
                     clarification_prompt=f"Unsupported Telegram action: {action}",
                 )
-        except httpx.HTTPError as exc:
-            logger.error("Telegram API call failed for action=%s: %s", action, exc)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            logger.error("Telegram could not be reached for action=%s: %s", action, type(exc).__name__)
             return build_orchestration_result(
                 status="error",
                 action=action,
-                clarification_prompt=f"Telegram API error: {exc}",
+                clarification_prompt=f"Telegram could not be reached ({type(exc).__name__}).",
+            )
+        except httpx.HTTPError as exc:
+            logger.error("Telegram gave no clear answer for action=%s: %s", action, type(exc).__name__)
+            return build_orchestration_result(
+                status="error",
+                action=action,
+                clarification_prompt="No clear answer came back from Telegram, so it may or may not have gone.",
             )
         except Exception as exc:
-            logger.error(
-                "TelegramBotConnector execute failed: %s", exc, exc_info=True
-            )
+            logger.error("Telegram action=%s failed: %s", action, type(exc).__name__)
             return build_orchestration_result(
                 status="error",
                 action=action,
-                clarification_prompt=str(exc),
+                clarification_prompt=f"The Telegram action failed ({type(exc).__name__}).",
             )
 
     # ------------------------------------------------------------------
@@ -498,19 +510,19 @@ class TelegramBotConnector(BaseConnector):
     async def _edit_message(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Edit an existing message (text only)."""
         chat_id = params.get("chat_id")
-        message_id = params.get("message_id")
+        message_id = _number(params.get("message_id"))
         text = params.get("text") or params.get("message", "")
 
         if not chat_id or not message_id or not text:
             return build_orchestration_result(
                 status="error",
                 action="edit_telegram_message",
-                clarification_prompt="chat_id, message_id, and text are required",
+                clarification_prompt="chat_id, message_id, and text are required. message_id must be a number",
             )
 
         payload: Dict[str, Any] = {
             "chat_id": chat_id,
-            "message_id": int(message_id),
+            "message_id": message_id,
             "text": str(text)[:4096],
             "parse_mode": "MarkdownV2",
         }
@@ -537,18 +549,18 @@ class TelegramBotConnector(BaseConnector):
     async def _delete_message(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Delete a message."""
         chat_id = params.get("chat_id")
-        message_id = params.get("message_id")
+        message_id = _number(params.get("message_id"))
 
         if not chat_id or not message_id:
             return build_orchestration_result(
                 status="error",
                 action="delete_telegram_message",
-                clarification_prompt="chat_id and message_id are required",
+                clarification_prompt="chat_id and message_id are required. message_id must be a number",
             )
 
         payload: Dict[str, Any] = {
             "chat_id": chat_id,
-            "message_id": int(message_id),
+            "message_id": message_id,
         }
 
         data = await self._tg_post("deleteMessage", payload)
@@ -563,7 +575,7 @@ class TelegramBotConnector(BaseConnector):
             status="success",
             action="delete_telegram_message",
             data={
-                "message_id": int(message_id),
+                "message_id": message_id,
                 "chat_id": chat_id,
                 "status": "deleted",
             },
@@ -603,10 +615,12 @@ class TelegramBotConnector(BaseConnector):
                 },
             )
         except Exception as exc:
+            logger.error("Telegram health check failed: %s", type(exc).__name__)
+            what = "Telegram could not be reached" if isinstance(exc, httpx.HTTPError) else "The Telegram check failed"
             return build_orchestration_result(
                 status="error",
                 action="telegram_health",
-                clarification_prompt=str(exc),
+                clarification_prompt=f"{what} ({type(exc).__name__}).",
             )
 
     # ------------------------------------------------------------------
@@ -614,11 +628,20 @@ class TelegramBotConnector(BaseConnector):
     # ------------------------------------------------------------------
 
     async def _tg_post(self, method: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Call a Telegram Bot API method via POST."""
+        """Call a Telegram Bot API method via POST.
+
+        An answer that does not say how it ended is an httpx error, like a lost one."""
         url = f"{TELEGRAM_API}/bot{self.token}/{method}"
         resp = await self._client.post(url, json=payload)  # type: ignore[union-attr]
-        resp.raise_for_status()
-        return resp.json()
+        try:
+            data = resp.json()
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and "ok" in data and not resp.is_server_error:
+            return data
+        if resp.is_client_error:
+            return {"ok": False, "description": f"Telegram refused the request (HTTP {resp.status_code})"}
+        raise httpx.RemoteProtocolError(f"no clear answer (HTTP {resp.status_code})")
 
     async def close(self):
         if self._client:

@@ -493,6 +493,20 @@ class EffectsTests(TransactionTestCase):
                 self._run(_step(now))
                 self.assertEqual(self._rows(), [("handoff_to_workflow", *row)])
 
+    @override_settings(TEMPORAL_DISABLED=False)
+    def test_a_workflow_that_has_not_finished_is_saved_and_the_model_reads_that_it_goes_on(self):
+        """The record shows that it was saved. That it ran to its end is another thing."""
+        for status, words in (("queued", "Your request is queued and will run when it is back up."),
+                              ("waiting", "The workflow is waiting for human approval before it can continue."),
+                              ("running", "Workflow 'Weather running' started.")):
+            start = AsyncMock(side_effect=ConnectionError("down")) if status == "queued" else AsyncMock(return_value=MagicMock(id=1))
+            with self.subTest(status), patch("orchestration.workflow_planner.start_workflow_execution", start), \
+                    patch("orchestration.workflow_planner._wait_for_execution", AsyncMock(return_value=MagicMock(status=status, result={}))):
+                self._forget()
+                self._run(_step((DAILY[0], {"description": f"Weather {status}", "steps": json.dumps(WEATHER)})))
+                self.assertEqual(self._rows(), [("handoff_to_workflow", "ok", "verified")])
+                self.assertIn(words, self._told())
+
     # --- every way into a tool ---------------------------------------------- #
 
     def _approved(self, call):

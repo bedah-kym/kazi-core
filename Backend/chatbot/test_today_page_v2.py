@@ -672,7 +672,8 @@ function runViewCases() {
                 .content.childNodes.map((el) => el.className),
             each: words(saved([{ ...note, name: 'archive_note', effect: 'failed', target: '12' }, { ...note, effect: 'missing' },
                 { ...note, effect: 'unknown', target: 'x' }])),
-            theirs: words(saved([{ name: 'generate_speech', effect: 'verified' }, { name: 'post_it', effect: 'accepted' }])),
+            theirs: words(saved([{ name: 'generate_speech', effect: 'verified' }, { name: 'post_it', effect: 'accepted' },
+                { name: 'handoff_to_workflow', effect: 'verified' }])),
             both: words(saved([{ ...reminder, effect: 'failed' }, reminder])),
             cut: words(saved([{ ...note, effect: 'failed', target: 'a long\u2026' }, { ...note, target: 'a long\u2026' }])),
             other_twice: ['alice', 'bob'].map((who) => words(live(who, [{ ...note, effect: 'missing' }, note], done).strip)),
@@ -2704,7 +2705,8 @@ class TodayPageNodeTests(SimpleTestCase):
         saves = self._view()["saves"]
         self.assertEqual(saves["other"], [["", "Verified: note saved"], ["", "Verified: reminder saved"]])
         self.assertEqual(saves["other_link"], 0)
-        self.assertEqual(saves["theirs"], [["", "Verified: voice note is in the chat"], ["", "Sent: post it"]])
+        self.assertEqual(saves["theirs"], [["", "Verified: voice note is in the chat"], ["", "Sent: post it"],
+                                           ["", "Verified: workflow saved"]])
 
     def test_what_went_wrong_is_never_folded_away_and_a_second_try_that_worked_replaces_the_first(self):
         saves = self._view()["saves"]

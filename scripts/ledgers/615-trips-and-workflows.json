@@ -236,6 +236,28 @@
         "old": "is not the name of item {item.id}. Nothing",
         "new": "is not {item.title}, item {item.id}. Nothing"
       }
+    },
+    {
+      "id": "T22",
+      "since": "r3",
+      "rule": "The check of a workflow that waits or runs leaves the words that say so for the model.",
+      "test": "orchestration.test_effects.EffectsTests.test_a_workflow_that_has_not_finished_is_saved_and_the_model_reads_that_it_goes_on",
+      "mutation": {
+        "file": "orchestration/effects.py",
+        "old": "        return {**result, \"effect\": \"accepted\" if rule[\"kind\"] == \"accepted\" else \"verified\"}",
+        "new": "        return {**result, \"message\": \"Done.\", \"effect\": \"accepted\" if rule[\"kind\"] == \"accepted\" else \"verified\"}"
+      }
+    },
+    {
+      "id": "T23",
+      "since": "r3",
+      "rule": "The line under the answer calls a workflow saved, not finished.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_others_see_that_something_was_saved_and_not_what",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "handoff_to_workflow: ['workflow saved',",
+        "new": "handoff_to_workflow: ['workflow finished',"
+      }
     }
   ]
 }

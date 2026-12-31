@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.test.utils import override_settings
 
-from orchestration import agent_loop as agent_loop_module
+from orchestration import agent_loop as agent_loop_module, not_twice
 
 
 @dataclass
@@ -135,6 +135,8 @@ async def _run_loop(scenario: Dict[str, Any]) -> LoopRunResult:
         ),
         patch.object(agent_loop_module, "record_event", new=MagicMock()),
         patch.object(agent_loop_module, "cache", new=mock_cache),
+        # A scenario has no record of earlier sends.
+        patch.object(not_twice, "_rows", return_value=[]),
     ]
 
     if loop_cfg.get("persona_scope") is not None:

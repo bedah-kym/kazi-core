@@ -21,6 +21,7 @@ from orchestration.tool_record import tool_record_input
 logger = logging.getLogger(__name__)
 
 MAY_HAVE_GONE = "The last try may already have gone out."
+LIKE_THIS = "A message like this one may already have gone out."
 NOT_READ = "Kazi could not check whether this already went out."
 SAME_STEP = "This exact call was made twice in one step. It ran once, and this is its result."
 IN_THIS_TURN = "This exact send already went out in this turn, so it was not sent again. A new message can send it again."
@@ -32,9 +33,8 @@ def _is_send(name: str) -> bool:
     return (_postcondition(name) or {}).get("kind") == "accepted"
 
 
-def _same(given: Any) -> str:
-    """The call's input as its stored record has it, so the two can be compared."""
-    return json.dumps(tool_record_input(given), sort_keys=True, default=str)
+def _text(given: Any) -> str:
+    return json.dumps(given, sort_keys=True, default=str)
 
 
 def _word(result: Any) -> str:
@@ -54,17 +54,27 @@ def _rows(action: str, context: Dict[str, Any]) -> List[Any]:
     ).select_related("turn__room").order_by("-id")[:_ROWS_READ])
 
 
-def _from_record(action: str, wanted: str, context: Dict[str, Any]) -> str:
+def _from_record(action: str, given: Any, context: Dict[str, Any], logged: bool) -> str:
+    """The record hides addresses and shortens long texts. A match on such an input only says "like"."""
     from orchestration.tool_calls import decrypt_body
 
+    wanted = _text(tool_record_input(given))
+    exact = wanted == _text(given)
     for row in _rows(action, context):
+        this_turn = str(row.turn_id) == str(context.get("turn_id"))
+        if this_turn and logged and row.provenance == "main":
+            continue  # the run's own log has it, in full
         stored = decrypt_body(row.turn.room, row.input_enc, turn_id=row.turn_id, seq=row.seq)
         if stored is None and row.effect == "unknown":
             return "unknown"
-        if stored is not None and json.dumps(stored, sort_keys=True, default=str) == wanted:
-            if row.effect == "unknown":
-                return "unknown"
-            return "sent" if str(row.turn_id) == str(context.get("turn_id")) else ""
+        if stored is None or _text(stored) != wanted:
+            continue
+        if row.effect == "unknown":
+            return "unknown" if exact else "like"
+        if this_turn:
+            return "sent" if exact else "like"
+        if exact:
+            return ""
     return ""
 
 
@@ -80,20 +90,20 @@ async def look_back(
         action = resolve_action_alias(tc["name"])
         if not _is_send(action):
             continue
-        wanted = _same(tc.get("input"))
+        wanted = _text(tc.get("input"))
         tries = (entry["output"] for entry in reversed(log)
-                 if resolve_action_alias(entry["name"]) == action and _same(entry["input"]) == wanted)
+                 if resolve_action_alias(entry["name"]) == action and _text(entry["input"]) == wanted)
         earlier: Optional[Dict[str, Any]] = next((output for output in tries if _word(output)), None)
         word = _word(earlier)
         if not word:
             try:
-                word = await sync_to_async(_from_record)(action, wanted, context)
+                word = await sync_to_async(_from_record)(action, tc.get("input"), context, bool(log))
             except Exception as exc:
                 logger.error("Earlier sends could not be read: %s", type(exc).__name__)
                 tc[REASON] = NOT_READ
                 continue
-        if word == "unknown":
-            tc[REASON] = MAY_HAVE_GONE
+        if word in ("unknown", "like"):
+            tc[REASON] = MAY_HAVE_GONE if word == "unknown" else LIKE_THIS
         elif word == "sent":
             done.append((tc, {**(earlier or {"status": "success"}), "repeated": True, "note": IN_THIS_TURN}))
     return done

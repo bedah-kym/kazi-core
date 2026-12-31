@@ -95,6 +95,24 @@ class EarlierSendTests(TransactionTestCase):
         self._was({**UNKNOWN, "status": "skipped"}, not_run=True)
         self.assertEqual(self._look(), (None, []))
 
+    def test_another_message_that_looks_the_same_in_the_record_is_never_answered_from_it(self):
+        """The record hides an address or a number and shortens a long text, so two sends can look like one there."""
+        long = "x" * 300
+        for hidden in ("ann@example.com|ben@example.com", "+254700111222|+254700333444", f"{long}one{long}|{long}two{long}"):
+            first, second = ({**HELLO, "message": f"Tell {text}"} for text in hidden.split("|"))
+            with self.subTest(hidden[:20]):
+                entry = {"name": SEND, "input": first, "output": SENT}
+                self._was(SENT, given=first, turn=self.now)
+                self.assertEqual(self._look(given=second, log=[entry]), (None, []))
+                self.assertEqual(self._look(given=first, log=[entry])[1][0][1]["data"], {"message_id": 42})
+                self.assertEqual(self._look(given=second), (not_twice.LIKE_THIS, []))
+
+    def test_another_message_that_looks_the_same_does_not_clear_the_doubt(self):
+        ann, ben = ({**HELLO, "message": f"Tell {name}@example.com"} for name in ("ann", "ben"))
+        self._was(UNKNOWN, given=ann)
+        self._was(SENT, given=ben)
+        self.assertEqual(self._look(given=ann), (not_twice.LIKE_THIS, []))
+
     def test_an_old_unknown_send_no_longer_asks(self):
         row = self._was(UNKNOWN)
         TurnToolCall.objects.filter(pk=row.pk).update(created_at=timezone.now() - not_twice.REMEMBERED - timedelta(minutes=1))

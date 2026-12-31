@@ -1,5 +1,6 @@
 """Who is in a room, and what changes with that. What Kazi does for a person there ends with their place (#608)."""
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -109,6 +110,86 @@ def _after_adding(room, by, person, line, text) -> None:
         _try(
             NotificationService.notify, person, "system.info", f"{by.username} added you to a room",
             related_room=room, channels={"in_app": True, "email": False, "whatsapp": False},
+        )
+
+
+def work_in(room_id) -> Dict[int, Any]:
+    """What would stop for each person who goes: {user id: (Kazi is working for them, approvals that wait)}."""
+    turns = Counter(
+        Turn.objects.filter(room_id=room_id, state__in=("running", "queued", "paused")).values_list("user_id", "state")
+    )
+    approvals = Counter(
+        WorkflowApprovalRecord.objects.filter(kind=AGENT_LOOP_APPROVAL_KIND, room_id=room_id, status="pending")
+        .values_list("requested_by_id", flat=True)
+    )
+    return {
+        user_id: (
+            # A pause that waits for an approval is that approval; any other pause is work.
+            bool(turns[user_id, "running"] or turns[user_id, "queued"] or turns[user_id, "paused"] > approvals[user_id]),
+            approvals[user_id],
+        )
+        for user_id in {*(user_id for user_id, _ in turns), *approvals}
+    }
+
+
+def take_out(room, by, user_id) -> str:
+    """Someone leaves, or the owner removes them.
+
+    "out", or why not: "refused" (who asks is not in the room), "not owner", "gone" (they are not there), or "last".
+    """
+    with transaction.atomic():
+        hold_rooms([room.pk])
+        people = people_of(room.pk)
+        if by not in people:
+            return "refused"
+        if user_id != by.pk and by != people[0]:
+            return "not owner"
+        person = next((person for person in people if person.pk == user_id), None)
+        if person is None:
+            return "gone"
+        if len(people) == 1:
+            return "last"
+        stopped = work_in(room.pk).get(user_id, (False, 0))
+        room.participants.remove(*Member.objects.filter(User=person))
+        text = " ".join(filter(None, (
+            f"{person.username} left the room." if person == by else f"{by.username} removed {person.username} from the room.",
+            _stopped_words(person.username, *stopped),
+            _alone_words(room.pk),
+        )))
+        line = None
+        try:
+            with transaction.atomic():
+                line = persist_kazi_message(room, content=text, origin=ORIGIN_PEOPLE, broadcast=False)
+        except Exception:
+            logger.warning("The line about someone who went from room %s was not saved", room.pk, exc_info=True)
+        _once_saved(_after_taking_out, room, by, person, line, text)
+    return "out"
+
+
+def _stopped_words(name, working, approvals) -> str:
+    cancelled = f"{approvals} waiting approval{'s were' if approvals > 1 else ' was'} cancelled." if approvals else ""
+    if not working:
+        return cancelled
+    return f"Work Kazi was doing for {name} here has stopped{f', and {cancelled}' if cancelled else '.'}"
+
+
+def _alone_words(room_id) -> str:
+    """Kazi answers every message once a room has one person, so the room says it."""
+    names = Seat.objects.filter(chatroom_id=room_id).values_list("member__User_id", "member__User__username")
+    left = {user_id: name for user_id, name in names}
+    alone = len(left) == 2 and KAZI_USERNAME in left.values()
+    return "Only you and Kazi are here now. Kazi answers every message." if alone else ""
+
+
+def _after_taking_out(room, by, person, line, text) -> None:
+    from notifications.services import NotificationService
+
+    if line is not None:
+        _try(broadcast_kazi_message, room, line, text, origin=ORIGIN_PEOPLE)
+    if person != by:  # without the room: they cannot open it any more
+        _try(
+            NotificationService.notify, person, "system.info", f"{by.username} removed you from a room",
+            channels={"in_app": True, "email": False, "whatsapp": False},
         )
 
 

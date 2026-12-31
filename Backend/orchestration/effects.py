@@ -19,8 +19,9 @@ CHECK_SECONDS = 2.0
 READ_AT = (0, 0.3, 0.8, 1.5)
 TARGET_LIMIT = 80
 EFFECTS = frozenset({"verified", "accepted", "missing", "failed", "unknown"})
-_SAVE_SKILL = {"action": "save_skill", "mutates_state": True, "reaches": "self",
-               "postcondition": {"kind": "record", "target": ["name"]}}
+# The loop's own two tools that save something. They have no entry in the action catalog.
+_LOOP_TOOLS = tuple({"action": action, "mutates_state": True, "reaches": "self", "postcondition": {"kind": "record", "target": [target]}}
+                    for action, target in (("save_skill", "name"), ("handoff_to_workflow", "description")))
 
 
 def _postcondition(name: str) -> Optional[Dict[str, Any]]:
@@ -28,7 +29,7 @@ def _postcondition(name: str) -> Optional[Dict[str, Any]]:
     from orchestration.memory_tools import MEMORY_TOOL_CATALOG
 
     action = resolve_action_alias(name)
-    own = (e for e in (*CONTACT_TOOL_CATALOG, *MEMORY_TOOL_CATALOG, _SAVE_SKILL) if e["action"] == action)
+    own = (e for e in (*CONTACT_TOOL_CATALOG, *MEMORY_TOOL_CATALOG, *_LOOP_TOOLS) if e["action"] == action)
     entry = next(own, None) or get_action_definition(action) or {}
     found = entry.get("postcondition")
     return found if entry.get("mutates_state") is True and isinstance(found, dict) else None
@@ -38,10 +39,11 @@ def check_for(name: str) -> Optional[Callable[..., Awaitable[Optional[bool]]]]:
     """The read-only look at the record for this action. None: it has none."""
     from orchestration import contact_tools, memory_tools, tool_executor
     from orchestration.base_connector import BaseConnector
+    from workflows.creation import verify_handoff
     from workflows.promotion import verify_skill_draft
 
     action = resolve_action_alias(name)
-    own = {**contact_tools.CHECKS, **memory_tools.CHECKS, "save_skill": verify_skill_draft}
+    own = {**contact_tools.CHECKS, **memory_tools.CHECKS, "save_skill": verify_skill_draft, "handoff_to_workflow": verify_handoff}
     if action in own:
         return own[action]
     connector = tool_executor._get_connector_map().get(action)
@@ -108,7 +110,7 @@ def target_of(name: str, given: Any) -> str:
     names = (_postcondition(name) or {}).get("target") or []
     given = tool_record_input(given)
     key = next((key for key in names if given.get(key) not in (None, "")), None)
-    value = "" if key is None else f"#{given[key]}" if key == "note_id" else str(given[key])
+    value = "" if key is None else f"#{given[key]}" if key.endswith("_id") else str(given[key])
     kept, cut, _ = value.partition(SHORTENED_MARK)
     line = " ".join(kept.split())
     return line if len(line) <= TARGET_LIMIT and not cut else line[:TARGET_LIMIT - 1] + "…"

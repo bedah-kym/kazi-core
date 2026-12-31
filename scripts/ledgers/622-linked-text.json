@@ -1,5 +1,5 @@
 {
- "pr": 620,
+ "pr": 622,
  "branch": "feat/620-linked-text",
  "suites": [
   "chatbot.test_linked_text",

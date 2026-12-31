@@ -114,6 +114,8 @@ abandoned, offer to archive it. If unsure, ask the user before archiving.
 ### Privacy
 - Notes default to shared across linked rooms. Set is_private=true only when the user \
 explicitly asks for a room-only note.
+- Everyone in the room can read its notes, also a private one. After you look up a contact, a note \
+that others can read is shown to the user first, so leave contact details out unless they asked for them.
 - Notes from linked rooms appear under "LINKED ROOM CONTEXT". Never share private note \
 content to other rooms.
 """
@@ -495,6 +497,7 @@ def _parameter_block(key: Any, value: Any) -> str:
 def build_confirmation_prompt(
     tool_name: str,
     tool_input: Dict[str, Any],
+    reason: str = "",
 ) -> str:
     """
     Build a user-facing confirmation message for a high-risk tool call.
@@ -508,15 +511,15 @@ def build_confirmation_prompt(
     ]
     params_text = "\n\n".join(param_blocks) if param_blocks else "(no parameters)"
 
-    reason_line = ""
+    reason_line = f"{reason}\n\n" if reason else ""
     if tool_name in ("run_command", "run_shell", "shell_command"):
         try:
             from orchestration.shell.classifier import is_plain_delete
 
             if is_plain_delete(str(tool_input.get("command") or "")):
-                reason_line = "This command deletes files.\n\n"
+                reason_line += "This command deletes files.\n\n"
         except Exception:
-            reason_line = ""
+            pass
 
     return (
         f"I'd like to {_inline_code(readable)} with the following details:\n"
@@ -533,7 +536,7 @@ def build_confirmation_prompt_many(
 ) -> str:
     """One prompt for a held batch; approval runs every call in order (D9)."""
     if len(calls) == 1:
-        text = build_confirmation_prompt(calls[0]["name"], calls[0]["input"])
+        text = build_confirmation_prompt(calls[0]["name"], calls[0]["input"], calls[0].get("reason") or "")
         if short_id:
             text += f"\n\n(approval id {short_id})"
         return text
@@ -550,6 +553,8 @@ def build_confirmation_prompt_many(
         lines.append(f"### {index}. {_inline_code(readable)}")
         lines.append("")
         lines.append(detail)
+        if call.get("reason"):
+            lines.extend(("", call["reason"]))
     lines.append("")
     lines.append("Should I go ahead with all of them? (yes / no)")
     if short_id:

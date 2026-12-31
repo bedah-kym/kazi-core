@@ -250,7 +250,7 @@ window.KAZI_ARCH = {
          "refs": [{"file": "Backend/orchestration/agent_loop.py", "symbol": "_work_tokens"}, {"file": "Backend/orchestration/llm_client.py", "symbol": "record_work_tokens"}],
          "facts": ["end_turn: reply and finish", "tool_use: bucket the calls", "max_tokens: length_limit ending, no tool dispatch", "pause_turn / refusal handled explicitly"]},
         {"id": "bucket", "x": 800, "y": 380, "kind": "gate", "label": "Bucket calls", "sub": "auto / pause / denied",
-         "role": "Risk per call from the catalog, the shell tier and persona bounds. Tainted runs pause gated tools.",
+         "role": "Risk per call from the catalog, the shell tier and persona bounds. Tainted runs pause gated tools and Telegram sends, edits and deletes. After a contact lookup, a note that others can read pauses too (ask_first.py).",
          "refs": [{"file": "Backend/orchestration/agent_loop.py", "symbol": "_bucket_tool_calls"}, {"file": "Backend/orchestration/tool_executor.py", "symbol": "_run_command_risk_info"}],
          "facts": ["denied: refused with a reason the model sees", "pause: needs a human 'yes' (or autopilot for shell)", "A schedule handoff is always confirmed"]},
         {"id": "run", "x": 990, "y": 250, "kind": "module", "label": "Execute", "sub": "asyncio.gather",

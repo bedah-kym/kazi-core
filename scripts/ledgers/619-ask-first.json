@@ -1,0 +1,185 @@
+{
+  "pr": 619,
+  "branch": "feat/220-ask-first",
+  "suites": [
+    "orchestration.test_ask_first"
+  ],
+  "entries": [
+    {
+      "id": "A1",
+      "since": "r1",
+      "rule": "After untrusted text, every Telegram action that sends, edits or deletes asks, whatever was allowed before.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_after_untrusted_text_every_telegram_action_asks_whatever_was_allowed_before",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": " or sends_on_telegram(resolved)",
+        "new": ""
+      }
+    },
+    {
+      "id": "A2",
+      "since": "r1",
+      "rule": "The question says that Kazi read text it cannot vouch for, also for an email that would have gone out by a stored rule.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_an_email_that_asks_again_after_untrusted_text_says_why",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            tc[REASON] = AFTER_UNTRUSTED\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "A3",
+      "since": "r1",
+      "rule": "A note asks after a contact lookup when someone else can read the room, and says how many can; alone it does not ask.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_note_asks_after_a_contact_lookup_only_when_others_can_read_it",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "person.pk != context.get(\"user_id\") for person in people",
+        "new": "1 for person in people"
+      }
+    },
+    {
+      "id": "A4",
+      "since": "r1",
+      "rule": "A stored rule to always allow notes does not skip the question.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_always_allow_does_not_skip_it_and_a_note_of_the_same_step_does_not_ask",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": " or tc.get(REASON):",
+        "new": ":"
+      }
+    },
+    {
+      "id": "A5",
+      "since": "r1",
+      "rule": "Changing a note's words, or giving a reason when it is archived, asks as a new note does.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_every_way_to_write_text_in_a_note_asks",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": ", \"update_note\": \"content\", \"archive_note\": \"reason\"}",
+        "new": "}"
+      }
+    },
+    {
+      "id": "A6",
+      "since": "r1",
+      "rule": "Without a lookup, or when no words are written, a note does not ask.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_other_saves_in_a_shared_room_do_not_ask",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "    if not looked_up:\n        return\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "A7",
+      "since": "r1",
+      "rule": "A lookup of an earlier turn counts while its answer is in the history; one that did not run does not.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_lookup_of_an_earlier_turn_counts_and_one_that_did_not_run_does_not",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "    if block.get(\"is_error\") and not str(",
+        "new": "    if False and not str("
+      }
+    },
+    {
+      "id": "A8",
+      "since": "r1",
+      "rule": "A helper's lookup counts, and a helper's result that does not say which tools it used counts as one.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_lookup_of_an_earlier_turn_counts_and_one_that_did_not_run_does_not",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": " if used else not _NEVER_STARTED.search(answer)",
+        "new": ""
+      }
+    },
+    {
+      "id": "A9",
+      "since": "r1",
+      "rule": "A helper does not save a note the person must see first, whether it or the main conversation looked up the contact.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_helper_cannot_save_what_the_person_must_see_first",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            await say_why_a_note_asks([tc], looked_up, context)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "A10",
+      "since": "r1",
+      "rule": "A helper does not send on Telegram after untrusted text.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_helper_does_not_send_on_telegram_after_untrusted_text",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                [tc], preferences, persona=persona, tainted=run_tainted,",
+        "new": "                [tc], preferences, persona=persona, tainted=False,"
+      }
+    },
+    {
+      "id": "A11",
+      "since": "r1",
+      "rule": "When the people of the room cannot be read, the note asks.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_when_the_people_cannot_be_read_it_asks",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "    if not people:\n        return \"other people may be able to read it\"\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "A12",
+      "since": "r1",
+      "rule": "The question shown again, and the stored approval, give the same reason, and a yes saves the note.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_the_question_is_the_same_when_it_is_shown_again_and_a_yes_saves_the_note",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            **({\"reason\": call[REASON]} if call.get(REASON) else {}),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "A13",
+      "since": "r1",
+      "rule": "When two calls wait together, each one says its own reason.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_two_held_calls_each_say_why",
+      "mutation": {
+        "file": "orchestration/agent_prompts.py",
+        "old": "            lines.extend((\"\", call[\"reason\"]))\n",
+        "new": "            pass\n"
+      }
+    },
+    {
+      "id": "A14",
+      "since": "r1",
+      "rule": "A helper that was refused before it started is no lookup.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_lookup_of_an_earlier_turn_counts_and_one_that_did_not_run_does_not",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "else not _NEVER_STARTED.search(answer)",
+        "new": "else True"
+      }
+    },
+    {
+      "id": "A15",
+      "since": "r1",
+      "rule": "A helper whose parent does not say whether it looked up a contact does not save the note.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_helper_whose_parent_does_not_say_what_it_looked_up_does_not_save_the_note",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "context.get(\"contact_looked_up\", True)",
+        "new": "context.get(\"contact_looked_up\", False)"
+      }
+    },
+    {
+      "id": "A16",
+      "since": "r1",
+      "rule": "Another name or spelling of the same action asks too.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_other_spellings_ask_too",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "return resolve_action_alias(str(name or \"\").strip().lower())",
+        "new": "return str(name)"
+      }
+    }
+  ]
+}

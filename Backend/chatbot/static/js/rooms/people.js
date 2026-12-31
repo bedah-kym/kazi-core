@@ -235,7 +235,8 @@ KaziRooms.module({
             if (status === 'online') online.add(user);
             else online.delete(user);
             draw();
-            if (status !== 'online' && wasAway) return read(); // someone went, and no line in the chat could say so
+            // Someone on the list who was away already: they went, and no line in the chat could say so.
+            if (status !== 'online' && wasAway && people?.some(({ name }) => name === user)) return read();
             return !people?.some(({ name }) => name === user) ? read() : undefined; // someone new, or not read yet
         });
         const cameOrWent = ({ message }) => (message.about === 'people' ? read() : undefined);

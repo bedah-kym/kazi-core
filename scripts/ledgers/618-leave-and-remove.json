@@ -412,8 +412,8 @@
    "test": "chatbot.test_leave_and_remove.WindowTests.test_the_list_is_read_again_when_someone_who_is_away_goes_offline_once_more",
    "mutation": {
     "file": "chatbot/static/js/rooms/people.js",
-    "old": "if (status !== 'online' && wasAway) return read();",
-    "new": ""
+    "old": "if (status !== 'online' && wasAway && ",
+    "new": "if (false && "
    }
   },
   {

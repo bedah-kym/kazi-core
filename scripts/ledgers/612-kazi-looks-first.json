@@ -230,11 +230,18 @@
       "since": "r1",
       "rule": "What a save was about is redacted.",
       "test": "orchestration.test_effects.EffectsTests.test_the_target_is_one_short_redacted_line",
-      "mutation": {
-        "file": "orchestration/effects.py",
-        "old": "    given = tool_record_input(given)\n",
-        "new": "    given = given if isinstance(given, dict) else {}\n"
-      }
+      "mutation": [
+        {
+          "file": "orchestration/effects.py",
+          "old": "    given = stored_input(given)\n",
+          "new": "    given = given if isinstance(given, dict) else {}\n"
+        },
+        {
+          "file": "orchestration/effects.py",
+          "old": "\" \".join(hide(kept).split())",
+          "new": "\" \".join(kept.split())"
+        }
+      ]
     },
     {
       "id": "E22",
@@ -309,7 +316,7 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_real_save_reads_the_same_live_and_reloaded_also_inside_a_helper",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
-        "old": "{**_result_fields(call_id, status), **_effect_fields(name, result, call.get(\"input\"))}",
+        "old": "{**_result_fields(call_id, status), **_effect_fields(name, result, call.get(\"input\"), hide)}",
         "new": "_result_fields(call_id, status)"
       }
     },
@@ -441,7 +448,7 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_a_real_save_reads_the_same_live_and_reloaded_also_inside_a_helper",
       "mutation": {
         "file": "orchestration/effects.py",
-        "old": "    given = tool_record_input(given)\n",
+        "old": "    given = stored_input(given)\n",
         "new": "    given = dict(given or {})\n"
       }
     },

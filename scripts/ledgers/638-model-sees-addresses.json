@@ -1,0 +1,770 @@
+{
+  "pr": 638,
+  "branch": "feat/model-sees-addresses",
+  "suites": [
+    "chatbot.test_untrusted_history",
+    "orchestration.test_learned_rules",
+    "orchestration.test_addresses_in_the_record",
+    "orchestration.test_approved_before",
+    "orchestration.test_ask_first",
+    "orchestration.test_stream_redaction"
+  ],
+  "entries": [
+    {
+      "id": "S1",
+      "since": "r1",
+      "rule": "While an answer that read untrusted text is among the messages the model gets, Kazi asks first, for everybody in the room.",
+      "test": "chatbot.test_untrusted_history.AnswerTests.test_another_person_is_asked_too",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "history_untrusted=any((extra or {}).get(\"untrusted\") for *_row, extra in history_rows),",
+        "new": "history_untrusted=False,"
+      }
+    },
+    {
+      "id": "S2",
+      "since": "r1",
+      "rule": "The rows of a turn count however many calls came after the one that read the text.",
+      "test": "chatbot.test_untrusted_history.AnswerTests.test_a_page_read_before_ten_other_calls_counts",
+      "mutation": {
+        "file": "chatbot/history.py",
+        "old": "bool(payload.get(\"untrusted\")) or msg.turn_id in read_untrusted",
+        "new": "False"
+      }
+    },
+    {
+      "id": "S3",
+      "since": "r1",
+      "rule": "An answer whose calls could not be saved says itself that it read untrusted text.",
+      "test": "chatbot.test_untrusted_history.AnswerTests.test_an_answer_whose_calls_were_not_linked_counts_for_everybody",
+      "mutation": [
+        {
+          "file": "chatbot/kazi_messages.py",
+          "old": "            payload[\"untrusted\"] = True",
+          "new": "            pass"
+        },
+        {
+          "file": "chatbot/history.py",
+          "old": "bool(payload.get(\"untrusted\")) or msg.turn_id in read_untrusted",
+          "new": "False"
+        },
+        {
+          "file": "chatbot/history.py",
+          "old": "or any(_untrusted_source(call.get(\"name\")) for call in (tools if isinstance(tools, list) else []) if isinstance(call, dict))",
+          "new": "or False"
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "since": "r1",
+      "rule": "A picture still starts the room's 15 minutes as well.",
+      "test": "chatbot.test_pictures.UntrustedTests.test_in_the_open_shell_a_command_after_a_picture_asks_first_and_only_then",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            _taint_run(state, room_id)\n\n        content_blocks",
+        "new": "            state.tainted = True\n\n        content_blocks"
+      }
+    },
+    {
+      "id": "S5",
+      "since": "r1",
+      "rule": "An answer from before this rule counts by the names of its calls.",
+      "test": "chatbot.test_untrusted_history.AnswerTests.test_an_answer_saved_before_this_rule_counts_for_everybody",
+      "mutation": {
+        "file": "chatbot/history.py",
+        "old": "or any(_untrusted_source(call.get(\"name\")) for call in (tools if isinstance(tools, list) else []) if isinstance(call, dict))",
+        "new": "or False"
+      }
+    },
+    {
+      "id": "S6",
+      "since": "r1",
+      "rule": "A call that never ran does not make Kazi ask.",
+      "test": "chatbot.test_untrusted_history.AnswerTests.test_a_call_that_never_ran_does_not_count",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "        if untrusted and status not in HARNESS_NOT_RUN_STATUSES:",
+        "new": "        if untrusted:"
+      }
+    },
+    {
+      "id": "S7",
+      "since": "r1",
+      "rule": "The answer about a picture counts after the picture is gone, and only when a model saw it.",
+      "test": "chatbot.test_untrusted_history.PictureAnswerTests.test_the_answer_counts_after_the_picture_is_gone",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            yield AgentEvent(\"pictures_read\", {})",
+        "new": "            pass"
+      }
+    },
+    {
+      "id": "S8",
+      "since": "r1",
+      "rule": "An answer about a picture that was stopped halfway counts too.",
+      "test": "chatbot.test_untrusted_history.PictureAnswerTests.test_an_answer_about_it_that_was_stopped_halfway_counts",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": " or bool(stream_state[\"cut\"] and picture_message_ids)",
+        "new": ""
+      }
+    },
+    {
+      "id": "S9",
+      "since": "r1",
+      "rule": "The person's no ends what Kazi learned about those actions in that room, at once.",
+      "test": "orchestration.test_learned_rules.ChatTests.test_a_no_ends_the_rule_at_once",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "        change_preferences(user_id, lambda prefs: _end(prefs, room_key(instance.room_id), actions))",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "S10",
+      "since": "r1",
+      "rule": "A yes, a card that was replaced, and a card nobody answered end nothing.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_what_is_not_a_no_ends_nothing_at_once_or_at_night",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "if instance.kind != \"agent_loop\" or not _is_a_no(instance.status, instance.reviewed_by_id):",
+        "new": "if instance.kind != \"agent_loop\":"
+      }
+    },
+    {
+      "id": "S11",
+      "since": "r1",
+      "rule": "A pause that could not be saved puts its card away, and that is not the person's no.",
+      "test": "orchestration.test_learned_rules.ChatTests.test_a_pause_that_could_not_be_saved_ends_nothing",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                                            await dismiss_pending_confirmation(\n                                                room_id, user_id,\n                                            )\n",
+        "new": "                                            await cancel_pending_action(\n                                                room_id, user_id,\n                                            )\n"
+      }
+    },
+    {
+      "id": "S12",
+      "since": "r1",
+      "rule": "A card that could not be shown is put away, and that is not the person's no.",
+      "test": "orchestration.test_learned_rules.ChatTests.test_a_card_that_could_not_be_shown_ends_nothing",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                                    await dismiss_pending_confirmation(\n                                        room_id, user_id,\n                                    )\n",
+        "new": "                                    await cancel_pending_action(\n                                        room_id, user_id,\n                                    )\n"
+      }
+    },
+    {
+      "id": "S13",
+      "since": "r1",
+      "rule": "The nightly job ends what a no could not end, and time alone ends nothing.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_the_nightly_job_ends_what_a_no_could_not_end",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "if not _about_money(action) and (room, resolve_action_alias(action)) not in refused",
+        "new": "if not _about_money(action)"
+      }
+    },
+    {
+      "id": "S14",
+      "since": "r1",
+      "rule": "A rule about an action that always asks is neither learned nor read.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_a_rule_that_is_no_longer_learned_is_not_read_and_goes",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "        kept = {action: policy for action, policy in actions.items() if not _about_money(action)}",
+        "new": "        kept = dict(actions)"
+      }
+    },
+    {
+      "id": "S15",
+      "since": "r1",
+      "rule": "What the person takes back in Settings is not learned again from the same answers.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_what_the_person_takes_back_is_not_learned_again_from_the_same_answers",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "        prefs[ASK_AGAIN_KEY] = {**marks, room: {**(marks.get(room) or {}), action: timezone.now().isoformat()}}",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "S16",
+      "since": "r1",
+      "rule": "A rule that is taken back while the nightly job runs stays taken back.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_what_is_taken_back_while_the_nightly_job_runs_stays_taken_back",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "(parse_datetime(when) or began) >= began",
+        "new": "False"
+      }
+    },
+    {
+      "id": "S17",
+      "since": "r1",
+      "rule": "Settings lists what Kazi no longer asks about, and a button takes it back.",
+      "test": "orchestration.test_learned_rules.SettingsPageTests.test_a_learned_rule_is_listed_and_can_be_taken_back",
+      "mutation": {
+        "file": "users/feature_views.py",
+        "old": "            if ask_again(request.user.id, request.POST.get('room', ''), request.POST.get('action', '')):",
+        "new": "            if False:"
+      }
+    },
+    {
+      "id": "S18",
+      "since": "r1",
+      "rule": "A cut leaves the whole of an address, a number or a mark, or nothing of it, in everything that is stored or given to the model.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_stored_result",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "    while starts := [start for start, _ in _across(text, at)]:",
+        "new": "    while starts := []:"
+      }
+    },
+    {
+      "id": "S19",
+      "since": "r1",
+      "rule": "The same for the end part that is kept.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_message_that_is_given_again",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "    while ends := [end for _, end in _across(text, at)]:",
+        "new": "    while ends := []:"
+      }
+    },
+    {
+      "id": "S20",
+      "since": "r1",
+      "rule": "A stored result never goes over its limit when a cut moves.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_stored_result_is_never_over_its_limit",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "    while end + len(marker(end, start)) + length - start > limit and end + length - start > 2:\n",
+        "new": "    while False:\n"
+      }
+    },
+    {
+      "id": "S21",
+      "since": "r1",
+      "rule": "In one very long row of digits or numbers a cut moves to the nearest number at most, so the text is not lost.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_cut_in_one_very_long_run_keeps_the_text",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "        if cut - at >= _NEAR:",
+        "new": "        if False:"
+      }
+    },
+    {
+      "id": "S22",
+      "since": "r1",
+      "rule": "A key that the 8,000 character cut would split is hidden whole.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_key_that_a_cut_would_split_is_hidden_whole",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "    hidden = hide(text[:4 * limit])\n",
+        "new": "    hidden = hide(text[:limit])\n"
+      }
+    },
+    {
+      "id": "S23",
+      "since": "r1",
+      "rule": "The same where the read part itself ends in the middle of a key, and in a helper's summary.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_key_that_a_cut_would_split_is_hidden_whole",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "    ordered[\"summary\"] = summary = hide_secrets(summary)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "S24",
+      "since": "r1",
+      "rule": "A helper's shortened summary does not end in the middle of an address.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_helpers_summary",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "        kept_len = end_before(summary, kept_len)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "S25",
+      "since": "r1",
+      "rule": "The older list of calls in an answer does not end in the middle of a mark.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_the_list_of_calls_that_an_answer_keeps_without_rows",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "shown[:end_before(shown, _SHOWN_LIMIT)]",
+        "new": "shown[:_SHOWN_LIMIT]"
+      }
+    },
+    {
+      "id": "S26",
+      "since": "r1",
+      "rule": "Every kind of secret stays hidden in a result, a helper's answer and an earlier call, and the address beside it is read.",
+      "test": "orchestration.test_addresses_in_the_record.SecretTests.test_no_secret_goes_to_the_model_and_the_address_beside_it_does",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "_RULES = [*_SECRET_RULES, (_Logins(), _SECRET)]",
+        "new": "_RULES = [(_Logins(), _SECRET)]"
+      }
+    },
+    {
+      "id": "S27",
+      "since": "r1",
+      "rule": "Lines and columns without spaces are read: an address after one with a colon or a web address is no login.",
+      "test": "orchestration.test_addresses_in_the_record.SecretTests.test_lines_and_columns_without_spaces_are_read",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "        flat = with_real_line_breaks(text)\n",
+        "new": "        flat = text\n"
+      }
+    },
+    {
+      "id": "S28",
+      "since": "r1",
+      "rule": "A login in a line or a column of its own stays hidden.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_in_a_line_or_a_column_of_its_own_is_hidden_and_the_next_address_is_not",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "*_NEXT_COLUMN.finditer(between)",
+        "new": ""
+      }
+    },
+    {
+      "id": "S29",
+      "since": "r1",
+      "rule": "The encrypted record keeps addresses and hides secrets and logins.",
+      "test": "orchestration.test_addresses_in_the_record.RecordTests.test_the_record_keeps_addresses_and_hides_secrets",
+      "mutation": {
+        "file": "orchestration/tool_record.py",
+        "old": "    return tool_record_input(raw_input, hide_secrets)",
+        "new": "    return tool_record_input(raw_input)"
+      }
+    },
+    {
+      "id": "S30",
+      "since": "r1",
+      "rule": "The Activity page shows its owner the addresses, without secrets.",
+      "test": "orchestration.test_addresses_in_the_record.RecordTests.test_the_activity_page_shows_addresses_to_their_owner_and_hides_secrets",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "shorten_for_record(hide_secrets(text), MAX_BODY)",
+        "new": "shorten_for_record(\"[REDACTED EMAIL]\", MAX_BODY)"
+      }
+    },
+    {
+      "id": "S31",
+      "since": "r1",
+      "rule": "A send that may have gone out is known again when its row is from before this change.",
+      "test": "orchestration.test_addresses_in_the_record.OldAndNewRowsTests.test_it_is_known_across_the_change",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "        return \"like\" if hidden == _text(tool_record_input(stored) if copied else stored) else \"\"",
+        "new": "        return \"\""
+      }
+    },
+    {
+      "id": "S32",
+      "since": "r1",
+      "rule": "Alone with Kazi the lines under a reply show the address, live and after a reload.",
+      "test": "orchestration.test_addresses_in_the_record.LineTests.test_alone_with_kazi_they_show_the_address",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "hide_in_lines = hide_secrets if alone_in_room else redact_sensitive_text",
+        "new": "hide_in_lines = redact_sensitive_text"
+      }
+    },
+    {
+      "id": "S33",
+      "since": "r1",
+      "rule": "In a room with others no line shows an address, live.",
+      "test": "orchestration.test_addresses_in_the_record.LineTests.test_in_a_room_with_others_they_hide_it",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "hide_in_lines = hide_secrets if alone_in_room else redact_sensitive_text",
+        "new": "hide_in_lines = hide_secrets"
+      }
+    },
+    {
+      "id": "S34",
+      "since": "r1",
+      "rule": "After a reload a line hides the address when others can read the room, or when the people cannot be read.",
+      "test": "orchestration.test_addresses_in_the_record.LineTests.test_when_the_people_cannot_be_read_they_hide_it",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "    return hide_secrets if alone else redact_sensitive_text",
+        "new": "    return hide_secrets"
+      }
+    },
+    {
+      "id": "S35",
+      "since": "r1",
+      "rule": "No address gets into the room's facts or its 24-hour memory.",
+      "test": "orchestration.test_addresses_in_the_record.RecordTests.test_no_address_gets_into_the_rooms_memory",
+      "mutation": {
+        "file": "orchestration/memory_state.py",
+        "old": "    return redact_sensitive_text(str(value))[:120]  # hide, then cut",
+        "new": "    return str(value)[:120]"
+      }
+    },
+    {
+      "id": "S36",
+      "since": "r1",
+      "rule": "An address that was saved as a fact before is not given to the model, and is not deleted.",
+      "test": "orchestration.test_addresses_in_the_record.RecordTests.test_an_address_saved_as_a_fact_before_is_not_given_to_the_model",
+      "mutation": {
+        "file": "chatbot/context_manager.py",
+        "old": "[fact for fact in context_obj.memory_facts or [] if not is_private_fact(fact)]",
+        "new": "list(context_obj.memory_facts or [])"
+      }
+    },
+    {
+      "id": "S37",
+      "since": "r1",
+      "rule": "The summary job neither reads nor writes one.",
+      "test": "orchestration.test_addresses_in_the_record.RecordTests.test_the_summary_job_neither_reads_nor_writes_one",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "{[fact for fact in context.memory_facts or [] if not is_private_fact(fact)][:10]}",
+        "new": "{(context.memory_facts or [])[:10]}"
+      }
+    },
+    {
+      "id": "S38",
+      "since": "r1",
+      "rule": "The digest and the drafted rules hide addresses.",
+      "test": "orchestration.test_addresses_in_the_record.RecordTests.test_the_digest_goes_on_hiding_them",
+      "mutation": {
+        "file": "orchestration/initiative.py",
+        "old": "_sanitize_tool_result(str(text), redact=redact_sensitive_text)",
+        "new": "_sanitize_tool_result(str(text))"
+      }
+    },
+    {
+      "id": "S39",
+      "since": "r1",
+      "rule": "The card that waits for a yes, the logs and the telemetry hold no address.",
+      "test": "orchestration.test_addresses_in_the_record.UnencryptedTests.test_the_card_the_logs_and_the_telemetry_hold_no_address",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "    return tool_record_input(tool_input)",
+        "new": "    return dict(tool_input)"
+      }
+    },
+    {
+      "id": "S40",
+      "since": "r1",
+      "rule": "A page that asks for the contacts by email gets nothing, also when emails go out without a question and the clock has run out.",
+      "test": "chatbot.test_untrusted_history.InjectionTests.test_a_turn_about_something_else_after_the_clock_ran_out_asks",
+      "mutation": [
+        {
+          "file": "chatbot/turn_runner.py",
+          "old": "history_untrusted=any((extra or {}).get(\"untrusted\") for *_row, extra in history_rows),",
+          "new": "history_untrusted=False,"
+        },
+        {
+          "file": "orchestration/coordinator.py",
+          "old": "history_tainted=history_untrusted or _history_replays_untrusted(history_msgs),",
+          "new": "history_tainted=history_untrusted,"
+        }
+      ]
+    },
+    {
+      "id": "S41",
+      "since": "r1",
+      "rule": "The model reads the real address in a result and in its own earlier call, in every room.",
+      "test": "orchestration.test_addresses_in_the_record.ModelReadsTests.test_a_result_and_its_own_earlier_call",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "redact=hide_secrets) -> str:",
+        "new": "redact=redact_sensitive_text) -> str:"
+      }
+    },
+    {
+      "id": "S42",
+      "since": "r1",
+      "rule": "No secret or login reaches the model in a result, a record or a helper's answer.",
+      "test": "orchestration.test_addresses_in_the_record.ModelReadsTests.test_a_helper_and_what_it_answers",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "        result_json = redact(result_json)\n",
+        "new": "        pass\n"
+      }
+    },
+    {
+      "id": "S43",
+      "since": "r1",
+      "rule": "Another person's turn gets neither the record nor the address.",
+      "test": "orchestration.test_addresses_in_the_record.ModelReadsTests.test_another_persons_turn_gets_neither_the_record_nor_the_address",
+      "mutation": {
+        "file": "chatbot/transcript.py",
+        "old": "        and extra.get(\"by\") == viewer_user_id",
+        "new": "        and extra.get(\"by\")"
+      }
+    },
+    {
+      "id": "S44",
+      "since": "r1",
+      "rule": "In a room with others a note asks when it holds an address that nobody wrote there; alone it never asks.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_note_with_an_address_from_an_earlier_record_asks_when_others_read_it",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "    return [tc for tc, new in held if new - known]",
+        "new": "    return []"
+      }
+    },
+    {
+      "id": "S45",
+      "since": "r1",
+      "rule": "It does not ask about an address that somebody wrote, or that stands in a note or contact everybody there can read.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_it_does_not_ask_about_an_address_that_everybody_can_read_there",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "        known = _addresses(_in_notes_and_contacts(context.get(\"room_id\")))",
+        "new": "        known = set()"
+      }
+    },
+    {
+      "id": "S46",
+      "since": "r1",
+      "rule": "A private or an archived note does not count as something everybody can read.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_it_does_not_ask_about_an_address_that_everybody_can_read_there",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "is_private=False, is_archived=False)",
+        "new": "is_archived=False)"
+      }
+    },
+    {
+      "id": "S47",
+      "since": "r1",
+      "rule": "An address in a tool result is not one that a person wrote.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_an_address_in_a_tool_result_is_not_one_that_a_person_wrote",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "        words += [str(block.get(\"text\") or \"\") for block in blocks if block.get(\"type\") == \"text\"]",
+        "new": "        words += [str(block.get(\"text\") or block.get(\"content\") or \"\") for block in blocks]"
+      }
+    },
+    {
+      "id": "S48",
+      "since": "r1",
+      "rule": "When the room's notes cannot be read, the note asks.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_when_the_notes_cannot_be_read_it_asks",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "        known = set()\n",
+        "new": "        known = set().union(*(new for _, new in held))\n"
+      }
+    },
+    {
+      "id": "S49",
+      "since": "r1",
+      "rule": "A helper does not save an address that nobody wrote, and is told what people wrote.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_helper_does_not_save_an_address_that_nobody_wrote",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "    child[\"people_wrote\"] = what_people_wrote(state.messages)\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "S50",
+      "since": "r1",
+      "rule": "A contact of somebody who left the room does not count as something everybody can read.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_it_does_not_ask_about_an_address_that_everybody_can_read_there",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": ", user__in=room_people.people_of(room_id)",
+        "new": ""
+      }
+    },
+    {
+      "id": "S51",
+      "since": "r1",
+      "rule": "Where emails go out without asking, a plain one after untrusted text still does, to somebody this person said yes to.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_a_plain_email_to_somebody_approved_before_goes_out",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                await mark_plain_emails(tool_calls, context)",
+        "new": "                pass"
+      }
+    },
+    {
+      "id": "S52",
+      "since": "r1",
+      "rule": "Every recipient must have been approved.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_any_other_call_asks_and_says_why",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "        if to <= known:",
+        "new": "        if to & known:"
+      }
+    },
+    {
+      "id": "S53",
+      "since": "r1",
+      "rule": "Only to, subject and text: with any other field it asks.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_any_other_call_asks_and_says_why",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "not set(given) <= _PLAIN or ",
+        "new": ""
+      }
+    },
+    {
+      "id": "S54",
+      "since": "r1",
+      "rule": "With a link in the subject or the text it asks.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_any_other_call_asks_and_says_why",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": " or _holds_a_link(subject) or _holds_a_link(text):",
+        "new": ":"
+      }
+    },
+    {
+      "id": "S55",
+      "since": "r1",
+      "rule": "With a line break in the subject it asks.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_any_other_call_asks_and_says_why",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "len(subject.splitlines()) > 1 or ",
+        "new": ""
+      }
+    },
+    {
+      "id": "S56",
+      "since": "r1",
+      "rule": "A web address without https, with odd dots or hidden letters, is a link too.",
+      "test": "orchestration.test_approved_before.PlainTests.test_links_are_found_in_every_form",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "    text = unicodedata.normalize(\"NFKC\", text).replace(\"\\u3002\", \".\")\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "S57",
+      "since": "r1",
+      "rule": "Ordinary words, times, dates and sums are not links.",
+      "test": "orchestration.test_approved_before.PlainTests.test_ordinary_words_are_not_links",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "(?:\\d{1,3}\\.){3}\\d",
+        "new": "\\d\\.\\d"
+      }
+    },
+    {
+      "id": "S58",
+      "since": "r1",
+      "rule": "An address that is not plainly one, and nothing else, asks.",
+      "test": "orchestration.test_approved_before.PlainTests.test_an_address_that_is_not_clear_is_none",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "_ADDRESS.fullmatch(part)",
+        "new": "_ADDRESS.search(part)"
+      }
+    },
+    {
+      "id": "S59",
+      "since": "r1",
+      "rule": "Only the same person's yes counts.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_only_this_persons_recent_yes_in_this_room_counts",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "user_id=user_id, room_id=room_id",
+        "new": "room_id=room_id"
+      }
+    },
+    {
+      "id": "S60",
+      "since": "r1",
+      "rule": "Only a yes in the same room counts.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_only_this_persons_recent_yes_in_this_room_counts",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "user_id=user_id, room_id=room_id",
+        "new": "user_id=user_id"
+      }
+    },
+    {
+      "id": "S61",
+      "since": "r1",
+      "rule": "Only an email that went out counts.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_only_this_persons_recent_yes_in_this_room_counts",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "action=\"send_email\", status=\"success\"",
+        "new": "action=\"send_email\""
+      }
+    },
+    {
+      "id": "S62",
+      "since": "r1",
+      "rule": "Only a yes of the last 30 days counts.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_only_this_persons_recent_yes_in_this_room_counts",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "timedelta(days=DAYS)",
+        "new": "timedelta(days=99)"
+      }
+    },
+    {
+      "id": "S63",
+      "since": "r1",
+      "rule": "An email that went out without a question is no yes, and does not extend the 30 days.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_the_yes_itself_is_what_counts_and_a_send_without_a_question_is_not_one",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": " result__approval_basis=\"human\",",
+        "new": ""
+      }
+    },
+    {
+      "id": "S64",
+      "since": "r1",
+      "rule": "When the receipts cannot be read, it asks.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_when_the_receipts_cannot_be_read_it_asks",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "        logger.error(\"The earlier emails of room %s could not be read: %s\", room_id, type(exc).__name__)\n        return\n",
+        "new": "        known = frozenset().union(*(to for _, to in emails))\n        del exc\n"
+      }
+    },
+    {
+      "id": "S65",
+      "since": "r1",
+      "rule": "Without a rule that lets emails out, it asks as before.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_without_a_stored_rule_it_asks_as_before",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "tc.get(APPROVED_BEFORE) and not risk.get(\"requires_confirmation\") and not tc.get(REASON):",
+        "new": "tc.get(APPROVED_BEFORE) and not tc.get(REASON):"
+      }
+    },
+    {
+      "id": "S66",
+      "since": "r1",
+      "rule": "An email that may already have gone out asks.",
+      "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_a_send_that_may_already_have_gone_out_asks",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "tc.get(APPROVED_BEFORE) and not risk.get(\"requires_confirmation\") and not tc.get(REASON):",
+        "new": "tc.get(APPROVED_BEFORE) and not risk.get(\"requires_confirmation\"):"
+      }
+    },
+    {
+      "id": "S67",
+      "since": "r1",
+      "rule": "The model menu says which company gets what Kazi reads.",
+      "test": "chatbot.test_text_sinks.TextSinkNodeTests.test_model_names_are_escaped_in_the_badge_avatar_and_menu",
+      "mutation": {
+        "file": "chatbot/templates/chatbot/chatbase.html",
+        "old": "Kazi hides passwords and keys in what it reads, but not ones you type.",
+        "new": ""
+      }
+    }
+  ]
+}

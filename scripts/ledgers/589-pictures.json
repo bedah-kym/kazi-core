@@ -303,8 +303,8 @@
    "test": "chatbot.test_pictures.UntrustedTests.test_in_the_open_shell_a_command_after_a_picture_asks_first_and_only_then",
    "mutation": {
     "file": "orchestration/agent_loop.py",
-    "old": "        if pictures is not None and pictures.shown:\n",
-    "new": "        if False:\n"
+    "old": "        if pictures is not None and pictures.shown:\n            # Text in a picture can carry",
+    "new": "        if False:\n            # Text in a picture can carry"
    }
   },
   {
@@ -312,11 +312,18 @@
    "since": "r4",
    "rule": "A picture marks the chat as untrusted for a while, as a web page does, so an answer that repeats it cannot steer a later turn.",
    "test": "chatbot.test_pictures.UntrustedTests.test_an_answer_about_a_picture_that_is_gone_is_untrusted_too",
-   "mutation": {
-    "file": "orchestration/agent_loop.py",
-    "old": "            _taint_run(state, room_id)\n\n        content_blocks",
-    "new": "            state.tainted = True\n\n        content_blocks"
-   }
+   "mutation": [
+     {
+       "file": "orchestration/agent_loop.py",
+       "old": "            _taint_run(state, room_id)\n\n        content_blocks",
+       "new": "            state.tainted = True\n\n        content_blocks"
+     },
+     {
+       "file": "orchestration/coordinator.py",
+       "old": "                elif event.kind == \"pictures_read\":\n                    stream_state[\"read_untrusted\"] = True\n",
+       "new": "                elif event.kind == \"pictures_read\":\n                    pass\n"
+     }
+   ]
   },
   {
    "id": "P29",
@@ -325,8 +332,8 @@
    "test": "chatbot.test_pictures.UntrustedTests.test_a_model_that_did_not_get_the_picture_is_not_steered_by_it",
    "mutation": {
     "file": "orchestration/agent_loop.py",
-    "old": "pictures is not None and pictures.shown:",
-    "new": "pictures is not None:"
+    "old": "pictures is not None and pictures.shown:\n            # Text in a picture can carry",
+    "new": "pictures is not None:\n            # Text in a picture can carry"
    }
   },
   {
@@ -336,8 +343,8 @@
    "test": "chatbot.test_pictures.UntrustedTests.test_the_autopilot_offer_says_so_too_where_a_mark_lasts_one_turn",
    "mutation": {
     "file": "orchestration/coordinator.py",
-    "old": "if picture_message_ids or _history_replays_untrusted",
-    "new": "if _history_replays_untrusted"
+    "old": "if picture_message_ids or history_untrusted or _history_replays_untrusted",
+    "new": "if history_untrusted or _history_replays_untrusted"
    }
   },
   {

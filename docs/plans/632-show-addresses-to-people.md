@@ -24,7 +24,7 @@ The model writes the mark itself when it only saw the mark: an address from a we
    - **Who the asker is when nobody asked just now.** A reply after a "yes" or after a pause has the asker of that turn. No reply of the agent loop starts by itself today. A workflow that runs on a schedule can post a voice note: there the asker is the workflow's owner, and the room is the chat that it was made in. If there is no asker or no room, addresses stay hidden.
    - Reminders post the person's own words as they are, today and after this.
    - **In a room with other people, Kazi names the person.** The model is told there, and only there: others read this; say who by name, never by address or number; if there is no name, say "to the address you gave". The hiding stays behind it as the wall: if the model writes an address anyway, it is hidden as today. Showing addresses to the model is not decided by this answer: it gets its own plan and question.
-2. **The card's summary line (#632).** The card hides secrets only, in every room: its fields already show the same address to everyone who sees the card.
+2. **The card's summary line (#632).** The card hides secrets only, in every room: its fields already show who it goes to, to everyone who sees the card.
    - The approval row stays as it is: plain text, with addresses hidden. Only the card gets its own text. This is in `stream_protocol.py`, which already gets the line before anything is hidden, so the protected file is not needed for it.
 
 ## Decided by the maintainer, 2027-01-01
@@ -45,7 +45,7 @@ Someone who is added to a room later can read its earlier replies, also with the
 
 ## Touches
 - Protected: `orchestration/agent_loop.py` (which function hides the reply; a few lines). Needs its own patch and "Apply".
-- Not protected: `orchestration/reply_addresses.py` (new), `orchestration/stream_redaction.py`, `orchestration/token_stream.py`, `chatbot/stream_protocol.py`, `chatbot/kazi_voice.py`, `docs/security.md`.
+- Not protected: `orchestration/reply_addresses.py` (new), `orchestration/stream_redaction.py`, `orchestration/token_stream.py`, `chatbot/stream_protocol.py`, `chatbot/kazi_voice.py`, `chatbot/turn_runner.py`, `orchestration/coordinator.py`, `orchestration/ask_first.py`, `orchestration/connectors/tts_connector.py`, `docs/security.md`.
 - No migration, no new dependency.
 
 ## What changes for safety

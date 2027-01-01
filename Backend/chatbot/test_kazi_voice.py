@@ -159,7 +159,9 @@ class KaziVoiceNoteTests(TestCase):
             with self.subTest(expected):
                 if expected == hidden:
                     self.room.participants.add(Member.objects.get(User=self.stranger))
-                self._ask(text=words)
+                told = self._ask(text=words)["message"]
+                self.assertEqual("An email address or phone number was left out" in told, expected == hidden)
+                self.assertNotIn("secret", told)
                 self.assertEqual((self.asked[-1]["input"], decrypt_stored(self.room, self._notes()[-1])[0]), (expected,) * 2)
 
     def test_a_scheduled_note_goes_by_its_owner_and_the_chat_it_was_made_in(self):

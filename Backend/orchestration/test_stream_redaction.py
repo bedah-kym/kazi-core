@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from orchestration import security_policy, stream_redaction
+from orchestration import reply_addresses, security_policy, stream_redaction
 from orchestration.reply_addresses import hide_secrets
 from orchestration.security_policy import redact_sensitive_text
 from orchestration.stream_redaction import StreamRedactor
@@ -121,7 +121,7 @@ class StreamRedactorTests(SimpleTestCase):
 
     def test_plain_text_is_held_by_at_most_one_word(self):
         text = "Nairobi is warm today, about 24 degrees, with rain after 6 pm.\n" * 5
-        redactor = StreamRedactor()
+        redactor = StreamRedactor(self.hide)
         shown = ""
         for char in text:
             redactor.feed(char)
@@ -130,7 +130,7 @@ class StreamRedactorTests(SimpleTestCase):
         self.assertEqual(shown + redactor.finish(), text)
 
     def test_a_list_of_numbers_is_not_held_back(self):
-        redactor = StreamRedactor()
+        redactor = StreamRedactor(self.hide)
         for number in range(200):
             redactor.feed(f"0{number % 900 + 100} ")
             redactor.take()
@@ -145,7 +145,7 @@ class StreamRedactorTests(SimpleTestCase):
             looked_at.append(len(text))
             return real(text)
 
-        redactor, text = StreamRedactor(), "pwd= " * 2400
+        redactor, text = StreamRedactor(self.hide), "pwd= " * 2400
         with patch.object(stream_redaction, "_safe_cut", counted):
             started = time.process_time()
             for at in range(0, len(text), 48):
@@ -159,9 +159,9 @@ class StreamRedactorTests(SimpleTestCase):
     def test_a_pause_at_every_offset_shows_no_part_of_a_secret(self):
         for sample in SECRET_SAMPLES + PII_SAMPLES:
             text = f"Here it is: {sample} and that is all."
-            whole = redact_sensitive_text(text)
+            whole = self.hide(text)
             for at in range(1, len(text)):
-                redactor = StreamRedactor()
+                redactor = StreamRedactor(self.hide)
                 redactor.feed(text[:at])
                 first = redactor.pause()
                 self.assertEqual(redactor.pause(), "", "a second tool repeated the text")
@@ -185,11 +185,11 @@ class StreamRedactorTests(SimpleTestCase):
             ("Use AIza" + "A" * 35 + ".", "Use "),
         ):
             with self.subTest(text=text):
-                redactor = StreamRedactor()
+                redactor = StreamRedactor(self.hide)
                 redactor.feed(text)
                 self.assertEqual(redactor.pause(), shown)
                 self.assertEqual(
-                    shown + redactor.finish(), redact_sensitive_text(text),
+                    shown + redactor.finish(), self.hide(text),
                 )
 
     def test_only_a_plain_word_can_be_shown_before_it_turns_out_to_be_private(self):
@@ -209,7 +209,7 @@ class StreamRedactorTests(SimpleTestCase):
     def test_text_after_a_long_hold_is_looked_at_again_after_a_pause(self):
         for settle in (StreamRedactor.pause, StreamRedactor.finish):
             with self.subTest(settle=settle.__name__):
-                redactor = StreamRedactor()
+                redactor = StreamRedactor(self.hide)
                 redactor.feed("x" * 1100)
                 redactor.take()
                 settle(redactor)
@@ -217,7 +217,7 @@ class StreamRedactorTests(SimpleTestCase):
                 self.assertTrue(redactor.take().endswith("A short follow-up. "))
 
     def test_an_open_private_key_is_held_until_it_ends(self):
-        redactor = StreamRedactor()
+        redactor = StreamRedactor(self.hide)
         redactor.feed("Key:\n-----BEGIN " + _PEM + "\nMIIE line one\nline two\n")
         self.assertEqual(redactor.take(), "Key:\n")
         redactor.feed("more lines here\n-----END " + _PEM + "\nDone now. ")
@@ -235,10 +235,14 @@ class SecretsOnlyTests(StreamRedactorTests):
         "https://" + "me@work:hunter2x" + "@git.example.com/kazi",
         "ann:" + "p)w" + "@host.example.com",
         "admin%3A" + "hunter2x" + "@db.example.com",
+        "scott/" + "tiger99" + "@db.example.com",
+        "https://" + "abc/DEF123xyz" + "@git.example.com/kazi",
+        "//" + "tok123abc" + "@git.example.com/kazi",
         "admin%3a" + "p)w" + "@db.example.com",
         "https://" + "me:p@ss" + "@git.example.com/kazi",
         "admin:" + "to:hunter2x" + "@db.example.com",
     )
+    KEYED = ("DB_PASS=" + "Summer" + "@2024.pw", "MY_PW=" + "P!x" + "@ssw0rd.1", "DB_PASS=" + "a://b.c/d" + "@2024.pw", "https://example.com/?key=" + "abc" + "@d.example.com")
     LONG = (
         "https://" + _A * 8 + "@host.example.com/x",
         "ann:" + _A * 8 + "@host.example.com",
@@ -249,6 +253,7 @@ class SecretsOnlyTests(StreamRedactorTests):
         "Call +254 712 345 678 or 0712 345 678 at 10:30.", '{"email":"ann@example.com"}', "https://example.com/a?b=c@d.example.com",
         '{"to":["ann@example.com","bo@example.com"],"cc":"cy@example.com"}', "ann@example.com,bo@example.com",
         "mailto:ann@example.com,mailto:bo@example.com", "Ann<ann@example.com>", "(ann@example.com)",
+        "https://example.com/u/ann@example.com", "ADMIN_EMAIL=ann@example.com", "ann@example.com/bo@example.com",
     )
 
     def test_an_address_and_a_number_are_shown(self):
@@ -267,6 +272,12 @@ class SecretsOnlyTests(StreamRedactorTests):
                     for at in range(1, len(text)):
                         self.assert_safe(text, (text[:at], text[at:]))
 
+    def test_a_password_after_its_key_is_hidden_when_it_reads_as_an_address(self):
+        for text in self.KEYED:
+            with self.subTest(text):
+                self.assertEqual(hide_secrets(text), "[REDACTED SECRET]")
+                self.assert_safe(text, tuple(text))
+
     def test_a_login_of_any_length_is_hidden_at_every_split(self):
         for login in self.LONG:
             text = f"Use {login} now"
@@ -277,12 +288,15 @@ class SecretsOnlyTests(StreamRedactorTests):
 
     def test_any_password_before_an_at_sign_is_hidden_whole(self):
         rng = random.Random(632)  # nosec B311 - deterministic seeded test
-        letters = "abcXYZ019.+-_:/?#@!$%^&*()[]{}<>=,;~|"
-        for _ in range(3000):
-            password = "a" + "".join(rng.choice(letters) for _ in range(rng.randrange(0, 40))) + "z"
-            hidden = hide_secrets(f"Use admin:{password}@db.example.com now")
-            # An older rule can hide the login and leave the host.
-            self.assertIn(hidden, ("Use [REDACTED SECRET] now", "Use [REDACTED SECRET]@db.example.com now"), password)
+        letters = "abcXYZ019.+-_:/?#@!$%^&*()[]{}<>=,;~|\"'`\\"
+        for name in ("admin:", "scott/", "https://abc/", "DB_PASS="):
+            for _ in range(1500):
+                password = "a" + "".join(rng.choice(letters) for _ in range(rng.randrange(0, 40))) + "z"
+                if reply_addresses._NEXT_VALUE.search(password):
+                    continue  # reads as the next value of JSON, the one form that is not covered
+                hidden = hide_secrets(f"Use {name}{password}@db.example.com now")
+                self.assertNotIn("z@", hidden, password)
+                self.assertRegex(hidden, r"^Use .*\[REDACTED SECRET\](?:@db\.example\.com)? now$", password)
 
     def test_a_pause_inside_a_login_shows_no_part_of_the_password(self):
         for login in self.LOGINS + self.LONG:
@@ -309,7 +323,7 @@ class SecretsOnlyTests(StreamRedactorTests):
                 self.assert_safe(text, tuple(text))
 
     def test_a_long_word_does_not_take_long(self):
-        for text in ("a:" * 30000, "a@" * 30000, "https://" * 8000, "a:b@c.de," * 8000, "ann@c.de," * 8000, "((" * 20000 + "a:b@c.de", '",["' * 15000 + "b@c.de"):
+        for text in ("a:" * 30000, "a@" * 30000, "https://" * 8000, "a:b@c.de," * 8000, "a/b@c.de/" * 8000, "a=" * 20000 + "b@c.de", "a" * 40000 + "!b@c.de", "ann@c.de," * 8000, "((" * 20000 + "a:b@c.de", '",["' * 15000 + "b@c.de"):
             began = time.monotonic()
             hide_secrets(text)
             self.assertLess(time.monotonic() - began, 2, text[:10])

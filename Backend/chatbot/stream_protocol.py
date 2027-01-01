@@ -395,7 +395,7 @@ def _approval_card_fields(
     The calls are shown exactly as the chat prompt shows them: the loop's
     restricted-key placeholders, never a summary and never truncated. The
     top-level preview and each call's preview lose their secrets only: the input
-    beside them shows the same address. The approval row hides addresses too.
+    beside them shows who it goes to. The approval row hides addresses too.
     """
     from orchestration.agent_loop import _approval_prompt_calls
     from orchestration.reply_addresses import hide_secrets

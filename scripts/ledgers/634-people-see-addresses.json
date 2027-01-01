@@ -236,12 +236,12 @@
     {
       "id": "P21",
       "since": "r1",
-      "rule": "Whatever characters a password has, it is hidden whole before an @.",
+      "rule": "A password with any signs in it is hidden whole before an @, unless it reads as the next value of JSON.",
       "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_any_password_before_an_at_sign_is_hidden_whole",
       "mutation": {
         "file": "orchestration/reply_addresses.py",
-        "old": "login = login or \":\" in rest or",
-        "new": "login = \":\" in rest or"
+        "old": "            login = login or _opens_a_login(text[at:address.start()])\n",
+        "new": "            login = _opens_a_login(text[at:address.start()])\n"
       }
     },
     {
@@ -262,8 +262,8 @@
       "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_is_hidden_at_every_split",
       "mutation": {
         "file": "orchestration/reply_addresses.py",
-        "old": "login = login or _SECRET[-7:] in before",
-        "new": "login = login"
+        "old": " or _SECRET[-7:] in before",
+        "new": ""
       }
     },
     {
@@ -273,8 +273,52 @@
       "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_is_hidden_at_every_split",
       "mutation": {
         "file": "orchestration/reply_addresses.py",
-        "old": "login = login or \"%3a\" in text[max(start, at):address.start() + 2].lower()",
+        "old": "login = login or \"%3a\" in text[at:address.start() + 2].lower()",
         "new": "login = login"
+      }
+    },
+    {
+      "id": "P25",
+      "since": "r1",
+      "rule": "A login written as name/password@host is hidden too.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_is_hidden_at_every_split",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "elif \"/\" in rest and rest != \"/\":",
+        "new": "elif False:"
+      }
+    },
+    {
+      "id": "P26",
+      "since": "r1",
+      "rule": "A token with a slash in it is hidden in a link.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_is_hidden_at_every_split",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "if not path or \".\" not in rest[:path.start()]:",
+        "new": "if not path:"
+      }
+    },
+    {
+      "id": "P27",
+      "since": "r1",
+      "rule": "A password after its key is hidden when it reads as an address.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_password_after_its_key_is_hidden_when_it_reads_as_an_address",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "any(_SECRET_KEY.search(key.group()) for key in _KEY.finditer(before))",
+        "new": "False"
+      }
+    },
+    {
+      "id": "P28",
+      "since": "r1",
+      "rule": "Kazi is told that an address was left out of a voice note, and does not call it a secret.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_an_address_is_said_and_shown_only_when_nobody_else_is_in_the_room",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "            if \"[REDACTED SECRET]\" in words:\n",
+        "new": "            if True:\n"
       }
     }
   ]

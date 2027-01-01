@@ -110,7 +110,7 @@ Secrets, email addresses and phone numbers are redacted from tool results before
 they re-enter the model. One tool differs: the model reads the email and phone of
 the asker's own contact when it looks that contact up by name.
 
-In what Kazi writes or says, secrets are always hidden. Addresses and numbers are
+In what Kazi writes or says, the secrets that its rules know are always hidden. Addresses and numbers are
 shown only when the person who asks is the only person in the room. In a room with
 other people, or when Kazi cannot read who is there, they stay hidden and Kazi is
 told to use names (`orchestration/reply_addresses.py`). The choice is made once per

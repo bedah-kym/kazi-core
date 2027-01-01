@@ -190,7 +190,10 @@ class TTSConnector(BaseConnector):
             return _error("not_delivered", "The voice note was made, but it could not be put in the chat. The person did not get it.")
         told = "The voice note is in the chat, with its words under it. Whether it was played is not known."
         if words != str(parameters["text"]).strip():
-            told += " A secret in the text was left out: it was neither said nor shown."
+            if "[REDACTED SECRET]" in words:
+                told += " A secret in the text was left out: it was neither said nor shown."
+            if "[REDACTED EMAIL]" in words or "[REDACTED PHONE]" in words:
+                told += " An email address or phone number was left out, because others may read this chat: use names."
         return {
             "status": "success",
             "message": told,

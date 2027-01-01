@@ -21,6 +21,7 @@ from .models import (
     DailySummary,
     is_legacy_pinned_preview,
 )
+from orchestration.memory_state import is_private_fact
 from .room_access import names_of, seen_by_everyone_in, with_faces
 
 logger = logging.getLogger(__name__)
@@ -122,7 +123,7 @@ class ContextManager:
                 context_data["latest_daily_summary"] = latest_summary.summary
 
             memory_facts = ContextManager._filter_memory_entries(
-                context_obj.memory_facts,
+                [fact for fact in context_obj.memory_facts or [] if not is_private_fact(fact)],
                 max_items=6,
                 max_age_days=90,
                 min_confidence=0.45,
@@ -875,7 +876,7 @@ class ContextManager:
             scored_facts = []
 
             for fact in context_obj.memory_facts:
-                if not isinstance(fact, dict):
+                if not isinstance(fact, dict) or is_private_fact(fact):
                     continue
 
                 # 1. SEMANTIC RELEVANCE (0.0-1.0)

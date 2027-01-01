@@ -10,6 +10,7 @@ import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from orchestration.hidden_values import IN_THE_RECORD, TRIMMED_MESSAGE, marks_in
+from orchestration.whole_cuts import end_before, start_after
 
 BOT_USERNAME = "kazi"
 _WAKE_WORD = re.compile(r"^@kazi(?=$|[\s,:;.!?])[\s,:;]*", re.IGNORECASE)
@@ -46,7 +47,7 @@ def _shorten(text: str, limit: int) -> str:
     if len(text) <= room + len(_TRIMMED):
         return text
     head = room // 2
-    return text[:head] + _TRIMMED + text[len(text) - (room - head):]
+    return text[:end_before(text, head)] + _TRIMMED + text[start_after(text, len(text) - (room - head)):]
 
 
 def _content_len(message: Dict[str, Any]) -> int:

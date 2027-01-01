@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from asgiref.sync import sync_to_async
 from django.core.cache import cache
 
+from orchestration.security_policy import redact_sensitive_text
 from orchestration.telemetry import record_event
 
 MEMORY_STATE_TTL_SECONDS = 60 * 60 * 24
@@ -17,8 +18,6 @@ ENTITY_KEYS = {
     "destination",
     "city",
     "location",
-    "email",
-    "phone_number",
     "amount",
     "currency",
     "departure_date",
@@ -28,6 +27,17 @@ ENTITY_KEYS = {
     "itinerary_id",
     "invoice_id",
 }
+# Everybody in the room can get the room's facts, and they are stored unencrypted. People's addresses live in
+# contacts. What is saved under these names from before is not read any more (#636).
+PRIVATE_KEYS = {"email", "phone_number"}
+
+
+def is_private_fact(fact: Any) -> bool:
+    return isinstance(fact, dict) and str(fact.get("key") or "").strip().lower() in PRIVATE_KEYS
+
+
+def _without_private(entities: Any) -> Dict[str, Any]:
+    return {key: value for key, value in (entities or {}).items() if key not in PRIVATE_KEYS}
 
 
 def _state_key(context: Dict[str, Any]) -> str:
@@ -50,8 +60,8 @@ def _compact_value(value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, (list, tuple)):
-        return ", ".join([str(v) for v in value if v is not None])[:120]
-    return str(value)[:120]
+        value = ", ".join([str(v) for v in value if v is not None])
+    return redact_sensitive_text(str(value))[:120]  # hide, then cut
 
 
 def _merge_entities(state: Dict[str, Any], params: Optional[Dict[str, Any]], result: Optional[Dict[str, Any]]) -> None:
@@ -114,9 +124,12 @@ def build_memory_summary(state: Optional[Dict[str, Any]]) -> str:
 
 async def load_memory_state(context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     try:
-        return await sync_to_async(cache.get)(_state_key(context))
+        state = await sync_to_async(cache.get)(_state_key(context))
     except Exception:
         return None
+    if isinstance(state, dict):
+        state = {**state, **{part: _without_private(state[part]) for part in ("entities", "result_entities") if part in state}}
+    return state
 
 
 async def save_memory_state(context: Dict[str, Any], state: Dict[str, Any]) -> None:
@@ -310,7 +323,7 @@ async def _persist_entities_to_db(
         now_iso = datetime.now(timezone.utc).isoformat()
         changed = False
 
-        for key, value in entities.items():
+        for key, value in _without_private(entities).items():
             if not value or str(value).strip() in trivial_values:
                 continue
             if key in facts_by_key:

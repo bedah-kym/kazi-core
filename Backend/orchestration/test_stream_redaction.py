@@ -249,11 +249,14 @@ class SecretsOnlyTests(StreamRedactorTests):
         "a" * 70 + ":" + "hunter2x" + "@host.example.com",
     )
     SHOWN = (
-        "Sent to ann@example.com.", "Email:ann@example.com", "**To:**ann@example.com", "[Ann](mailto:ann@example.com)",
+        "Sent to ann@example.com.", "Email:ann@example.com", "**To:**ann@example.com", "- **Email**:ann@example.com",
+        "[Ann](mailto:ann@example.com)",
         "Call +254 712 345 678 or 0712 345 678 at 10:30.", '{"email":"ann@example.com"}', "https://example.com/a?b=c@d.example.com",
         '{"to":["ann@example.com","bo@example.com"],"cc":"cy@example.com"}', "ann@example.com,bo@example.com",
         "mailto:ann@example.com,mailto:bo@example.com", "Ann<ann@example.com>", "(ann@example.com)",
         "https://example.com/u/ann@example.com", "ADMIN_EMAIL=ann@example.com", "ann@example.com/bo@example.com",
+        r"Time:10:30\nann@example.com\nbo@example.com\n", r"Site:https://example.com\r\n\tann@example.com",
+        "https://c.example.com,info@c.example.com", "Clinic,https://c.example.com,info@c.example.com,0712 345 678",
     )
 
     def test_an_address_and_a_number_are_shown(self):
@@ -277,6 +280,17 @@ class SecretsOnlyTests(StreamRedactorTests):
             with self.subTest(text):
                 self.assertEqual(hide_secrets(text), "[REDACTED SECRET]")
                 self.assert_safe(text, tuple(text))
+
+    def test_a_login_in_a_line_or_a_column_of_its_own_is_hidden_and_the_next_address_is_not(self):
+        hidden, login = "[REDACTED SECRET]", "admin:" + "Hunter2x" + "@db.example.com"
+        # After a web address the rule for a password in one finds it, and leaves the name and the host.
+        in_a_site = f"admin:{hidden}@db.example.com"
+        for before, left, after in (
+            (r"Hosts:\n", hidden, r"\nann@example.com"), ("https://c.example.com,", in_a_site, ",https://c.example.com,ann@example.com"),
+            ("Clinic,https://c.example.com,", in_a_site, r"\nann@example.com"),
+        ):
+            with self.subTest(before):
+                self.assertEqual(hide_secrets(before + login + after), before + left + after)
 
     def test_a_login_of_any_length_is_hidden_at_every_split(self):
         for login in self.LONG:

@@ -16,8 +16,9 @@ from orchestration.action_catalog import resolve_action_alias
 from orchestration.action_receipts import mark_undone
 from orchestration.endings import REASONS
 from orchestration.models import Turn, TurnToolCall
-from orchestration.security_policy import redact_sensitive_text
+from orchestration.reply_addresses import hide_secrets
 from orchestration.tool_calls import decrypt_body, shorten_for_record
+from orchestration.whole_cuts import one_line
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +77,7 @@ def _duration_ms(row):
 
 
 def _one_line(text):
-    line = " ".join(redact_sensitive_text(text).split())  # redact, then cut
-    return line if len(line) <= 120 else line[:119] + "…"
+    return one_line(hide_secrets(text), 120)  # hide, then cut
 
 
 def _requests(user, room, turn_ids):
@@ -220,7 +220,7 @@ def get_activity(request, room_id, action_id):
             if text is None:
                 body[key] = None
                 continue
-            body[key], cut = shorten_for_record(redact_sensitive_text(text), MAX_BODY)
+            body[key], cut = shorten_for_record(hide_secrets(text), MAX_BODY)
             body["cut"] = body["cut"] or cut
         return Response(body)
     except Exception:

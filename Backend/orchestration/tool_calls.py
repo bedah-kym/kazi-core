@@ -22,7 +22,8 @@ from .agent_loop import _untrusted_source
 from .call_fingerprint import fingerprint, room_key
 from .effects import effect_of
 from .models import Turn, TurnToolCall
-from .tool_record import tool_record_input
+from .tool_record import stored_input
+from .whole_cuts import end_before, start_after
 
 SHOWN_LIMIT = 2000
 MAX_REPLAYED_CALLS = 10
@@ -70,23 +71,30 @@ def shorten_for_record(text: str, limit: int = SHOWN_LIMIT) -> Tuple[str, bool]:
     was, so it can never be mistaken for the call's real content (A15).
     """
     text = str(text or "")
-    if len(text) <= limit:
+    length = len(text)
+    if length <= limit:
         return text, False
     if limit <= 0:
         return "", True
-    marker_room = max(limit - 24, 1)
-    head = marker_room // 2
-    tail = marker_room - head
-    omitted = max(0, len(text) - head - tail)
-    marker = f"\n…[record shortened: {omitted:,} characters omitted of {len(text):,}]…\n"
-    while head + len(marker) + tail > limit and head + tail > 2:
-        if head >= tail:
-            head -= 1
+
+    def marker(end: int, start: int) -> str:
+        return f"\n…[record shortened: {start - end:,} characters omitted of {length:,}]…\n"
+
+    room = max(limit - 24, 1)
+    end, start = room // 2, length - (room - room // 2)
+    while end + length - start > 2 and end + len(marker(end, start)) + length - start > limit:
+        if end >= length - start:
+            end -= 1
         else:
-            tail -= 1
-        omitted = max(0, len(text) - head - tail)
-        marker = f"\n…[record shortened: {omitted:,} characters omitted of {len(text):,}]…\n"
-    return text[:head] + marker + text[-tail:], True
+            start += 1
+    end, start = end_before(text, end), start_after(text, start)
+    # Moved off an address the parts are shorter, but the marker can name a longer number.
+    while end + len(marker(end, start)) + length - start > limit and end + length - start > 2:
+        if end >= length - start:
+            end = end_before(text, end - 1)
+        else:
+            start = start_after(text, start + 1)
+    return text[:end] + marker(end, start) + text[start:], True
 
 
 def status_for_result(result: Any, *, not_run: bool = False) -> str:
@@ -242,7 +250,7 @@ def record_tool_calls(
             )
             name = str(record.get("name") or "")
             effect = effect_of(name, record.get("result"))
-            input_value = tool_record_input(record.get("input"))
+            input_value = stored_input(record.get("input"))
             shown, truncated = _row_body({**record, "status": status})
             call_id = str(record.get("call_id") or record.get("id") or "")[:128]
             if not call_id:

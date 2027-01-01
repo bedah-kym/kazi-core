@@ -37,6 +37,7 @@ from .kazi_messages import (
 from .room_access import is_here
 from .room_people import hold_rooms
 from orchestration.llm_client import get_llm_client, extract_json
+from orchestration.memory_state import is_private_fact
 from django.contrib.auth import get_user_model
 import os
 import traceback
@@ -1422,7 +1423,7 @@ def refresh_room_context_summary(self, room_id, message_id=None, message_delta=1
 
         user_prompt = "\n".join([
             f"Existing summary: {context.summary or ''}",
-            f"Existing facts: {(context.memory_facts or [])[:10]}",
+            f"Existing facts: {[fact for fact in context.memory_facts or [] if not is_private_fact(fact)][:10]}",
             f"Existing preferences: {(context.memory_preferences or [])[:10]}",
             f"Existing episodes: {(context.memory_episodes or [])[:6]}",
             "",
@@ -1446,7 +1447,7 @@ def refresh_room_context_summary(self, room_id, message_id=None, message_delta=1
         active_topics = _coerce_list(payload.get("active_topics"))[:5]
         notes = payload.get("notes") if isinstance(payload.get("notes"), list) else []
         highlights = _coerce_list(payload.get("highlights"))[:5]
-        memory_facts = _coerce_memory_list(payload.get("memory_facts"))
+        memory_facts = [fact for fact in _coerce_memory_list(payload.get("memory_facts")) if not is_private_fact(fact)]
         memory_preferences = _coerce_memory_list(payload.get("memory_preferences"))
         memory_episodes = _coerce_memory_list(payload.get("memory_episodes"))
 

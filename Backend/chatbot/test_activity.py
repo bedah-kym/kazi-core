@@ -155,7 +155,8 @@ class ActivityTests(TestCase):
         for who, viewer in (("asked", self.user.id), ("other", self.other.id), ("nobody", None)):
             with CaptureQueriesContext(connection) as queries:
                 steps = steps_for_messages(self.room, [reply.id], viewer)[reply.id]
-            self.assertEqual(len(queries), 1)
+            # One more for a save of your own: who else can read the room (#636).
+            self.assertEqual(len(queries), 2 if who == "asked" else 1)
             found[who] = [{key: step[key] for key in ("effect", "target", "receipt_id") if key in step} for step in steps]
         self.assertEqual(found["asked"], [
             {"effect": "verified", "target": "Rent is due"},

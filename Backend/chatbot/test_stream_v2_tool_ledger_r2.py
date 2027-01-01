@@ -245,11 +245,7 @@ class RoundTwoAdapterTests(SimpleTestCase):
             seen.append(len(text or ""))
             return real(text)
 
-        with patch(
-            "orchestration.security_policy.redact_sensitive_text",
-            new=recording,
-        ):
-            tool_summary(data)
+        tool_summary(data, recording)
         self.assertLessEqual(
             max(seen), 4 * (120 + 240), seen,
         )

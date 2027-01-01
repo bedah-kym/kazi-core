@@ -88,7 +88,10 @@ from orchestration.tool_calls import (
     record_from_event,
     record_tool_calls,
 )
+from orchestration.reply_addresses import hide_secrets
+from orchestration.security_policy import redact_sensitive_text
 from orchestration.tool_record import tool_record_input
+from orchestration.whole_cuts import end_before
 from orchestration.shell.chat_intents import (
     approval_reply_with_id,
     is_approval_reply,
@@ -738,16 +741,17 @@ async def _end_unexpected_turn(
 
 
 def _tool_record(data: Dict) -> Dict:
-    """One tool call of the turn: the call's input (sanitised) and the text the model saw."""
+    """One tool call of the turn, for a reply whose rows could not be saved: without addresses, unlike the rows."""
     result = data.get("result")
     result = result if isinstance(result, dict) else {}
     raw_input = data.get("input")
     raw_input = raw_input if isinstance(raw_input, dict) else {}
+    shown = redact_sensitive_text(str(data.get("shown") or ""))
     return {
         "name": data.get("name") or "",
         "input": tool_record_input(raw_input),
         "status": result.get("status") or "",
-        "shown": str(data.get("shown") or "")[:_SHOWN_LIMIT],
+        "shown": shown[:end_before(shown, _SHOWN_LIMIT)],
     }
 
 
@@ -1255,6 +1259,10 @@ class OrchestrationCoordinator:
                 send_chunk, send_step_event, step_id=f"turn_{message_id}",
                 room_id=room_id, user_id=user_id,
             )
+        # The lines about the calls go to every screen in the room, like the reply.
+        hide_in_lines = hide_secrets if alone_in_room else redact_sensitive_text
+        if setter := getattr(sink, "hide_in_lines", None):
+            setter(hide_in_lines)
 
         def _turn_id() -> str:
             ref = turn_box.get("ref")
@@ -2613,7 +2621,7 @@ class OrchestrationCoordinator:
                 pairs = [
                     not_run_pair(
                         row.call_id, row.name, row.status, reason,
-                        tool_summary(call.get("input")),
+                        tool_summary(call.get("input"), hide_in_lines),
                     )
                     for row, call in zip(created, calls)
                 ]
@@ -2811,7 +2819,7 @@ class OrchestrationCoordinator:
                         # the row's own (fallback) id, and a failed write sends
                         # no sub-call line at all.
                         try:
-                            delegated = delegated_pairs(event.data, rows[:-1])
+                            delegated = delegated_pairs(event.data, rows[:-1], hide_in_lines)
                         except Exception as exc:  # noqa: BLE001 - the turn still has to end well
                             logger.warning(
                                 "Delegated call ledger line skipped: %s",

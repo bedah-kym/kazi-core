@@ -10,8 +10,9 @@ import logging
 from typing import Any, Awaitable, Callable, Dict, Optional
 
 from orchestration.action_catalog import get_action_definition, resolve_action_alias
-from orchestration.security_policy import sanitize_parameters
-from orchestration.tool_record import SHORTENED_MARK, tool_record_input
+from orchestration.security_policy import redact_sensitive_text, sanitize_parameters
+from orchestration.tool_record import SHORTENED_MARK, stored_input
+from orchestration.whole_cuts import end_before
 
 logger = logging.getLogger(__name__)
 
@@ -110,12 +111,12 @@ def effect_of(name: str, result: Any) -> str:
     return effect if isinstance(effect, str) and effect in EFFECTS and _postcondition(name) else ""
 
 
-def target_of(name: str, given: Any) -> str:
-    """What the save was about, in one short redacted line: the same from the call and from its stored record."""
+def target_of(name: str, given: Any, hide: Callable[[str], str] = redact_sensitive_text) -> str:
+    """What the save was about, in one short line: the same from the call and from its stored record."""
     names = (_postcondition(name) or {}).get("target") or []
-    given = tool_record_input(given)
+    given = stored_input(given)
     key = next((key for key in names if given.get(key) not in (None, "")), None)
     value = "" if key is None else f"#{given[key]}" if key.endswith("_id") else str(given[key])
     kept, cut, _ = value.partition(SHORTENED_MARK)
-    line = " ".join(kept.split())
-    return line if len(line) <= TARGET_LIMIT and not cut else line[:TARGET_LIMIT - 1] + "…"
+    line = " ".join(hide(kept).split())
+    return line if len(line) <= TARGET_LIMIT and not cut else line[:end_before(line, TARGET_LIMIT - 1)] + "…"

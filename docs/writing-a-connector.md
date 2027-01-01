@@ -91,6 +91,7 @@ Action entry fields:
 | `description` | `str` | Yes | What this action does (shown to the LLM) |
 | `params` | `dict` | Yes | Parameter definitions (see below) |
 | `risk_level` | `str` | Yes | `"low"`, `"medium"`, or `"high"` |
+| `mutates_state` | `bool` | No | `False` when the action only reads. Say it for every reading action: one that does not say so counts as one that can save, and is refused when its input holds the mark of a hidden value, such as `[REDACTED EMAIL]` |
 | `aliases` | `list[str]` | No | Alternative names for this action |
 | `confirmation_policy` | `str` | No | `"always"`, `"high_risk"`, or `"never"` |
 | `capability_gate` | `str` | No | Permission key required |

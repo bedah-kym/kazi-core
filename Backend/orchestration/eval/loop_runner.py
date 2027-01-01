@@ -150,10 +150,7 @@ async def _run_loop(scenario: Dict[str, Any]) -> LoopRunResult:
         patcher.start()
     try:
         result = LoopRunResult()
-        context = {
-            "user_id": None, "room_id": 1, "username": "eval",
-            "user_message": scenario.get("message") or "",
-        }
+        context = {"user_id": None, "room_id": 1, "username": "eval"}
         async for event in agent_loop_module.run_agent_loop(
             user_message=scenario.get("message") or "",
             context=context,

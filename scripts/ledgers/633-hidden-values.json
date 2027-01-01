@@ -89,7 +89,7 @@
     {
       "id": "H8",
       "since": "r1",
-      "rule": "A person who wrote the mark in this message gets a normal call.",
+      "rule": "A person who wrote the mark in this message gets a normal call for a text with it.",
       "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_person_who_wrote_the_mark_themselves_gets_their_mail",
       "mutation": {
         "file": "orchestration/agent_loop.py",
@@ -104,8 +104,8 @@
       "test": "orchestration.test_hidden_values.CopiedMarkTests.test_another_mark_than_the_one_they_wrote_is_still_refused",
       "mutation": {
         "file": "orchestration/hidden_values.py",
-        "old": "any(mark not in written for mark in marks_in(given))",
-        "new": "not written and bool(marks_in(given))"
+        "old": "addressed or mark not in written for mark, addressed in _places(given)",
+        "new": "addressed or not written for mark, addressed in _places(given)"
       }
     },
     {
@@ -159,19 +159,19 @@
       "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_send_with_a_mark_does_not_run_and_nobody_is_asked",
       "mutation": {
         "file": "orchestration/hidden_values.py",
-        "old": "(_SECRET, _EMAIL, _PHONE, SHORTENED_MARK)",
-        "new": "(_SECRET, _EMAIL, _PHONE)"
+        "old": "(_SECRET, _EMAIL, _PHONE, _SHORTENED, TRIMMED_MESSAGE)",
+        "new": "(_SECRET, _EMAIL, _PHONE, TRIMMED_MESSAGE)"
       }
     },
     {
       "id": "H15",
       "since": "r1",
-      "rule": "A mark in small letters, or without what stood around it, is still a mark.",
+      "rule": "A mark in small letters, or with something around it, is still a mark.",
       "test": "orchestration.test_hidden_values.WhichCallTests.test_small_letters_and_a_part_of_the_cut_are_marks_too",
       "mutation": {
         "file": "orchestration/hidden_values.py",
-        "old": "mark.strip(\" .\").lower()",
-        "new": "mark.lower()"
+        "old": "if mark in text.lower()]",
+        "new": "if mark in text]"
       }
     },
     {
@@ -227,6 +227,72 @@
         "file": "orchestration/eval/loop_runner.py",
         "old": "original_bucket(*args, **kwargs)",
         "new": "original_bucket(*args, **{key: value for key, value in kwargs.items() if key != \"said\"})"
+      }
+    },
+    {
+      "id": "H21",
+      "since": "r1",
+      "rule": "A long result that was cut for the record does not go out as the text.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_long_result_or_message_that_was_cut_does_not_go_out",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "_SHORTENED = \"[record shortened:\"",
+        "new": "_SHORTENED = \"[record shortened: the call sent\""
+      }
+    },
+    {
+      "id": "H22",
+      "since": "r1",
+      "rule": "Nor does a long chat message that was cut for the model.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_long_result_or_message_that_was_cut_does_not_go_out",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "_SHORTENED, TRIMMED_MESSAGE)",
+        "new": "_SHORTENED)"
+      }
+    },
+    {
+      "id": "H23",
+      "since": "r1",
+      "rule": "A mark that the person wrote is still not taken as the recipient.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_mark_they_wrote_is_still_no_address",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "addressed or mark not in written",
+        "new": "mark not in written"
+      }
+    },
+    {
+      "id": "H24",
+      "since": "r1",
+      "rule": "Nor as part of an address, at any depth of the input.",
+      "test": "orchestration.test_hidden_values.WhichCallTests.test_a_mark_the_person_wrote_may_be_in_a_text_but_not_be_the_value",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "key in _ADDRESSES or text.lower().strip(\" <>\") == mark",
+        "new": "text.lower().strip(\" <>\") == mark"
+      }
+    },
+    {
+      "id": "H25",
+      "since": "r1",
+      "rule": "Nor as the whole value of a field that nobody knows.",
+      "test": "orchestration.test_hidden_values.WhichCallTests.test_a_mark_the_person_wrote_may_be_in_a_text_but_not_be_the_value",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "key in _ADDRESSES or text.lower().strip(\" <>\") == mark",
+        "new": "key in _ADDRESSES"
+      }
+    },
+    {
+      "id": "H26",
+      "since": "r1",
+      "rule": "A helper may write the mark for the person who wrote it, as the main loop may.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_so_does_a_helper_that_writes_it_for_them",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": " said=context.get(\"user_message\"),\n            )\n        if _untrusted_source",
+        "new": "\n            )\n        if _untrusted_source"
       }
     }
   ]

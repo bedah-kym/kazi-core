@@ -16,16 +16,16 @@ Only `save_contact` refuses such a value today (#612).
 
 ## Approach
 1. **Refuse the call before the person is asked.** In `_bucket_tool_calls`, next to the check for unreadable arguments. One place, so it also covers helpers.
-   - It looks for the three marks for hidden values and for the mark of a shortened text, anywhere in the input.
+   - It looks for the three marks for hidden values and for the marks of a shortened text (a long input, a long result, a long chat message), anywhere in the input.
    - It holds for every call that is not known to only read: sends, saves, notes, reminders, commands.
-   - The model is told: "Not run: a value in this call is only the mark for something hidden or shortened in what you were shown. The person's own messages show the real value: use it from there, or look the contact up. Only if it is in neither, ask for it or leave it out."
+   - The model is told: "Not run: a value in this call is only the mark for something hidden or shortened in what you were shown. The person's own messages show the real value: use it from there, or look the contact up. Get a shortened text again from where it came. If that does not work, ask for it or leave it out."
    - The check comes before the approval card, so the person never sees a card with a mark as the recipient.
    - A shortened text belongs here: copied from the record, it would go out with "characters; omitted" in the middle. It is the same mistake and the same check.
    - The step shows as skipped, as an unreadable call does. The model can try again in the same turn.
 2. **Say so in the record.** When a replayed call holds a mark, its result ends with one line: "[A hidden or shortened part of this call's input is only a mark in the record. Never copy it into a call.]" Records without a mark do not change, so they cost nothing.
-3. **Exception:** the person wrote the mark in the current message, for example to ask about it. Then the call goes the normal way.
+3. **Exception:** the person wrote the mark in the current message, for example to ask about it. Then the call goes the normal way. This holds for a mark inside a text only. As an address (`to`, `phone_number` and so on), or as a whole value, a mark is refused also then: "You sent that to [REDACTED EMAIL], send it again" must not send it there again.
 
-`save_contact` keeps its own check: initiative runs reach tools without the loop.
+`save_contact` keeps its own check, for a run outside the loop.
 
 ## Later, not here
 Decided by the maintainer on 2027-01-01, after this plan was written: emails and phone numbers show normally to the person (#632). The maintainer leans towards showing them to the model too; that is not decided. Each is a step of its own.
@@ -39,6 +39,9 @@ This plan does not block it. The marks are listed in one place. If the record st
 ## What changes for safety
 - Stricter: a call that ran before with a mark in it is now refused.
 - This also holds for a mark from a fresh tool result. Kazi hides addresses, numbers and secrets in every result (a web page, a command's output), except in a contact lookup. So "save that page as a note" is refused when the model copies the mark along. That is right: such a note would be damaged. The model is told that it may leave the value out.
+- After a "yes" or a pause, the person's earlier message no longer counts as "the current message". A mark that they wrote there is refused in the steps that follow. They can write it again.
+- A command that really searches for such a mark, in code or a log, is refused too, unless the person wrote it. Nobody can know what a command does, so this stays.
+- A tool that does not say what it changes counts as one that can save. A connector's reading action should say `mutates_state: false`.
 - Nothing asks less. `look_back` still runs first. Its answer for a copied input (#626, #631) stays as the second line.
 - A call that was already waiting for a yes during the update is resumed without this check, as it was asked.
 - `save_contact` used to answer with its own error. In the loop it is now skipped like the others, so one older test and its ledger line (#612, E46) follow. The rule is the same: nothing is saved.

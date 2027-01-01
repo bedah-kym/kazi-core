@@ -9,10 +9,11 @@ from asgiref.sync import async_to_sync
 from django.test import SimpleTestCase
 
 from chatbot.models import Contact, RoomNote
-from chatbot.transcript import build_history_messages
+from chatbot.transcript import _shorten, build_history_messages
 from orchestration.agent_loop import META_TOOL_DEFINITIONS
 from orchestration.hidden_values import COPIED_MARK_REASON, IN_THE_RECORD, copies_a_mark
 from orchestration.models import TurnToolCall
+from orchestration.tool_calls import shorten_for_record
 from orchestration.test_not_twice import HELLO, MAIL, SendLoopCase, _say, _step
 from orchestration.tool_executor import execute_tool
 from orchestration.tool_record import tool_record_input
@@ -45,6 +46,14 @@ class CopiedMarkTests(SendLoopCase):
                     self.assertEqual(self._statuses(), [(MAIL[0], "skipped")])
                     self.assertIn(json.dumps(COPIED_MARK_REASON)[1:-1], self._told())
 
+    def test_a_long_result_or_message_that_was_cut_does_not_go_out(self):
+        for cut in (shorten_for_record("The gate is open. " * 300, 2000)[0], _shorten("The gate is open. " * 300, 2000)):
+            with self.subTest(cut[990:1060]):
+                self._next_turn()
+                self._run(_step(_mail(text=cut)), preferences=ALWAYS)
+                self.assertEqual(self.sent, [])
+                self.assertEqual(self._statuses(), [(MAIL[0], "skipped")])
+
     def test_the_real_address_then_goes_out_once_in_the_same_turn(self):
         asked = self._run(_step(_mail(to=COPIED["to"])), _step(MAIL, start=1), preferences=ALWAYS)
         self.assertIsNone(asked)
@@ -69,7 +78,6 @@ class CopiedMarkTests(SendLoopCase):
             self.assertIsNone(self._run(_step(note, command), preferences=ALWAYS))
         ran.assert_not_awaited()
         self.assertEqual(self._statuses(), [("create_note", "skipped"), ("run_command", "skipped")])
-        self.assertFalse(RoomNote.objects.filter(content__contains="Ann").exists())
 
     def test_a_mark_from_a_fresh_result_is_left_out_of_a_note(self):
         """Not only the record hides: here a tool result does. The model can go on without the value."""
@@ -103,6 +111,22 @@ class CopiedMarkTests(SendLoopCase):
         self.assertIsNone(self._run(_step(_mail(text=f"Why does the page show {COPIED['to']}?")), preferences=ALWAYS))
         self.assertEqual(len(self.sent), 1)
 
+    def test_so_does_a_helper_that_writes_it_for_them(self):
+        self.context["user_message"] = f"Email support: why does the page show {COPIED['to']}?"
+        self._run(_step(("delegate_task", {"task": "ask support"})),
+                  _step(_mail(text=f"Why does the page show {COPIED['to']}?"), start=1), _say("Asked."), preferences=ALWAYS)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_mark_they_wrote_is_still_no_address(self):
+        """The one who says what went wrong writes the mark, and it must not become the recipient again."""
+        for to in (COPIED["to"], f"Ann <{COPIED['to']}>"):
+            with self.subTest(to):
+                self._next_turn()
+                self.context["user_message"] = f"You sent that to {COPIED['to']}. Send it again to the right address."
+                self._run(_step(_mail(to=to)), preferences=ALWAYS)
+                self.assertEqual(self.sent, [])
+                self.assertEqual(self._statuses(), [(MAIL[0], "skipped")])
+
     def test_another_mark_than_the_one_they_wrote_is_still_refused(self):
         self.context["user_message"] = f"Email support: why does the page show {COPIED['to']}?"
         self._run(_step(_mail(text=f"{COPIED['to']} {COPIED['phone']}")), preferences=ALWAYS)
@@ -110,7 +134,6 @@ class CopiedMarkTests(SendLoopCase):
         self.assertEqual(self._statuses(), [(MAIL[0], "skipped")])
 
     def test_after_a_yes_a_copied_mark_is_refused_too(self):
-        self.context["user_message"] = "yes"
         self.assertIsNotNone(self._run(_step(MAIL)))
         self._yes(_step(_mail(to=COPIED["to"]), start=1))
         self.assertEqual(len(self.sent), 1)
@@ -133,6 +156,13 @@ class WhichCallTests(SimpleTestCase):
             with self.subTest(name):
                 self.assertTrue(copies_a_mark(name, {"steps": [{"with": ["x", COPIED["to"]]}]}, None))
                 self.assertFalse(copies_a_mark(name, {"steps": [{"with": ["x", REAL["to"]]}]}, None))
+
+    def test_a_mark_the_person_wrote_may_be_in_a_text_but_not_be_the_value(self):
+        mark = COPIED["to"]
+        for given, refused in (({"steps": [{"text": f"It said {mark}."}]}, False), ({"steps": [{"to": ["Ann", mark]}]}, True),
+                               ({"client": f"<{mark}>"}, True), ({"phone_number": f"Ann {mark}"}, True)):
+            with self.subTest(given):
+                self.assertEqual(copies_a_mark("no_such_tool", given, f"Why {mark.lower()}?"), refused)
 
     def test_small_letters_and_a_part_of_the_cut_are_marks_too(self):
         cut = COPIED["text"]

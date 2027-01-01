@@ -550,6 +550,11 @@ _CHECKED = {
     "set_reminder": ["content"], "generate_speech": ["text"],
     "create_itinerary": ["title"], "add_to_itinerary": ["title"], "remove_from_itinerary": ["title", "item_id"],
 }
+# A service takes these and gives an id for them. Kazi cannot look them up afterwards.
+_ACCEPTED = {
+    "send_email": ["subject"], "send_telegram_message": ["message"], "send_telegram_media": ["media_url"],
+    "send_telegram_keyboard": ["text"], "edit_telegram_message": ["text"], "delete_telegram_message": ["message_id"],
+}
 
 _ACTION_INDEX: Dict[str, Dict[str, Any]] = {item["action"]: item for item in ACTION_CATALOG}
 _ALIAS_INDEX: Dict[str, str] = {}
@@ -562,6 +567,8 @@ for item in ACTION_CATALOG:
             item.update(mutates_state=True, reaches=reaches)
     if canonical in _CHECKED:
         item["postcondition"] = {"kind": "record", "target": _CHECKED[canonical]}
+    if canonical in _ACCEPTED:
+        item["postcondition"] = {"kind": "accepted", "target": _ACCEPTED[canonical], "wait_s": 0}
     _ALIAS_INDEX[canonical] = canonical
     for alias in item.get("aliases") or []:
         _ALIAS_INDEX[str(alias).strip().lower()] = canonical

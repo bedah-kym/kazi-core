@@ -23,7 +23,7 @@
       "test": "orchestration.test_ask_first.AskFirstTests.test_an_email_that_asks_again_after_untrusted_text_says_why",
       "mutation": {
         "file": "orchestration/agent_loop.py",
-        "old": "            tc[REASON] = AFTER_UNTRUSTED\n",
+        "old": "            add_reason(tc, AFTER_UNTRUSTED)\n",
         "new": ""
       }
     },

@@ -20,6 +20,7 @@ import httpx
 
 from ..base_connector import BaseConnector
 from orchestration.contracts import build_orchestration_result
+from orchestration.send_endings import AnswerLost, answer_of, ending
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,11 @@ TELEGRAM_API = "https://api.telegram.org"
 # ---------------------------------------------------------------------------
 # Connector class
 # ---------------------------------------------------------------------------
+
+
+def _message_id(data: Dict[str, Any]) -> Optional[int]:
+    message = data.get("result")
+    return message.get("message_id") if isinstance(message, dict) else None
 
 
 def _number(value: Any) -> Optional[int]:
@@ -118,6 +124,7 @@ class TelegramBotConnector(BaseConnector):
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
                 "mutates_state": True, "reaches": "outside",
+                "postcondition": {"kind": "accepted", "target": ["message"], "wait_s": 0},
             },
             {
                 "action": "send_telegram_media",
@@ -154,6 +161,7 @@ class TelegramBotConnector(BaseConnector):
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
                 "mutates_state": True, "reaches": "outside",
+                "postcondition": {"kind": "accepted", "target": ["media_url"], "wait_s": 0},
             },
             {
                 "action": "send_telegram_keyboard",
@@ -189,6 +197,7 @@ class TelegramBotConnector(BaseConnector):
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
                 "mutates_state": True, "reaches": "outside",
+                "postcondition": {"kind": "accepted", "target": ["text"], "wait_s": 0},
             },
             {
                 "action": "edit_telegram_message",
@@ -217,6 +226,7 @@ class TelegramBotConnector(BaseConnector):
                 "confirmation_policy": "never",
                 "capability_gate": "allow_telegram",
                 "mutates_state": True, "reaches": "outside",
+                "postcondition": {"kind": "accepted", "target": ["text"], "wait_s": 0},
             },
             {
                 "action": "delete_telegram_message",
@@ -240,6 +250,7 @@ class TelegramBotConnector(BaseConnector):
                 "confirmation_policy": "high_risk",
                 "capability_gate": "allow_telegram",
                 "mutates_state": True, "reaches": "outside",
+                "postcondition": {"kind": "accepted", "target": ["message_id"], "wait_s": 0},
             },
             {
                 "action": "telegram_health",
@@ -307,20 +318,9 @@ class TelegramBotConnector(BaseConnector):
                     action=action,
                     clarification_prompt=f"Unsupported Telegram action: {action}",
                 )
-        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-            logger.error("Telegram could not be reached for action=%s: %s", action, type(exc).__name__)
-            return build_orchestration_result(
-                status="error",
-                action=action,
-                clarification_prompt=f"Telegram could not be reached ({type(exc).__name__}).",
-            )
-        except httpx.HTTPError as exc:
-            logger.error("Telegram gave no clear answer for action=%s: %s", action, type(exc).__name__)
-            return build_orchestration_result(
-                status="error",
-                action=action,
-                clarification_prompt="No clear answer came back from Telegram, so it may or may not have gone.",
-            )
+        except (httpx.HTTPError, AnswerLost) as exc:
+            logger.error("Telegram had no clear answer for action=%s: %s", action, type(exc).__name__)
+            return {**build_orchestration_result(status="error", action=action), **ending(exc, "Telegram")}
         except Exception as exc:
             logger.error("Telegram action=%s failed: %s", action, type(exc).__name__)
             return build_orchestration_result(
@@ -360,12 +360,11 @@ class TelegramBotConnector(BaseConnector):
                 clarification_prompt=data.get("description", "Unknown Telegram error"),
             )
 
-        msg = data["result"]
         return build_orchestration_result(
             status="success",
             action="send_telegram_message",
             data={
-                "message_id": msg["message_id"],
+                "message_id": _message_id(data),
                 "chat_id": chat_id,
                 "status": "sent",
             },
@@ -420,12 +419,11 @@ class TelegramBotConnector(BaseConnector):
                 clarification_prompt=data.get("description", "Unknown Telegram error"),
             )
 
-        msg = data["result"]
         return build_orchestration_result(
             status="success",
             action="send_telegram_media",
             data={
-                "message_id": msg["message_id"],
+                "message_id": _message_id(data),
                 "chat_id": chat_id,
                 "media_type": media_type,
                 "status": "sent",
@@ -495,12 +493,11 @@ class TelegramBotConnector(BaseConnector):
                 clarification_prompt=data.get("description", "Unknown Telegram error"),
             )
 
-        msg = data["result"]
         return build_orchestration_result(
             status="success",
             action="send_telegram_keyboard",
             data={
-                "message_id": msg["message_id"],
+                "message_id": _message_id(data),
                 "chat_id": chat_id,
                 "button_count": sum(len(row) for row in inline_keyboard),
                 "status": "sent",
@@ -535,12 +532,11 @@ class TelegramBotConnector(BaseConnector):
                 clarification_prompt=data.get("description", "Unknown Telegram error"),
             )
 
-        msg = data["result"]
         return build_orchestration_result(
             status="success",
             action="edit_telegram_message",
             data={
-                "message_id": msg["message_id"],
+                "message_id": _message_id(data),
                 "chat_id": chat_id,
                 "status": "edited",
             },
@@ -616,7 +612,7 @@ class TelegramBotConnector(BaseConnector):
             )
         except Exception as exc:
             logger.error("Telegram health check failed: %s", type(exc).__name__)
-            what = "Telegram could not be reached" if isinstance(exc, httpx.HTTPError) else "The Telegram check failed"
+            what = "Telegram could not be reached" if isinstance(exc, (httpx.HTTPError, AnswerLost)) else "The Telegram check failed"
             return build_orchestration_result(
                 status="error",
                 action="telegram_health",
@@ -630,18 +626,19 @@ class TelegramBotConnector(BaseConnector):
     async def _tg_post(self, method: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Call a Telegram Bot API method via POST.
 
-        An answer that does not say how it ended is an httpx error, like a lost one."""
+        Raises AnswerLost when the answer does not say how it ended."""
         url = f"{TELEGRAM_API}/bot{self.token}/{method}"
         resp = await self._client.post(url, json=payload)  # type: ignore[union-attr]
-        try:
-            data = resp.json()
-        except ValueError:
-            data = None
-        if isinstance(data, dict) and "ok" in data and not resp.is_server_error:
-            return data
-        if resp.is_client_error:
+        data = answer_of(resp)
+        if "ok" not in data:
+            if resp.is_success:
+                raise AnswerLost("no ok in the answer")
             return {"ok": False, "description": f"Telegram refused the request (HTTP {resp.status_code})"}
-        raise httpx.RemoteProtocolError(f"no clear answer (HTTP {resp.status_code})")
+        return data
+
+    async def verify(self, parameters: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any]) -> Optional[bool]:
+        """Telegram took it when it named the message. A bot cannot look a message up."""
+        return True if (result.get("data") or {}).get("message_id") else None
 
     async def close(self):
         if self._client:

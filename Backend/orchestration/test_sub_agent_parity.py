@@ -55,8 +55,9 @@ class _Harness:
             patch("orchestration.agent_loop._execute_with_timeout", new=AsyncMock(return_value={"status": "success"})),
             patch("orchestration.agent_loop._record_receipt", new=AsyncMock()),
             patch("orchestration.agent_loop.record_event"),
+            patch("orchestration.not_twice._rows", return_value=[]),  # nothing was sent before; no database here
         ]
-        self.executed, self.receipt, _ = [p.start() for p in self._patches]
+        self.executed, self.receipt, *_ = [p.start() for p in self._patches]
         return self
 
     def __exit__(self, *exc):

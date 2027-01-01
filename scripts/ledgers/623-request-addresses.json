@@ -46,8 +46,8 @@
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_refusal_still_says_why",
       "mutation": {
         "file": "orchestration/connectors/telegram_bot_connector.py",
-        "old": "        if isinstance(data, dict) and \"ok\" in data and not resp.is_server_error:\n",
-        "new": "        resp.raise_for_status()\n        if isinstance(data, dict) and \"ok\" in data and not resp.is_server_error:\n"
+        "old": "        data = answer_of(resp)\n",
+        "new": "        resp.raise_for_status()\n        data = answer_of(resp)\n"
       }
     },
     {
@@ -78,9 +78,9 @@
       "rule": "A message whose answer is lost or unclear may have gone, and Kazi says so.",
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_message_without_a_clear_answer_may_have_gone",
       "mutation": {
-        "file": "orchestration/connectors/telegram_bot_connector.py",
-        "old": "        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:\n",
-        "new": "        except httpx.HTTPError as exc:\n"
+        "file": "orchestration/send_endings.py",
+        "old": "\"message\": NOT_KNOWN, \"outcome_unknown\": True}",
+        "new": "\"message\": NOTHING_SENT.format(service=service)}"
       }
     },
     {
@@ -90,8 +90,8 @@
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_refusal_without_words_gives_its_number",
       "mutation": {
         "file": "orchestration/connectors/telegram_bot_connector.py",
-        "old": "        if resp.is_client_error:\n",
-        "new": "        if False:\n"
+        "old": "f\"Telegram refused the request (HTTP {resp.status_code})\"",
+        "new": "\"Telegram refused the request\""
       }
     },
     {
@@ -111,9 +111,9 @@
       "rule": "A server error is no refusal, also when it comes with words.",
       "test": "orchestration.test_request_addresses.RequestAddressTests.test_a_message_without_a_clear_answer_may_have_gone",
       "mutation": {
-        "file": "orchestration/connectors/telegram_bot_connector.py",
-        "old": "\"ok\" in data and not resp.is_server_error:",
-        "new": "\"ok\" in data:"
+        "file": "orchestration/send_endings.py",
+        "old": "if 400 <= response.status_code < 500:",
+        "new": "if 400 <= response.status_code < 600:"
       }
     }
   ]

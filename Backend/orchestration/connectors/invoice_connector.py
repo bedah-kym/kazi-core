@@ -129,7 +129,8 @@ class InvoiceConnector(BaseConnector):
         status_bits = []
         if email_status:
             status_bits.append(
-                "Email sent." if email_status.get("status") in ("sent", "success") else "Email not sent."
+                "Email sent." if email_status.get("status") in ("sent", "success")
+                else "The email may or may not have gone." if email_status.get("outcome_unknown") else "Email not sent."
             )
         if whatsapp_status:
             status_bits.append(

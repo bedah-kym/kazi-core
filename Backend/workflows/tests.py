@@ -1104,6 +1104,7 @@ class WorkflowExecutorRegistryFallbackTests(TestCase):
         from workflows.activity_executors import execute_workflow_step
 
         reset_registry()
+        self.addCleanup(reset_registry)  # demo mode offers a mail connector, and later tests must not see it
         discover_connectors()  # populate registry under demo mode
 
         step = {"id": "t", "service": "echo", "action": "echo",

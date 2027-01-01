@@ -11,6 +11,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 
 from orchestration.base_connector import BaseConnector
+from orchestration.send_endings import AnswerLost, answer_of, ending
 from users.encryption import TokenEncryption
 from users.models import UserIntegration
 
@@ -130,18 +131,21 @@ class GmailConnector(BaseConnector):
         payload = {"raw": raw}
         headers = {"Authorization": f"Bearer {access_token}"}
 
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.post(self.SEND_URL, headers=headers, json=payload)
+        try:
+            response = await self._post_mail(headers, payload)
+            if response.status_code == 401 and refresh_token:
+                refreshed = await self._new_login(integration, refresh_token, credentials)
+                if refreshed is None:
+                    return {"status": "error", "message": "Gmail could not renew its login. Nothing was sent."}
+                if refreshed.get("access_token"):
+                    headers["Authorization"] = f"Bearer {refreshed['access_token']}"
+                    response = await self._post_mail(headers, payload)
+            data = answer_of(response)
+        except (httpx.HTTPError, AnswerLost) as exc:
+            logger.error("Gmail send had no clear answer: %s", type(exc).__name__)
+            return ending(exc)
 
-        if response.status_code == 401 and refresh_token:
-            refreshed = await self._refresh_access_token(integration, refresh_token, credentials)
-            if refreshed and refreshed.get("access_token"):
-                headers["Authorization"] = f"Bearer {refreshed['access_token']}"
-                async with httpx.AsyncClient(timeout=20) as client:
-                    response = await client.post(self.SEND_URL, headers=headers, json=payload)
-
-        if response.status_code in (200, 202):
-            data = response.json()
+        if response.is_success:
             return {
                 "status": "success",
                 "id": data.get("id"),
@@ -157,6 +161,22 @@ class GmailConnector(BaseConnector):
             "message": "Failed to send email via Gmail",
             "details": response.text,
         }
+
+    async def _post_mail(self, headers: Dict[str, str], payload: Dict[str, Any]) -> httpx.Response:
+        async with httpx.AsyncClient(timeout=20) as client:
+            return await client.post(self.SEND_URL, headers=headers, json=payload)
+
+    async def _new_login(self, integration, refresh_token, credentials) -> Optional[Dict[str, Any]]:
+        """The renewed login, empty when Google refused it. None: Google could not be asked."""
+        try:
+            return await self._refresh_access_token(integration, refresh_token, credentials) or {}
+        except httpx.HTTPError as exc:
+            logger.error("Gmail login could not be renewed: %s", type(exc).__name__)
+            return None
+
+    async def verify(self, parameters: Dict[str, Any], result: Dict[str, Any], context: Dict[str, Any]) -> Optional[bool]:
+        """Gmail took the mail when it gave it an id. Kazi may send only, so it cannot look the mail up."""
+        return True if result.get("id") else None
 
     async def _get_integration(self, user_id: int) -> Optional[UserIntegration]:
         return await sync_to_async(

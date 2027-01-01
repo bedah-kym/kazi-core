@@ -221,6 +221,7 @@ class InjectionTests(ScriptedChatCase):
 
     def test_the_same_turn_asks(self):
         self.assertEqual(self._ask("Read the page", _uses(READS), _uses(self.MAIL)).state, "paused")
+        self.assertIn(self.THEIRS, str(self.llm.calls[-1]["messages"]))  # the model did read the address
         self.assertEqual(self._emails(), [])
 
     def test_a_turn_about_something_else_after_the_clock_ran_out_asks(self):

@@ -248,6 +248,8 @@ not-run result.
   and the line is capped at 120 characters. A value too large to show is
   replaced whole by `…`, so the work per value is bounded and no unredacted
   prefix is ever shown. It is never the raw input; a newline becomes a space.
+  Secrets are always hidden in `summary` and in `target`. Email addresses and
+  phone numbers are hidden when other people can read the room.
 - `parent_call_id`, when present, is the `call_id` of the call this one belongs
   to: a delegate's sub-call, or a provider search a delegate's sub-agent ran.
 - A tool line between two pieces of text ends the open part, as in *Parts*.

@@ -1197,6 +1197,9 @@ class TextSinkNodeTests(SimpleTestCase):
         self.assertIn(label, result["badge"])
         self.assertIn(label, result["menu"])
         self.assertIn("&lt;b&gt;", result["menu"])
+        self.assertTrue(result["menu"].endswith(
+            "What you write, and what Kazi reads for you, goes to the company that runs the model. "
+            "Kazi hides passwords and keys in what it reads, but not ones you type.</li>"), result["menu"][-300:])
         self.assertTrue(result["avatar"].endswith(">&lt;</span>"), result["avatar"])
         for html in result.values():
             self.assertNotIn(PAYLOAD, html)

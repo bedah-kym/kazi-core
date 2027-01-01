@@ -16,7 +16,7 @@ from orchestration import not_twice
 from orchestration.ask_first import REASON
 from orchestration.connectors.telegram_bot_connector import TelegramBotConnector
 from orchestration.models import Turn, TurnToolCall
-from orchestration.tool_calls import record_tool_calls
+from orchestration.tool_calls import encrypt_body, record_tool_calls
 from orchestration.tool_record import tool_record_input
 from users.encryption import TokenEncryption
 
@@ -44,8 +44,9 @@ class EarlierSendTests(TransactionTestCase):
         turn = turn or self._turn()
         call = {"call_id": "old", "name": name, "input": given, "result": result, **more}
         row = record_tool_calls(turn.id, turn.room, [call])[0]
-        if not fingerprint:  # a row from before fingerprints, or of a room without a usable key
-            TurnToolCall.objects.filter(pk=row.pk).update(call_fingerprint="")
+        if not fingerprint:  # a row from before fingerprints: its record hid addresses too
+            TurnToolCall.objects.filter(pk=row.pk).update(call_fingerprint="", input_enc=encrypt_body(
+                turn.room, tool_record_input(given), turn_id=turn.id, seq=row.seq))
         return row
 
     def _look(self, given=HELLO, name=SEND, log=(), **more):

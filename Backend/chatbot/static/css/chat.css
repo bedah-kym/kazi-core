@@ -267,6 +267,15 @@
     overflow-y: auto;
 }
 
+#chatApp .model-menu-says {
+    max-width: 34ch;
+    padding: 4px 12px 8px;
+    color: var(--ink-soft);
+    font-size: var(--text-secondary);
+    line-height: 1.45;
+    white-space: normal;
+}
+
 #chatApp .model-option-label {
     flex: 1;
 }

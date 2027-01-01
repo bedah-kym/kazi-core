@@ -119,8 +119,10 @@ def tool_record_input(raw_input: Any, hide: Callable[[str], str] = redact_sensit
 
 
 def stored_input(raw_input: Any) -> Dict[str, Any]:
-    """The same for the encrypted record, which only the person's own turns read."""
-    return tool_record_input(raw_input)
+    """The same for the encrypted record, which only the person's own turns read: with real addresses (#636)."""
+    from orchestration.reply_addresses import hide_secrets
+
+    return tool_record_input(raw_input, hide_secrets)
 
 
 def may_stand_for_more(recorded: Any) -> bool:

@@ -29,16 +29,17 @@ from orchestration.agent_prompts import (
     build_confirmation_prompt_many,
     build_system_prompt,
 )
-from orchestration.ask_first import AFTER_UNTRUSTED, REASON, add_reason, contact_looked_up, say_why_a_note_asks, sends_on_telegram
+from orchestration.ask_first import (
+    AFTER_UNTRUSTED, REASON, add_reason, contact_looked_up, say_why_a_note_asks, sends_on_telegram, what_people_wrote,
+)
 from orchestration.hidden_values import COPIED_MARK_REASON, copies_a_mark
 from orchestration.not_twice import SAME_STEP, look_back, note_send, once_each, start_run
 from orchestration.llm_client import TokenQuotaExceeded, _humanize_seconds, get_llm_client
 from orchestration.memory_state import update_memory_state_batch
 from orchestration.model_catalog import find_model, parse_model_id, provider_configured
-from orchestration.reply_addresses import how_to_hide
+from orchestration.reply_addresses import hide_secrets, how_to_hide
 from orchestration.security_policy import (
     RESTRICTED_PARAM_KEYS,
-    redact_secrets,
     redact_sensitive_text,
     sanitize_parameters,
     user_has_room_access,
@@ -49,6 +50,7 @@ from orchestration.tool_executor import execute_tool, get_tool_risk_info, previe
 from orchestration.tool_record import tool_record_input
 from orchestration.tool_schemas import get_tool_definitions, native_search_allowed
 from orchestration.user_preferences import enforce_agent_caps
+from orchestration.whole_cuts import end_before, hidden_head
 
 logger = logging.getLogger(__name__)
 
@@ -630,6 +632,7 @@ def _meta_tool_context(
         return context
     child = dict(context)
     child["contact_looked_up"] = contact_looked_up(state.messages)
+    child["people_wrote"] = what_people_wrote(state.messages)
     if delegated_grant is None:
         child["sub_agent_budget"] = _delegated_budget(state)
     else:
@@ -1668,24 +1671,24 @@ def _get_result_injection_re():
     return _RESULT_INJECTION_RE
 
 
-def _sanitize_tool_result(result_json: str, redact=redact_sensitive_text) -> str:
+def _sanitize_tool_result(result_json: str, redact=hide_secrets) -> str:
     """
     Sanitize a serialised tool result before injecting into the conversation.
+    - Hides secrets. The model reads email addresses and phone numbers (#636)
     - Caps size to prevent token flooding
     - Strips potential prompt injection patterns from tool output
     """
-    # Cap size
+    # Hidden before the cut, so that no half of a secret is left at the end.
     if len(result_json) > _MAX_RESULT_CHARS:
-        result_json = result_json[:_MAX_RESULT_CHARS] + '..."}'
+        result_json = hidden_head(result_json, _MAX_RESULT_CHARS, redact) + '..."}'
+    else:
+        result_json = redact(result_json)
 
     # Check for injection patterns in the result
     pattern = _get_result_injection_re()
     if pattern.search(result_json):
         logger.warning("Potential injection in tool result, stripping suspicious content")
         result_json = pattern.sub("[FILTERED]", result_json)
-
-    # Redact secrets/PII so they never re-enter LLM context (fail-plausible guard)
-    result_json = redact(result_json)
 
     return result_json
 
@@ -1747,6 +1750,8 @@ def _serialize_delegated_result(result: Dict[str, Any]) -> str:
     summary = ordered.get("summary")
     if not isinstance(summary, str):
         return _sanitize_tool_result(json.dumps(ordered, default=str))
+    # Hidden before it is shortened, as in _sanitize_tool_result.
+    ordered["summary"] = summary = hide_secrets(summary)
     full = json.dumps(ordered, default=str)
     if len(full) <= _MAX_RESULT_CHARS:
         return _sanitize_tool_result(full)
@@ -1760,6 +1765,7 @@ def _serialize_delegated_result(result: Dict[str, Any]) -> str:
     }
 
     def build(kept_len: int, with_extras: bool) -> Dict[str, Any]:
+        kept_len = end_before(summary, kept_len)
         candidate = dict(leading)
         if with_extras:
             candidate.update(extras)
@@ -1804,8 +1810,6 @@ def _serialize_tool_result(tool_name: str, result: Dict[str, Any]) -> str:
     """Serialise a tool result, with the delegated stop fields preserved."""
     if tool_name == "delegate_task":
         return _serialize_delegated_result(result)
-    if tool_name == "lookup_contact":  # the asker's own contact, asked for by name
-        return _sanitize_tool_result(json.dumps(result, default=str), redact=redact_secrets)
     return _sanitize_tool_result(json.dumps(result, default=str))
 
 
@@ -2377,7 +2381,7 @@ async def _execute_scoped_tool_calls(
         if tc["name"] not in offered:
             auto, denied = [], [(tc, NOT_OFFERED_REASON.format(name=tc["name"]))]
         else:
-            await say_why_a_note_asks([tc], looked_up, context)
+            await say_why_a_note_asks([tc], looked_up, context, context.get("people_wrote"))
             for _done, earlier in await look_back([tc], [], context):
                 unsure[_dedup_key(tc["name"], tc["input"])] = earlier
             auto, _pause, denied = _bucket_tool_calls(
@@ -3666,7 +3670,9 @@ async def run_agent_loop(
             # Separate into auto-execute, needs-confirmation, and refused. The
             # taint is snapshotted: this batch was decided on it.
             run_tainted = state.tainted
-            await say_why_a_note_asks(tool_calls, contact_looked_up(state.messages), context)
+            await say_why_a_note_asks(
+                tool_calls, contact_looked_up(state.messages), context, what_people_wrote(state.messages),
+            )
             already_sent = await look_back(tool_calls, state.tool_call_log, context)
             safe_calls, pause_calls, denied_calls = _bucket_tool_calls(
                 [tc for tc in tool_calls if not any(tc is sent for sent, _earlier in already_sent)], preferences,

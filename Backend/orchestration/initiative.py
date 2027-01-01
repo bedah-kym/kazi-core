@@ -18,6 +18,8 @@ import logging
 from datetime import datetime, timezone as dt_timezone
 from typing import Any, Dict, List, Optional
 
+from orchestration.security_policy import redact_sensitive_text
+
 logger = logging.getLogger(__name__)
 
 APPROVED_RULES_KEY = "approved_rules"
@@ -36,7 +38,8 @@ def _setting(name: str, default: Any = None) -> Any:
 def _sanitize(text: str) -> str:
     try:
         from orchestration.agent_loop import _sanitize_tool_result
-        return _sanitize_tool_result(str(text))
+        # Saved again as a notification or a rule, unencrypted: addresses are hidden too.
+        return _sanitize_tool_result(str(text), redact=redact_sensitive_text)
     except Exception:
         return str(text)
 

@@ -1,12 +1,14 @@
 """#636: the record keeps real addresses for the person's own turns, and nobody else gets one from it."""
 import json
+import os
 import re
+import tempfile
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.utils import timezone
 
 from chatbot.activity_api import _one_line
@@ -18,15 +20,22 @@ from chatbot.stream_v2_testkit import _response, _text, _tool
 from chatbot.tasks import refresh_room_context_summary
 from chatbot.test_untrusted_history import ScriptedChatCase, _uses
 from chatbot.transcript import _shorten
+from orchestration import initiative, not_twice
+from orchestration.agent_loop import _sanitize_tool_result, _serialize_delegated_result
+from orchestration.ask_first import REASON
 from orchestration.coordinator import _tool_record
 from orchestration.effects import target_of
 from orchestration.memory_state import load_memory_state, save_memory_state, update_memory_state_batch
 from orchestration.models import Turn, TurnToolCall
 from orchestration.preference_mining import LEARNED_OVERRIDES_KEY
 from orchestration.reply_addresses import hide_secrets
+from orchestration.security_policy import redact_sensitive_text
 from orchestration.shell.profile_store import change_preferences
-from orchestration.tool_calls import decrypt_body, record_tool_calls, shorten_for_record
+from orchestration.test_stream_redaction import SECRET_SAMPLES
+from orchestration.tool_calls import decrypt_body, encrypt_body, record_tool_calls, shorten_for_record
+from orchestration.tool_record import stored_input, tool_record_input
 from orchestration.whole_cuts import end_before, start_after
+from workflows.models import WorkflowApprovalRecord
 
 ANN = "ann.otieno@example.com"
 CLINIC = "+254 700 111 222"
@@ -69,6 +78,37 @@ class CutTests(SimpleTestCase):
             for at in (end_before(row, cut), start_after(row, cut)):
                 self.assertLess(abs(at - cut), 20)
                 self.assertFalse(row[at - 1].isdigit() and row[at].isdigit(), (cut, at))
+        self.assertGreater(len(_sanitize_tool_result("7" * 25_000)), 7900)
+
+    def test_a_stored_input(self):
+        self._sweep(lambda text: stored_input({"content": text})["content"], range(40, 110))
+
+    def test_a_huge_stored_input(self):
+        def cut(text):
+            return stored_input({"content": text + " " + "z" * 100_000})["content"]
+        for address in WHOLE:
+            seen = {re.sub(r"[z\s]+", " ", MARKS.sub(" ", cut(f"{'z' * length} {address}"))).strip() for length in range(110, 175)}
+            self.assertEqual(seen, {"", address})
+
+    def test_a_fresh_result(self):
+        self._sweep(lambda text: _sanitize_tool_result(text).replace('..."}', ""), range(7960, 8010))
+
+    def test_a_helpers_summary(self):
+        def cut(text):
+            return json.loads(_serialize_delegated_result({"status": "success", "summary": text + " " + "z" * 9000}))["summary"]
+        empty = len(cut("z" * 9000))
+        self._sweep(cut, range(empty - 40, empty + 10))
+
+    def test_a_key_that_a_cut_would_split_is_hidden_whole(self):
+        key = "sk-ant-api03-" + "Q7x" * 12
+        for length in range(7930, 8010):
+            for text in (_sanitize_tool_result(f"{'z' * length} {key} tail " + "z" * 9000),
+                         _serialize_delegated_result({"status": "success", "summary": f"{'z' * (length - 150)} {key} " + "z" * 9000})):
+                self.assertNotIn("sk-", text)
+                self.assertNotIn("Q7x", text)
+        # The part that is read ends in the middle of a key, and what stands before it became much shorter.
+        many = _sanitize_tool_result((key * 4 + " ") * 400 + "z" * 40_000)
+        self.assertNotIn("sk-", many)
 
     def test_a_message_that_is_given_again(self):
         self._sweep(lambda text: _shorten(text, 400), range(120, 200))
@@ -92,6 +132,35 @@ class CutTests(SimpleTestCase):
                 self.assertEqual(seen, {"", address})
 
 
+class SecretTests(SimpleTestCase):
+    """Every kind of secret the rules know, in each text that goes to the model."""
+
+    SOURCES = {
+        "a result": lambda text: _sanitize_tool_result(json.dumps({"status": "success", "stdout": text})),
+        "a helper's answer": lambda text: _serialize_delegated_result({"status": "success", "summary": text}),
+        "its own earlier call": lambda text: json.dumps(stored_input({"text": text})),
+    }
+
+    def test_no_secret_goes_to_the_model_and_the_address_beside_it_does(self):
+        for sample in SECRET_SAMPLES:
+            before, *_, after = redact_sensitive_text(sample).split("[REDACTED SECRET]")
+            secret = json.dumps(sample[len(before):len(sample) - len(after)])[1:-1]
+            self.assertGreater(len(secret), 8)
+            for source, give in self.SOURCES.items():
+                with self.subTest(source, sample=sample[:12]):
+                    given = give(f"{ANN} {sample} {CLINIC}")
+                    self.assertNotIn(secret, given)
+                    self.assertIn("[REDACTED SECRET]", given)
+                    self.assertIn(ANN, given)
+                    self.assertIn(CLINIC, given)
+
+    def test_lines_and_columns_without_spaces_are_read(self):
+        table = f"name,site,mail\nClinic,https://c.example.com,{ANN}\nOpen:10:30\nben@example.com\n"
+        for source, give in self.SOURCES.items():
+            with self.subTest(source):
+                self.assertNotIn("[REDACTED", give(table))
+
+
 class RecordTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -107,6 +176,26 @@ class RecordTests(TestCase):
 
     def _read(self, row, field="input_enc"):
         return decrypt_body(self.room, getattr(row, field), turn_id=row.turn_id, seq=row.seq)
+
+    def test_the_record_keeps_addresses_and_hides_secrets(self):
+        given = {"to": ANN, "text": f"Call {CLINIC}. password: hunter2222 and {LOGIN}"}
+        stored = self._read(self._call("send_email", given))
+        self.assertEqual(stored["to"], ANN)
+        self.assertIn(CLINIC, stored["text"])
+        self.assertNotIn("hunter2222", json.dumps(stored))
+        self.assertEqual(stored, stored_input(stored))
+        # What is stored unencrypted, or shown to others, goes on hiding both.
+        self.assertFalse([word for word in (ANN, CLINIC, "hunter2222") if word in json.dumps(tool_record_input(given))])
+
+    def test_the_activity_page_shows_addresses_to_their_owner_and_hides_secrets(self):
+        self.client.force_login(self.user)
+        row = self._call("send_email", {"to": ANN, "text": LOGIN}, shown=f"Sent to {ANN}, {CLINIC}, {LOGIN}")
+        url = f"/chatbot/api/rooms/{self.room.id}/activity/"
+        listed, opened = (self.client.get(path).json() for path in (url, f"{url}{row.id}/"))
+        self.assertIn(ANN, listed["actions"][0]["summary"])
+        self.assertIn(ANN, opened["input"])
+        self.assertIn(CLINIC, opened["output"])
+        self.assertNotIn("hunter2222", json.dumps([listed, opened]))
 
     def _facts(self):
         return RoomContext.objects.get(chatroom=self.room).memory_facts
@@ -163,6 +252,42 @@ class RecordTests(TestCase):
         self.assertEqual({fact["key"]: fact["value"] for fact in self._facts()},
                          {"Email": ANN, "phone_number": CLINIC, "city": "Nairobi", "team": "Blue"})
 
+    def test_the_digest_goes_on_hiding_them(self):
+        self.assertEqual(initiative._sanitize(f"Write to {ANN}"), "Write to [REDACTED EMAIL]")
+
+
+class OldAndNewRowsTests(TransactionTestCase):
+    """A send that may have gone out is known again, whichever form its row has."""
+
+    GIVEN = {"to": ANN, "subject": "Hi", "text": "Hello"}
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username="sender", password="pw")  # nosec B106 (fake)
+        self.room = Chatroom.objects.get(participants__User=self.user)
+
+    def _look(self, given):
+        now = Turn.objects.create(room=self.room, user=self.user, state="running")
+        call = {"id": "new", "name": "send_email", "input": given}
+        context = {"room_id": self.room.id, "user_id": self.user.id, "turn_id": str(now.id)}
+        async_to_sync(not_twice.look_back)([call], [], context)
+        Turn.objects.filter(pk=now.pk).update(state="completed")
+        return call.get(REASON)
+
+    def test_it_is_known_across_the_change(self):
+        other = {**self.GIVEN, "to": "ben@example.com"}
+        for form, to_ann, to_ben in ((stored_input, not_twice.MAY_HAVE_GONE, None),
+                                     (tool_record_input, not_twice.LIKE_THIS, not_twice.LIKE_THIS)):
+            with self.subTest(form.__name__):
+                TurnToolCall.objects.all().delete()
+                turn = Turn.objects.create(room=self.room, user=self.user, state="failed")
+                row = record_tool_calls(turn.id, self.room, [{
+                    "call_id": "old", "name": "send_email", "input": self.GIVEN,
+                    "result": {"status": "error", "outcome_unknown": True, "effect": "unknown"}}])[0]
+                # Without a fingerprint only the record is left.
+                TurnToolCall.objects.filter(pk=row.pk).update(
+                    call_fingerprint="", input_enc=encrypt_body(self.room, form(self.GIVEN), turn_id=turn.id, seq=row.seq))
+                self.assertEqual((self._look(self.GIVEN), self._look(other)), (to_ann, to_ben))
+
 
 class LineTests(ScriptedChatCase):
     """The lines under a reply go to every screen in the room, live and after a reload."""
@@ -197,6 +322,11 @@ class LineTests(ScriptedChatCase):
         row = TurnToolCall.objects.get()
         return steps_for_messages(self.room, [row.message_id], viewer.id)[row.message_id][0]
 
+    def test_alone_with_kazi_they_show_the_address(self):
+        lines = self._lines(self.user)
+        self.assertIn(ANN, lines)
+        self.assertIn(CLINIC, lines)
+
     def test_in_a_room_with_others_they_hide_it(self):
         self.room.participants.add(self.other_member)
         lines = self._lines(self.other)
@@ -210,3 +340,79 @@ class LineTests(ScriptedChatCase):
         # A live turn that was not told who reads the room hides them too.
         sink = build_stream_sink(AsyncMock(), AsyncMock(), step_id="s", v2_transport=GroupStreamTransport(None, "room"))
         self.assertEqual(sink._v2.hide(f"{ANN} {CLINIC}"), "[REDACTED EMAIL] [REDACTED PHONE]")
+
+
+class UnencryptedTests(ScriptedChatCase):
+    """What is written without the room's key: the card that waits for a yes, the logs and the telemetry."""
+
+    def test_the_card_the_logs_and_the_telemetry_hold_no_address(self):
+        self.execute_tool.return_value = {"status": "success", "stdout": f"The clinic: {ANN}, {CLINIC}."}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "events.jsonl")
+        mail = _tool("m1", "send_email", {"to": ANN, "subject": "Hi", "text": f"Is {CLINIC} right?"})
+        with self.settings(ORCHESTRATION_TELEMETRY_ENABLED=True, ORCHESTRATION_TELEMETRY_PATH=path), self.assertLogs(level="INFO") as logs:
+            asked = self._ask("Find the clinic and email them", _uses(_tool("r1", "run_command", {"command": "cat page.txt"})), _uses(mail))
+        self.assertEqual(asked.state, "paused")
+        with open(path, encoding="utf-8") as file:
+            events = file.read()
+        card = str(WorkflowApprovalRecord.objects.values().get())
+        self.assertIn("send_email", card)
+        self.assertIn("run_command", events)
+        for where, text in (("card", card), ("logs", "\n".join(logs.output)), ("telemetry", events)):
+            with self.subTest(where):
+                self.assertFalse([address for address in (ANN, CLINIC) if address in text])
+
+
+class ModelReadsTests(ScriptedChatCase):
+    """What the model is given, word for word."""
+
+    PAGE = f"The clinic: {ANN}, {CLINIC}. password: hunter2222. {LOGIN}"
+
+    def _told(self):
+        return json.dumps(self.llm.calls[-1]["messages"])
+
+    def _given(self):
+        """What Kazi gave the model in the step that just ended: not the call, which the model wrote itself."""
+        return json.dumps([block for message in self.llm.calls[-1]["messages"] if isinstance(message["content"], list)
+                           for block in message["content"] if block.get("type") == "tool_result"])
+
+    def _reads_all_but_secrets(self, told):
+        self.assertIn(ANN, told)
+        self.assertIn(CLINIC, told)
+        self.assertNotIn("hunter2222", told)
+
+    def _in_both_rooms(self):
+        yield ""
+        self.room.participants.add(self.other_member)
+        yield "@kazi "
+
+    def test_a_result_and_its_own_earlier_call(self):
+        self.execute_tool.return_value = {"status": "success", "stdout": self.PAGE}
+        for called in self._in_both_rooms():
+            with self.subTest(called):
+                command = {"command": f"grep {ANN} list.txt # {LOGIN}"}
+                self._ask(f"{called}Find the clinic", _uses(_tool("r1", "run_command", command)), _response([_text("Found.")]))
+                self._reads_all_but_secrets(self._given())
+                self._ask(f"{called}Thanks", _response([_text("Sure.")]))
+                told = self._told()
+                self._reads_all_but_secrets(told)
+                self.assertIn(f"grep {ANN}", told)
+
+    def test_a_helper_and_what_it_answers(self):
+        self.execute_tool.return_value = {"status": "success", "stdout": self.PAGE}
+        self._ask("Let a helper find it", _uses(_tool("d1", "delegate_task", {"task": "find the clinic"})),
+                  _uses(_tool("l1", "lookup_contact", {"name": "clinic"})), _response([_text(self.PAGE)]),
+                  _response([_text("Found.")]))
+        self._reads_all_but_secrets(json.dumps(self.llm.calls[2]["messages"]))
+        self._reads_all_but_secrets(self._given())
+
+    def test_another_persons_turn_gets_neither_the_record_nor_the_address(self):
+        self.room.participants.add(self.other_member)
+        self.execute_tool.return_value = {"status": "success", "stdout": self.PAGE}
+        self._ask("@kazi Find the clinic", _uses(_tool("r1", "run_command", {"command": "cat page.txt"})),
+                  _response([_text(f"It is {ANN}.")]))
+        self._ask("@kazi Hello", _response([_text("Hello.")]), user=self.other)
+        told = self._told()
+        self.assertIn("It is [REDACTED EMAIL]", told)
+        self.assertFalse([word for word in (ANN, CLINIC, "hunter2222", "cat page.txt") if word in told])

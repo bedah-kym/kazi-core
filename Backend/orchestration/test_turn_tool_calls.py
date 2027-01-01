@@ -247,7 +247,6 @@ class TurnToolCallCoordinatorTests(TestCase):
         ]
 
     MARY = {"name": "Mary", "email": "mary@example.com", "phone": "0700 000 111"}
-    BLANKED = {"name": "Mary", "email": "[REDACTED EMAIL]", "phone": "[REDACTED PHONE]"}
 
     def _look_up_mary(self, name="Mary", then="Done."):
         """One turn that looks up a real contact. Returns its result, what was sent live, and what the model read."""
@@ -275,6 +274,7 @@ class TurnToolCallCoordinatorTests(TestCase):
     def _someone_else_joins(self):
         other = get_user_model().objects.create_user(username="juma", password="pw")  # nosec B106 - fake test credential
         self.room.participants.add(Member.objects.get(User=other))
+        return other
 
     def _said_after_a_lookup(self):
         """(what was saved, what was sent live, the lines from the harness that the model read)."""
@@ -350,14 +350,18 @@ class TurnToolCallCoordinatorTests(TestCase):
         self.assertEqual(json.loads(self._replayed_results()[0]["content"])["results"], [self.MARY])
         self.assertNotIn("mary@example.com", json.dumps(self._replayed_messages(viewer=self.user.id + 1)))
 
-    def test_a_looked_up_contact_is_blanked_in_activity(self):
+    def test_a_looked_up_contact_is_shown_in_activity_to_the_asker_only(self):
         result, _, _ = self._look_up_mary()
         self._save_reply(result)
         row = TurnToolCall.objects.get(turn=self.turn)
         self.client.force_login(self.user)
         response = self.client.get(reverse("chatbot:activity-item", args=[self.room.id, row.id]))
         self.assertEqual(response.status_code, 200)
-        self.assertIn("[REDACTED EMAIL]", response.json()["output"])
+        self.assertIn("mary@example.com", response.json()["output"])
+        other = self._someone_else_joins()
+        self.client.force_login(other)
+        response = self.client.get(reverse("chatbot:activity-item", args=[self.room.id, row.id]))
+        self.assertEqual(response.status_code, 404)
         self.assertNotIn("mary@example.com", response.content.decode())
 
     def test_a_looked_up_contact_still_loses_secrets_and_instructions(self):
@@ -368,10 +372,13 @@ class TurnToolCallCoordinatorTests(TestCase):
         self.assertIn("[FILTERED]", answer)
         self.assertNotIn("ignore previous", answer)
 
-    def test_every_other_tools_answer_is_still_blanked(self):
-        for name in ("save_contact", "read_page"):
+    def test_every_tools_answer_keeps_addresses_and_loses_secrets(self):
+        for name in ("save_contact", "read_page", "delegate_task"):
             with self.subTest(name=name):
-                self.assertEqual(json.loads(_serialize_tool_result(name, {"results": [self.MARY]})), {"results": [self.BLANKED]})
+                answer = {"results": [self.MARY], "summary": "password=hunter2hunter2 and https://joe:hunter2hunter2@example.com/x"}
+                told = json.loads(_serialize_tool_result(name, answer))
+                self.assertEqual(told["results"], [self.MARY])
+                self.assertEqual(told["summary"], "[REDACTED SECRET] and https://joe:[REDACTED SECRET]@example.com/x")
 
     def test_a_declined_pause_replays_three_not_executed_results(self):
         calls = [

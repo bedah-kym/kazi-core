@@ -360,6 +360,7 @@ function activateRoomUI(roomId) {
     const target = getOrCreateRoomUI(roomId);
     if (target) target.style.display = 'block';
     window.KaziRooms?.show(roomId);
+    window.KaziRooms?.hear(roomId, 'shown', {}); // something may have changed while another chat was open
 
     const room = activeRooms[roomId];
     if (room) {
@@ -1180,8 +1181,8 @@ window.addEventListener('load', function () {
     }
 });
 
-// Who came or went: a small line between the messages, not something Kazi says.
-function asRoomLine(row, words, time) {
+// Who came or went, or a room that was linked: a small line between the messages, not something Kazi says.
+function asRoomLine(row, about, words, time) {
     const line = document.createElement('p');
     line.className = 'content-text'; // where the search looks
     line.textContent = words;
@@ -1189,7 +1190,9 @@ function asRoomLine(row, words, time) {
     at.className = 'time-label';
     at.textContent = time;
     row.classList.add('room-line');
+    row.classList.toggle('is-link', about === 'links');
     row.textContent = '';
+    if (about === 'links') line.prepend(window.KaziOverlay.icon('link'));
     row.appendChild(line);
     row.appendChild(at);
 }
@@ -1300,7 +1303,7 @@ function createMessage(data, roomId, prepend = false) {
     msgDivTag.appendChild(msgSpanTag);
     msgSpanTag.appendChild(msgTextTag);
     window.KaziSound?.drawn(msgListTag);
-    if (data.about === 'people') asRoomLine(msgListTag, data.content, formattedTime);
+    if (data.about) asRoomLine(msgListTag, data.about, data.content, formattedTime);
 
     if (targetRoomId === window.currentRoomId &&
         window.notificationCenter &&

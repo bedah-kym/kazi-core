@@ -512,7 +512,7 @@
    "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_line_about_people_is_not_a_message_from_kazi",
    "mutation": {
     "file": "chatbot/static/js/main.js",
-    "old": "    if (data.about === 'people') asRoomLine(msgListTag, data.content, formattedTime);\n",
+    "old": "    if (data.about) asRoomLine(msgListTag, data.about, data.content, formattedTime);\n",
     "new": ""
    }
   },

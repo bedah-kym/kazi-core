@@ -193,8 +193,7 @@ a {
     border: 1px solid hsl(var(--border));
 }
 
-.contact-item,
-.linked-room-item {
+.contact-item {
     padding: 0.55rem 0.25rem;
 }
 

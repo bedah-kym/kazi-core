@@ -1,4 +1,5 @@
 """What a room's context may hold: only what everyone in the room may see."""
+from datetime import timedelta
 from unittest import mock
 
 from asgiref.sync import async_to_sync
@@ -55,6 +56,16 @@ class RoomContextMembersTests(TestCase):
 
     OWN = ("own-note", "own-summary", "own-contact")
     TEAM = ("team-note", "team-summary", "team-contact")
+
+    def test_the_page_is_told_how_many_notes_the_room_keeps(self):
+        for number in range(11):
+            ContextManager.add_note(self.team, "written", f"note {number}", self.alice.User)
+        notes = RoomContext.objects.get(chatroom=self.team).notes
+        notes.filter(content="note 0").update(is_archived=True)
+        notes.filter(content="note 1").update(is_completed=True, completed_at=timezone.now() - timedelta(days=2))
+        self.client.force_login(self.alice.User)
+        page = self.client.get(reverse("chatbot:room-context", args=[self.team.id])).json()
+        self.assertEqual((len(page["recent_notes"]), page["notes_total"]), (8, 10))
 
     def test_a_persons_own_contacts_stay_out_of_a_room_with_others(self):
         Contact.objects.create(user=self.alice.User, name="Mary Private", phone="0700")

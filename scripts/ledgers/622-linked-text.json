@@ -25,8 +25,8 @@
    "test": "chatbot.test_linked_text.WhatKaziIsToldTests.test_each_piece_says_its_room_and_who_saved_it",
    "mutation": {
     "file": "chatbot/context_manager.py",
-    "old": " saved by {piece(item['saved_by'], LINKED_NAME_MAX_CHARS)}: ",
-    "new": " "
+    "old": " saved by {piece(item['saved_by'], LINKED_NAME_MAX_CHARS)} on",
+    "new": " on"
    }
   },
   {

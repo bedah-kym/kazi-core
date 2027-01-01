@@ -446,7 +446,7 @@ class WindowTests(SimpleTestCase):
             button(window_('remove'), 'Remove brian').fire('click');
             await settle();
             await answer({ status: 'out' });
-            return [window_('remove').open, page.focused()?.textContent, page.notices];"""), [False, "Add someone", []])
+            return [window_('remove').open, page.focused()?.attrs['aria-label'], page.notices];"""), [False, "Add someone", []])
 
     def test_a_window_that_was_closed_meanwhile_leaves_the_keyboard_alone_and_a_refusal_is_still_said(self):
         done, refused = self._run("""

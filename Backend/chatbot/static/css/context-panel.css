@@ -484,41 +484,6 @@
 }
 
 /* ================================================================
-   Linked Rooms
-   ================================================================ */
-
-.linked-room-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.5rem 0.25rem;
-    border-bottom: 1px solid hsl(var(--border));
-}
-
-.linked-room-item:last-child {
-    border-bottom: none;
-}
-
-.linked-room-name {
-    font-size: 0.85rem;
-    font-weight: 500;
-    color: hsl(var(--foreground));
-}
-
-.linked-room-select {
-    font-size: 0.8rem;
-    flex: 1;
-    background: hsl(var(--background));
-    border-color: var(--line-strong);
-    color: hsl(var(--foreground));
-}
-
-.linked-room-picker {
-    padding-top: 0.5rem;
-    border-top: 1px solid hsl(var(--border));
-}
-
-/* ================================================================
    Note Privacy Icon
    ================================================================ */
 
@@ -794,7 +759,7 @@
 }
 
 .part-people .people-rows {
-    margin: 4px 0 12px;
+    margin: 4px 0 0;
     padding: 0;
     list-style: none;
 }
@@ -845,8 +810,207 @@
     margin-right: -10px;
 }
 
-.part-people > .pill-btn + .pill-btn:not([hidden]) {
-    margin-left: 8px;
+.part-people > .pill-btn {
+    margin-top: 8px;
+}
+
+/* ---------- The other rooms Kazi reads: in Who's here and in Context ---------- */
+.part-links [hidden],
+.part-links .links-said:empty,
+.part-links .links-problem:empty {
+    display: none;
+}
+
+.context-panel .part-links {
+    margin-bottom: 24px;
+}
+
+.part-people ~ .part-links {
+    margin-top: 28px;
+}
+
+.context-panel .part-links .links-said {
+    margin: 8px 0;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+}
+
+:is(.part-links, .part-people) .list-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+:is(.part-links, .part-people) .list-top .section-label {
+    margin: 0;
+}
+
+:is(.part-links, .part-people) .list-count {
+    margin-left: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--paper);
+    letter-spacing: 0;
+}
+
+:is(.part-links, .part-people) .list-top .pill-btn {
+    margin-right: -14px; /* its words end where the list ends */
+}
+
+:is(.part-links, .part-people) .search-field {
+    margin: 8px 0;
+}
+
+/* One block, a line for each room. The gaps are the lines between them. */
+.part-links .link-cards {
+    display: grid;
+    gap: 1px;
+    margin: 8px 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--line);
+    list-style: none;
+}
+
+.part-links .link-cards[hidden] {
+    display: none;
+}
+
+.part-links .link-card {
+    background: var(--raised);
+}
+
+.part-links .link-card.is-quiet {
+    background: var(--paper);
+}
+
+.part-links .link-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.part-links .link-head:focus-visible {
+    border-radius: 12px;
+    outline: 2px solid var(--clay-fg);
+    outline-offset: -3px;
+}
+
+.part-links .link-head .icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--ink-2);
+}
+
+.part-links .link-head[aria-expanded="true"] .icon {
+    transform: rotate(180deg);
+}
+
+.part-links .link-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.list-note {
+    flex: none;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+    font-weight: 400;
+}
+
+.part-links .link-more {
+    padding: 0 12px 12px;
+}
+
+.part-links .link-more .pill-btn {
+    margin-top: 8px;
+}
+
+.context-panel .list-more {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0 12px;
+}
+
+.context-panel .list-more[hidden] {
+    display: none;
+}
+
+:is(.part-links, .part-people) .list-none {
+    margin: 8px 0;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+}
+
+.part-links .link-words {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.part-links .links-about {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: var(--text-control);
+}
+
+.part-links .link-choices {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.chat-page #chatApp dialog.dialog .link-choices li { /* over the message spacing of the room it is in */
+    margin: 0;
+}
+
+.part-links .link-choice {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.part-links .link-choice:hover {
+    border-color: var(--line-strong);
+}
+
+.part-links .link-choice:focus-visible {
+    outline: 2px solid var(--clay-fg);
+    outline-offset: 2px;
+}
+
+.part-links .links-problem {
+    margin: 0;
+    color: var(--danger-text);
 }
 
 /* What stops when someone goes, said before the button works. */
@@ -887,5 +1051,21 @@
     background: var(--fill-1);
     color: var(--ink);
     font-size: var(--text-control);
+    overflow-wrap: anywhere;
+}
+
+.context-panel .is-long {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+}
+
+.context-panel .long-more {
+    margin-left: -8px;
+}
+
+:is(.note-content, .context-summary-text) {
+    white-space: pre-line;
     overflow-wrap: anywhere;
 }

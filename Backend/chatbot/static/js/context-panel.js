@@ -1,4 +1,5 @@
-// The details panel: Who's here (js/rooms/people.js draws it), Activity, Notes, and Context (what Kazi is told in this chat, and your own contacts).
+// The details panel: Who's here (js/rooms/people.js and links.js draw it), Activity, Notes, and Context (what Kazi is told in this chat, the other rooms it reads,
+// and your own contacts).
 class ContextPanel {
     constructor() {
         this.panel = document.getElementById('contextPanel');
@@ -16,6 +17,8 @@ class ContextPanel {
         this.actionBodies = {};
         this.contextData = null;
         this.ownContacts = []; // the reader's, as last loaded in this room
+        this.allContacts = false; // shown, not only the first few
+        this.openTexts = new Set(); // the long ones that are open: note ids, and 'summary'
         this.contactSearchTimeout = null;
         this._abortController = null;
         this._requestGeneration = 0;
@@ -24,7 +27,6 @@ class ContextPanel {
         this.sections = [
             { id: 'summary', label: 'Summary', icon: 'fa-brain' },
             { id: 'contacts', label: 'Contacts', icon: 'fa-address-book' },
-            { id: 'linked_rooms', label: 'Linked rooms', icon: 'fa-link' },
         ];
 
         // Track loaded/expanded state per section
@@ -49,6 +51,8 @@ class ContextPanel {
                     this.loadContext();
                 } else if (this.tab === 'activity') {
                     this.loadActivity(); // nothing refreshes it while it is closed
+                } else if (this.tab !== 'notes') {
+                    window.KaziRooms.hear(this.roomId, 'panel', {}); // the parts of the room are seen again
                 }
             },
             onClose: () => {
@@ -169,6 +173,7 @@ class ContextPanel {
         const contentEl = document.getElementById('contextPanelContent');
         if (!contentEl || this.isAddingNote || this.isAddingContact) return;
 
+        this._holdFocus();
         if (this.tab === 'activity') {
             this.renderActivity();
             this.loadActivity();
@@ -177,6 +182,7 @@ class ContextPanel {
         if (this.tab === 'people') {
             const list = window.KaziRooms.aside(this.roomId);
             if (list && contentEl.firstChild !== list) contentEl.replaceChildren(list);
+            window.KaziRooms.hear(this.roomId, 'panel', {});
             return;
         }
         if (!this.contextData) { // not here yet, or it failed: never "No notes yet"
@@ -186,6 +192,7 @@ class ContextPanel {
         }
         if (this.tab === 'notes') {
             this._loadNotesSection(contentEl);
+            this._giveFocusBack();
             return;
         }
 
@@ -214,7 +221,14 @@ class ContextPanel {
                 </div>
             `;
         }
-        contentEl.innerHTML = html;
+        // The other rooms Kazi reads come first. They stay while the rest is drawn again: someone may be on a button there.
+        const links = window.KaziRooms?.aside(this.roomId, 'links');
+        if (!links) contentEl.innerHTML = html;
+        else {
+            if (contentEl.firstChild !== links) contentEl.replaceChildren(links, document.createElement('div'));
+            contentEl.lastChild.innerHTML = html;
+            window.KaziRooms.hear(this.roomId, 'panel', {});
+        }
         this.sectionLoaded = {}; // the folded ones are empty again
 
         for (const section of this.sections) {
@@ -222,11 +236,24 @@ class ContextPanel {
         }
     }
 
+    // These buttons are drawn again with the text they belong to: the keyboard goes to the new one.
+    _holdFocus() {
+        const at = document.activeElement;
+        if (at?.dataset?.wholeText) this.heldFocus = `[data-whole-text="${at.dataset.wholeText}"]`;
+        else if (at?.dataset?.moreContacts !== undefined) this.heldFocus = '[data-more-contacts]';
+        else this.heldFocus = null;
+    }
+
+    _giveFocusBack() {
+        if (!this.heldFocus || document.activeElement !== document.body) return;
+        this.panel.querySelector(this.heldFocus)?.focus();
+    }
+
     _getSectionBadge(sectionId) {
         if (!this.contextData) return '';
         if (sectionId === 'contacts') {
             const count = this._allContacts().length;
-            return `<span class="notes-count"${count ? '' : ' hidden'}>${count}</span>`;
+            return `<span class="notes-count"${count ? '' : ' hidden'}>${this._contactCount()}</span>`;
         }
         return '';
     }
@@ -259,11 +286,9 @@ class ContextPanel {
             case 'contacts':
                 await this._loadContactsSection(contentEl);
                 break;
-            case 'linked_rooms':
-                await this._loadLinkedRoomsSection(contentEl);
-                break;
             case 'summary':
                 this._loadSummarySection(contentEl);
+                this._giveFocusBack();
                 break;
         }
     }
@@ -286,6 +311,7 @@ class ContextPanel {
             const contacts = this._allContacts();
             contentEl.innerHTML = this._renderContactsContent(contacts);
             this._countContacts();
+            this._giveFocusBack();
         } catch (err) {
             if (err.name === 'AbortError') return;
             console.error('Contacts load error:', err);
@@ -302,8 +328,21 @@ class ContextPanel {
         const badge = this.panel.querySelector('[data-toggle-section="contacts"] .notes-count');
         if (!badge) return;
         const count = this._allContacts().length;
-        badge.textContent = count;
+        badge.textContent = this._contactCount();
         badge.hidden = !count;
+    }
+
+    // contact_api.py sends the first 50 of your own.
+    _contactCount() {
+        const count = this._allContacts().length;
+        return this.ownContacts.length >= 50 ? `${count}+` : count;
+    }
+
+    _withListed(found, query) {
+        const words = query.toLowerCase();
+        const ids = new Set(found.map((contact) => contact.id));
+        return found.concat(this._allContacts().filter((contact) => !ids.has(contact.id)
+            && [contact.name, contact.email, contact.phone].some((text) => (text || '').toLowerCase().includes(words))));
     }
 
     _renderContactsContent(contacts) {
@@ -315,9 +354,15 @@ class ContextPanel {
                 </button>
             </div>
             <div id="contactList">
-                ${this._renderContactList(contacts)}
+                ${this._renderFewContacts(contacts)}
             </div>
         `;
+    }
+
+    _renderFewContacts(contacts) {
+        const long = contacts.length > 5;
+        const more = !long ? '' : `<button class="text-btn list-more" type="button" data-more-contacts aria-expanded="${this.allContacts}">${this.allContacts ? 'Show fewer' : `Show all ${this._contactCount()}`}</button>`;
+        return this._renderContactList(long && !this.allContacts ? contacts.slice(0, 4) : contacts) + more;
     }
 
     _renderContactList(contacts) {
@@ -350,6 +395,11 @@ class ContextPanel {
     async searchContacts(query) {
         const listEl = this.panel.querySelector('#contactList');
         if (!listEl) return;
+        const call = this._contactCall = (this._contactCall || 0) + 1;
+        if (!query) {
+            listEl.innerHTML = this._renderFewContacts(this._allContacts());
+            return;
+        }
 
         const gen = this._requestGeneration;
         try {
@@ -359,8 +409,10 @@ class ContextPanel {
             });
             if (gen !== this._requestGeneration) return;
             if (!response.ok) return;
-            const data = await response.json();
-            listEl.innerHTML = this._renderContactList(data.contacts || []);
+            const found = (await response.json()).contacts || [];
+            if (gen !== this._requestGeneration || call !== this._contactCall) return; // another room, or other words by now
+            const contacts = this._withListed(found, query); // the server looks through your own only
+            listEl.innerHTML = contacts.length ? this._renderContactList(contacts) : '<div class="receipts-empty">No contact with that name, email or phone.</div>';
         } catch (err) {
             if (err.name === 'AbortError') return;
             console.error('Contact search error:', err);
@@ -457,6 +509,8 @@ class ContextPanel {
                 this.ownContacts = this.ownContacts.filter(stays);
                 if (this.contextData?.contacts) this.contextData.contacts = this.contextData.contacts.filter(stays);
                 this._countContacts();
+                const search = this.panel.querySelector('[data-contact-search]');
+                if (search && !search.value.trim()) this.searchContacts('');
             }
         } catch (err) {
             console.error('Error deleting contact:', err);
@@ -841,6 +895,7 @@ class ContextPanel {
 
     _loadNotesSection(contentEl) {
         const notes = this.contextData?.recent_notes || [];
+        const hidden = notes.length > 0 && this.contextData.notes_total > notes.length;
         contentEl.innerHTML = `
             <div class="d-flex justify-content-end mb-2">
                 <button class="btn btn-sm btn-outline-primary" data-add-note>
@@ -848,6 +903,7 @@ class ContextPanel {
                 </button>
             </div>
             ${this.renderNotes(notes)}
+            ${hidden ? `<div class="receipts-hint">These ${notes.length} matter most now. ${this.contextData.notes_total} are kept in this room.</div>` : ''}
         `;
     }
 
@@ -858,9 +914,7 @@ class ContextPanel {
     _loadSummarySection(contentEl) {
         const data = this.contextData || {};
         let html = `
-            <div class="context-summary-text">
-                ${this.escapeHtml(data.summary || 'No summary available yet. Keep chatting!')}
-            </div>
+            ${this.renderLong('context-summary-text', data.summary || 'No summary available yet. Keep chatting!', 'summary')}
         `;
         if (data.active_topics && data.active_topics.length > 0) {
             html += `
@@ -873,109 +927,6 @@ class ContextPanel {
             `;
         }
         contentEl.innerHTML = html;
-    }
-
-    // ----------------------------------------------------------------
-    // Section: Linked Rooms (lazy)
-    // ----------------------------------------------------------------
-
-    async _loadLinkedRoomsSection(contentEl) {
-        const gen = this._requestGeneration;
-        try {
-            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/linked/`, {
-                signal: this._abortController?.signal,
-            });
-            if (gen !== this._requestGeneration) return;
-            if (!response.ok) {
-                contentEl.innerHTML = '<div class="receipts-empty">Could not load linked rooms.</div>';
-                return;
-            }
-            const data = await response.json();
-            contentEl.innerHTML = this._renderLinkedRoomsContent(data);
-        } catch (err) {
-            if (err.name === 'AbortError') return;
-            console.error('Linked rooms load error:', err);
-            contentEl.innerHTML = '<div class="receipts-empty">Could not load linked rooms.</div>';
-        }
-    }
-
-    _renderLinkedRoomsContent(data) {
-        const linked = data.linked || [];
-        const linkable = data.linkable || [];
-
-        let html = '';
-
-        // Current linked rooms
-        if (linked.length > 0) {
-            html += linked.map(r => `
-                <div class="linked-room-item">
-                    <div class="linked-room-name">
-                        <i class="fas fa-comments me-1"></i>
-                        ${this.escapeHtml(r.name || `Room #${r.id}`)}
-                    </div>
-                    <button class="btn btn-sm btn-link text-danger" data-unlink-room="${r.id}" title="Unlink">
-                        <i class="fas fa-unlink"></i>
-                    </button>
-                </div>
-            `).join('');
-        } else {
-            html += '<div class="receipts-empty mb-2">No linked rooms. Kazi reads the notes, contacts and summaries of a linked room when everyone here is in that room too.</div>';
-        }
-
-        // Link room picker
-        if (linkable.length > 0) {
-            html += `
-                <div class="linked-room-picker mt-2">
-                    <div class="d-flex gap-2">
-                        <select class="form-select form-select-sm linked-room-select" id="linkRoomSelect">
-                            <option value="">Select a room...</option>
-                            ${linkable.map(r => `<option value="${r.id}">${this.escapeHtml(r.name || `Room #${r.id}`)}</option>`).join('')}
-                        </select>
-                        <button class="btn btn-sm btn-outline-primary" data-confirm-link title="Link">
-                            <i class="fas fa-link"></i>
-                        </button>
-                    </div>
-                </div>
-            `;
-        }
-
-        return html;
-    }
-
-    async linkRoom(targetRoomId) {
-        if (!targetRoomId) return;
-        try {
-            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/linked/`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': this.getCookie('csrftoken'),
-                },
-                body: JSON.stringify({ target_room_id: parseInt(targetRoomId) }),
-            });
-            if (!response.ok) throw new Error('Failed to link room');
-            // Reload the linked rooms section
-            this.sectionLoaded['linked_rooms'] = false;
-            const contentEl = this.panel.querySelector('#section-content-linked_rooms');
-            if (contentEl) await this._loadLinkedRoomsSection(contentEl);
-        } catch (err) {
-            console.error('Error linking room:', err);
-        }
-    }
-
-    async unlinkRoom(targetRoomId) {
-        try {
-            const response = await fetch(`/chatbot/api/rooms/${this.roomId}/linked/${targetRoomId}/`, {
-                method: 'DELETE',
-                headers: { 'X-CSRFToken': this.getCookie('csrftoken') },
-            });
-            if (!response.ok) throw new Error('Failed to unlink room');
-            this.sectionLoaded['linked_rooms'] = false;
-            const contentEl = this.panel.querySelector('#section-content-linked_rooms');
-            if (contentEl) await this._loadLinkedRoomsSection(contentEl);
-        } catch (err) {
-            console.error('Error unlinking room:', err);
-        }
     }
 
     // ----------------------------------------------------------------
@@ -1098,9 +1049,7 @@ class ContextPanel {
                     <span class="note-priority note-priority-${this.escapeHtml(note.priority)}"
                           title="${this.escapeHtml(note.priority)} priority"></span>
                 </div>
-                <div class="note-content">
-                    ${this.escapeHtml(note.content)}
-                </div>
+                ${this.renderLong('note-content', note.content, note.id)}
                 <div class="d-flex justify-content-between align-items-center mt-2">
                     <small class="text-muted" style="font-size: 0.7em;">
                         ${new Date(note.created_at || Date.now()).toLocaleDateString()}
@@ -1108,6 +1057,15 @@ class ContextPanel {
                 </div>
             </div>
         `).join('');
+    }
+
+    // A long text starts with its first lines. Every text is there for the search in the page.
+    renderLong(className, text, id) {
+        const long = text.length > 280 || text.split('\n').length > 6;
+        const open = this.openTexts.has(String(id));
+        const word = open ? 'Show less' : 'Show more';
+        return `<div class="${className}${long && !open ? ' is-long' : ''}">${this.escapeHtml(text)}</div>`
+            + (long ? `<button class="text-btn long-more" type="button" data-whole-text="${this.escapeHtml(id)}" aria-expanded="${open}" aria-label="${word}: ${this.escapeHtml(text.slice(0, 40))}">${word}</button>` : '');
     }
 
     getNoteIcon(type) {
@@ -1197,6 +1155,25 @@ class ContextPanel {
             return;
         }
 
+        const whole = event.target.closest('[data-whole-text]');
+        if (whole) {
+            const open = whole.getAttribute('aria-expanded') !== 'true';
+            whole.previousElementSibling.classList.toggle('is-long', !open);
+            whole.setAttribute('aria-expanded', String(open));
+            if (open) this.openTexts.add(whole.dataset.wholeText);
+            else this.openTexts.delete(whole.dataset.wholeText);
+            whole.textContent = open ? 'Show less' : 'Show more';
+            whole.setAttribute('aria-label', whole.getAttribute('aria-label').replace(/^Show (more|less)/, whole.textContent));
+            return;
+        }
+
+        if (event.target.closest('[data-more-contacts]')) {
+            this.allContacts = !this.allContacts;
+            this.searchContacts('');
+            this.panel.querySelector('[data-more-contacts]')?.focus(); // it was drawn again
+            return;
+        }
+
         // Add contact button
         if (event.target.closest('[data-add-contact]')) {
             event.preventDefault();
@@ -1227,23 +1204,6 @@ class ContextPanel {
             return;
         }
 
-        // Unlink room
-        const unlinkBtn = event.target.closest('[data-unlink-room]');
-        if (unlinkBtn) {
-            event.preventDefault();
-            this.unlinkRoom(unlinkBtn.dataset.unlinkRoom);
-            return;
-        }
-
-        // Confirm link room
-        if (event.target.closest('[data-confirm-link]')) {
-            event.preventDefault();
-            const select = this.panel.querySelector('#linkRoomSelect');
-            if (select && select.value) {
-                this.linkRoom(select.value);
-            }
-            return;
-        }
     }
 
     // Handle input events (search debounce)
@@ -1353,6 +1313,9 @@ class ContextPanel {
         this.contextData = null;
         this.ownContacts = [];
         this.contextFailed = false;
+        this.allContacts = false;
+        this.openTexts.clear();
+        clearTimeout(this.contactSearchTimeout);
         this.activity = null;
         this.openActions.clear();
         this.folds = {};

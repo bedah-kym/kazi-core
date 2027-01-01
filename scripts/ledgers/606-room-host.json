@@ -151,8 +151,8 @@
    "test": "chatbot.test_room_modules.RoomModuleTests.test_every_part_keeps_to_its_own_room",
    "mutation": {
     "file": "chatbot/static/js/room-host.js",
-    "old": "        room.view.append(root);",
-    "new": "        [...rooms.values()][0].view.append(root);"
+    "old": "        else room.view.append(root);",
+    "new": "        else [...rooms.values()][0].view.append(root);"
    }
   },
   {

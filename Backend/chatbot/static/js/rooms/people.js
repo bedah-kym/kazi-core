@@ -25,22 +25,30 @@ KaziRooms.module({
         let chosen = null; // who the owner is about to remove
 
         // These stay, and only the rows are drawn again: someone may be on a button with the keyboard.
+        const head = room.el('div', 'list-top');
         const title = room.el('h3', 'section-label', 'People');
         const said = room.el('p', 'people-said', 'Checking who is here...');
         const list = room.el('ul', 'people-rows');
-        const add = room.el('button', 'pill-btn is-tinted', 'Add someone');
+        const add = room.el('button', 'pill-btn is-plain');
         const again = room.el('button', 'pill-btn', 'Try again');
+        const number = room.el('span', 'list-count');
+        const everyone = room.longList(list, { find: 'Find someone', none: 'Nobody with that name.', few: 4 });
         const leave = room.el('button', 'pill-btn is-danger', 'Leave room');
         said.setAttribute('role', 'status');
         add.type = 'button';
         add.hidden = true;
+        add.append(room.icon('plus'), 'Add');
+        add.setAttribute('aria-label', 'Add someone');
         add.setAttribute('data-dialog', 'inviteUserModal');
         again.type = 'button';
         again.hidden = true;
         again.addEventListener('click', read);
         leave.type = 'button';
         leave.hidden = true;
-        room.aside.append(title, said, list, add, leave, again);
+        number.hidden = true;
+        title.append(number);
+        head.append(title, add);
+        room.aside.append(head, said, everyone.find, list, everyone.none, everyone.more, leave, again);
 
         function rowOf(person, mine) {
             const row = room.el('li', 'person-row');
@@ -86,7 +94,7 @@ KaziRooms.module({
             const mine = people.some(({ owner, you }) => owner && you);
             const next = people.map((person) => {
                 const key = JSON.stringify([person, mine]);
-                return drawn.find((one) => one.key === key) || { key, name: person.name, ...rowOf(person, mine) };
+                return drawn.find((one) => one.key === key) || { key, id: person.id, name: person.name, ...rowOf(person, mine) };
             });
             next.forEach(({ name, note }) => {
                 note.className = online.has(name) ? 'person-note is-online' : 'person-note';
@@ -98,7 +106,13 @@ KaziRooms.module({
                 list.append(...next.slice(kept.length).map(({ row }) => row));
             } else list.replaceChildren(...next.map(({ row }) => row));
             drawn = next;
+            const here = people.filter(({ name, you }) => !you && online.has(name)).length;
+            everyone.show(drawn, here ? `${here} online` : '');
+            number.hidden = people.length < 2;
+            number.textContent = number.hidden ? '' : ` ${people.length}`;
         }
+
+        const inOrder = (found) => everyone.inOrder(found, (a, b) => b.owner - a.owner || b.you - a.you || online.has(b.name) - online.has(a.name) || a.name.localeCompare(b.name));
 
         const plural = (count) => `${count} waiting approval${count === 1 ? '' : 's'}`;
         const cancelled = (count) => `${plural(count)} ${count === 1 ? 'is' : 'are'} cancelled`;
@@ -214,7 +228,7 @@ KaziRooms.module({
             } catch { /* offline: said below */ }
             if (mine !== latest || room.signal.aborted) return;
             const onAgain = again.matches?.(':focus');
-            people = answer ? answer.people : [];
+            people = answer ? inOrder(answer.people) : [];
             draw();
             said.textContent = answer ? '' : 'Could not check this room.';
             add.hidden = !answer;
@@ -238,6 +252,11 @@ KaziRooms.module({
             // Away already, or without a time: someone on the list went, and no line in the chat could say so.
             if (status !== 'online' && (wasAway || seen === null) && people?.some(({ name }) => name === user)) return read();
             return !people?.some(({ name }) => name === user) ? read() : undefined; // someone new, or not read yet
+        });
+        // Who came online since the list was read moves up when the panel shows it, not while someone reads it.
+        room.on('panel', () => {
+            if (people) people = inOrder(people);
+            draw();
         });
         const cameOrWent = ({ message }) => (message.about === 'people' ? read() : undefined);
         room.on('message.created', cameOrWent);

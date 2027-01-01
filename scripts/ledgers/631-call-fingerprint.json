@@ -1,0 +1,242 @@
+{
+  "pr": 631,
+  "branch": "feat/221-call-fingerprint",
+  "suites": [
+    "orchestration.test_call_fingerprint",
+    "orchestration.test_not_twice_lookup",
+    "orchestration.test_not_twice"
+  ],
+  "entries": [
+    {
+      "id": "F1",
+      "since": "r1",
+      "rule": "A send to another address, or with another long text, does not ask because of this one.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_send_that_only_looks_the_same_does_not_ask",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "made = row.call_fingerprint and fingerprint(",
+        "new": "made = None and fingerprint("
+      }
+    },
+    {
+      "id": "F2",
+      "since": "r1",
+      "rule": "A later send of the very same text clears the doubt, also when the record hides part of it.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_later_send_of_the_same_hidden_text_clears_the_doubt",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "return \"same\" if made == row.call_fingerprint else \"\"",
+        "new": "return \"like\" if made == row.call_fingerprint else \"\""
+      }
+    },
+    {
+      "id": "F3",
+      "since": "r1",
+      "rule": "What a helper sent in this turn is not sent again, also with an address in it.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_what_a_helper_sent_with_an_address_in_it_is_not_sent_again_in_this_turn",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "fingerprint(room, name, record.get(\"input\")) if effect else \"\"",
+        "new": "\"\""
+      }
+    },
+    {
+      "id": "F4",
+      "since": "r1",
+      "rule": "A number written as text is the same number.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_number_written_as_text_or_an_empty_value_does_not_matter",
+      "mutation": {
+        "file": "orchestration/call_fingerprint.py",
+        "old": "if isinstance(value, int) or isinstance(value, float) and value.is_integer():",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "F5",
+      "since": "r1",
+      "rule": "An empty value is the same as none.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_the_same_call_written_in_another_way_is_the_same",
+      "mutation": {
+        "file": "orchestration/call_fingerprint.py",
+        "old": " if item not in (None, \"\", [], {})",
+        "new": ""
+      }
+    },
+    {
+      "id": "F6",
+      "since": "r1",
+      "rule": "Another room has other fingerprints.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_another_action_or_another_room_is_another_call",
+      "mutation": {
+        "file": "orchestration/call_fingerprint.py",
+        "old": ".derive(key)",
+        "new": ".derive(b\"0\" * 32)"
+      }
+    },
+    {
+      "id": "F7",
+      "since": "r1",
+      "rule": "The fingerprint has a key of its own, never the room's encryption key.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_it_is_made_with_a_key_of_its_own",
+      "mutation": {
+        "file": "orchestration/call_fingerprint.py",
+        "old": "hmac.new(own_key,",
+        "new": "hmac.new(key,"
+      }
+    },
+    {
+      "id": "F8",
+      "since": "r1",
+      "rule": "A room without a usable key has no fingerprints.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_a_room_without_a_usable_key_has_none",
+      "mutation": {
+        "file": "orchestration/call_fingerprint.py",
+        "old": "    if key is None:\n        return \"\"\n",
+        "new": "    if key is None:\n        key = b\"0\"\n"
+      }
+    },
+    {
+      "id": "F9",
+      "since": "r1",
+      "rule": "A lost send still asks after the room got another key.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_it_asks_after_the_room_got_another_key",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "            return \"unread\"\n",
+        "new": "            return \"\"\n"
+      }
+    },
+    {
+      "id": "F10",
+      "since": "r1",
+      "rule": "The fingerprint is made from the full input, not from what the record shows.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_what_the_record_hides_or_shortens_still_differs",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "fingerprint(room, name, record.get(\"input\"))",
+        "new": "fingerprint(room, name, input_value)"
+      }
+    },
+    {
+      "id": "F11",
+      "since": "r1",
+      "rule": "It is not in Activity.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_it_is_in_nothing_that_is_shown_sent_or_kept_elsewhere",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "\"receipt_id\": row.receipt_id, \"cut\": bool(",
+        "new": "\"receipt_id\": row.call_fingerprint, \"cut\": bool("
+      }
+    },
+    {
+      "id": "F12",
+      "since": "r1",
+      "rule": "It is not in what the model is shown.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_it_is_in_nothing_that_is_shown_sent_or_kept_elsewhere",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "        \"call_id\": row.call_id,\n",
+        "new": "        \"call_id\": row.call_fingerprint,\n"
+      }
+    },
+    {
+      "id": "F13",
+      "since": "r1",
+      "rule": "It is not in the log.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_mail_that_went_out_after_a_yes_no_longer_asks",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "        if made and (made == row.call_fingerprint or not copied):\n",
+        "new": "        if made and (made == row.call_fingerprint or not copied):\n            logger.info(\"call %s\", made)\n"
+      }
+    },
+    {
+      "id": "F14",
+      "since": "r1",
+      "rule": "After a yes that went out, the same mail no longer asks.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_a_mail_that_went_out_after_a_yes_no_longer_asks",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "any(alike(later) == \"same\" for later in since)",
+        "new": "False"
+      }
+    },
+    {
+      "id": "F15",
+      "since": "r1",
+      "rule": "Only saves and sends keep a fingerprint.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_only_saves_and_sends_keep_one",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "record.get(\"input\")) if effect else \"\"",
+        "new": "record.get(\"input\"))"
+      }
+    },
+    {
+      "id": "F16",
+      "since": "r1",
+      "rule": "A tool's result or input cannot bring its own fingerprint.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_tool_cannot_bring_its_own_fingerprint",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "call_fingerprint=fingerprint(",
+        "new": "call_fingerprint=record.get(\"call_fingerprint\") or fingerprint("
+      }
+    },
+    {
+      "id": "F17",
+      "since": "r1",
+      "rule": "A row that cannot be read does not ask about another message when the run's log has the send.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_row_that_cannot_be_read_does_not_ask_when_this_run_has_the_send_in_full",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "if ours and (in_this_run or logged and row.provenance == \"main\"):",
+        "new": "if ours and in_this_run:"
+      }
+    },
+    {
+      "id": "F18",
+      "since": "r1",
+      "rule": "The same for what a helper of this run sent.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_row_that_cannot_be_read_does_not_ask_when_this_run_has_the_send_in_full",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "if ours and (in_this_run or logged and row.provenance == \"main\"):",
+        "new": "if ours and logged and row.provenance == \"main\":"
+      }
+    },
+    {
+      "id": "F19",
+      "since": "r1",
+      "rule": "An input that is what the record shows of a longer one still asks, also when the fingerprints differ.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_a_message_that_reads_like_the_record_of_another_one_is_not_answered_from_it",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "made == row.call_fingerprint or not copied",
+        "new": "True"
+      }
+    },
+    {
+      "id": "F20",
+      "since": "r1",
+      "rule": "An input with only a part taken from the record still asks: the real address with a shortened text, or the first rows of buttons.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_an_input_that_is_partly_a_copy_of_the_record_still_asks",
+      "mutation": {
+        "file": "orchestration/not_twice.py",
+        "old": "copied = may_stand_for_more(given)",
+        "new": "copied = may_stand_for_more(given) and wanted == _text(given)"
+      }
+    },
+    {
+      "id": "F21",
+      "since": "r1",
+      "rule": "A key of the wrong length makes no fingerprint.",
+      "test": "orchestration.test_call_fingerprint.CallFingerprintTests.test_a_room_without_a_usable_key_has_none",
+      "mutation": {
+        "file": "orchestration/call_fingerprint.py",
+        "old": "if len(raw) in (16, 24, 32) else None",
+        "new": "or None"
+      }
+    }
+  ]
+}

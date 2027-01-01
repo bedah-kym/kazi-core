@@ -663,7 +663,10 @@ for (const [width, taps, menu] of MODEL_MENUS) {
             const box = document.querySelector(at);
             const says = box.querySelector('.model-menu-says');
             const row = box.querySelector('.model-option').closest('li');
-            for (let i = 0; i < 12; i += 1) row.after(row.cloneNode(true)); // more models than fit
+            for (let i = 0; i < 12; i += 1) { // more models than fit, with names that make the menu wide
+                row.after(row.cloneNode(true));
+                row.nextSibling.querySelector('.model-option-label').textContent = 'A model with quite a long name';
+            }
             const inSight = () => {
                 const [b, s] = [box, says].map((el) => el.getBoundingClientRect());
                 return s.top >= b.top && s.bottom <= b.bottom + 1;
@@ -674,9 +677,11 @@ for (const [width, taps, menu] of MODEL_MENUS) {
             last.focus();
             const clear = last.getBoundingClientRect().bottom <= says.getBoundingClientRect().top + 1;
             box.scrollTop = box.scrollHeight;
-            return { scrolls, first, clear, end: inSight(), solid: getComputedStyle(says).backgroundColor !== 'rgba(0, 0, 0, 0)' };
+            const solid = getComputedStyle(says).backgroundColor !== 'rgba(0, 0, 0, 0)';
+            const wide = says.getBoundingClientRect().right >= last.getBoundingClientRect().right - 0.5; // no row shows beside it
+            return { scrolls, first, clear, end: inSight(), solid, wide };
         }, menu);
-        assert.deepStrictEqual(seen, { scrolls: true, first: true, clear: true, end: true, solid: true });
+        assert.deepStrictEqual(seen, { scrolls: true, first: true, clear: true, end: true, solid: true, wide: true });
     });
 }
 

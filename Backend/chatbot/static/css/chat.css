@@ -271,7 +271,8 @@
 #chatApp .model-menu-says {
     position: sticky;
     bottom: 0;
-    max-width: 34ch;
+    width: 0;
+    min-width: 100%; /* as wide as the menu, without making the menu wider */
     padding: 8px 12px;
     background: var(--surface);
     color: var(--ink-soft);

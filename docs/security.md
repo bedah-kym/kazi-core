@@ -106,9 +106,19 @@ migration, comparing the new column as well. `orchestration.test_receipt_trigger
 reads the trigger in the database and fails until you do.
 
 ### Output guardrails
-Secrets and PII are redacted from tool results and replies before they reach
-the user — or re-enter the model. One tool differs: the model reads the email and
-phone of the asker's own contact when it looks that contact up by name. Tool errors
+Secrets, email addresses and phone numbers are redacted from tool results before
+they re-enter the model. One tool differs: the model reads the email and phone of
+the asker's own contact when it looks that contact up by name.
+
+In what Kazi writes or says, secrets are always hidden. Addresses and numbers are
+shown only when the person who asks is the only person in the room. In a room with
+other people, or when Kazi cannot read who is there, they stay hidden and Kazi is
+told to use names (`orchestration/reply_addresses.py`). The choice is made once per
+turn. Someone who joins a room later can read its earlier replies. An approval card
+shows the address that the call goes to, to everyone who sees the card.
+
+A picture from another site in a reply is not loaded, so its address cannot carry
+anything out. Tool errors
 are clamped and flattened so raw upstream bodies never leak into the LLM's context.
 
 Action receipts are cleaned of secrets before they are saved. They keep

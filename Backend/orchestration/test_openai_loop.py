@@ -20,7 +20,7 @@ from django.core.cache import cache
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
-from chatbot.models import Chatroom
+from chatbot.models import Chatroom, Member
 from orchestration import llm_client as llm_client_module
 from orchestration import turn_leases
 from orchestration import turns as turns_mod
@@ -143,6 +143,7 @@ class OpenAITurnTests(TransactionTestCase):
         User = get_user_model()
         self.user = User.objects.create_user(username="openai-user", password="pw")  # nosec B106
         self.room = Chatroom.objects.create(model_pref="openai/gpt-6.1-sol")
+        self.room.participants.add(Member.objects.get(User=self.user))
         self.turn = Turn.objects.create(
             room=self.room,
             user=self.user,

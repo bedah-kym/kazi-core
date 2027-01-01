@@ -16,11 +16,13 @@ from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
+from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
 
 from chatbot import stream_reducer as reducer
+from chatbot.models import Member
 from chatbot.stream_protocol import TurnEventSink
 from chatbot.stream_schema import validate_frame
 from chatbot.stream_v2_testkit import (
@@ -141,6 +143,28 @@ class TokenStreamingTests(StreamV2TestCase):
 
         self.llm.between = between
         return gate
+
+    def test_an_address_streams_as_it_is_saved_alone_and_in_a_shared_room(self):
+        said = f"I wrote to ann@example.com and rang 0712 345 678. Key {SECRET} is set."
+        alone = said.replace(SECRET, "[REDACTED SECRET]")
+        shared = alone.replace("ann@example.com", "[REDACTED EMAIL]").replace("0712 345 678", "[REDACTED PHONE]")
+        other = get_user_model().objects.create_user(username="juma", password="pw")  # nosec B106 - test fixture
+
+        def joins():
+            self.room.participants.add(Member.objects.get(User=other))
+
+        def account_closes():
+            get_user_model().objects.filter(pk=other.pk).update(is_active=False)
+
+        for before, expected in ((None, alone), (joins, shared), (account_closes, alone)):
+            with self.subTest(before=before):
+                if before:
+                    before()
+                self.llm.queue(_response([_text(said)]))
+                ran = self._run(self._turn())
+                self.assertEqual(self._shown(ran.v2), expected)
+                self.assertEqual(self._saved(ran.turn), expected)
+                self.assertNotIn(SECRET, json.dumps(ran.frames))
 
     # ---- what a tool turn looks like -------------------------------------
 

@@ -1,0 +1,281 @@
+{
+  "pr": 634,
+  "branch": "feat/632-people-see-addresses",
+  "suites": [
+    "orchestration.test_turn_tool_calls",
+    "orchestration.test_stream_redaction",
+    "orchestration.test_token_stream",
+    "chatbot.test_stream_v2_token_streaming",
+    "chatbot.test_stream_v2_approval_card",
+    "chatbot.test_kazi_voice",
+    "chatbot.test_reply_pictures",
+    "chatbot.test_turn_db_hops",
+    "orchestration.test_openai_loop"
+  ],
+  "entries": [
+    {
+      "id": "P1",
+      "since": "r1",
+      "rule": "Alone with Kazi, the person reads the address and the number that Kazi writes.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_alone_with_kazi_an_address_is_shown_and_a_secret_is_not",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "return hide_secrets, \"\"",
+        "new": "return redact_sensitive_text, \"\""
+      }
+    },
+    {
+      "id": "P2",
+      "since": "r1",
+      "rule": "Alone with Kazi, a secret in a reply is hidden.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_alone_with_kazi_an_address_is_shown_and_a_secret_is_not",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "return hide_secrets, \"\"",
+        "new": "return str, \"\""
+      }
+    },
+    {
+      "id": "P3",
+      "since": "r1",
+      "rule": "With someone else in the room, addresses and numbers in a reply stay hidden, live and saved.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_with_someone_else_in_the_room_addresses_stay_hidden_and_kazi_is_told_to_use_names",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "    if not alone:\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "P4",
+      "since": "r1",
+      "rule": "With someone else in the room, the model is told once to use names.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_with_someone_else_in_the_room_addresses_stay_hidden_and_kazi_is_told_to_use_names",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "        if names_note:\n",
+        "new": "        if False:\n"
+      }
+    },
+    {
+      "id": "P5",
+      "since": "r1",
+      "rule": "When the people of a room cannot be read, addresses stay hidden.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_when_the_people_cannot_be_read_addresses_stay_hidden",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "        return \"other people may be able to read it\"\n",
+        "new": "        return \"\"\n"
+      }
+    },
+    {
+      "id": "P6",
+      "since": "r1",
+      "rule": "Without a room or a person, addresses stay hidden.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_without_a_room_or_a_person_addresses_stay_hidden",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "if not (context.get(\"user_id\") and context.get(\"room_id\")):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "P7",
+      "since": "r1",
+      "rule": "One choice holds for the whole turn, so the live pieces and the saved reply agree.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_someone_who_joins_while_kazi_writes_changes_nothing_in_this_reply",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "text = hide(_extract_text(content_blocks))",
+        "new": "text = (await how_to_hide(context))[0](_extract_text(content_blocks))"
+      }
+    },
+    {
+      "id": "P8",
+      "since": "r1",
+      "rule": "The saved reply is hidden as the room needs.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_with_someone_else_in_the_room_addresses_stay_hidden_and_kazi_is_told_to_use_names",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "text = hide(_extract_text(content_blocks))",
+        "new": "text = _extract_text(content_blocks)"
+      }
+    },
+    {
+      "id": "P9",
+      "since": "r1",
+      "rule": "The pieces that stream are hidden as the saved reply is.",
+      "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_an_address_streams_as_it_is_saved_alone_and_in_a_shared_room",
+      "mutation": {
+        "file": "orchestration/token_stream.py",
+        "old": "redactor = StreamRedactor(self._hide)",
+        "new": "redactor = StreamRedactor()"
+      }
+    },
+    {
+      "id": "P10",
+      "since": "r1",
+      "rule": "Why Kazi asks for more budget is hidden as a reply is.",
+      "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_why_kazi_asks_for_more_budget_is_hidden_like_a_reply",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "\"text\": hide(reason)",
+        "new": "\"text\": reason"
+      }
+    },
+    {
+      "id": "P11",
+      "since": "r1",
+      "rule": "A login in a link or before an @ is hidden as a secret, at every split.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_is_hidden_at_every_split",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "_RULES = [*_SECRET_RULES, (_Logins(), _SECRET)]",
+        "new": "_RULES = [*_SECRET_RULES]"
+      }
+    },
+    {
+      "id": "P12",
+      "since": "r1",
+      "rule": "An address after a label such as To: or mailto: is an address, not a login.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_an_address_and_a_number_are_shown",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "(?:mailto|e-?mail|mail|to|",
+        "new": "(?:"
+      }
+    },
+    {
+      "id": "P13",
+      "since": "r1",
+      "rule": "The approval card's lines show the address and hide secrets; the stored row hides both.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_the_cards_lines_show_the_address_and_the_row_keeps_it_hidden",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "[hide_secrets(str(effect)) for effect in effects]",
+        "new": "[str(effect) for effect in effects]"
+      }
+    },
+    {
+      "id": "P14",
+      "since": "r1",
+      "rule": "A secret in an effect line never reaches any v2 frame, in the card's lines or a call's.",
+      "test": "chatbot.test_stream_v2_approval_card.ApprovalCardTests.test_a_secret_in_an_effect_line_never_reaches_a_v2_frame",
+      "mutation": {
+        "file": "chatbot/stream_protocol.py",
+        "old": "[hide_secrets(str(effect)) for effect in effects]",
+        "new": "[str(effect) for effect in effects]"
+      }
+    },
+    {
+      "id": "P15",
+      "since": "r1",
+      "rule": "A voice note says and shows an address only when nobody else is in the room.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_an_address_is_said_and_shown_only_when_nobody_else_is_in_the_room",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "words = words_to_say(parameters.get(\"text\"), hide)",
+        "new": "words = words_to_say(parameters.get(\"text\"))"
+      }
+    },
+    {
+      "id": "P16",
+      "since": "r1",
+      "rule": "A scheduled voice note goes by its owner and the chat it was made in.",
+      "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_scheduled_note_goes_by_its_owner_and_the_chat_it_was_made_in",
+      "mutation": {
+        "file": "orchestration/connectors/tts_connector.py",
+        "old": "how_to_hide({\"room_id\": room_id, \"user_id\": user_id})",
+        "new": "how_to_hide(context)"
+      }
+    },
+    {
+      "id": "P17",
+      "since": "r1",
+      "rule": "A picture from another site in a reply is not loaded.",
+      "test": "chatbot.test_reply_pictures.ReplyPictureTests.test_a_picture_from_another_site_is_not_loaded",
+      "mutation": {
+        "file": "chatbot/static/js/kazi-render.js",
+        "old": "if (!imageAllowed(src)) {",
+        "new": "if (false) {"
+      }
+    },
+    {
+      "id": "P18",
+      "since": "r1",
+      "rule": "A chat turn tells the loop that the asker is alone only when nobody else who can open the room is in it.",
+      "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_an_address_streams_as_it_is_saved_alone_and_in_a_shared_room",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "alone_in_room=readers == {turn.user_id},",
+        "new": "alone_in_room=True,"
+      }
+    },
+    {
+      "id": "P19",
+      "since": "r1",
+      "rule": "Hiding addresses costs a chat turn no extra database trip or query.",
+      "test": "chatbot.test_turn_db_hops.TurnDbHopTests.test_a_plain_turn_hop_and_query_counts",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                \"alone_in_room\": alone_in_room,\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "P20",
+      "since": "r1",
+      "rule": "A login of any length is hidden, at every split.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_of_any_length_is_hidden_at_every_split",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "if \"@\" in word.group() for span",
+        "new": "if \"@\" in word.group() and len(word.group()) < 90 for span"
+      }
+    },
+    {
+      "id": "P21",
+      "since": "r1",
+      "rule": "Whatever characters a password has, it is hidden whole before an @.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_any_password_before_an_at_sign_is_hidden_whole",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "login = login or \":\" in rest or",
+        "new": "login = \":\" in rest or"
+      }
+    },
+    {
+      "id": "P22",
+      "since": "r1",
+      "rule": "A pause inside a login shows no part of the password.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_pause_inside_a_login_shows_no_part_of_the_password",
+      "mutation": {
+        "file": "orchestration/stream_redaction.py",
+        "old": "            self._held = self._shown = held[last:]\n",
+        "new": "            self._held = self._shown = \"\"\n"
+      }
+    },
+    {
+      "id": "P23",
+      "since": "r1",
+      "rule": "The rest of a password that an earlier rule hid in part is not shown as an address.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_is_hidden_at_every_split",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "login = login or _SECRET[-7:] in before",
+        "new": "login = login"
+      }
+    },
+    {
+      "id": "P24",
+      "since": "r1",
+      "rule": "A login whose colon is written as %3A is hidden too.",
+      "test": "orchestration.test_stream_redaction.SecretsOnlyTests.test_a_login_is_hidden_at_every_split",
+      "mutation": {
+        "file": "orchestration/reply_addresses.py",
+        "old": "login = login or \"%3a\" in text[max(start, at):address.start() + 2].lower()",
+        "new": "login = login"
+      }
+    }
+  ]
+}

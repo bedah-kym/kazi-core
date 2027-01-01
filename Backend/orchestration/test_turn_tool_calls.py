@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from asgiref.sync import async_to_sync, sync_to_async
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import DatabaseError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -23,13 +24,14 @@ from chatbot.models import Chatroom, Contact, Member, Message
 from chatbot.test_turn_runner import _FakeLLM, _response, _text, _tool
 from chatbot.transcript import build_history_messages
 from chatbot.turn_runner import save_turn_reply
-from orchestration import turn_leases
+from orchestration import reply_addresses, turn_leases
 from orchestration import turns as turns_mod
 from orchestration.agent_loop import REQUEST_MORE_BUDGET_TOOL, _serialize_tool_result
 from orchestration.contact_tools import execute_lookup_contact
 from orchestration.coordinator import OrchestrationCoordinator
 from orchestration.models import ActionReceipt, Turn, TurnToolCall
 from orchestration.personas import PERSONA_LOOKUP_FAILED
+from orchestration.reply_addresses import NAMES_NOTE
 from orchestration.shell.profiles import PROFILES
 from orchestration.turns import CLAIMED, ClaimResult, PauseContinuationLost
 
@@ -267,14 +269,80 @@ class TurnToolCallCoordinatorTests(TestCase):
         _, _, answer = self._look_up_mary()
         self.assertEqual(json.loads(answer)["results"], [self.MARY])
 
-    def test_a_looked_up_contact_stays_blanked_in_the_chat(self):
-        result, live, _ = self._look_up_mary(then="I wrote to mary@example.com and rang 0700 000 111.")
+    WROTE = "I wrote to mary@example.com and rang 0700 000 111. The password=hunter2hunter2 stays here."
+    HIDDEN = "I wrote to [REDACTED EMAIL] and rang [REDACTED PHONE]. The [REDACTED SECRET] stays here."
+
+    def _someone_else_joins(self):
+        other = get_user_model().objects.create_user(username="juma", password="pw")  # nosec B106 - fake test credential
+        self.room.participants.add(Member.objects.get(User=other))
+
+    def _said_after_a_lookup(self):
+        """(what was saved, what was sent live, the lines from the harness that the model read)."""
+        result, live, _ = self._look_up_mary(then=self.WROTE)
         self._save_reply(result)
-        saved = get_history_rows(self.room, limit=8)[-1][2]
-        self.assertEqual(saved, "I wrote to [REDACTED EMAIL] and rang [REDACTED PHONE].")
-        self.assertIn("[REDACTED EMAIL]", live)
+        return get_history_rows(self.room, limit=8)[-1][2], live, json.dumps(self.llm.calls[0]["messages"])
+
+    def test_alone_with_kazi_an_address_is_shown_and_a_secret_is_not(self):
+        saved, live, told = self._said_after_a_lookup()
+        self.assertEqual(saved, self.WROTE.replace("password=hunter2hunter2", "[REDACTED SECRET]"))
+        self.assertIn(saved, live)
+        self.assertNotIn("hunter2", live)
+        self.assertNotIn("other people can read this room", told)
+
+    def test_with_someone_else_in_the_room_addresses_stay_hidden_and_kazi_is_told_to_use_names(self):
+        self._someone_else_joins()
+        saved, live, told = self._said_after_a_lookup()
+        self.assertEqual(saved, self.HIDDEN)
+        self.assertIn(self.HIDDEN, live)
         self.assertNotIn("mary@example.com", live)
         self.assertNotIn("0700 000 111", live)
+        self.assertEqual(told.count(json.dumps(NAMES_NOTE)[1:-1]), 1)
+
+    def test_when_the_people_cannot_be_read_addresses_stay_hidden(self):
+        with patch("chatbot.room_people.people_of", side_effect=DatabaseError("down")), \
+                self.assertLogs("orchestration.ask_first", "ERROR"):
+            saved, live, _ = self._said_after_a_lookup()
+        self.assertEqual(saved, self.HIDDEN)
+        self.assertNotIn("mary@example.com", live)
+
+    def test_without_a_room_or_a_person_addresses_stay_hidden(self):
+        for context in ({}, {"room_id": self.room.id}, {"user_id": self.user.id}):
+            with self.subTest(context):
+                hide, note = async_to_sync(reply_addresses.how_to_hide)(context)
+                self.assertEqual((hide("ann@example.com"), note), ("[REDACTED EMAIL]", ""))
+
+    def test_someone_who_joins_while_kazi_writes_changes_nothing_in_this_reply(self):
+        """One choice for the whole turn, so the live pieces and the saved reply agree."""
+        seen = []
+        real = reply_addresses.who_else_reads
+
+        def reads(context):
+            seen.append(real(context))
+            if len(seen) == 1:
+                self._someone_else_joins()
+            return seen[-1]
+
+        with patch.object(reply_addresses, "who_else_reads", reads):
+            saved, live, _ = self._said_after_a_lookup()
+        self.assertEqual(seen, [""])
+        self.assertIn("mary@example.com", saved)
+        self.assertIn(saved, live)
+
+    def test_why_kazi_asks_for_more_budget_is_hidden_like_a_reply(self):
+        why = "Still writing to mary@example.com, password=hunter2hunter2"
+        for joins, shown in ((False, "Still writing to mary@example.com, [REDACTED SECRET]"),
+                             (True, "Still writing to [REDACTED EMAIL], [REDACTED SECRET]")):
+            with self.subTest(joins=joins):
+                if joins:
+                    self._someone_else_joins()
+                    self.turn = Turn.objects.create(room=self.room, user=self.user, state="running")
+                chunk, step = AsyncMock(), AsyncMock()
+                self._run("@kazi go on", [_response(
+                    [_tool("b1", REQUEST_MORE_BUDGET_TOOL, {"reason": why})], stop_reason="tool_use")],
+                    send_chunk=chunk, send_step_event=step)
+                live = f"{chunk.await_args_list}{step.await_args_list}"
+                self.assertIn(shown, live)
+                self.assertNotIn("hunter2", live)
 
     def test_a_looked_up_contact_is_replayed_only_to_the_asker(self):
         result, _, _ = self._look_up_mary()

@@ -159,6 +159,7 @@ class TTSConnector(BaseConnector):
             return {"status": "error", "message": f"Unknown action: {action}"}
 
         from chatbot.kazi_voice import EXTENSIONS, NoSuchRoom, chat_of_workflow, post_voice_note, words_to_say
+        from orchestration.reply_addresses import how_to_hide
 
         room_id, user_id = context.get("room_id"), context.get("user_id")
         if not room_id and user_id:
@@ -170,7 +171,9 @@ class TTSConnector(BaseConnector):
         if not room_id or not user_id:
             return _error("no_chat", "There is no chat to put the voice note in, so none was made.")
 
-        words = words_to_say(parameters.get("text"))
+        # Here and not at the top: a run of a schedule has no room in its context, and its owner is the one who asks.
+        hide, _ = await how_to_hide({"room_id": room_id, "user_id": user_id})
+        words = words_to_say(parameters.get("text"), hide)
         kind = str(parameters.get("format") or "mp3").lower()
         speech = await self.make_speech({**parameters, "text": words, "format": kind if kind in EXTENSIONS else "mp3"})
         if speech["status"] != "success":

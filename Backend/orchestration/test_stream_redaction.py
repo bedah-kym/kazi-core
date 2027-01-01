@@ -8,6 +8,7 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 
 from orchestration import security_policy, stream_redaction
+from orchestration.reply_addresses import hide_secrets
 from orchestration.security_policy import redact_sensitive_text
 from orchestration.stream_redaction import StreamRedactor
 
@@ -45,9 +46,9 @@ CONTEXTS = (
 )
 
 
-def _stream(pieces):
+def _stream(pieces, hide=redact_sensitive_text):
     """Everything released after each piece, then the last release."""
-    redactor = StreamRedactor()
+    redactor = StreamRedactor(hide)
     shown, steps = "", []
     for piece in pieces:
         redactor.feed(piece)
@@ -57,9 +58,11 @@ def _stream(pieces):
 
 
 class StreamRedactorTests(SimpleTestCase):
+    hide = staticmethod(redact_sensitive_text)
+
     def assert_safe(self, text, pieces):
-        whole = redact_sensitive_text(text)
-        steps, final = _stream(pieces)
+        whole = self.hide(text)
+        steps, final = _stream(pieces, self.hide)
         for shown in steps:
             if not whole.startswith(shown):
                 self.fail(f"released {shown!r}, which the whole reply hides: {whole!r}")
@@ -219,3 +222,94 @@ class StreamRedactorTests(SimpleTestCase):
         self.assertEqual(redactor.take(), "Key:\n")
         redactor.feed("more lines here\n-----END " + _PEM + "\nDone now. ")
         self.assertEqual(redactor.take(), "[REDACTED SECRET]\nDone now. ")
+
+
+class SecretsOnlyTests(StreamRedactorTests):
+    """The same promises when addresses may be read: alone with Kazi (#632)."""
+    hide = staticmethod(hide_secrets)
+    # Today only the rule for email addresses hides these.
+    LOGINS = (
+        "admin:" + "Hunter2x" + "@db.example.com",
+        "admin:" + "p@ss/w0rd" + "@db.example.com",
+        "https://" + "abcdef123456" + "@git.example.com/kazi",
+        "https://" + "me@work:hunter2x" + "@git.example.com/kazi",
+        "ann:" + "p)w" + "@host.example.com",
+        "admin%3A" + "hunter2x" + "@db.example.com",
+        "admin%3a" + "p)w" + "@db.example.com",
+        "https://" + "me:p@ss" + "@git.example.com/kazi",
+        "admin:" + "to:hunter2x" + "@db.example.com",
+    )
+    LONG = (
+        "https://" + _A * 8 + "@host.example.com/x",
+        "ann:" + _A * 8 + "@host.example.com",
+        "a" * 70 + ":" + "hunter2x" + "@host.example.com",
+    )
+    SHOWN = (
+        "Sent to ann@example.com.", "Email:ann@example.com", "**To:**ann@example.com", "[Ann](mailto:ann@example.com)",
+        "Call +254 712 345 678 or 0712 345 678 at 10:30.", '{"email":"ann@example.com"}', "https://example.com/a?b=c@d.example.com",
+        '{"to":["ann@example.com","bo@example.com"],"cc":"cy@example.com"}', "ann@example.com,bo@example.com",
+        "mailto:ann@example.com,mailto:bo@example.com", "Ann<ann@example.com>", "(ann@example.com)",
+    )
+
+    def test_an_address_and_a_number_are_shown(self):
+        for text in self.SHOWN:
+            with self.subTest(text):
+                self.assertEqual(hide_secrets(text), text)
+                self.assert_safe(text, tuple(text))
+
+    def test_a_login_is_hidden_at_every_split(self):
+        for login in self.LOGINS:
+            for context in CONTEXTS:
+                text = context.format(login)
+                with self.subTest(text):
+                    self.assertNotIn("@", hide_secrets(text))
+                    self.assertIn("[REDACTED SECRET]", hide_secrets(text))
+                    for at in range(1, len(text)):
+                        self.assert_safe(text, (text[:at], text[at:]))
+
+    def test_a_login_of_any_length_is_hidden_at_every_split(self):
+        for login in self.LONG:
+            text = f"Use {login} now"
+            with self.subTest(text[:30]):
+                self.assertEqual(hide_secrets(text), f"Use [REDACTED SECRET]{'/x' if '/x' in text else ''} now")
+                for at in range(1, len(text)):
+                    self.assert_safe(text, (text[:at], text[at:]))
+
+    def test_any_password_before_an_at_sign_is_hidden_whole(self):
+        rng = random.Random(632)  # nosec B311 - deterministic seeded test
+        letters = "abcXYZ019.+-_:/?#@!$%^&*()[]{}<>=,;~|"
+        for _ in range(3000):
+            password = "a" + "".join(rng.choice(letters) for _ in range(rng.randrange(0, 40))) + "z"
+            hidden = hide_secrets(f"Use admin:{password}@db.example.com now")
+            # An older rule can hide the login and leave the host.
+            self.assertIn(hidden, ("Use [REDACTED SECRET] now", "Use [REDACTED SECRET]@db.example.com now"), password)
+
+    def test_a_pause_inside_a_login_shows_no_part_of_the_password(self):
+        for login in self.LOGINS + self.LONG:
+            text = f"Use {login} now"
+            whole = hide_secrets(text)
+            for at in range(1, len(text)):
+                redactor = StreamRedactor(hide_secrets)
+                redactor.feed(text[:at])
+                first = redactor.pause()
+                redactor.feed(text[at:])
+                if whole.startswith(first):
+                    self.assertEqual(first + redactor.finish(), whole)
+                else:  # the plain first word stays; the login after it is hidden
+                    self.assertIn(first, ("Use ann:", "Use admin:", "Use https:", "Use " + "a" * 70 + ":"))
+                    self.assertEqual(redactor.finish(), whole[4:])
+
+    def test_a_secret_next_to_an_address_is_still_hidden(self):
+        for sample in SECRET_SAMPLES:
+            text = f"ann@example.com {sample} 0712 345 678"
+            with self.subTest(sample[:12]):
+                whole = hide_secrets(text)
+                self.assertTrue(whole.startswith("ann@example.com ") and whole.endswith(" 0712 345 678"), whole)
+                self.assertEqual(whole[16:-13], redact_sensitive_text(sample))
+                self.assert_safe(text, tuple(text))
+
+    def test_a_long_word_does_not_take_long(self):
+        for text in ("a:" * 30000, "a@" * 30000, "https://" * 8000, "a:b@c.de," * 8000, "ann@c.de," * 8000, "((" * 20000 + "a:b@c.de", '",["' * 15000 + "b@c.de"):
+            began = time.monotonic()
+            hide_secrets(text)
+            self.assertLess(time.monotonic() - began, 2, text[:10])

@@ -272,6 +272,10 @@
     "file": "orchestration/agent_loop.py",
     "old": "text = redact_sensitive_text(_extract_text(content_blocks))",
     "new": "text = _extract_text(content_blocks)"
+   },
+   "retired": {
+    "pr": 634,
+    "ok": "Bedan, 2027-01-01: \"exclude passwords,keys and such but emails and such infor naah we can let users see\". For rooms with other people: \"keep them hidden\" (P3 in 634 holds that part)"
    }
   },
   {

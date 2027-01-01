@@ -14,6 +14,7 @@ from typing import Any, AsyncIterator, Callable, Dict, Optional, Set
 
 from django.conf import settings
 
+from orchestration.security_policy import redact_sensitive_text
 from orchestration.stream_redaction import StreamRedactor
 
 # Text goes out at most once per window; the first text of a step goes at once.
@@ -71,7 +72,9 @@ class ModelStep:
 
     def __init__(
         self, stream: AsyncIterator[Dict[str, Any]], *, still_live: Callable[[], bool],
+        hide: Callable[[str], str] = redact_sensitive_text,
     ) -> None:
+        self._hide = hide
         self._stream = stream
         self._still_live = still_live
         self.response: Optional[Dict[str, Any]] = None
@@ -119,7 +122,7 @@ class ModelStep:
         """Yield the step's redacted text as it settles."""
         queue: asyncio.Queue = asyncio.Queue()
         pump = asyncio.create_task(self._pump(queue))
-        redactor = StreamRedactor()
+        redactor = StreamRedactor(self._hide)
         unread = False
         next_release = 0.0
         try:

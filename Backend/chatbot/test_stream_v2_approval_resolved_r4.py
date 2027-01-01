@@ -366,8 +366,9 @@ class TurnCancelFallbackTests(StreamV2TestCase):
                 )
             return counts["queries"]
 
-        # Measured on 0503dc6 and on this head; the fallback is race-only.
-        expected = 19 if connection.vendor == "sqlite" else 16
+        # 19 and 16 on 0503dc6; the fallback is race-only. The person's "no" now also ends what Kazi learned
+        # about this action: the user, the profile under a lock, its save, and on SQLite the BEGIN (#637).
+        expected = 23 if connection.vendor == "sqlite" else 19
         with patch(
             "chatbot.consumers.ChatConsumer._presence_loop",
             new=AsyncMock(return_value=None),

@@ -93,6 +93,25 @@
     opacity: 1;
 }
 
+/* What Kazi no longer asks about */
+.asks-rule {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--line);
+}
+
+.asks-rule > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.asks-rule .app-btn {
+    flex-shrink: 0;
+}
+
 /* Integration cards */
 .integration-card {
     background: var(--raised);

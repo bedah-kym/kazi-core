@@ -27,7 +27,13 @@ class OrchestrationConfig(AppConfig):
             logger.warning("Could not resolve the LLM default provider: %s", exc)
 
     def ready(self):
+        from django.db.models.signals import post_save
+
         from orchestration.connector_registry import is_demo_mode
+        from orchestration.preference_mining import end_rules_on_a_no
+
+        post_save.connect(
+            end_rules_on_a_no, sender="workflows.WorkflowApprovalRecord", dispatch_uid="orchestration.end_rules_on_a_no")
 
         self._log_default_provider()
 

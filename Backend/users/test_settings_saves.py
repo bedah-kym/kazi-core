@@ -1,6 +1,7 @@
 """#220: a settings save changes its own part only."""
 import io
 import tempfile
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -10,6 +11,7 @@ from django.db import connection
 from django.db.models import QuerySet
 from django.db.models.signals import pre_save
 from django.test import RequestFactory, TransactionTestCase, override_settings
+from django.utils import timezone
 from PIL import Image
 
 from orchestration import initiative, preference_mining
@@ -198,7 +200,7 @@ class OwnPartTests(TransactionTestCase):
             ("notifications", lambda: self.client.post("/accounts/settings/", NOTIFICATIONS)),
             ("rule", lambda: initiative.promote_rule(self.user.id, {"action": "send_email", "room_id": 1})),
             ("rules off", lambda: initiative.clear_approved_rules(self.user.id)),
-            ("learned", lambda: preference_mining._write_learned(self.user.id, {"1": {"send_email": "auto"}})),
+            ("learned", lambda: self._learn()),
             ("learned off", lambda: preference_mining.clear_learned_overrides(self.user.id)),
         ):
             with self.subTest(name):
@@ -207,10 +209,15 @@ class OwnPartTests(TransactionTestCase):
                 change()
                 self.assertEqual(held, [True])
 
+    def _learn(self):
+        """What the nightly job writes."""
+        now = timezone.now()
+        preference_mining._relearn(self.user.id, {"1": {"send_email": "auto"}}, now - timedelta(days=30), now)
+
     def test_rules_and_learned_choices_still_come_and_go(self):
         initiative.promote_rule(self.user.id, {"action": "send_email", "room_id": 1})
         self.assertEqual([r["action"] for r in initiative.approved_rules(self.user.id)], ["send_email"])
-        preference_mining._write_learned(self.user.id, {"1": {"send_email": "auto"}})
+        self._learn()
         self.assertEqual(preference_mining.get_learned_overrides(self.user.id), {"1": {"send_email": "auto"}})
 
         self.assertEqual((initiative.clear_approved_rules(self.user.id), initiative.clear_approved_rules(self.user.id)), (True, False))

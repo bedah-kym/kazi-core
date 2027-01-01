@@ -3030,7 +3030,8 @@ class OrchestrationCoordinator:
 
                                     async def _cleanup_unrecorded() -> None:
                                         try:
-                                            await cancel_pending_action(
+                                            # Nobody answered this card.
+                                            await dismiss_pending_confirmation(
                                                 room_id, user_id,
                                             )
                                         except Exception:
@@ -3900,7 +3901,8 @@ class OrchestrationCoordinator:
                         if won:
                             async def _cleanup_no_record() -> None:
                                 try:
-                                    await cancel_pending_action(
+                                    # Nobody answered this card.
+                                    await dismiss_pending_confirmation(
                                         room_id, user_id,
                                     )
                                 except Exception:

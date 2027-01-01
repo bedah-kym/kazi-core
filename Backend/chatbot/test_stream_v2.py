@@ -2682,7 +2682,7 @@ class StreamV2Tests(StreamV2TestCase):
                 "orchestration.coordinator.pending_approval_prompt",
                 new=AsyncMock(return_value={}),
             ), patch(
-                "orchestration.coordinator.cancel_pending_action",
+                "orchestration.coordinator.dismiss_pending_confirmation",
                 new=AsyncMock(side_effect=RuntimeError("cleanup down")),
             ):
                 await self._send(comm, "@kazi what is happening")

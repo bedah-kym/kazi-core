@@ -653,6 +653,33 @@ for (const [width, list] of Object.entries(CHAT_OPENS)) {
     });
 }
 
+const MODEL_MENUS = [[1280, ['[popovertarget="modelMenu"]'], '#modelMenu'], [390, ['#moreMenuButton', '[data-fold="moreModels"]'], '#moreModels']];
+for (const [width, taps, menu] of MODEL_MENUS) {
+    check(`model menu, ${width}px: who gets what Kazi reads stays in sight, and covers no model in focus`, async (browser) => {
+        const page = await open(browser, TEAM, { width, height: 740 });
+        for (const tap of taps) await page.click(tap);
+        await still(page, menu);
+        const seen = await page.evaluate((at) => {
+            const box = document.querySelector(at);
+            const says = box.querySelector('.model-menu-says');
+            const row = box.querySelector('.model-option').closest('li');
+            for (let i = 0; i < 12; i += 1) row.after(row.cloneNode(true)); // more models than fit
+            const inSight = () => {
+                const [b, s] = [box, says].map((el) => el.getBoundingClientRect());
+                return s.top >= b.top && s.bottom <= b.bottom + 1;
+            };
+            const scrolls = box.scrollHeight > box.clientHeight + 20;
+            const first = inSight();
+            const last = [...box.querySelectorAll('.model-option')].pop();
+            last.focus();
+            const clear = last.getBoundingClientRect().bottom <= says.getBoundingClientRect().top + 1;
+            box.scrollTop = box.scrollHeight;
+            return { scrolls, first, clear, end: inSight(), solid: getComputedStyle(says).backgroundColor !== 'rgba(0, 0, 0, 0)' };
+        }, menu);
+        assert.deepStrictEqual(seen, { scrolls: true, first: true, clear: true, end: true, solid: true });
+    });
+}
+
 // ---------- The navigation: one markup, laid out for the width ----------
 const DASHBOARD = '/accounts/dashboard/';
 const navOf = (page) => page.evaluate(() => {

@@ -265,11 +265,15 @@
 #chatApp .model-selector-menu {
     max-height: min(420px, 60dvh);
     overflow-y: auto;
+    scroll-padding-bottom: 130px; /* keeps the model in focus above the line that stays in sight */
 }
 
 #chatApp .model-menu-says {
+    position: sticky;
+    bottom: 0;
     max-width: 34ch;
-    padding: 4px 12px 8px;
+    padding: 8px 12px;
+    background: var(--surface);
     color: var(--ink-soft);
     font-size: var(--text-secondary);
     line-height: 1.45;

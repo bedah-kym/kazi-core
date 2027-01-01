@@ -345,6 +345,16 @@ class PictureAnswerTests(UntrustedHistoryCase, PictureCase):
         with patch("chatbot.turn_runner.Message.objects.filter", side_effect=DatabaseError("down")):
             self.assertTrue(read(self.room, turn.id, []))
 
+    def test_a_question_that_cannot_be_decrypted_counts(self):
+        turn = Turn.objects.create(room=self.room, user=self.user, state="running")
+        read = async_to_sync(_read_untrusted_before)
+        asked = persist_kazi_message(
+            self.room, content="Shall I?", origin="turn", model_text="", by=self.user.id, broadcast=False, turn=turn)
+        self.assertFalse(read(self.room, turn.id, []))
+        asked.content = json.dumps({"nonce": "AAAA", "data": "AAAA"})
+        asked.save(update_fields=["content"])
+        self.assertTrue(read(self.room, turn.id, []))
+
     def test_the_answer_after_a_yes_in_a_turn_that_read_nothing_does_not_count(self):
         self._turn("Mail Ann", self._network(finished(call("send_email", to="a@b.c", body="hi"))))
         asked = self._latest()

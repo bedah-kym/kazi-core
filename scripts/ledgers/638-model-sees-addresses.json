@@ -883,7 +883,7 @@
       "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_long_result_without_spaces_is_kept",
       "mutation": {
         "file": "orchestration/whole_cuts.py",
-        "old": "start = max(flat.rfind(mark) for mark in \" \\t\\n\\r\\\"'`\") + 1",
+        "old": "start = max(flat.rfind(mark) for mark in ' \\t\\n\\r\"') + 1",
         "new": "start = flat.rfind(\" \") + 1"
       }
     },
@@ -929,6 +929,39 @@
         "file": "chatbot/turn_runner.py",
         "old": "could not be read: %s\", type(exc).__name__)\n        return True\n",
         "new": "could not be read: %s\", type(exc).__name__)\n        return False\n"
+      }
+    },
+    {
+      "id": "S83",
+      "since": "r3",
+      "rule": "A question of that turn that cannot be decrypted counts as one that read untrusted text.",
+      "test": "chatbot.test_untrusted_history.PictureAnswerTests.test_a_question_that_cannot_be_decrypted_counts",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "content == DECRYPT_FAILED or payload.get(\"untrusted\")",
+        "new": "payload.get(\"untrusted\")"
+      }
+    },
+    {
+      "id": "S84",
+      "since": "r3",
+      "rule": "Half of a login is not kept either when its password has an apostrophe.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_half_of_a_login_with_an_apostrophe_is_not_kept",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "for mark in ' \\t\\n\\r\"')",
+        "new": "for mark in ' \\t\\n\\r\"\\'`')"
+      }
+    },
+    {
+      "id": "S85",
+      "since": "r3",
+      "rule": "A long answer of a site inside a result is kept.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_long_answer_of_a_site_inside_a_result_is_kept",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "for mark in ' \\t\\n\\r\"')",
+        "new": "for mark in ' \\t\\n\\r')"
       }
     }
   ]

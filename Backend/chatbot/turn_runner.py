@@ -182,7 +182,8 @@ async def _read_untrusted_before(room, turn_id, history_rows) -> bool:
         return any(extra.get("untrusted") for extra in asked)
 
     def stored() -> bool:
-        return any(decrypt_stored(room, message)[1].get("untrusted") for message in Message.objects.filter(turn_id=turn_id))
+        parts = [decrypt_stored(room, message) for message in Message.objects.filter(turn_id=turn_id)]
+        return any(content == DECRYPT_FAILED or payload.get("untrusted") for content, payload in parts)
 
     try:
         return await sync_to_async(stored)()

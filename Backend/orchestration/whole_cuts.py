@@ -89,7 +89,7 @@ def hidden_head(text: str, limit: int, hide: Callable[[str], str]) -> str:
 def _without_half_a_login(read: str) -> str:
     """``read`` without its last word, when that may be a login whose ``@`` comes only behind the end."""
     flat = with_real_line_breaks(read)
-    start = max(flat.rfind(mark) for mark in " \t\n\r\"'`") + 1
+    start = max(flat.rfind(mark) for mark in ' \t\n\r"') + 1  # an apostrophe can be part of a password
     return read[:start] if _LOGIN_SIGN.search(flat, start) else read
 
 

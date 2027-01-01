@@ -103,6 +103,22 @@ class CutTests(SimpleTestCase):
                 self.assertNotIn("BB", left)
                 self.assertTrue(left.startswith('{"stdout": "' + kept), left[:60])
 
+    def test_half_of_a_login_with_an_apostrophe_is_not_kept(self):
+        for mark in "'`":
+            with self.subTest(mark):
+                login = f"https://joe:x{mark}" + "B" * 40_000 + "@example.com"
+                left = _sanitize_tool_result(json.dumps({"stdout": "password=" + "A" * 9000 + f" {login} " + "z" * 1000}))
+                self.assertNotIn("BB", left)
+                self.assertTrue(left.startswith('{"stdout": "[REDACTED SECRET] '), left[:60])
+
+    def test_a_long_answer_of_a_site_inside_a_result_is_kept(self):
+        inside = json.dumps([{"id": n, "name": "x"} for n in range(5000)], separators=(",", ":"))
+        text = json.dumps({"stdout": inside})
+        self.assertGreater(len(text), 32_000)
+        left = _sanitize_tool_result(text)
+        self.assertGreater(len(left), 7900)
+        self.assertTrue(text.startswith(left.replace('..."}', "")))
+
     def test_a_long_result_without_spaces_is_kept(self):
         for rows in ([{"id": n, "name": "x"} for n in range(5000)], [[n, n] for n in range(9000)], [{"id": n} for n in range(9000)]):
             text = json.dumps(rows, separators=(",", ":"))

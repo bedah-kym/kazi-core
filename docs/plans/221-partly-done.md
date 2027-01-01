@@ -1,5 +1,5 @@
 # Plan: #221 a turn ends as its record says (second of two parts)
-Status: approved by Bedan on 2027-01-01. The contract and the agent loop change only after an "Apply" of their own.
+Status: approved by Bedan on 2027-01-01, the contract and the agent loop too.
 
 ## Goal
 When a save or a send in a turn did not land, the reply stays and the turn ends as "partly done", with a line for what did not go through. The record decides it, never Kazi's words.

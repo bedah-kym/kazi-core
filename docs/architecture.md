@@ -216,6 +216,9 @@ as tainted. Whatever the clock says, a turn starts tainted while an answer that
 read untrusted text is among the messages the model gets, for everybody in the
 room. The answer keeps that sign itself. Later answers that repeat its words do
 not get it. Sub-agents inherit their parent's taint and acquire their own.
+One exception (`orchestration/approved_before.py`): where emails already go out without asking,
+a plain one (only `to`, `subject` and `text`, no link) still does when the same person said yes to
+an email to each of its addresses in that room in the last 30 days.
 The Telegram actions that send, edit or delete always ask in a tainted run. In an
 untainted one they run without asking, unless something else holds them, such as a
 stored "always" rule or the persona's limits.

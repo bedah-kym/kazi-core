@@ -29,6 +29,7 @@ from orchestration.agent_prompts import (
     build_confirmation_prompt_many,
     build_system_prompt,
 )
+from orchestration.approved_before import APPROVED_BEFORE, mark_plain_emails
 from orchestration.ask_first import (
     AFTER_UNTRUSTED, REASON, add_reason, contact_looked_up, say_why_a_note_asks, sends_on_telegram, what_people_wrote,
 )
@@ -457,7 +458,8 @@ def _bucket_tool_calls(
     the loop can route ``bounded`` -> inline and ``destructive`` -> durable.
     ``denied`` carries a human-readable refusal reason. A persona narrows the
     scope deterministically (#203); a tainted run escalates external-write
-    and credential-scoped actions so no stored rule can bypass them (#170). A
+    and credential-scoped actions so no stored rule can bypass them (#170),
+    except a plain email to somebody the person approved before (#636). A
     schedule handoff is always confirmed, whatever the rules or taint (#222).
     A call that copied a hidden value's mark is refused before anyone is asked,
     unless the person wrote that mark in this message, ``said`` (#613).
@@ -501,6 +503,9 @@ def _bucket_tool_calls(
             # One tier up: a tainted run never lets a stored rule skip the ask.
             # Shell is excluded: its risk fn already gates a tainted egress
             # step, and a command with no way out of the sandbox cannot leak.
+            if tc.get(APPROVED_BEFORE) and not risk.get("requires_confirmation") and not tc.get(REASON):
+                auto.append(tc)  # a plain email to somebody the person said yes to before (#636)
+                continue
             add_reason(tc, AFTER_UNTRUSTED)
             pause.append((tc, tier))
         elif risk.get("requires_confirmation") or tc.get(REASON):
@@ -3674,6 +3679,8 @@ async def run_agent_loop(
                 tool_calls, contact_looked_up(state.messages), context, what_people_wrote(state.messages),
             )
             already_sent = await look_back(tool_calls, state.tool_call_log, context)
+            if run_tainted:
+                await mark_plain_emails(tool_calls, context)
             safe_calls, pause_calls, denied_calls = _bucket_tool_calls(
                 [tc for tc in tool_calls if not any(tc is sent for sent, _earlier in already_sent)], preferences,
                 persona=persona,

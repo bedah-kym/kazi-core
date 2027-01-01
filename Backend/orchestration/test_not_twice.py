@@ -158,6 +158,28 @@ class NotTwiceTests(TransactionTestCase):
             self.assertIn("could not check whether this already went out", self._run(_step(HELLO)) or "")
         self.assertEqual(self.sent, [])
 
+    def test_a_mail_that_went_out_after_a_yes_no_longer_asks(self):
+        always = {"approval_overrides": {MAIL[0]: "auto"}}
+        self.answers = [LATE, _ok()]
+        with self.assertLogs(level="DEBUG") as logs:
+            self._run(_step(MAIL), preferences=always)
+            self._next_turn()
+            self.assertIn(MAY_HAVE_GONE, self._run(_step(MAIL), preferences=always) or "")
+            self.assertIsNone(self._yes())
+            self.assertEqual(len(self.sent), 2)
+
+            self._next_turn()
+            self.assertIsNone(self._run(_step(MAIL), preferences=always))
+        self.assertEqual(len(self.sent), 3)
+
+        made = TurnToolCall.objects.filter(effect="accepted").first().call_fingerprint
+        self.assertEqual(len(made), 32)
+        told = [str(call) for call in self.model.create_message.await_args_list]
+        for where, what in (("the log", logs.output), ("the events", [event.data for event in self.events]), ("the model", told)):
+            with self.subTest(where):
+                self.assertTrue(what)
+                self.assertNotIn(made, str(what))
+
     # --- the person wants it sent again ---------------------------------------- #
 
     def test_the_same_text_can_be_sent_again_in_a_new_message(self):

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Kazi tells two sends apart exactly** (#221). It no longer asks about an email only because one like it went to somebody else, and it stops asking once the same email has gone out. For this, each save or send keeps a keyed fingerprint in the database. This adds a migration.
 - Request addresses stay out of logs and error texts. When Telegram refuses something, Kazi now passes on its reason (#220).
 - **An email or a Telegram message does not go out twice** (#220). When the service's answer is lost, Kazi says that it is not sure, and for 24 hours asks before it sends the same thing again. Two identical sends in one step go out once. You can still send the same text again in a new message. The line under the answer says "Sent" only when the service gave the message an id.
 - **What Kazi uses from a linked room says where it is from** (#620). Each piece names its room, a note says who saved it, and Kazi is told that it is information, not instructions. Text from linked rooms never takes space from the room's own summary, facts and notes. The list of linked rooms shows the names from your chat list. A note also says the day it was saved. Kazi no longer takes an earlier answer back only because it cannot read the source now.

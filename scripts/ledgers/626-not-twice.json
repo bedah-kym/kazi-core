@@ -235,8 +235,8 @@
       "test": "orchestration.test_not_twice.NotTwiceTests.test_the_same_mail_to_someone_else_goes_out_too",
       "mutation": {
         "file": "orchestration/not_twice.py",
-        "old": "if ours and (in_this_run or logged and row.provenance == \"main\"):",
-        "new": "if False:"
+        "old": "and one_form(entry[\"input\"]) == wanted)",
+        "new": ")"
       }
     },
     {
@@ -246,8 +246,8 @@
       "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_another_message_that_looks_the_same_in_the_record_is_never_answered_from_it",
       "mutation": {
         "file": "orchestration/not_twice.py",
-        "old": "        if not exact:\n",
-        "new": "        if not exact and row.effect == \"unknown\":\n"
+        "old": "        if match == \"like\":\n",
+        "new": "        if match == \"like\" and row.effect == \"unknown\":\n"
       }
     },
     {
@@ -257,8 +257,8 @@
       "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_another_message_that_looks_the_same_does_not_clear_the_doubt",
       "mutation": {
         "file": "orchestration/not_twice.py",
-        "old": "        if not exact:\n",
-        "new": "        if not exact and row.effect == \"accepted\":\n"
+        "old": "        if match == \"like\":\n",
+        "new": "        if match == \"like\" and row.effect == \"accepted\":\n"
       }
     },
     {
@@ -290,7 +290,7 @@
       "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_many_later_sends_do_not_hide_an_unknown_one",
       "mutation": {
         "file": "orchestration/not_twice.py",
-        "old": "any(_stored(later) == wanted for later in since)",
+        "old": "any(alike(later) == \"same\" for later in since)",
         "new": "since"
       }
     },
@@ -378,8 +378,8 @@
       "test": "orchestration.test_not_twice.NotTwiceTests.test_a_helper_and_the_main_conversation_can_mail_two_people_the_same",
       "mutation": {
         "file": "orchestration/not_twice.py",
-        "old": "in_this_run = SINCE in context and row.created_at >= context[SINCE]",
-        "new": "in_this_run = False"
+        "old": "and one_form(entry[\"input\"]) == wanted)",
+        "new": ")"
       }
     },
     {

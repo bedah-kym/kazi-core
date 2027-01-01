@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from orchestration.action_catalog import get_action_definition, resolve_action_alias
 from orchestration.ask_first import add_reason
+from orchestration.call_fingerprint import fingerprint, one_form
 from orchestration.effects import _postcondition
 from orchestration.tool_record import may_stand_for_more, tool_record_input
 
@@ -75,27 +76,40 @@ def _stored(row: Any) -> Optional[str]:
 
 
 def _from_record(action: str, given: Any, context: Dict[str, Any], logged: bool) -> str:
-    """The record hides addresses and shortens long texts. A match on such an input only says "like"."""
+    """The fingerprint says whether two sends are the same. A row without one has only its record, which hides
+    addresses and shortens long texts: a match on such an input only says "like". So does an input that is itself
+    what the record shows of a longer one: the model may mean that one."""
     recorded = tool_record_input(given)
     wanted = _text(recorded)
     exact = wanted == _text(given) and not may_stand_for_more(recorded)
+    copied = wanted == _text(given) and may_stand_for_more(recorded)  # the model may have read it in its own record
     this_turn = Q(turn_id=context.get("turn_id"))
+
+    def alike(row: Any) -> str:
+        stored = _stored(row)
+        if stored is None:  # also after the room got another key, when no fingerprint fits any more
+            return "unread"
+        made = row.call_fingerprint and fingerprint(row.turn.room, action, given)
+        if made and (made == row.call_fingerprint or not copied):
+            return "same" if made == row.call_fingerprint else ""
+        return "" if stored != wanted else "same" if exact else "like"
+
     for row in _rows(action, context, Q(effect="unknown") | this_turn & Q(effect="accepted")):
         ours = str(row.turn_id) == str(context.get("turn_id"))
         in_this_run = SINCE in context and row.created_at >= context[SINCE]
         if ours and (in_this_run or logged and row.provenance == "main"):
             continue  # the run's list or its log has it, in full
-        stored = _stored(row)
-        if stored is None:
+        match = alike(row)
+        if match == "unread":
             return "unknown" if row.effect == "unknown" else "like"
-        if stored != wanted:
+        if not match:
             continue
-        if not exact:
+        if match == "like":
             return "like"
         if row.effect == "accepted":
             return "sent"
         since = _rows(action, context, Q(effect="accepted", id__gt=row.id))
-        return "" if any(_stored(later) == wanted for later in since) else "unknown"
+        return "" if any(alike(later) == "same" for later in since) else "unknown"
     return ""
 
 
@@ -111,11 +125,11 @@ async def look_back(
         action = resolve_action_alias(tc["name"])
         if not _is_send(action):
             continue
-        wanted = _text(tc.get("input"))
+        wanted = one_form(tc.get("input"))
 
         def latest() -> Optional[Dict[str, Any]]:
             tries = (entry["output"] for entry in reversed([*log, *context.get(SENDS, ())])
-                     if resolve_action_alias(entry["name"]) == action and _text(entry["input"]) == wanted)
+                     if resolve_action_alias(entry["name"]) == action and one_form(entry["input"]) == wanted)
             return next((output for output in tries if _word(output)), None)
 
         earlier = latest()

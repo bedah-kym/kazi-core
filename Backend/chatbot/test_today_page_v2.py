@@ -679,9 +679,10 @@ function runViewCases() {
                 { name: 'send_telegram_message', effect: 'unknown', target: 'hi' }, { name: 'send_email', effect: 'failed' }])),
             both: words(saved([{ ...reminder, effect: 'failed' }, reminder])),
             cut: words(saved([{ ...note, effect: 'failed', target: 'a long\u2026' }, { ...note, target: 'a long\u2026' }])),
-            other_twice: ['alice', 'bob'].map((who) => words(live(who, [{ ...note, effect: 'missing' }, note], done).strip)),
-            again: words(saved([{ ...note, effect: 'missing' }, { ...note, target: 'other', effect: 'failed' }, note])),
-            twice: words(saved([{ ...note, effect: 'missing' }, { ...note, effect: 'missing' }, { ...note, name: 'complete_note', target: '#7' }])),
+            other_twice: ['alice', 'bob'].map((who) => words(live(who, [{ ...note, effect: 'missing' }, { ...note, settled: ['c0'] }], done).strip)),
+            again: words(saved([{ ...note, effect: 'missing', settled: true }, { ...note, target: 'other', effect: 'failed' }, note])),
+            untold: words(saved([{ ...note, effect: 'missing' }, note])),
+            twice: words(saved([{ ...note, effect: 'missing', settled: true }, { ...note, effect: 'missing' }, { ...note, name: 'complete_note', target: '#7' }])),
             more: [words(five).map((line) => line[0]), five.childNodes.length, Boolean(five.childNodes[3].open), five.childNodes[3].textContent],
             none: [saved([]), saved(undefined), saved([{ name: 'get_weather', status: 'ok' }]), saved([{ name: 'x', effect: 'constructor' }])],
         };
@@ -781,6 +782,22 @@ function runViewCases() {
         ]);
         result.partial_failure = t.snap();
     }
+
+    // partly done: the reply is whole, and the strip says what did not go through
+    const partly = (reason, reply) => {
+        const t = setup();
+        t.feed([
+            { v: 2, type: 'turn.started', turn_id: 't-partly', seq: 0, request_message_id: 1, model: 'm', user: 'alice', persona: null },
+            { v: 2, type: 'tool.started', turn_id: 't-partly', seq: 1, call_id: 'c1', name: 'send_email', kind: 'tool', summary: '' },
+            { v: 2, type: 'tool.result', turn_id: 't-partly', seq: 2, call_id: 'c1', status: 'error', duration_ms: 3, effect: 'failed' },
+            { v: 2, type: 'turn.failed', turn_id: 't-partly', seq: 3, reason_code: reason, partial: true, ...reply },
+        ]);
+        const shown = t.snap();
+        return [reason, shown.answers, shown.cutoff, t.list.querySelectorAll('.kazi-save').map((el) => el.textContent)];
+    };
+    result.partly_done = ['effect_missing', 'effect_unknown', 'effect_failed', 'error'].map(
+        (reason) => partly(reason, { final_message_id: 9, final_text: 'All sent.' }));
+    result.partly_done_silent = partly('effect_failed', { final_text: '' });
 
     // after end, the saved message replaces what was drawn
     {
@@ -1978,6 +1995,40 @@ function runMainExtraCases() {
         out.savesAroundAPause = { waiting, open, ended: strips() };
     }
 
+    // what failed before a question and went out after the yes: the row above loses its line, as a reload shows it
+    out.madeUpAcrossAPause = [false, true].map((fetched) => {
+        const p = bootMain();
+        let seq = 0;
+        const turn = (type, extra) => p.emit(Object.assign({ v: 2, type, turn_id: 't-made', seq: seq++ }, extra));
+        const human = (id, content) => p.emit({ v: 2, type: 'message.created', message: { id, member: 'alice', content,
+            turn_id: null, parent_id: null, timestamp: '2026-12-21T10:00:00Z' } });
+        const send = (call_id, effect, extra) => {
+            turn('tool.started', { call_id, name: 'send_telegram_message', kind: 'tool', summary: '' });
+            turn('tool.result', Object.assign({ call_id, status: effect === 'failed' ? 'error' : 'ok', duration_ms: null, effect, target: call_id }, extra));
+        };
+        const lines = () => p.list.querySelectorAll('.kazi-save').map((el) => el.textContent);
+        if (fetched) {
+            const step = (call_id) => ({ call_id, name: 'send_telegram_message', kind: 'tool', status: 'error', effect: 'failed', target: call_id });
+            const row = (id, turn_id) => ({ id, member: 'kazi', content: 'Go on? ' + id, turn_id, parent_id: null,
+                timestamp: '2026-12-21T10:00:00Z', steps: [step('a'), step('b')] });
+            p.emit({ v: 2, type: 'turn.resync', turn_id: 't-made', state: 'paused', final_message_id: null, active_part: null });
+            p.emit({ v: 2, type: 'messages', has_more: false, oldest_id: 1, messages: [row(2, 't-made'), row(1, 't-other')] });
+            seq = 6;
+        } else {
+            human(1, 'Tell them');
+            turn('turn.started', { request_message_id: 1, model: 'm', user: p.sandbox.usernameGlobal, persona: null });
+            send('a', 'failed');
+            send('b', 'failed');
+            turn('turn.paused', { pause_kind: 'approval', expires_at: null, approval_id: 'a1' });
+        }
+        const waiting = lines();
+        human(3, 'Yes');
+        turn('turn.resumed', { request_message_id: 3 });
+        send('c', 'accepted', { settled: ['a'] });
+        turn('turn.failed', { reason_code: 'effect_failed', partial: true, final_message_id: 4, final_text: 'Told.' });
+        return [waiting, lines()];
+    });
+
     // the page fetched afresh while a second question waits: nothing earlier is left out
     {
         const p = bootMain();
@@ -2465,6 +2516,16 @@ function runMainExtraCases() {
         };
     }
 
+    // a reply of a turn that failed offers Retry, one that is only partly done does not
+    out.retryOffered = ['effect_missing', 'effect_unknown', 'effect_failed', 'error'].map((reason) => {
+        const p = bootMain();
+        const offered = [];
+        p.sandbox.messageActions = { addDropdownToMessage(bubble, id, content, isAI, isFailed) { offered.push(isFailed); } };
+        p.emit({ v: 2, type: 'turn.started', turn_id: 't-retry', seq: 0, request_message_id: 1, model: 'm', user: 'alice', persona: null });
+        p.emit({ v: 2, type: 'turn.failed', turn_id: 't-retry', seq: 1, reason_code: reason, partial: true, final_message_id: 92, final_text: 'All sent.' });
+        return [reason, offered];
+    });
+
     // automatic scroll callers in the assistant keep a scrolled-up reader in place
     {
         const p = bootMain();
@@ -2739,17 +2800,27 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(saves["both"], [["warn", "Not done: saving a reminder, \u201cCall mum\u201dReceipt"],
                                          ["", "Verified: reminder saved, \u201cCall mum\u201dReceipt"]])
         self.assertEqual([line[0] for line in saves["cut"]], ["warn", ""])
+        # Only the server knows whether the second one is the same: the page never guesses from the words.
+        self.assertEqual([line[0] for line in saves["untold"]], ["warn", ""])
 
     def test_others_see_the_same_lines_live_as_after_a_reload(self):
         self.assertEqual(self._view()["saves"]["other_twice"], [
             [["", "Verified: note saved, \u201cRent is due\u201d"]],
-            [["warn", "Did not happen: saving a note"], ["", "Verified: note saved"]]])
+            [["", "Verified: note saved"]]])
 
     def test_saves_before_and_after_a_question_stay_with_their_own_row(self):
         saves = self._scroll()["extra"]["savesAroundAPause"]
         self.assertEqual(saves["waiting"], [[f"\u201c{one}\u201d" for one in "abcd"]])
         self.assertTrue(saves["open"])
         self.assertEqual(saves["ended"], [*saves["waiting"], ["\u201ce\u201d"]])
+
+    def test_a_line_above_a_question_goes_when_the_send_goes_out_after_the_yes(self):
+        a, b = (f"Not done: sending a Telegram message, \u201c{one}\u201d" for one in "ab")
+        sent = "Sent: Telegram accepted the message"
+        live, fetched = self._scroll()["extra"]["madeUpAcrossAPause"]
+        self.assertEqual(live, [[a, b], [b, f"{sent}, \u201cc\u201d"]])
+        # a page that came in later was not told who asked, so the new line has no name until the next reload
+        self.assertEqual(fetched, [[a, b, a, b], [a, b, b, sent]], "only the row of this turn changes")
 
     def test_steps_fold_into_one_line_and_stay_open_once_opened(self):
         self.assertEqual(self._view()["folded"], {
@@ -2839,6 +2910,13 @@ class TodayPageNodeTests(SimpleTestCase):
         self.assertEqual(result["count"], 1)
         self.assertIn("Half way", result["text"][0])
         self.assertEqual(result["cutoff"], ["Reply cut off."])
+
+    def test_a_partly_done_reply_is_whole_and_says_what_did_not_go_through(self):
+        line = ["Not done: sending an email"]
+        self.assertEqual(self._view()["partly_done"], [
+            *([reason, ["All sent."], [], line] for reason in ("effect_missing", "effect_unknown", "effect_failed")),
+            ["error", ["All sent."], ["Reply cut off."], line]])
+        self.assertEqual(self._view()["partly_done_silent"], ["effect_failed", [], [], line])
 
     def test_after_a_turn_ends_the_reply_matches_the_saved_message(self):
         result = self._view()["saved_matches"]
@@ -3129,6 +3207,11 @@ class TodayPageNodeTests(SimpleTestCase):
         result = self._scroll()["extra"]["olderOtherRoom"]
         self.assertEqual(result["scrollTop"], 123)
         self.assertTrue(result["inserted"])
+
+    def test_a_partly_done_reply_offers_no_retry(self):
+        # Retry could send again what went out, or may have gone out.
+        self.assertEqual(self._scroll()["extra"]["retryOffered"], [
+            ["effect_missing", [False]], ["effect_unknown", [False]], ["effect_failed", [False]], ["error", [True]]])
 
     def test_finalized_live_reply_gets_message_actions_once(self):
         result = self._scroll()["extra"]["savedActions"]

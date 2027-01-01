@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 
 from asgiref.sync import sync_to_async
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 
 from chatbot.stream_v2_testkit import (
     StreamV2TestCase,
@@ -41,18 +41,38 @@ _VOLATILE_IDS = {
 
 def _comparable(frame):
     """Normalize one frame across two independent runs."""
+    def field(key, value):
+        if key in _VOLATILE_IDS and value is not None:
+            return "<id>"
+        # How long a call took differs between two runs. That it has a time, and of what type, does not.
+        return f"<{type(value).__name__}>" if key == "duration_ms" else walk(value)
+
     def walk(node):
         if isinstance(node, dict):
-            return {
-                key: ("<id>" if key in _VOLATILE_IDS and value is not None
-                      else walk(value))
-                for key, value in node.items()
-            }
+            return {key: field(key, value) for key, value in node.items()}
         if isinstance(node, list):
             return [walk(item) for item in node]
         return node
 
     return walk(normalise(frame))
+
+
+class ComparableTests(SimpleTestCase):
+    """What the comparison of two runs may overlook, and what it may not (#624)."""
+
+    def _result(self, **fields):
+        return _comparable({"v": 2, "type": "tool.result", "turn_id": "t", "seq": 4, "call_id": "c", "status": "ok", **fields})
+
+    def test_two_run_times_are_the_same(self):
+        self.assertEqual(self._result(duration_ms=0), self._result(duration_ms=1))
+
+    def test_a_run_time_that_is_empty_missing_or_no_number_is_a_difference(self):
+        timed = self._result(duration_ms=0)
+        for other in (self._result(duration_ms=None), self._result(), self._result(duration_ms="0")):
+            self.assertNotEqual(timed, other)
+
+    def test_another_outcome_is_a_difference(self):
+        self.assertNotEqual(self._result(duration_ms=0), self._result(duration_ms=0, status="error"))
 
 
 class ApprovalIdReplyTests(StreamV2TestCase):

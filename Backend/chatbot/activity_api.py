@@ -14,6 +14,7 @@ from chatbot.message_steps import exit_code, no_receipt, stopped_early
 from chatbot.models import Chatroom, Message
 from orchestration.action_catalog import resolve_action_alias
 from orchestration.action_receipts import mark_undone
+from orchestration.endings import REASONS
 from orchestration.models import Turn, TurnToolCall
 from orchestration.security_policy import redact_sensitive_text
 from orchestration.tool_calls import decrypt_body, shorten_for_record
@@ -85,7 +86,8 @@ def _requests(user, room, turn_ids):
     A later "yes" belongs to the same turn, so the first message counts.
     """
     turns = Turn.objects.filter(id__in=turn_ids, user=user).annotate(steps=Count("tool_calls"))
-    requests = {str(turn.id): {"asked": "", "state": turn.state, "steps": turn.steps} for turn in turns}
+    requests = {str(turn.id): {"asked": "", "state": turn.state, "partly_done": turn.end_reason in REASONS,
+                               "steps": turn.steps} for turn in turns}
     named = set()
     for message in Message.objects.filter(turn_id__in=turn_ids, member__User=user).order_by("id"):
         if message.turn_id not in named:

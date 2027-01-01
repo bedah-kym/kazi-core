@@ -342,8 +342,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_save_says_under_the_answer_what_the_record_shows",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": "var saves = writing ? null : liveStrip(turn);",
-        "new": "var saves = liveStrip(turn);"
+        "old": "var saves = writing ? null : liveStrip(turn, turnId);",
+        "new": "var saves = liveStrip(turn, turnId);"
       }
     },
     {
@@ -375,7 +375,7 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_saved_kazi_reply_shows_its_steps_above_its_words",
       "mutation": {
         "file": "chatbot/static/js/main.js",
-        "old": "savedStrip?.(data.steps)",
+        "old": "savedStrip?.(data.steps, data.turn_id)",
         "new": "savedStrip?.(null)"
       }
     },
@@ -463,8 +463,8 @@
       "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_two_saves_that_only_look_the_same_are_both_shown",
       "mutation": {
         "file": "chatbot/static/js/turn-view.js",
-        "old": " || SAME_BY_TARGET.indexOf(tool.name) === -1",
-        "new": ""
+        "old": "tool.settled !== true; });\n        if (!saves.length)",
+        "new": "tool.settled !== true; })\n            .filter(function (tool, at, all) { return !all.slice(at + 1).some(function (other) { return other.name === tool.name && other.target === tool.target; }); });\n        if (!saves.length)"
       }
     },
     {

@@ -860,6 +860,7 @@ function handleV2Frame(data, roomId) {
         }
     }
     if (room.turnView) room.turnView.update();
+    if (type === 'tool.result' && room.turnView) room.turnView.settle(data.turn_id, data.settled);
     if (typeof type === 'string' && type.indexOf('turn.') === 0 &&
         (type === 'turn.completed' || type === 'turn.failed' ||
          type === 'turn.cancelled' || type === 'turn.superseded' ||
@@ -873,7 +874,8 @@ function handleV2Frame(data, roomId) {
                 typeof turn.final_text === 'string') {
                 addMessageActionsToTurn(
                     room, turnId, turn.terminal.final_message_id,
-                    turn.final_text, turn.terminal.type === 'turn.failed',
+                    // No Retry for a turn that is partly done: it could send something a second time.
+                    turn.final_text, turn.terminal.type === 'turn.failed' && !window.KaziTurnView.isPartlyDone(turn),
                 );
             }
         });
@@ -1292,7 +1294,7 @@ function createMessage(data, roomId, prepend = false) {
         const icon = window.KAZI_AVATAR_URL ? '<img class="kazi-icon" src="' + window.KAZI_AVATAR_URL + '" alt=""> ' : '';
         msgTextTag.insertAdjacentHTML('afterbegin', (window.kaziBadgeHtml && window.kaziBadgeHtml(targetRoomId))
             || '<div class="kazi-badge">' + icon + '<span>Kazi</span></div>');
-        const strip = window.KaziTurnView?.savedStrip?.(data.steps);
+        const strip = window.KaziTurnView?.savedStrip?.(data.steps, data.turn_id);
         if (strip) msgTextTag.appendChild(strip);
         window.KaziSound?.attach(msgTextTag, data.spoken_url);
     }

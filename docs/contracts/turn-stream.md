@@ -287,6 +287,9 @@ not-run result.
 - `target` comes with `effect` when there is something to name: what the save
   was about, one redacted line of at most 80 characters, from the same input as
   `summary`. The page shows it only to the person whose turn it is.
+- `settled`, when present, lists the `call_id`s of earlier calls of this turn
+  that this one made up for, such as the same email that failed first and has
+  now gone out. Show their `effect` no longer.
 - Apart from `exit_code`, a call's output never appears in any frame, and a
   result's message is never used as the reason for a call that ran.
 
@@ -420,7 +423,7 @@ turn follows it. Two exceptions get no terminal:
 | `type` | Fields | When |
 |---|---|---|
 | `turn.completed` | `final_message_id`, `final_text?`, `end_reason` | The turn finished and its reply is saved, or it saved none on purpose (`final_message_id` is then `null`). |
-| `turn.failed` | `reason_code`, `partial`, `final_message_id?` | The turn could not finish, including when the server shut down mid-turn (`shutdown`). |
+| `turn.failed` | `reason_code`, `partial`, `final_message_id?`, `final_text?` | The turn could not finish, including when the server shut down mid-turn (`shutdown`), or it finished and a save or a send in it did not land (`effect_missing`, `effect_unknown`, `effect_failed`). |
 | `turn.cancelled` | `reason`, `partial` | The owner stopped or declined it, or a reset ended it. |
 | `turn.superseded` | `by_turn_id` | A newer pause replaced this one; `by_turn_id` is the turn that carries on. |
 | `turn.expired` | `reason` | It waited too long while paused (`pause_expired`), or it was still queued when the server restarted (`restart`). |
@@ -430,6 +433,13 @@ turn follows it. Two exceptions get no terminal:
   `reset` is one); there is nothing to reload, and `final_text`, when present,
   is what was shown. A reply that should have been saved and was not ends as
   `turn.failed` with `reply_not_saved`, never as a `turn.completed`.
+- **Partly done.** With `effect_missing`, `effect_unknown` or `effect_failed`
+  the reply is saved and whole: `final_message_id` names it and `partial` is
+  `true`. A turn that had no reply to save has no `final_message_id`, and its
+  `final_text` is empty. Do not mark the reply as cut off, and do not offer to
+  run the turn again: a send in it may have gone out. The code is the worst `effect` among the turn's
+  calls that no later call made up for (`missing`, then `unknown`, then
+  `failed`). The record decides it, never the words of the reply.
 - `final_text`, when present, is that message's text: the answer plus any
   saved notices, never narration. A writer outside the run may leave it out;
   the client then shows the saved message `final_message_id` names.
@@ -525,7 +535,7 @@ Every frame a v2 socket receives has `v: 2` and a `type`. A frame that v1 sends 
 | `presence` | `user`, `status`, `kind`, `last_seen?` | A member went online or offline. |
 | `typing` | `from` | A room member is typing. |
 | `user_quotas` | `quotas` | The answer to `get_quotas`. |
-| `messages` | `messages[]`, `has_more`, `oldest_id` | The answer to `fetch_messages`. Each message has `turn_id` (see "A lost terminal" under *Envelope*). A reply that ran tools also has `steps[]`: `call_id`, `name`, `kind` and `status`, and `parent_call_id`, `exit_code`, `stopped_early`, `no_receipt` and `effect` as in `tool.started` and `tool.result`. For a save, the person whose turn it was also gets its `target` and `receipt_id`; nobody else does. `stopped_early` is `null` when a delegate failed or stopped early and the record cannot say which. They come in the live order, without times, and every member who can read the message gets them. |
+| `messages` | `messages[]`, `has_more`, `oldest_id` | The answer to `fetch_messages`. Each message has `turn_id` (see "A lost terminal" under *Envelope*). A reply that ran tools also has `steps[]`: `call_id`, `name`, `kind` and `status`, and `parent_call_id`, `exit_code`, `stopped_early`, `no_receipt` and `effect` as in `tool.started` and `tool.result`, and `settled: true` when a later call of the turn made up for this one. For a save, the person whose turn it was also gets its `target` and `receipt_id`; nobody else does. `stopped_early` is `null` when a delegate failed or stopped early and the record cannot say which. They come in the live order, without times, and every member who can read the message gets them. |
 | `ai_voice_ready` | `message_id`, `audio_url` | A spoken reply is ready. `audio_url` is an address the page can open. The message's text stays. |
 | `voice_transcription_ready` | `message_id`, `transcript` | A voice note's transcript is ready. |
 

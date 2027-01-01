@@ -94,7 +94,10 @@ untouched. States are coarse (`queued`,
 `cancelled`, `superseded`, `expired`). Every post-claim exception writes a
 terminal state and re-raises, including `CancelledError`. `committing` becomes
 `completed` only after the consumer saves the reply (otherwise
-`failed(reply_not_saved)`). `pause_kind` says why a turn is paused, `end_reason`
+`failed(reply_not_saved)`). When a save or a send in it did not land and no
+later call made up for it, it ends `failed(effect_missing)`,
+`failed(effect_unknown)` or `failed(effect_failed)` instead, with its reply
+kept (`orchestration/endings.py`). `pause_kind` says why a turn is paused, `end_reason`
 and `partial` record how it ended, and `Message.turn` links the request and
 replies to it. A response cut off at the model's output limit ends
 `failed(length_limit)`; a tool call inside that response is never dispatched.

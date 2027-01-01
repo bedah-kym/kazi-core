@@ -53,8 +53,8 @@
       "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_with_someone_else_in_the_room_addresses_stay_hidden_and_kazi_is_told_to_use_names",
       "mutation": {
         "file": "orchestration/agent_loop.py",
-        "old": "        if names_note:\n",
-        "new": "        if False:\n"
+        "old": "    if names_note and not _was_told(state.messages, names_note):\n",
+        "new": "    if False:\n"
       }
     },
     {

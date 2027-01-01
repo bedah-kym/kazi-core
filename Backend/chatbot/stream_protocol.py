@@ -374,6 +374,8 @@ def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, 
         name = str(data.get("name") or "")
         fields.update(_ending_fields(name, result))
         fields.update(_effect_fields(name, result, data.get("input")))
+        if data.get("settled"):
+            fields["settled"] = [_ledger_call_id(call_id) for call_id in data["settled"]]
         if status == "ok" and data.get("receipt_id") is None and leaves_receipt(name):
             fields["no_receipt"] = True
     return fields

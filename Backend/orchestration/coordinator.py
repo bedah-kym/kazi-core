@@ -14,12 +14,13 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.cache import cache
 
+from orchestration.endings import Ending, OwnCalls, settled_by
 from orchestration.telemetry import record_event
 from orchestration.turns import (
     BUSY_LIVE,
@@ -567,25 +568,12 @@ async def _end_unexpected_turn(
                 )
             except (asyncio.TimeoutError, Exception):
                 saved_reply_id = None
-            if saved_reply_id is not None:
-                to_state = "completed"
-                updates: Dict = {"from_state": ref.state}
-            else:
-                to_state = "failed"
-                updates = {
-                    "from_state": ref.state,
-                    "end_reason": "shutdown",
-                    "partial": True,
-                }
-        else:
-            to_state = "failed"
-            updates = {
-                "from_state": ref.state,
-                "end_reason": "shutdown",
-                "partial": True,
-            }
+        updates: Dict = {
+            "from_state": ref.state,
+            "end_reason": "shutdown",
+            "partial": True,
+        }
     else:
-        to_state = "failed"
         updates = {
             "from_state": ref.state,
             "end_reason": "error",
@@ -593,7 +581,8 @@ async def _end_unexpected_turn(
             "active_seconds": float(stream_state.get("elapsed") or 0),
         }
     task = asyncio.ensure_future(
-        atransition(ref.id, ref.version, to_state, **updates),
+        atransition(ref.id, ref.version, "failed", **updates) if saved_reply_id is None
+        else afinalize_turn(ref.id, ref.version, reply_saved=True, own=stream_state.get("own_calls")),
     )
     if outcome != "cancelled":
         moved = False
@@ -676,19 +665,15 @@ async def _end_unexpected_turn(
     # emit is bounded by the grace left, like the write it follows.
     if task.done() and not task.cancelled():
         try:
-            won = bool(task.result())
+            won = task.result()
         except Exception:
             won = False
         if won:
             loop = asyncio.get_running_loop()
-            if to_state == "completed":
-                # The id that justified the completion: a second read could
+            if isinstance(won, Ending):
+                # The id that justified the ending: a second read could
                 # fail and send null, which means "saved nothing on purpose".
-                frame_type = "turn.completed"
-                fields = {
-                    "end_reason": "finished",
-                    "final_message_id": saved_reply_id,
-                }
+                frame_type, fields = won.frame(saved_reply_id)
             else:
                 frame_type = "turn.failed"
                 fields = {
@@ -1064,6 +1049,8 @@ class OrchestrationResult:
     # has saved the reply.
     turn_version: int = 0
     turn_state: str = ""
+    # The saves and sends of this run, which decide how the turn ends.
+    own_calls: Optional[OwnCalls] = field(default=None, repr=False)
     # The runner saves with broadcast off and emits the saved frame through the
     # sink. Direct callers keep the old save-and-broadcast behaviour.
     broadcast_saved: bool = True
@@ -1120,7 +1107,7 @@ class OrchestrationCoordinator:
             # was cut off: that text is shown, but never saved as the answer.
             "open_part": [], "cut": False, "after_cut": False,
             "chunks": 0, "chars": 0, "tool_calls_recorded": False,
-            "tool_seq_first": None, "tool_seq_last": None,
+            "tool_seq_first": None, "tool_seq_last": None, "own_calls": OwnCalls(),
             "done_message": "Request complete.", "ended": False,
             "cancelled": False,
         }  # nosec B105 — state keys, not a credential
@@ -1297,6 +1284,7 @@ class OrchestrationCoordinator:
             first frame after resume is the next number. The placeholder turn
             the "yes" created is superseded and never borrows that number.
             """
+            stream_state["own_calls"].resumed = stream_state["own_calls"].resumed or resumed
             setter = getattr(sink, "set_turn", None)
             if setter is None or ref is None:
                 return
@@ -2550,6 +2538,21 @@ class OrchestrationCoordinator:
             stream_state["tool_calls_recorded"] = True
             return created
 
+        async def _made_up_for(data: Dict, rows: List[Any]) -> List[str]:
+            """Note the event's saves and sends, and say which earlier ones they make up for."""
+            own = stream_state["own_calls"]
+            try:
+                new = own.add(turn_box.get("record_room"), data, rows)
+            except Exception as exc:
+                logger.warning("Call not noted for the ending: %s", exc.__class__.__name__)
+                own.leave_it_to_the_record()
+                return []
+            try:
+                return await sync_to_async(settled_by)(_turn_id(), own, new) if new else []
+            except Exception as exc:
+                logger.warning("Earlier calls not compared: %s", exc.__class__.__name__)
+                return []
+
         async def _record_not_run(
             held: List[Dict], status: str, reason: str, iteration: int,
             *, turn_id: Optional[str] = None, announce: bool = True,
@@ -2785,6 +2788,7 @@ class OrchestrationCoordinator:
                         # the turn partial or the payload's legacy record.
                         stream_state["tools"].append(_tool_record(event.data))
                     rows = await _persist_tool_event(event.data)
+                    made_up_for = await _made_up_for(event.data, rows)
                     searches = await _record_provider_search(
                         int(event.data.get("server_tool_uses") or 0),
                         iteration=event.data.get("iteration"),
@@ -2816,6 +2820,7 @@ class OrchestrationCoordinator:
                             data={
                                 **event.data,
                                 "ledger_pairs": ledger_pairs,
+                                "settled": made_up_for,
                             },
                         ),
                         "skipped" if not_run else "completed",
@@ -3604,6 +3609,7 @@ class OrchestrationCoordinator:
                     turn_state=(
                         turn_box["ref"].state if turn_box.get("ref") else ""
                     ),
+                    own_calls=stream_state["own_calls"],
                 )
 
         def _paused_still_held() -> bool:
@@ -4130,12 +4136,13 @@ class OrchestrationCoordinator:
             turn_id=_turn_id(),
             turn_version=turn_box["ref"].version if turn_box.get("ref") else 0,
             turn_state=turn_box["ref"].state if turn_box.get("ref") else "",
+            own_calls=stream_state["own_calls"],
         )
 
     async def finalize_turn(
         self, result: OrchestrationResult, *, reply_saved: bool,
-    ) -> bool:
-        """Record ``committing -> completed`` (or ``failed(reply_not_saved)``).
+    ) -> Union[Ending, bool]:
+        """Record how the ``committing`` turn ended, as its calls and its saved reply say.
 
         The consumer calls this only after it has tried to persist the reply,
         so ``completed`` can no longer be written before the reply exists.
@@ -4144,7 +4151,7 @@ class OrchestrationCoordinator:
             return False
         try:
             return await afinalize_turn(
-                result.turn_id, result.turn_version, reply_saved=reply_saved,
+                result.turn_id, result.turn_version, reply_saved=reply_saved, own=result.own_calls,
             )
         finally:
             unregister_live_turn(result.turn_id)

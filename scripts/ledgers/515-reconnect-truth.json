@@ -38,8 +38,8 @@
       "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_reply_that_finishes_as_the_stop_lands_releases_the_notice",
       "mutation": {
         "file": "chatbot/turn_runner.py",
-        "old": "state=\"completed\").exists()",
-        "new": "state=\"completed\").exists() and False"
+        "old": "Turn.objects.filter(Q(state=\"completed\") | Q(end_reason__in=REASONS), pk=turn_id).exists()",
+        "new": "Turn.objects.filter(Q(state=\"completed\") | Q(end_reason__in=REASONS), pk=turn_id).exists() and False"
       }
     },
     {
@@ -49,8 +49,8 @@
       "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_cancelled_row_alone_does_not_release_the_notice",
       "mutation": {
         "file": "chatbot/turn_runner.py",
-        "old": "state=\"completed\").exists()",
-        "new": "state__in=(\"completed\", \"cancelled\")).exists()"
+        "old": "Turn.objects.filter(Q(state=\"completed\") | Q(end_reason__in=REASONS), pk=turn_id).exists()",
+        "new": "Turn.objects.filter(Q(state__in=(\"completed\", \"cancelled\")) | Q(end_reason__in=REASONS), pk=turn_id).exists()"
       }
     },
     {
@@ -115,8 +115,8 @@
       "test": "chatbot.test_stop_notice_order.StopNoticeOrderTests.test_a_reply_that_finishes_as_the_stop_lands_releases_the_notice",
       "mutation": {
         "file": "chatbot/turn_runner.py",
-        "old": "Turn.objects.filter(pk=turn_id, state=\"completed\").exists()",
-        "new": "Turn.objects.filter(pk=turn_id, state__in=(\"committing\", \"completed\")).exists()"
+        "old": "Turn.objects.filter(Q(state=\"completed\") | Q(end_reason__in=REASONS), pk=turn_id).exists()",
+        "new": "Turn.objects.filter(Q(state__in=(\"committing\", \"completed\")) | Q(end_reason__in=REASONS), pk=turn_id).exists()"
       }
     }
   ]

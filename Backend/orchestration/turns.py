@@ -18,7 +18,7 @@ import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, Optional, Union
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
@@ -27,6 +27,7 @@ from django.db.models import Exists, F, Q
 from django.db.models.functions import Now
 from django.utils import timezone
 
+from orchestration.endings import Ending, OwnCalls, reason_left
 from orchestration.models import Turn
 from orchestration.stream_seq import emit_terminal, get_run_seq
 from orchestration.telemetry import record_event
@@ -1275,16 +1276,28 @@ def advance(ref: TurnRef, to_state: str, **kwargs) -> Optional[TurnRef]:
     return TurnRef(id=ref.id, version=ref.version + 1, state=to_state)
 
 
-def finalize_turn(turn_id: str, expected_version: int, *, reply_saved: bool) -> bool:
-    """Record the committing turn's true ending after the reply is persisted."""
+def finalize_turn(
+    turn_id: str, expected_version: int, *, reply_saved: bool, own: Optional[OwnCalls] = None,
+) -> Union[Ending, bool]:
+    """Record the committing turn's true ending after the reply is persisted.
+
+    ``own`` is what the run itself knows of its calls. False: this writer did not end the turn, either because
+    another one did, or because the record could not be read. The cleanup then tries again.
+    """
+    reason = "reply_not_saved"
     if reply_saved:
-        return transition(
-            turn_id, expected_version, "completed", from_state="committing",
+        try:
+            reason = reason_left(turn_id, own)
+        except Exception as exc:
+            logger.warning("Turn not ended, its calls could not be read: %s", type(exc).__name__)
+            return False
+    if reason:
+        moved = transition(
+            turn_id, expected_version, "failed", from_state="committing", end_reason=reason, partial=True,
         )
-    return transition(
-        turn_id, expected_version, "failed", from_state="committing",
-        end_reason="reply_not_saved", partial=True,
-    )
+    else:
+        moved = transition(turn_id, expected_version, "completed", from_state="committing")
+    return Ending(reason) if moved else False
 
 
 REAP_NOTICE = (
@@ -1486,8 +1499,9 @@ def reap_turn(
     """End one lapsed active Turn with a single conditional UPDATE.
 
     ``running`` becomes ``failed(lease_lost, partial=True)``. ``committing``
-    becomes ``completed`` when its reply is already saved, otherwise
-    ``failed(lease_lost)``. The update re-checks the row's state and (when
+    ends as its calls say when its reply is already saved, otherwise
+    ``failed(lease_lost)``. If those calls cannot be read, the row stays as it
+    is for the next round. The update re-checks the row's state and (when
     required) its lapsed lease, so a row renewed after the caller's read is
     never reaped. The key's earlier queued rows expire and one notice is saved.
     """
@@ -1497,9 +1511,15 @@ def reap_turn(
         _saved_reply_message_id(turn.pk)
         if turn.state == "committing" else None
     )
+    ending = None
     if turn.state == "committing" and reply_id is not None:
-        target = "completed"
-        updates: Dict[str, Any] = {}
+        try:
+            ending = Ending(reason_left(turn.pk))
+        except Exception as exc:
+            logger.warning("Turn not reaped, its calls could not be read: %s", type(exc).__name__)
+            return False
+        target = "failed" if ending.reason else "completed"
+        updates: Dict[str, Any] = {"end_reason": ending.reason, "partial": True} if ending.reason else {}
     else:
         target = "failed"
         updates = {
@@ -1548,19 +1568,17 @@ def reap_turn(
         "version": turn.version + 1,
         "reaped": True,
     })
-    # A completed turn already gave the user its reply; a notice would be
-    # false. It is still needed when queued messages were dropped.
-    if target != "completed" or expired:
+    # A turn with its reply saved already gave the user that reply; a notice
+    # would be false. It is still needed when queued messages were dropped.
+    if ending is None or expired:
         try:
-            _save_reap_notice(turn, expired, completed=target == "completed")
+            _save_reap_notice(turn, expired, completed=ending is not None)
         except Exception as exc:
             logger.warning("Reap notice not saved: %s", type(exc).__name__)
     if turn.room_id is not None:
-        if target == "completed":
-            emit_terminal(
-                turn.pk, turn.room_id, "turn.completed",
-                end_reason="finished", final_message_id=reply_id,
-            )
+        if ending is not None:
+            frame_type, fields = ending.frame(reply_id)
+            emit_terminal(turn.pk, turn.room_id, frame_type, **fields)
         else:
             emit_terminal(
                 turn.pk, turn.room_id, "turn.failed",
@@ -1721,9 +1739,11 @@ async def aclaim_turn(**kwargs) -> ClaimResult:
     return await sync_to_async(claim_turn)(**kwargs)
 
 
-async def afinalize_turn(turn_id: str, expected_version: int, *, reply_saved: bool) -> bool:
+async def afinalize_turn(
+    turn_id: str, expected_version: int, *, reply_saved: bool, own: Optional[OwnCalls] = None,
+) -> Union[Ending, bool]:
     return await sync_to_async(finalize_turn)(
-        turn_id, expected_version, reply_saved=reply_saved,
+        turn_id, expected_version, reply_saved=reply_saved, own=own,
     )
 
 

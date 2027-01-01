@@ -401,6 +401,8 @@ class StopCancelsWebsocketTests(TransactionTestCase):
             with patch(
                 "orchestration.agent_loop._record_receipt",
                 new=receipt_wrapper,
+            ), patch(  # the tool is a fake and saves nothing: here its save is found
+                "orchestration.effects._look", new=AsyncMock(return_value=True),
             ):
                 comm = await self._connect()
                 await self._send(comm, "@kazi set reminder a")

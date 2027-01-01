@@ -679,6 +679,7 @@ class ContextPanel {
             const now = { queued: 'still working', running: 'still working', committing: 'still working', paused: 'waiting for you' }[request.state];
             const quiet = !group.bad && !others.length;
             if (now) others.push(now);
+            else if (request.partly_done) group.partly = 'partly done';
             else if (quiet && request.state !== 'completed') others.push(request.state === 'cancelled' ? 'then stopped' : 'did not finish');
             else if (quiet && !partial) others.push(total === 1 ? 'done' : 'all done');
             group.count = `${total} step${total === 1 ? '' : 's'}`;
@@ -763,14 +764,15 @@ class ContextPanel {
                     <summary>
                         <i class="fas fa-chevron-right" aria-hidden="true"></i>
                         <span class="activity-asked"></span>
-                        <span class="activity-ends"><span></span><span class="activity-bad"></span><span></span></span>
+                        <span class="activity-ends"><span></span><span class="activity-bad"></span><span class="activity-partly"></span><span></span></span>
                     </summary>
                     <div class="activity-steps"></div>
                 </details>`, (el) => {
-                const [count, bad, rest] = el.querySelector('.activity-ends').children;
+                const [count, bad, partly, rest] = el.querySelector('.activity-ends').children;
                 put(el.querySelector('.activity-asked'), group.asked);
                 put(count, group.count);
                 put(bad, group.bad);
+                put(partly, group.partly || '');
                 put(rest, [group.rest, at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' · '));
                 this.placeRows(el.querySelector('.activity-steps'), this.nameRuns(group.runs).map((name, n) => this.runRow(name, group.runs[n])));
                 el.open = this.isUnfolded(el.dataset.key, group.steps, index === 0, el);

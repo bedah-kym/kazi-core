@@ -1613,6 +1613,15 @@ def _append_note_to_last_user(messages: List[Dict[str, Any]], note: str) -> None
         return
 
 
+def _was_told(messages: List[Dict[str, Any]], note: str) -> bool:
+    """Whether a harness note stands in the messages already."""
+    return any(
+        isinstance(block, dict) and block.get("text") == note
+        for message in messages if isinstance(message.get("content"), list)
+        for block in message["content"]
+    )
+
+
 def _rebuild_search_tool(
     tools: List[Dict[str, Any]],
     user_id: Optional[int],
@@ -3225,8 +3234,6 @@ async def run_agent_loop(
                 state.messages,
                 _harness_budget_note(state.tokens_used, state.token_budget),
             )
-        if names_note:
-            _append_note_to_last_user(state.messages, names_note)
         if pending_note:
             _append_note_to_last_user(state.messages, pending_note)
         if nothing_pending:
@@ -3236,6 +3243,10 @@ async def run_agent_loop(
                 "nothing. If you are agreeing to something the model said, say "
                 "what you mean.]",
             )
+
+    # Someone can join the room while a turn waits, so a resumed turn is told too, unless it was before its pause.
+    if names_note and not _was_told(state.messages, names_note):
+        _append_note_to_last_user(state.messages, names_note)
 
     # Track seen tool calls for dedup
     seen_calls: set = set()

@@ -456,7 +456,7 @@ class StreamV2TestCase(TransactionTestCase):
         from chatbot.history import decrypt_stored
 
         texts = []
-        for message in Message.objects.filter(member__User__username="kazi"):
+        for message in Message.objects.filter(member__User__username="kazi").order_by("id"):
             content, _payload = decrypt_stored(self.room, message)
             texts.append(content)
         return texts

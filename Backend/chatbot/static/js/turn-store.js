@@ -193,6 +193,9 @@
                 ['receipt_id', 'effect', 'target'].forEach(function (key) {
                     if (owns(frame, key)) tool[key] = frame[key];
                 });
+                (Array.isArray(frame.settled) ? frame.settled : []).forEach(function (earlier) {
+                    if (owns(turn.tools, earlier)) turn.tools[earlier].settled = true;
+                });
             }
         } else if (kind === 'approval.requested') {
             approvalId = field(frame, 'approval_id');

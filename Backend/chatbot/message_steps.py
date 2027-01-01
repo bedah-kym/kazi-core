@@ -9,6 +9,7 @@ from collections import defaultdict
 from django.db.models import Case, Exists, F, OuterRef, Q, TextField, Value, When
 
 from orchestration.effects import target_of
+from orchestration.endings import LANDED, settled_rows
 from orchestration.models import TurnToolCall
 from orchestration.tool_calls import decrypt_body
 
@@ -36,7 +37,7 @@ def stopped_early(room, row):
     return shown.startswith('{"status": "partial"') if isinstance(shown, str) and shown else None
 
 
-def _step(room, row):
+def _step(room, row, settled):
     step = {
         "call_id": row.call_id, "name": row.name, "status": row.status,
         "kind": "provider" if row.provenance == "provider" else tool_kind(row.name),
@@ -52,6 +53,8 @@ def _step(room, row):
         step["stopped_early"] = early
     if row.effect:
         step["effect"] = row.effect
+        if row.pk in settled:
+            step["settled"] = True
     if row.own_input:
         step["target"] = target_of(row.name, decrypt_body(room, row.own_input, turn_id=row.turn_id, seq=row.seq))
         if row.receipt_id:
@@ -79,8 +82,11 @@ def steps_for_messages(room, message_ids, viewer_id=None):
         rows = TurnToolCall.objects.filter(message_id__in=ids).select_related("receipt").order_by("message_id", "seq")
         own_save = When(~Q(effect=""), turn__user_id=viewer_id, then=F("input_enc"))
         rows = rows.annotate(own_input=Case(own_save) if viewer_id else Value(None, TextField()))
-        for row in rows.defer("input_enc", "receipt__params", "receipt__undo_params"):
-            steps[row.message_id].append(_step(room, row))
+        rows = list(rows.defer("input_enc", "receipt__params", "receipt__undo_params"))
+        # A later part of the same turn, under another message, can have made up for a call.
+        settled = settled_rows({row.turn_id for row in rows if row.effect and row.effect not in LANDED})
+        for row in rows:
+            steps[row.message_id].append(_step(room, row, settled))
     return {message_id: _helpers_calls_below(found) for message_id, found in steps.items()}
 
 

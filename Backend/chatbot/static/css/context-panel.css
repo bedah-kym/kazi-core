@@ -589,6 +589,11 @@
     font-weight: 600;
 }
 
+.activity-partly {
+    color: var(--warn-text);
+    font-weight: 600;
+}
+
 .activity-steps {
     padding: 0 0 8px 20px;
 }

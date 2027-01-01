@@ -157,8 +157,8 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_delegate_sub_calls_and_searches_render_pairs_under_the_delegate",
       "mutation": {
         "file": "orchestration/coordinator.py",
-        "old": "                            data={\n                                **event.data,\n                                \"ledger_pairs\": ledger_pairs,\n                            },",
-        "new": "                            data={\n                                **event.data,\n                                \"ledger_pairs\": searches,\n                            },"
+        "old": "                                \"ledger_pairs\": ledger_pairs,\n                                \"settled\": made_up_for,\n",
+        "new": "                                \"ledger_pairs\": searches,\n                                \"settled\": made_up_for,\n"
       }
     },
     {

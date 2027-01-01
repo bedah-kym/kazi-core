@@ -45,10 +45,18 @@
         });
     }
 
+    // The reply is there and whole, but a save or a send of the turn did not land: the strip says which.
+    function isPartlyDone(turn) {
+        var terminal = turn && turn.terminal;
+        return Boolean(terminal) && terminal.type === 'turn.failed' &&
+            ['effect_missing', 'effect_unknown', 'effect_failed'].indexOf(terminal.reason_code) !== -1;
+    }
+
     function isCutOff(turn) {
         if (!turn) return false;
         var terminal = turn.terminal;
         if (terminal) {
+            if (isPartlyDone(turn)) return Boolean(turn.incomplete);
             if (terminal.type === 'turn.failed') {
                 return terminal.partial === true || turn.incomplete === true;
             }
@@ -226,8 +234,6 @@
         edit_telegram_message: ['Telegram accepted the change', 'changing a Telegram message'],
         delete_telegram_message: ['Telegram accepted the deletion', 'deleting a Telegram message']
     };
-    // For these the line means the same again when the target is the same. Two reminders can have the same words and other times.
-    var SAME_BY_TARGET = ['create_note', 'complete_note', 'archive_note', 'save_skill'];
     var EFFECTS = {
         verified: 'Verified: ', accepted: 'Sent: ', missing: 'Did not happen: ', failed: 'Not done: ', unknown: 'Not sure: '
     };
@@ -269,14 +275,9 @@
     }
 
     // The saves of a reply, under its answer: what went wrong first and always open, then up to three in all.
-    function saveStrip(tools) {
-        var saves = tools.filter(function (tool) { return tool && owns(EFFECTS, tool.effect); });
-        saves = saves.filter(function (tool, at) {
-            // The same save was tried again: only the last try counts.
-            return wentWell(tool) || !tool.target || SAME_BY_TARGET.indexOf(tool.name) === -1 || /\u2026$/.test(tool.target) || !saves.slice(at + 1).some(function (later) {
-                return later.name === tool.name && later.target === tool.target;
-            });
-        });
+    function saveStrip(tools, turnId) {
+        // The server says which tries a later one made up for (orchestration/endings.py).
+        var saves = tools.filter(function (tool) { return tool && owns(EFFECTS, tool.effect) && tool.settled !== true; });
         if (!saves.length) return null;
         var wrong = saves.filter(function (tool) { return !wentWell(tool); });
         var open = Math.max(SHOWN_SAVES, wrong.length);
@@ -291,20 +292,38 @@
             }
             into.appendChild(saveLine(tool));
         });
+        box.shownSaves = { turn: turnId, tools: tools };
         return box;
     }
 
+    // A later call made up for these. A row from before a question is not drawn again, so its lines go here.
+    function dropSettled(list, turnId, ids) {
+        Array.prototype.slice.call(list.querySelectorAll('.kazi-saves')).forEach(function (box) {
+            var shown = box.shownSaves;
+            if (!shown || String(shown.turn) !== String(turnId)) return;
+            var gone = shown.tools.filter(function (tool) { return tool.settled !== true && ids.indexOf(tool.call_id) !== -1; });
+            if (!gone.length) return;
+            gone.forEach(function (tool) { tool.settled = true; });
+            var more = box.querySelector('.kazi-saves-more');
+            var strip = saveStrip(shown.tools, turnId);
+            var still = strip && strip.querySelector('.kazi-saves-more');
+            if (still) still.open = Boolean(more && more.open);
+            if (strip) box.parentNode.insertBefore(strip, box);
+            box.parentNode.removeChild(box);
+        });
+    }
+
     // Everyone in the room gets the live frames. What a save was about is for the person who asked.
-    function liveStrip(turn) {
+    function liveStrip(turn, turnId) {
         var mine = Boolean(turn.user) && turn.user === host.usernameGlobal;
         return saveStrip(Object.keys(turn.tools || {}).map(function (id) {
-            return mine ? turn.tools[id] : Object.assign({}, turn.tools[id], { target: '', receipt_id: null }); // as after a reload
-        }));
+            return Object.assign({}, turn.tools[id], { call_id: id }, mine ? {} : { target: '', receipt_id: null }); // as after a reload
+        }), turnId);
     }
 
     // The history gives a step its target only for the person who asked.
-    function savedStrip(steps) {
-        return Array.isArray(steps) ? saveStrip(steps) : null;
+    function savedStrip(steps, turnId) {
+        return Array.isArray(steps) ? saveStrip(steps, turnId) : null;
     }
 
     // The same line for a reply that comes from the saved messages.
@@ -513,7 +532,7 @@
                     if (!turn.approvals[id].open) stretch.approvals[id] = turn.approvals[id];
                 });
                 drawStretch(content, stretch, folds[turnId] || {});
-                var saved = liveStrip(stretch);
+                var saved = liveStrip(stretch, turnId);
                 if (saved) content.appendChild(saved);
                 // After a resync the question is drawn from its saved message, and this part is empty.
                 if (content.childNodes.length) (earlierRows[turnId] = earlierRows[turnId] || []).push(li);
@@ -628,6 +647,11 @@
             });
         }
 
+        function settle(turnId, ids) {
+            var list = getList();
+            if (list && Array.isArray(ids)) dropSettled(list, turnId, ids);
+        }
+
         function unhideTurn(turnId) {
             delete hidden[turnId];
         }
@@ -690,7 +714,7 @@
             if (turn.terminal && !turn.awaiting_reload && silent) {
                 content.appendChild(make('div', 'turn-ending', ENDINGS[turn.terminal.type]));
             }
-            var saves = writing ? null : liveStrip(turn);
+            var saves = writing ? null : liveStrip(turn, turnId);
             if (saves) content.appendChild(saves);
             more = moreOpen && content.querySelector('.kazi-saves-more');
             if (more) more.open = true;
@@ -724,6 +748,7 @@
             removeTurn: forgetTurn,
             bindEarlierRow: bindEarlierRow,
             hideTurns: hideTurns,
+            settle: settle,
             unhideTurn: unhideTurn,
             getTurnElement: function (turnId) { return elements[turnId] || null; },
             setSavedId: function (turnId, id) { savedIds[turnId] = id; },
@@ -957,6 +982,7 @@
         savedSteps: savedSteps,
         savedStrip: savedStrip,
         isCutOff: isCutOff,
+        isPartlyDone: isPartlyDone,
         is_cut_off: isCutOff,
         RESUME_RETRY_MS: RESUME_RETRY_MS
     };

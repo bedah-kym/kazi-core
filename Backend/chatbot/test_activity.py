@@ -359,6 +359,15 @@ class ActivityTests(TestCase):
         self.assertEqual({key: (one["state"], one["steps"]) for key, one in found.items()},
                          {str(self.turn.id): ("completed", 2), str(running.id): ("running", 49)})
 
+    def test_a_request_says_that_it_is_partly_done(self):
+        found = {}
+        for reason in ("effect_missing", "effect_unknown", "effect_failed", "error", "finished"):
+            turn = Turn.objects.create(room=self.room, user=self.user, state="failed", end_reason=reason)
+            self._call(turn=turn)
+            found[str(turn.id)] = reason.startswith("effect_")
+        requests = self.client.get(self.url).json()["requests"]
+        self.assertEqual({key: one["partly_done"] for key, one in requests.items()}, found)
+
     def test_a_waiting_approval_is_told(self):
         self.assertFalse(self.client.get(self.url).json()["waiting"])
         Turn.objects.create(room=self.room, user=self.user, state="paused", pause_kind="approval")

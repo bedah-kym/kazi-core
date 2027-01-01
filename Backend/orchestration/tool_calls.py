@@ -269,14 +269,8 @@ def record_tool_calls(
     return created
 
 
-def record_from_event(
-    turn_id: Any,
-    room: Any,
-    event_data: Dict[str, Any],
-    *,
-    receipt_id: Optional[int] = None,
-) -> List[TurnToolCall]:
-    """Append the main call of one ``tool_result`` event, plus its delegated calls."""
+def records_of_event(event_data: Dict[str, Any], *, receipt_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    """The calls of one ``tool_result`` event in record order: a helper's own calls, then the main one."""
     delegated = event_data.get("delegated_calls")
     parent_id = str(event_data.get("id") or "")
     records: List[Dict[str, Any]] = []
@@ -309,7 +303,18 @@ def record_from_event(
         # Harness intent only: never trust a not_run flag inside the result.
         "not_run": event_data.get("not_run") is True,
     })
-    return record_tool_calls(turn_id, room, records)
+    return records
+
+
+def record_from_event(
+    turn_id: Any,
+    room: Any,
+    event_data: Dict[str, Any],
+    *,
+    receipt_id: Optional[int] = None,
+) -> List[TurnToolCall]:
+    """Append the main call of one ``tool_result`` event, plus its delegated calls."""
+    return record_tool_calls(turn_id, room, records_of_event(event_data, receipt_id=receipt_id))
 
 
 def link_turn_calls_to_message(

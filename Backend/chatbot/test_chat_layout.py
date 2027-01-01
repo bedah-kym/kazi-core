@@ -324,7 +324,7 @@ class DetailsColumnTests(SimpleTestCase):
     GROUPS = """const panel = window.contextPanel; let id = 100;
         const step = (turn, summary, status = 'success', outcome = 'Done') => ({ id: id--, turn, summary, status, outcome, by_helper: false, created_at: '2026-12-26T09:00:00Z' });
         const FAILED = ['error', 'Failed, exit code 7'], NO = ['cancelled', 'Declined, did not run'];
-        const groups = (actions, state = 'completed', steps = 0) => panel.groupActions({ actions, requests: { a: { asked: 'Clean up', state, steps }, b: { asked: '', state: 'completed', steps: 0 } } });
+        const groups = (actions, state = 'completed', steps = 0, partly_done = false) => panel.groupActions({ actions, requests: { a: { asked: 'Clean up', state, steps, partly_done }, b: { asked: '', state: 'completed', steps: 0 } } });
         """
 
     def test_actions_are_grouped_by_request_with_steps_in_order_and_repeats_together(self):
@@ -345,6 +345,12 @@ class DetailsColumnTests(SimpleTestCase):
             ["2 steps", "", "all done"], ["1 step", "", "done"], ["3 steps", "1 failed", "1 did not run"],
             ["1 step", "", "Declined, did not run"], ["1 step", "1 stopped", ""], ["2 steps", "", "1 undone"],
             ["2 steps", "", "1 unclear"], ["2 steps", "", "1 unclear"], ["1 step", "", "Failed or did not run"]])
+
+    def test_a_partly_done_request_says_so_beside_what_failed(self):
+        seen = self._run(self.GROUPS + """const show = (actions, partly) => {
+                const [group] = groups(actions, 'failed', 0, partly); return [group.count, group.bad, group.partly || '', group.rest]; };
+            return [show([step('a', 'x'), step('a', 'y', ...FAILED)], true), show([step('a', 'x')], true), show([step('a', 'x')], false)];""")
+        self.assertEqual(seen, [["2 steps", "1 failed", "partly done", ""], ["1 step", "", "partly done", ""], ["1 step", "", "", "did not finish"]])
 
     def test_a_request_whose_older_steps_are_not_listed_does_not_claim_that_all_is_done(self):
         seen = self._run(self.GROUPS + """return groups([step('a', 'x'), step('b', 'y')], 'completed', 9).map((group) => [group.count, group.rest]);""")

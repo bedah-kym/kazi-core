@@ -105,6 +105,7 @@ SCHEMAS = {
         "receipt_id": _INT, "not_run_reason": _STR,
         "exit_code": _INT, "stopped_early": {"type": "boolean"}, "no_receipt": {"type": "boolean"},
         "effect": {"type": "string", "enum": ["verified", "accepted", "missing", "failed", "unknown"]}, "target": _STR,
+        "settled": {"type": "array", "items": _STR},
     }),
     "approval.requested": _frame("approval.requested", [
         "approval_id", "owner", "prompt_text", "calls", "effects", "tier",
@@ -137,7 +138,7 @@ SCHEMAS = {
         "final_message_id", "end_reason",
     ], {"final_message_id": _NINT, "final_text": _STR, "end_reason": _STR}),
     "turn.failed": _frame("turn.failed", ["reason_code", "partial"], {
-        "reason_code": _STR, "partial": _BOOL, "final_message_id": _INT,
+        "reason_code": _STR, "partial": _BOOL, "final_message_id": _INT, "final_text": _STR,
     }),
     "turn.cancelled": _frame("turn.cancelled", ["reason", "partial"], {
         "reason": _STR, "partial": _BOOL,

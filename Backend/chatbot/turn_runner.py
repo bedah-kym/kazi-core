@@ -13,13 +13,15 @@ import logging
 import threading
 import weakref
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from channels.layers import get_channel_layer
 
+from orchestration.endings import REASONS, Ending, OwnCalls
 from orchestration.models import Turn
 from orchestration.turns import (
     PauseContinuationLost,
@@ -96,6 +98,15 @@ STOP_NOTICE_POLL_SECONDS = 0.25
 STOP_TURN_DONE_KEY = "kazi:stop-turn-done:{turn_id}"
 
 
+def _frame_of(
+    written: Any, frame_type: str, fields: Dict[str, Any],
+) -> Tuple[str, Dict[str, Any]]:
+    """The frame for an ending that was written: one that read the calls says itself which it is."""
+    if isinstance(written, Ending) and not frame_type:
+        return written.frame(fields["final_message_id"])
+    return frame_type, fields
+
+
 class StopNotice(str):
     """A stop's notice text, and the running turn whose reply it must follow."""
 
@@ -118,11 +129,11 @@ def _stop_turn_done(turn_id: str) -> bool:
 
 
 def _turn_completed(turn_id: str) -> bool:
-    """Read one turn's state and close the connection: on Postgres this runs on a worker thread."""
+    """Whether one turn ended with its reply saved. Closes the connection: on Postgres this runs on a worker thread."""
     from django.db import connection
 
     try:
-        return Turn.objects.filter(pk=turn_id, state="completed").exists()
+        return Turn.objects.filter(Q(state="completed") | Q(end_reason__in=REASONS), pk=turn_id).exists()
     finally:
         if not _writes_are_thread_sensitive():
             connection.close()
@@ -135,8 +146,8 @@ async def _poll_stop_turn_done(turn_id: str) -> None:
                 _stop_turn_done, thread_sensitive=False,
             )(turn_id):
                 return
-            # A reply that finished as the stop landed leaves no mark. Its row turns ``completed`` after
-            # the reply is saved; ``cancelled`` is written before that, so it must not count here.
+            # A reply that finished as the stop landed leaves no mark. Its row turns ``completed``, or partly
+            # done, after the reply is saved; ``cancelled`` is written before that, so it must not count here.
             if await sync_to_async(
                 _turn_completed, thread_sensitive=_writes_are_thread_sensitive(),
             )(turn_id):
@@ -1155,7 +1166,7 @@ class TurnRunner:
             await self._end_still_running(
                 box["ref"], end_reason="shutdown", partial=True,
                 sink=box.get("sink"), room_id=box.get("room_id", turn.room_id),
-                approval=box.get("resume_approval"),
+                approval=box.get("resume_approval"), own=box.get("own_calls"),
             )
             raise
         except PauseContinuationLost:
@@ -1170,7 +1181,7 @@ class TurnRunner:
             logger.exception("Turn runner failed for %s", turn.pk)
             await self._end_still_running(
                 box["ref"], sink=box.get("sink"),
-                room_id=box.get("room_id", turn.room_id),
+                room_id=box.get("room_id", turn.room_id), own=box.get("own_calls"),
             )
         finally:
             unregister_live_turn(box["ref"].id)
@@ -1202,7 +1213,7 @@ class TurnRunner:
     async def _end_still_running(
         self, ref: TurnRef, *, end_reason: str = "error",
         partial: Optional[bool] = None, sink=None, room_id=None,
-        approval: Optional[Dict[str, Any]] = None,
+        approval: Optional[Dict[str, Any]] = None, own: Optional[OwnCalls] = None,
     ) -> bool:
         if approval and sink is not None and not getattr(
             sink, "resume_approval_id", "",
@@ -1229,13 +1240,10 @@ class TurnRunner:
             except (asyncio.TimeoutError, Exception):
                 reply_id = None
             if reply_id is not None:
-                frame_type = "turn.completed"
-                fields = {
-                    "end_reason": "finished",
-                    "final_message_id": reply_id,
-                }
+                # The write reads how the turn ended, so its answer says which frame goes out.
+                frame_type, fields = "", {"final_message_id": reply_id}
                 write = asyncio.ensure_future(
-                    afinalize_turn(ref.id, ref.version, reply_saved=True)
+                    afinalize_turn(ref.id, ref.version, reply_saved=True, own=own)
                 )
             else:
                 # Shutdown cut the committing turn off before its reply was
@@ -1304,7 +1312,7 @@ class TurnRunner:
             # terminal: the row is ended, so nobody else can send it.
             if landed:
                 await self._send_ending_terminal(
-                    ref, frame_type, fields, sink=sink, room_id=room_id,
+                    ref, *_frame_of(landed, frame_type, fields), sink=sink, room_id=room_id,
                     approval=approval,
                 )
             elif landed is not None:
@@ -1319,7 +1327,7 @@ class TurnRunner:
             _mark_sink_turn_ended(sink, ref.id)
             return False
         await self._send_ending_terminal(
-            ref, frame_type, fields, sink=sink, room_id=room_id,
+            ref, *_frame_of(result, frame_type, fields), sink=sink, room_id=room_id,
             approval=approval,
         )
         return True
@@ -1340,7 +1348,7 @@ class TurnRunner:
             if task.cancelled():
                 return
             try:
-                landed = bool(task.result())
+                landed = task.result()
             except Exception:  # noqa: BLE001 - a failed write sends nothing
                 return
             if not landed:
@@ -1360,7 +1368,7 @@ class TurnRunner:
             else:
                 bound = {"timeout": TRANSPORT_SEND_SECONDS}
             sending = loop.create_task(self._send_ending_terminal(
-                ref, frame_type, fields, sink=sink, room_id=room_id,
+                ref, *_frame_of(landed, frame_type, fields), sink=sink, room_id=room_id,
                 approval=approval, **bound,
             ))
             self._ending_tasks.add(sending)
@@ -1608,6 +1616,7 @@ class TurnRunner:
                 room.id, [*history_rows, (request.id, request.member.User.username, content)],
             ),
         )
+        box["own_calls"] = result.own_calls
         if result.turn_id:
             # Track the turn the coordinator actually ended up holding; a
             # continuation swapped the placeholder out, and cancellation must
@@ -1639,33 +1648,22 @@ class TurnRunner:
             box["summary"] = (room.id, ai_message.id)
 
         if result.turn_state == "committing":
-            won = await coordinator.finalize_turn(
+            ending = await coordinator.finalize_turn(
                 result, reply_saved=reply_saved,
             )
-            if won:
+            if ending:
                 # The finalize committed: a shutdown cancel during this send
                 # must not drop the one terminal, since the row is now ended.
                 ended = TurnRef(
                     id=result.turn_id, version=result.turn_version,
-                    state="completed" if reply_saved else "failed",
+                    state="failed" if ending.reason else "completed",
                 )
-                if reply_saved:
-                    await self._send_ending_terminal(
-                        ended, "turn.completed", {
-                            "final_message_id": getattr(
-                                ai_message, "id", None,
-                            ),
-                            "final_text": result.full_response,
-                            "end_reason": "finished",
-                        }, sink=sink,
-                    )
-                else:
-                    await self._send_ending_terminal(
-                        ended, "turn.failed", {
-                            "reason_code": "reply_not_saved",
-                            "partial": True,
-                        }, sink=sink,
-                    )
+                await self._send_ending_terminal(
+                    ended, *ending.frame(
+                        getattr(ai_message, "id", None),
+                        result.full_response if reply_saved else None,
+                    ), sink=sink,
+                )
         elif result.turn_state == "running":
             await self._end_still_running(
                 TurnRef(

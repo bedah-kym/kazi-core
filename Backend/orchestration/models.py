@@ -142,6 +142,9 @@ class TurnToolCall(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="ok")
     # What the record said when the harness looked (orchestration/effects.py). Empty: there was nothing to check.
     effect = models.CharField(max_length=10, blank=True, default="", db_default="")
+    # Tells two saves or sends apart (orchestration/call_fingerprint.py). Never shown, sent or logged.
+    # Whoever clears ``input_enc`` must clear this in the same write.
+    call_fingerprint = models.CharField(max_length=32, blank=True, default="", db_default="")
     untrusted = models.BooleanField(default=False)
     retrieval = models.BooleanField(default=False)
     provenance = models.CharField(

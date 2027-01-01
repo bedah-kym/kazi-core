@@ -18,9 +18,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.db import transaction
 from django.db.models import Max
 
-from users.encryption import TokenEncryption
-
 from .agent_loop import _untrusted_source
+from .call_fingerprint import fingerprint, room_key
 from .effects import effect_of
 from .models import Turn, TurnToolCall
 from .tool_record import tool_record_input
@@ -155,13 +154,11 @@ def did_not_run_reason(status: str) -> str:
 
 
 def _room_cipher(room: Any) -> Optional[AESGCM]:
-    key = getattr(room, "encryption_key", "") or ""
-    if key.startswith("enc:"):
-        key = TokenEncryption.safe_decrypt(key[4:], default=None)
-    if not key:
+    key = room_key(room)
+    if key is None:
         return None
     try:
-        return AESGCM(base64.b64decode(key.encode("utf-8")))
+        return AESGCM(key)
     except Exception:
         return None
 
@@ -244,6 +241,7 @@ def record_tool_calls(
                 record.get("result"), not_run=record.get("not_run") is True,
             )
             name = str(record.get("name") or "")
+            effect = effect_of(name, record.get("result"))
             input_value = tool_record_input(record.get("input"))
             shown, truncated = _row_body({**record, "status": status})
             call_id = str(record.get("call_id") or record.get("id") or "")[:128]
@@ -256,7 +254,8 @@ def record_tool_calls(
                 call_id=call_id,
                 name=name[:100],
                 status=status,
-                effect=effect_of(name, record.get("result")),
+                effect=effect,
+                call_fingerprint=fingerprint(room, name, record.get("input")) if effect else "",
                 untrusted=bool(record.get("untrusted")) or _untrusted_source(name),
                 retrieval=bool(record.get("retrieval")) or name in RETRIEVAL_TOOL_NAMES,
                 provenance=record.get("provenance") or "main",

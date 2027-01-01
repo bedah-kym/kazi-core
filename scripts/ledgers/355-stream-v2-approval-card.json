@@ -92,7 +92,11 @@
           "old": "            \"effects\": _display_effects(call.get(\"effects\")),",
           "new": "            \"effects\": call.get(\"effects\"),"
         }
-      ]
+      ],
+      "retired": {
+        "pr": 634,
+        "ok": "Bedan, 2027-01-01: \"exclude passwords,keys and such but emails and such infor naah we can let users see\". Secrets stay hidden (P13 and P14 in 634)"
+      }
     },
     {
       "id": "L08",

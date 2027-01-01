@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import sync_to_async
 from channels.layers import channel_layers
@@ -353,6 +353,22 @@ class ApprovalCardTests(StreamV2TestCase):
         self.assertNotIn(second_secret, json.dumps(frames))
         self.assertNotIn(secret, json.dumps(frames))
         self.assertNotIn(secret, cards[0]["effects"][0])
+
+    def test_the_cards_lines_show_the_address_and_the_row_keeps_it_hidden(self):
+        line = "Email to ann@example.com, password=first1234"  # nosec B105 - fake fixture secret
+        agent_loop.preview_tool.side_effect = AsyncMock(return_value=[line])
+        self.llm.queue(_response([_tool("s1", "send_email", dict(SEND_EMAIL))], stop_reason="tool_use"))
+
+        async def scenario():
+            comm, _ = await self._connect(hello=True)
+            await self._send(comm, "@kazi send it")
+            return await self._pause(comm)
+
+        turn, frames = self._run(scenario())
+        [card] = self._cards(frames)
+        shown = ["Email to ann@example.com, [REDACTED SECRET]"]
+        self.assertEqual((card["effects"], card["calls"][0]["effects"]), (shown, shown))
+        self.assertEqual(self._row(turn).metadata["effects"], ["Email to [REDACTED EMAIL], [REDACTED SECRET]"])
 
     def test_no_card_when_a_stop_lands_at_either_pause_edge(self):
         async def stop_before_confirmation():

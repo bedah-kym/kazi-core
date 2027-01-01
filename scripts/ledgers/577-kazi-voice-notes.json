@@ -181,7 +181,7 @@
       "test": "chatbot.test_kazi_voice.KaziVoiceNoteTests.test_a_secret_is_neither_said_nor_shown",
       "mutation": {
         "file": "chatbot/kazi_voice.py",
-        "old": "redact_sensitive_text(str(text or \"\"))",
+        "old": "hide(str(text or \"\"))",
         "new": "str(text or \"\")"
       }
     },

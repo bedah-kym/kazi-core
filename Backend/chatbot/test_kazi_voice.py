@@ -153,6 +153,30 @@ class KaziVoiceNoteTests(TestCase):
         said, shown = self.asked[0]["input"], decrypt_stored(self.room, note)[0]
         self.assertEqual((said, shown), ("Your [REDACTED SECRET] is set",) * 2)
 
+    def test_an_address_is_said_and_shown_only_when_nobody_else_is_in_the_room(self):
+        words, hidden = "Write to ann@example.com", "Write to [REDACTED EMAIL]"
+        for expected in (words, hidden):
+            with self.subTest(expected):
+                if expected == hidden:
+                    self.room.participants.add(Member.objects.get(User=self.stranger))
+                told = self._ask(text=words)["message"]
+                self.assertEqual("An email address or phone number was left out" in told, expected == hidden)
+                self.assertNotIn("secret", told)
+                self.assertEqual((self.asked[-1]["input"], decrypt_stored(self.room, self._notes()[-1])[0]), (expected,) * 2)
+
+    def test_a_scheduled_note_goes_by_its_owner_and_the_chat_it_was_made_in(self):
+        step = self._workflow()["steps"][0]
+        step["params"]["text"] = "Write to ann@example.com"
+        workflow = UserWorkflow.objects.create(
+            user=self.user, name="Greeting", definition=self._workflow(), status="active", created_from_room=self.room)
+        context = {"trigger": {"trigger_id": 1}, "workflow": {"id": workflow.id}, "user_id": self.user.id}
+        for expected in ("Write to ann@example.com", "Write to [REDACTED EMAIL]"):
+            with self.subTest(expected):
+                if "REDACTED" in expected:
+                    self.room.participants.add(Member.objects.get(User=self.stranger))
+                self.assertEqual(async_to_sync(execute_workflow_step)(step, context)["status"], "success")
+                self.assertEqual(self.asked[-1]["input"], expected)
+
     def test_kazi_is_told_when_a_secret_was_left_out_and_only_then(self):
         for text, told in (("Your password=opensesame is set", True), (" Habari Amina\n", False)):
             with self.subTest(text=text):

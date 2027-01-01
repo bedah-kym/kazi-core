@@ -63,8 +63,8 @@ def contact_looked_up(messages: Optional[List[Dict[str, Any]]]) -> bool:
     return False
 
 
-def _who_else_reads(context: Dict[str, Any]) -> str:
-    """Who can read this room's notes besides the asker; empty when nobody can."""
+def who_else_reads(context: Dict[str, Any]) -> str:
+    """Who can read this room besides the asker; empty when nobody can."""
     from chatbot import room_people
 
     try:
@@ -85,6 +85,6 @@ async def say_why_a_note_asks(tool_calls: List[Dict[str, Any]], looked_up: bool,
     if not looked_up:
         return
     notes = [tc for tc in tool_calls if (tc.get("input") or {}).get(_NOTE_TEXT.get(_action(tc["name"])))]
-    who = await sync_to_async(_who_else_reads)(context) if notes else ""
+    who = await sync_to_async(who_else_reads)(context) if notes else ""
     for tc in notes if who else ():
         tc[REASON] = _NOTE.format(who=who)

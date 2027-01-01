@@ -2,10 +2,10 @@
 
 Redacting each piece on its own would show a secret that arrives split across
 pieces. This holds text back until no later text can change how it is
-redacted, so the pieces add up to what ``redact_sensitive_text`` makes of the
-whole reply. One exception: when a private key block has another secret glued to
-its END line, the whole-text redaction hides everything after the block too, and
-this shows what follows it. A plain word shown by ``pause`` also stays shown if
+redacted, so the pieces add up to what ``hide`` makes of the whole reply. One
+exception: when a private key block has another secret glued to its END line, the
+whole-text redaction hides everything after the block too, and this shows what
+follows it. A plain word shown by ``pause`` also stays shown if
 later text glued to it makes an address or a link with a password of them: the
 rest is hidden, the word is not.
 """
@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 from bisect import bisect_left
+from typing import Callable
 
 from orchestration.secret_fields import NAMES, SAID_NAMES, with_real_line_breaks
 from orchestration.security_policy import redact_sensitive_text
@@ -105,7 +106,8 @@ def _settled(words: str) -> int:
 class StreamRedactor:
     """Feed raw text in; take redacted text out once it is settled."""
 
-    def __init__(self) -> None:
+    def __init__(self, hide: Callable[[str], str] = redact_sensitive_text) -> None:
+        self._hide = hide
         self._held = ""
         # The start of ``_held`` that ``pause`` has shown already.
         self._shown = ""
@@ -136,7 +138,7 @@ class StreamRedactor:
         self._look_again_at = 0
         last = _word_start(held, len(held))
         # Letters can still be a key: show the word only if redaction keeps it.
-        plain = redact_sensitive_text(held[last:]) == held[last:]
+        plain = self._hide(held[last:]) == held[last:]
         if plain and held != self._shown and _PLAIN_WORD_RE.match(held, last) and _settled(held) == len(held):
             piece = self._release(len(held))
             self._held = self._shown = held[last:]
@@ -152,6 +154,6 @@ class StreamRedactor:
 
     def _release(self, cut: int) -> str:
         settled, self._held = self._held[:cut], self._held[cut:]
-        piece = redact_sensitive_text(settled)
+        piece = self._hide(settled)
         shown, self._shown = self._shown, ""
         return piece[len(os.path.commonprefix((shown, piece))):]

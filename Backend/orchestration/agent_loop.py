@@ -35,6 +35,7 @@ from orchestration.not_twice import SAME_STEP, look_back, note_send, once_each, 
 from orchestration.llm_client import TokenQuotaExceeded, _humanize_seconds, get_llm_client
 from orchestration.memory_state import update_memory_state_batch
 from orchestration.model_catalog import find_model, parse_model_id, provider_configured
+from orchestration.reply_addresses import how_to_hide
 from orchestration.security_policy import (
     RESTRICTED_PARAM_KEYS,
     redact_secrets,
@@ -2820,6 +2821,8 @@ async def run_agent_loop(
     """
     from orchestration.tool_calls import landed
 
+    # One choice for the whole turn, so the live pieces and the saved reply agree.
+    hide, names_note = await how_to_hide(context)
     llm = get_llm_client()
     if user_message:
         context.setdefault("user_message", user_message)
@@ -3222,6 +3225,8 @@ async def run_agent_loop(
                 state.messages,
                 _harness_budget_note(state.tokens_used, state.token_budget),
             )
+        if names_note:
+            _append_note_to_last_user(state.messages, names_note)
         if pending_note:
             _append_note_to_last_user(state.messages, pending_note)
         if nothing_pending:
@@ -3368,7 +3373,7 @@ async def run_agent_loop(
         try:
             if token_streaming_enabled():
                 step = ModelStep(
-                    llm.stream_message(**call_args), still_live=_lease_live,
+                    llm.stream_message(**call_args), still_live=_lease_live, hide=hide,
                 )
                 async with contextlib.aclosing(step.pieces()) as pieces:
                     async for piece in pieces:
@@ -3461,7 +3466,7 @@ async def run_agent_loop(
 
         content_blocks = response.get("content", [])
         stop_reason = response.get("stop_reason", "end_turn")
-        text = redact_sensitive_text(_extract_text(content_blocks))
+        text = hide(_extract_text(content_blocks))
         # Text written before a tool step is narration; anything else is the
         # answer. Only the loop knows the stop reason (#217a, E6). A step that
         # asks for more budget ends the turn, so its text is the answer the
@@ -3618,7 +3623,7 @@ async def run_agent_loop(
                         "",
                     ) or "I need more budget to finish this."
                     yield AgentEvent("text_delta", {
-                        "text": reason, "channel": "answer",
+                        "text": hide(reason), "channel": "answer",
                     })
                 record_event("agent_budget_requested", {
                     "user_id": user_id,

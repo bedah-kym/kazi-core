@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Kazi shows email addresses and phone numbers again** (#632). Alone with Kazi, you read "sent to ann@example.com" and not `[REDACTED EMAIL]`, in replies and in voice notes. In a room with other people they stay hidden, and Kazi uses the name: "sent to Ann". The summary on an approval card shows the address too. Passwords, keys and logins stay hidden everywhere. Someone you add to a room later can read its earlier replies, also with the addresses in them.
 - **Kazi never sends or saves the mark of a hidden value** (#613). Kazi hides addresses, numbers and secrets in what the model reads, and shortens long texts in its record. When a model copies `[REDACTED EMAIL]` or a shortened text into an email, a message, a note or a command, the call does not run and nobody is asked. The model is told to use the real value, to ask, or to leave it out. If you write such a mark in your message, Kazi may use it in a text, but never as an address.
 - **Kazi tells two sends apart exactly** (#221). It no longer asks about an email only because one like it went to somebody else, and it stops asking once the same email has gone out. For this, each save or send keeps a keyed fingerprint in the database. This adds a migration.
 - Request addresses stay out of logs and error texts. When Telegram refuses something, Kazi now passes on its reason (#220).

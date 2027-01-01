@@ -1090,6 +1090,7 @@ class OrchestrationCoordinator:
         sink: Optional[TurnEventSink] = None,
         spoken: bool = False,
         picture_message_ids: Optional[List[int]] = None,
+        alone_in_room: Optional[bool] = None,
     ) -> OrchestrationResult:
         """Route a chat turn, stream its response, and update room/user task state.
 
@@ -1099,6 +1100,8 @@ class OrchestrationCoordinator:
         ``send_step_event`` receives (correlation_id, event_payload).
         ``get_context_prompt`` supplies extra agent context; ``bump_signals``
         receives action names after successful intent or workflow execution.
+        ``alone_in_room`` says that nobody but the asker can read the room;
+        None when the caller does not know.
 
         Return the accumulated response with ``persist=False`` for a reset,
         otherwise ``True``. The caller saves it. The final ``done`` step and
@@ -1184,6 +1187,7 @@ class OrchestrationCoordinator:
                 sink=sink,
                 spoken=spoken,
                 picture_message_ids=picture_message_ids,
+                alone_in_room=alone_in_room,
             )
         except asyncio.CancelledError:
             # Shutdown cut this turn off. Do not let the stream-end sends
@@ -1249,6 +1253,7 @@ class OrchestrationCoordinator:
         sink: Optional[TurnEventSink] = None,
         spoken: bool = False,
         picture_message_ids: Optional[List[int]] = None,
+        alone_in_room: Optional[bool] = None,
     ) -> OrchestrationResult:
         if sink is None:
             sink = build_stream_sink(
@@ -3119,6 +3124,7 @@ class OrchestrationCoordinator:
             context = {
                 "user_id": user_id,
                 "room_id": room_id,
+                "alone_in_room": alone_in_room,
                 "username": username,
                 "preferences": user_preferences,
                 "refresh_shell_autonomy": _refresh_shell_autonomy,

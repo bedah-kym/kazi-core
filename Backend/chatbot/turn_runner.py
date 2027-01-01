@@ -1461,6 +1461,7 @@ class TurnRunner:
             m for m in participants if m.User.username != KAZI_USERNAME
         ]
         is_ai_room = bool(kazi_member) and len(human_members) == 1
+        readers = {m.User_id for m in human_members if m.User.is_active}
         addressed = strip_wake_word(content)
         ai_query = addressed if addressed is not None else (
             content.strip() if is_ai_room else None
@@ -1602,6 +1603,7 @@ class TurnRunner:
             continue_pause=continue_pause_cb,
             sink=sink,
             spoken=request.is_voice,
+            alone_in_room=readers == {turn.user_id},
             picture_message_ids=recent_pictures(
                 room.id, [*history_rows, (request.id, request.member.User.username, content)],
             ),

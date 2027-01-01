@@ -18,9 +18,9 @@ class NoSuchRoom(Exception):
     """The person is not, or no longer, in the room."""
 
 
-def words_to_say(text) -> str:
-    """The words of a voice note, redacted as a written reply is, so that what is said and what is shown agree."""
-    return redact_sensitive_text(str(text or "")).strip()
+def words_to_say(text, hide=redact_sensitive_text) -> str:
+    """The words of a voice note, hidden as in a written reply, so that what is said and what is shown agree."""
+    return hide(str(text or "")).strip()
 
 
 def chat_of_workflow(workflow, user_id):

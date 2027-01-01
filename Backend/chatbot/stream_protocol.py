@@ -394,10 +394,14 @@ def _approval_card_fields(
 
     The calls are shown exactly as the chat prompt shows them: the loop's
     restricted-key placeholders, never a summary and never truncated. The
-    top-level preview and each call's preview go through the same redaction the
-    approval row stores.
+    top-level preview and each call's preview lose their secrets only: the input
+    beside them shows who it goes to. The approval row hides addresses too.
     """
-    from orchestration.agent_loop import _approval_prompt_calls, _display_effects
+    from orchestration.agent_loop import _approval_prompt_calls
+    from orchestration.reply_addresses import hide_secrets
+
+    def lines(effects):
+        return None if effects is None else [hide_secrets(str(effect)) for effect in effects]
 
     raw_calls = [
         call for call in (data.get("calls") or []) if isinstance(call, dict)
@@ -411,7 +415,7 @@ def _approval_card_fields(
             "call_id": _ledger_call_id(call.get("call_id")),
             "name": prompt["name"],
             "input": prompt["input"],
-            "effects": _display_effects(call.get("effects")),
+            "effects": lines(call.get("effects")),
         }
         for call, prompt in zip(raw_calls, prompt_calls)
     ]
@@ -420,7 +424,7 @@ def _approval_card_fields(
         "owner": owner,
         "prompt_text": data.get("message") or "",
         "calls": calls,
-        "effects": _display_effects(data.get("effects")),
+        "effects": lines(data.get("effects")),
         "tier": data.get("tier"),
         "expires_at": data.get("expires_at"),
     }

@@ -1051,6 +1051,8 @@ class OrchestrationResult:
     turn_state: str = ""
     # The saves and sends of this run, which decide how the turn ends.
     own_calls: Optional[OwnCalls] = field(default=None, repr=False)
+    # This run read untrusted text, so the reply may repeat it (#636).
+    read_untrusted: bool = False
     # The runner saves with broadcast off and emits the saved frame through the
     # sink. Direct callers keep the old save-and-broadcast behaviour.
     broadcast_saved: bool = True
@@ -1072,6 +1074,7 @@ class OrchestrationCoordinator:
         get_context_prompt: Callable[[], Awaitable[str]],
         bump_signals: Callable[[List[Optional[str]]], None],
         history_messages: Optional[List[dict]] = None,
+        history_untrusted: bool = False,
         claimed_turn: Optional[Any] = None,
         continue_pause: Optional[Callable[..., Awaitable[Any]]] = None,
         sink: Optional[TurnEventSink] = None,
@@ -1087,6 +1090,8 @@ class OrchestrationCoordinator:
         ``send_step_event`` receives (correlation_id, event_payload).
         ``get_context_prompt`` supplies extra agent context; ``bump_signals``
         receives action names after successful intent or workflow execution.
+        ``history_untrusted`` says that an answer among ``history_messages``
+        read untrusted text, also when its calls are not replayed.
         ``alone_in_room`` says that nobody but the asker can read the room;
         None when the caller does not know.
 
@@ -1108,6 +1113,7 @@ class OrchestrationCoordinator:
             "open_part": [], "cut": False, "after_cut": False,
             "chunks": 0, "chars": 0, "tool_calls_recorded": False,
             "tool_seq_first": None, "tool_seq_last": None, "own_calls": OwnCalls(),
+            "read_untrusted": False,
             "done_message": "Request complete.", "ended": False,
             "cancelled": False,
         }  # nosec B105 — state keys, not a credential
@@ -1169,6 +1175,7 @@ class OrchestrationCoordinator:
                 get_context_prompt=get_context_prompt,
                 bump_signals=bump_signals,
                 history_messages=history_messages,
+                history_untrusted=history_untrusted,
                 claimed_turn=claimed_turn,
                 continue_pause=continue_pause,
                 sink=sink,
@@ -1235,6 +1242,7 @@ class OrchestrationCoordinator:
         get_context_prompt: Callable[[], Awaitable[str]],
         bump_signals: Callable[[List[Optional[str]]], None],
         history_messages: Optional[List[dict]] = None,
+        history_untrusted: bool = False,
         claimed_turn: Optional[Any] = None,
         continue_pause: Optional[Callable[..., Awaitable[Any]]] = None,
         sink: Optional[TurnEventSink] = None,
@@ -2461,11 +2469,11 @@ class OrchestrationCoordinator:
         async def _room_is_tainted() -> bool:
             """Whether the turn starts tainted. Unreadable means yes.
 
-            The loop starts tainted for the room window or a replayed untrusted
+            The loop starts tainted for the room window or an untrusted
             history, and a turn with pictures taints the room, so the wording must use
             the same decision (C4).
             """
-            if picture_message_ids or _history_replays_untrusted(history_messages):
+            if picture_message_ids or history_untrusted or _history_replays_untrusted(history_messages):
                 return True
             try:
                 return bool(await sync_to_async(_conversation_tainted)(room_id))
@@ -2787,6 +2795,8 @@ class OrchestrationCoordinator:
                         # A call that did not run is not work done: never make
                         # the turn partial or the payload's legacy record.
                         stream_state["tools"].append(_tool_record(event.data))
+                        if _untrusted_source(event.data.get("name")):
+                            stream_state["read_untrusted"] = True
                     rows = await _persist_tool_event(event.data)
                     made_up_for = await _made_up_for(event.data, rows)
                     searches = await _record_provider_search(
@@ -2825,7 +2835,10 @@ class OrchestrationCoordinator:
                         ),
                         "skipped" if not_run else "completed",
                     )
+                elif event.kind == "pictures_read":
+                    stream_state["read_untrusted"] = True
                 elif event.kind == "server_tool_use":
+                    stream_state["read_untrusted"] = True
                     searches = await _record_provider_search(
                         int(event.data.get("count") or 0),
                         name=event.data.get("name") or "web_search",
@@ -3162,7 +3175,7 @@ class OrchestrationCoordinator:
                 memory_summary=mem_summary,
                 environment_block=env_block,
                 history=history_msgs or None,
-                history_tainted=_history_replays_untrusted(history_msgs),
+                history_tainted=history_untrusted or _history_replays_untrusted(history_msgs),
                 pending_note=pending_note,
                 nothing_pending=bool(turn_box.get("nothing_pending")),
             ))
@@ -4137,6 +4150,8 @@ class OrchestrationCoordinator:
             turn_version=turn_box["ref"].version if turn_box.get("ref") else 0,
             turn_state=turn_box["ref"].state if turn_box.get("ref") else "",
             own_calls=stream_state["own_calls"],
+            # A step that was cut off did not get to say that the model saw the pictures.
+            read_untrusted=stream_state["read_untrusted"] or bool(stream_state["cut"] and picture_message_ids),
         )
 
     async def finalize_turn(

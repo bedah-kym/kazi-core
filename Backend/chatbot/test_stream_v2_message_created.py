@@ -472,7 +472,7 @@ class InTurnTests(MessageCreatedTestCase):
             persist=True, full_response="in-turn reply",
             tool_calls_recorded=False, turn_id=None, model_text="",
             harness="", narration="", tools=None, tool_seq_first=None,
-            tool_seq_last=None,
+            tool_seq_last=None, read_untrusted=False,
         )
         values.update(extra)
         return SimpleNamespace(**values)

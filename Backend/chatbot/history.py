@@ -125,6 +125,9 @@ def get_history_rows(
     before the slice: every row except a human message newer than the request
     is eligible. That keeps the previous turn's reply (a Kazi row, higher id)
     while dropping messages queued behind this one (human, higher id).
+
+    ``extra["untrusted"]`` says that the turn of this answer read untrusted text (#636). It stays with the
+    answer, also where its calls are not replayed: for another person, or when they were too many.
     """
     from django.db.models import Q
 
@@ -153,12 +156,12 @@ def get_history_rows(
     # one metadata query and one kept-row query (P3-5). A Turn that paused has
     # several messages; attaching all of its rows to each would duplicate the
     # tool_use ids. Old messages have no rows and keep their reply payload.
-    from orchestration.tool_calls import load_tool_calls_for_messages
+    from orchestration.agent_loop import _untrusted_source
+    from orchestration.tool_calls import load_calls_of_answers
 
-    tool_calls_by_message = (
-        load_tool_calls_for_messages(room, [msg.id for msg in messages])
-        if any(msg.turn_id for msg in messages)
-        else {}
+    answered = {msg.turn_id for msg in messages if msg.turn_id}
+    tool_calls_by_message, read_untrusted = (
+        load_calls_of_answers(room, [msg.id for msg in messages], answered) if answered else ({}, set())
     )
 
     rows: List[Tuple] = []
@@ -171,8 +174,13 @@ def get_history_rows(
         origin = payload.get("origin") or ""
         tools = payload.get("tools")
         tool_calls = tool_calls_by_message.get(msg.id) or []
+        # Older replies have only the list of their calls, and so do those whose rows could not be saved.
+        untrusted = member == KAZI_USERNAME and (
+            bool(payload.get("untrusted")) or msg.turn_id in read_untrusted
+            or any(_untrusted_source(call.get("name")) for call in (tools if isinstance(tools, list) else []) if isinstance(call, dict))
+        )
         extra = None
-        if origin or isinstance(tools, list) or tool_calls:
+        if origin or isinstance(tools, list) or tool_calls or untrusted:
             extra = {
                 "tools": tools if isinstance(tools, list) else [],
                 "tool_calls": tool_calls,
@@ -180,6 +188,7 @@ def get_history_rows(
                 "model": payload.get("model"),
                 "harness": payload.get("harness") or "",
                 "origin": origin,
+                "untrusted": untrusted,
             }
         rows.append((msg.id, member, content, extra))
     return rows

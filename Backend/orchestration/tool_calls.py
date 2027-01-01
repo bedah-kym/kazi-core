@@ -12,11 +12,11 @@ from __future__ import annotations
 import base64
 import json
 import os
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 
 from .agent_loop import _untrusted_source
 from .call_fingerprint import fingerprint, room_key
@@ -380,7 +380,19 @@ def load_tool_calls_for_turn(room: Any, turn_id: Any) -> List[Dict[str, Any]]:
 def load_tool_calls_for_messages(
     room: Any, message_ids: Iterable[Any],
 ) -> Dict[Any, List[Dict[str, Any]]]:
-    """The last ``MAX_REPLAYED_CALLS`` main calls of each message, decrypted once.
+    """The calls to replay with each message; see ``load_calls_of_answers``."""
+    return load_calls_of_answers(room, message_ids, ())[0]
+
+
+def load_calls_of_answers(
+    room: Any, message_ids: Iterable[Any], turn_ids: Iterable[Any],
+) -> Tuple[Dict[Any, List[Dict[str, Any]]], Set[Any]]:
+    """What to replay with each message, and which of ``turn_ids`` read untrusted text.
+
+    A turn read untrusted text when a call that ran brought it in, whoever made the call and whether or not the
+    call belongs to a message. Both come from one read of the rows.
+
+    The last ``MAX_REPLAYED_CALLS`` main calls of each message, decrypted once.
 
     A row belongs to the reply message of the segment it resolved in, so a Turn
     that paused replays each row exactly once. Messages with more than the cap
@@ -388,16 +400,24 @@ def load_tool_calls_for_messages(
     left out; only the kept rows are decrypted.
     """
     ids = [message_id for message_id in message_ids if message_id is not None]
-    if not ids:
-        return {}
+    turns = list(turn_ids)
+    if not ids and not turns:
+        return {}, set()
     # Read the order and counts first; bodies for dropped rows are never touched.
-    meta: List[Tuple[Any, Any, int]] = list(
-        TurnToolCall.objects.filter(message_id__in=ids, provenance="main")
-        .values_list("id", "message_id", "seq")
+    replayed = Q(message_id__in=ids, provenance="main")
+    meta = list(
+        TurnToolCall.objects.filter(replayed | Q(turn_id__in=turns, untrusted=True) if turns else replayed)
+        .values_list("id", "message_id", "seq", "turn_id", "provenance", "untrusted", "status")
         .order_by("message_id", "seq")
     )
     ids_by_message: Dict[Any, List[Tuple[Any, int]]] = {}
-    for row_id, message_id, seq in meta:
+    read_untrusted = set()
+    asked_for = set(ids)
+    for row_id, message_id, seq, turn_id, provenance, untrusted, status in meta:
+        if untrusted and status not in HARNESS_NOT_RUN_STATUSES:
+            read_untrusted.add(turn_id)
+        if provenance != "main" or message_id not in asked_for:
+            continue
         ids_by_message.setdefault(message_id, []).append((row_id, seq))
     keep_ids: Dict[Any, List[Any]] = {}
     omitted: Dict[Any, int] = {}
@@ -407,7 +427,7 @@ def load_tool_calls_for_messages(
         omitted[message_id] = len(rows) - len(kept)
     wanted = [row_id for row_ids in keep_ids.values() for row_id in row_ids]
     if not wanted:
-        return {}
+        return {}, read_untrusted
     by_id = {
         row.id: row for row in TurnToolCall.objects.filter(id__in=wanted)
     }
@@ -425,7 +445,7 @@ def load_tool_calls_for_messages(
                 f"{'s were' if omitted[message_id] != 1 else ' was'} not replayed."
             )
         grouped[message_id] = calls
-    return grouped
+    return grouped, read_untrusted
 
 
 def calls_that_ran(room: Any, turn_id: Any) -> List[Dict[str, Any]]:

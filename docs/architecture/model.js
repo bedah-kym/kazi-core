@@ -235,7 +235,7 @@ window.KAZI_ARCH = {
         {"id": "setup", "x": 260, "y": 380, "kind": "module", "label": "Turn setup", "sub": "LoopState, prompt, tools",
          "role": "Creates LoopState, sets the turn budget, builds the system prompt and the offered tool list (only configured, capability-allowed, persona-scoped tools).",
          "refs": [{"file": "Backend/orchestration/agent_loop.py", "symbol": "LoopState"}, {"file": "Backend/orchestration/agent_prompts.py", "symbol": "build_system_prompt"}, {"file": "Backend/orchestration/tool_schemas.py", "symbol": "get_tool_definitions"}, {"file": "Backend/orchestration/tool_schemas.py", "symbol": "native_search_allowed"}],
-         "facts": ["Prior turn's tool calls are replayed into history (T-D3)", "A tainted room starts the run tainted", "Native search is offered only where search_info would be: its capability gate and the persona scope, in the main loop and in delegated runs"]},
+         "facts": ["Prior turn's tool calls are replayed into history (T-D3)", "A tainted room starts the run tainted, and so does an answer that read untrusted text while it is among the messages the model gets", "Native search is offered only where search_info would be: its capability gate and the persona scope, in the main loop and in delegated runs"]},
         {"id": "bound", "x": 440, "y": 380, "kind": "gate", "label": "Budget bound", "sub": "tokens_used >= token_budget",
          "role": "Checked before every model call. At the bound the turn pauses and keeps its state.",
          "refs": [{"file": "Backend/orchestration/agent_loop.py", "symbol": "_turn_token_budget"}, {"file": "Backend/orchestration/agent_loop.py", "symbol": "_bound_reached_note"}],

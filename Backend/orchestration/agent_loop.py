@@ -3503,6 +3503,8 @@ async def run_agent_loop(
         search_count = _count_search_uses(response)
         search_event = _note_provider_searches(search_count) if search_count > 0 else None
 
+        if pictures is not None and pictures.shown:
+            yield AgentEvent("pictures_read", {})
         if text_streamed:
             yield AgentEvent("text_end", {"channel": text_channel})
 

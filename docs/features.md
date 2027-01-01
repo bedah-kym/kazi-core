@@ -52,8 +52,8 @@ picture that a model saw. When such output enters a room, the room is *tainted* 
 (`AGENT_TAINT_TTL_SECONDS`, default 900s). While tainted, external-write and
 credential-scoped actions move up one approval tier, stored "auto" rules ask
 again, and egress shell commands ask again — a stored rule can never skip the
-ask. A turn whose replayed history already contains untrusted output starts
-tainted; sub-agents inherit their parent's taint and acquire their own. A cache
+ask. A turn also starts tainted for as long as an answer that read untrusted text
+is among the messages the model gets; sub-agents inherit their parent's taint and acquire their own. A cache
 read failure counts as tainted. The Telegram actions that send, edit or delete
 always ask then; at other times they run without asking unless something else
 holds them, such as a stored "always" rule or the persona's limits. A note asks

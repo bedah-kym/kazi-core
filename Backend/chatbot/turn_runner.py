@@ -200,6 +200,7 @@ def save_turn_reply(room, result, *, user_id):
                 narration_text=result.narration,
                 tools=result.tools,
                 by=user_id,
+                untrusted=result.read_untrusted,
                 broadcast=broadcast,
             )
         except KaziMessageError:
@@ -226,6 +227,7 @@ def save_turn_reply(room, result, *, user_id):
                 narration_text=result.narration,
                 tools=None,
                 by=user_id,
+                untrusted=result.read_untrusted,
                 broadcast=False,
             )
             linked = link_turn_calls_to_message(
@@ -254,6 +256,7 @@ def save_turn_reply(room, result, *, user_id):
                 narration_text=result.narration,
                 tools=result.tools,
                 by=user_id,
+                untrusted=result.read_untrusted,
                 broadcast=broadcast,
             )
         except KaziMessageError:
@@ -1607,6 +1610,7 @@ class TurnRunner:
             get_context_prompt=get_context_prompt,
             bump_signals=bump_signals,
             history_messages=history_messages,
+            history_untrusted=any((extra or {}).get("untrusted") for *_row, extra in history_rows),
             claimed_turn=turn,
             continue_pause=continue_pause_cb,
             sink=sink,

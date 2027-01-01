@@ -209,12 +209,13 @@ keyword router — the harness does not guess a model from the message shape.
 
 Output from the shell (`run_command`), a web search, or a delegated run is
 untrusted, and so is a picture that a model saw. When it enters a room the room is marked **tainted** for
-`AGENT_TAINT_TTL_SECONDS` (default 900; `0` limits taint to the run that picked
-it up). While tainted, external-write and credential-scoped actions move up one
+`AGENT_TAINT_TTL_SECONDS` (default 900; `0` turns this clock off). While tainted, external-write and credential-scoped actions move up one
 approval tier, so no stored rule can skip the ask, and a shell command that
 needs egress asks again even for an approved host. A cache read failure counts
-as tainted. A turn whose replayed history contains untrusted output starts
-tainted, and sub-agents inherit their parent's taint and acquire their own.
+as tainted. Whatever the clock says, a turn starts tainted while an answer that
+read untrusted text is among the messages the model gets, for everybody in the
+room. The answer keeps that sign itself. Later answers that repeat its words do
+not get it. Sub-agents inherit their parent's taint and acquire their own.
 The Telegram actions that send, edit or delete always ask in a tainted run. In an
 untainted one they run without asking, unless something else holds them, such as a
 stored "always" rule or the persona's limits.

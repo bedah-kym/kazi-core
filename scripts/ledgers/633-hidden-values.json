@@ -1,0 +1,233 @@
+{
+  "pr": 633,
+  "branch": "fix/613-hidden-values-never-go-out",
+  "suites": [
+    "orchestration.test_hidden_values",
+    "orchestration.test_eval_loop",
+    "orchestration.test_effects",
+    "orchestration.test_not_twice",
+    "chatbot.test_transcript"
+  ],
+  "entries": [
+    {
+      "id": "H1",
+      "since": "r1",
+      "rule": "A send that holds a hidden or shortened value's mark does not run, and nobody is asked.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_send_with_a_mark_does_not_run_and_nobody_is_asked",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "if copies_a_mark(tc[\"name\"], tc.get(\"input\"), said):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "H2",
+      "since": "r1",
+      "rule": "The real address then goes out once in the same turn.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_the_real_address_then_goes_out_once_in_the_same_turn",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "if copies_a_mark(tc[\"name\"], tc.get(\"input\"), said):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "H3",
+      "since": "r1",
+      "rule": "The approval card shows the real address and never the mark.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_the_question_that_is_due_then_shows_the_real_address",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "if copies_a_mark(tc[\"name\"], tc.get(\"input\"), said):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "H4",
+      "since": "r1",
+      "rule": "Only the call with the mark is refused, not the others of its step.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_only_the_copied_call_of_a_step_is_refused",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "denied.append((tc, COPIED_MARK_REASON))\n            continue",
+        "new": "denied.append((tc, COPIED_MARK_REASON))\n            break"
+      }
+    },
+    {
+      "id": "H5",
+      "since": "r1",
+      "rule": "A note or a command with a mark does not run.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_note_or_a_command_with_a_mark_does_not_run",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "if copies_a_mark(tc[\"name\"], tc.get(\"input\"), said):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "H6",
+      "since": "r1",
+      "rule": "A helper's send with a mark is refused, and the helper is told why.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_helper_does_not_send_a_mark_either",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "if copies_a_mark(tc[\"name\"], tc.get(\"input\"), said):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "H7",
+      "since": "r1",
+      "rule": "The refused call is a skipped step, not a denied one.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_send_with_a_mark_does_not_run_and_nobody_is_asked",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": " or denial_reason == COPIED_MARK_REASON",
+        "new": ""
+      }
+    },
+    {
+      "id": "H8",
+      "since": "r1",
+      "rule": "A person who wrote the mark in this message gets a normal call.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_person_who_wrote_the_mark_themselves_gets_their_mail",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "                said=context.get(\"user_message\"),\n            )\n            for denied_tc",
+        "new": "            )\n            for denied_tc"
+      }
+    },
+    {
+      "id": "H9",
+      "since": "r1",
+      "rule": "A mark that the person did not write is refused, also when they wrote another one.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_another_mark_than_the_one_they_wrote_is_still_refused",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "any(mark not in written for mark in marks_in(given))",
+        "new": "not written and bool(marks_in(given))"
+      }
+    },
+    {
+      "id": "H10",
+      "since": "r1",
+      "rule": "After a yes, a copied mark is refused too.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_after_a_yes_a_copied_mark_is_refused_too",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "if copies_a_mark(tc[\"name\"], tc.get(\"input\"), said):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "H11",
+      "since": "r1",
+      "rule": "A call that only reads may hold a mark.",
+      "test": "orchestration.test_hidden_values.WhichCallTests.test_a_call_that_only_reads_may_hold_a_mark",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": " or entry_of(name).get(\"mutates_state\") is False",
+        "new": ""
+      }
+    },
+    {
+      "id": "H12",
+      "since": "r1",
+      "rule": "So may the loop's own tools that save nothing.",
+      "test": "orchestration.test_hidden_values.WhichCallTests.test_a_call_that_only_reads_may_hold_a_mark",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "name in _LOOP_READS or ",
+        "new": ""
+      }
+    },
+    {
+      "id": "H13",
+      "since": "r1",
+      "rule": "A call of which nobody says what it changes may not hold a mark.",
+      "test": "orchestration.test_hidden_values.WhichCallTests.test_every_other_call_may_not",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": ".get(\"mutates_state\") is False",
+        "new": ".get(\"mutates_state\") is not True"
+      }
+    },
+    {
+      "id": "H14",
+      "since": "r1",
+      "rule": "A shortened text's mark counts like a hidden value's.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_send_with_a_mark_does_not_run_and_nobody_is_asked",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "(_SECRET, _EMAIL, _PHONE, SHORTENED_MARK)",
+        "new": "(_SECRET, _EMAIL, _PHONE)"
+      }
+    },
+    {
+      "id": "H15",
+      "since": "r1",
+      "rule": "A mark in small letters, or without what stood around it, is still a mark.",
+      "test": "orchestration.test_hidden_values.WhichCallTests.test_small_letters_and_a_part_of_the_cut_are_marks_too",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "mark.strip(\" .\").lower()",
+        "new": "mark.lower()"
+      }
+    },
+    {
+      "id": "H16",
+      "since": "r1",
+      "rule": "A record with a mark in its input says that it is only a mark.",
+      "test": "orchestration.test_hidden_values.RecordTests.test_a_record_with_a_mark_says_that_it_is_only_a_mark",
+      "mutation": {
+        "file": "chatbot/transcript.py",
+        "old": "if marks_in(tool_input):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "H17",
+      "since": "r1",
+      "rule": "A record without a mark is replayed as it was.",
+      "test": "orchestration.test_hidden_values.RecordTests.test_a_record_without_a_mark_is_as_it_was",
+      "mutation": {
+        "file": "chatbot/transcript.py",
+        "old": "if marks_in(tool_input):",
+        "new": "if True:"
+      }
+    },
+    {
+      "id": "H18",
+      "since": "r1",
+      "rule": "A contact is not saved with a mark outside the loop either.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_contact_is_not_saved_with_a_mark_outside_the_loop_either",
+      "mutation": {
+        "file": "orchestration/contact_tools.py",
+        "old": "    if any(\"[REDACTED\" in value for value in (name, email, phone, label)):\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "H19",
+      "since": "r1",
+      "rule": "A mark from a fresh tool result is refused in a note, and the note without it is saved.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_mark_from_a_fresh_result_is_left_out_of_a_note",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "if copies_a_mark(tc[\"name\"], tc.get(\"input\"), said):",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "H20",
+      "since": "r1",
+      "rule": "The eval runner hands the gate everything that the loop gives it.",
+      "test": "orchestration.test_eval_loop.LoopRunnerTests.test_the_gate_gets_everything_that_the_loop_gives_it",
+      "mutation": {
+        "file": "orchestration/eval/loop_runner.py",
+        "old": "original_bucket(*args, **kwargs)",
+        "new": "original_bucket(*args, **{key: value for key, value in kwargs.items() if key != \"said\"})"
+      }
+    }
+  ]
+}

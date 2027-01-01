@@ -1,6 +1,6 @@
 """Know two calls as the same one, or tell them apart, without keeping what they said (#221).
 
-The record hides addresses and shortens long texts, so two different calls can look alike there. The fingerprint
+The record hides secrets and shortens long texts, so two different calls can look alike there. The fingerprint
 is made from the full input with a key of the room. It stays in the database: nothing shows, sends or logs it.
 """
 from __future__ import annotations

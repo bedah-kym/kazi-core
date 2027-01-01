@@ -194,6 +194,13 @@ class EarlierSendTests(TransactionTestCase):
         reason, done = self._look(given=ann)
         self.assertEqual((reason, [call_id for call_id, _ in done]), (None, ["new"]))
 
+    def test_what_a_helper_sent_with_a_password_in_it_is_not_sent_again_in_this_turn(self):
+        ann = {**HELLO, "message": "The door password=hunter2hunter2"}
+        row = self._was(SENT, given=ann, turn=self.now, provenance="delegated")
+        self.assertNotIn("hunter2", str(not_twice._stored(row)))  # so only the fingerprint can tell
+        reason, done = self._look(given=ann)
+        self.assertEqual((reason, [call_id for call_id, _ in done]), (None, ["new"]))
+
     def test_a_number_written_as_text_or_an_empty_value_does_not_matter(self):
         mail = {"to": "ann@example.com", "subject": "Hi", "text": "Hello"}
         for name, first, again in ((SEND, {**HELLO, "chat_id": 5}, HELLO), ("send_email", mail, {**mail, "cc": ""})):

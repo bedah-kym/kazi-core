@@ -765,6 +765,17 @@
         "old": "Kazi hides passwords and keys in what it reads, but not ones you type.",
         "new": ""
       }
+    },
+    {
+      "id": "S68",
+      "since": "r1",
+      "rule": "What a helper sent in this turn is not sent again, also with a password in it that the record hides.",
+      "test": "orchestration.test_not_twice_lookup.EarlierSendTests.test_what_a_helper_sent_with_a_password_in_it_is_not_sent_again_in_this_turn",
+      "mutation": {
+        "file": "orchestration/tool_calls.py",
+        "old": "fingerprint(room, name, record.get(\"input\")) if effect else \"\"",
+        "new": "\"\""
+      }
     }
   ]
 }

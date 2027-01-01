@@ -12,6 +12,7 @@ from rest_framework import status
 from chatbot.context_manager import ContextManager
 from chatbot.models import Chatroom, RoomContext
 from chatbot.room_access import names_of, people_in, with_faces
+from chatbot.room_links import link_rooms
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ def _card(room, name, here, there, read, links_back):
         "summary_date": held["summary_date"],
         "contacts": held["contacts"],
         "cannot_see": sorted(m.User.username for m in room.participants.all() if m.User_id in there - here),
+        "only_you": len(here) == 1 and there == here,
         "reads_this": links_back and there <= here,
     }
 
@@ -91,6 +93,7 @@ def list_or_link_rooms(request, room_id):
             )
 
         return Response({
+            "own": len(here) == 1,
             "linked": cards,
             "linkable": [{"id": room.pk, "name": names[room.pk]} for room in user_rooms],
         })
@@ -110,11 +113,11 @@ def list_or_link_rooms(request, room_id):
     if int(target_room_id) == room_id:
         return Response({"error": "Cannot link a room to itself"}, status=status.HTTP_400_BAD_REQUEST)
 
-    target_ctx, _ = RoomContext.objects.get_or_create(chatroom_id=target_room_id)
-
-    # Bidirectional link
-    ctx.related_rooms.add(target_ctx)
-    target_ctx.related_rooms.add(ctx)
+    if not link_rooms(room_id, int(target_room_id), request.user):  # they went from one of them meanwhile
+        return Response(
+            {"error": "You must be a participant in both rooms to link them"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     return Response({"success": True, "linked_room_id": target_room_id}, status=status.HTTP_201_CREATED)
 

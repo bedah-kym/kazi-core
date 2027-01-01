@@ -7,7 +7,7 @@ Callers never build a Kazi ``Message`` themselves.
 
 ``origin`` tells the transcript how to replay the row: ``turn`` and
 ``voice_note`` are the assistant speaking, everything else (a reminder, an idle nudge, an ``@admin``
-acknowledgement, a welcome, who came or went) is a note the harness wrote.
+acknowledgement, a welcome, who came or went, a linked room) is a note the harness wrote.
 """
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ ORIGIN_WELCOME = "welcome"
 ORIGIN_TURN_NOTICE = "turn_notice"
 ORIGIN_VOICE_NOTE = "voice_note"
 ORIGIN_PEOPLE = "people"
+ORIGIN_LINKS = "links"
 ORIGINS = frozenset({
     ORIGIN_TURN,
     ORIGIN_REMINDER,
@@ -49,6 +50,7 @@ ORIGINS = frozenset({
     ORIGIN_TURN_NOTICE,
     ORIGIN_VOICE_NOTE,
     ORIGIN_PEOPLE,
+    ORIGIN_LINKS,
 })
 
 # Narration is kept for the record but never replayed to the model, so its
@@ -136,8 +138,8 @@ def spoken_fields(message: Message) -> Dict[str, Any]:
 
 
 def about_fields(origin: Any) -> Dict[str, str]:
-    """Tells a page that the people of the room changed, without reading the words."""
-    return {"about": "people"} if origin == ORIGIN_PEOPLE else {}
+    """Tells a page that the people or the links of the room changed, without reading the words."""
+    return {"about": origin} if origin in (ORIGIN_PEOPLE, ORIGIN_LINKS) else {}
 
 
 def _default_frame(
@@ -160,9 +162,11 @@ def _default_frame(
 def broadcast_kazi_message(
     room: Chatroom, message: Message, content: str, *,
     channel_layer: Any = None, turn_continues: bool = False,
-    in_turn: bool = False, origin: str = "",
+    in_turn: bool = False, origin: str = "", link: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Push one already-persisted Kazi message to the room's sockets.
+
+    ``link`` never leaves the server: each socket uses it to find the words for its own reader.
 
     A turn's own save (``in_turn``) is named by the turn's terminal, so it stays
     a v1-only group message that a v2 socket receives as the interim pass-through.
@@ -175,6 +179,8 @@ def broadcast_kazi_message(
             return
         frame = _default_frame(message, content, turn_continues, origin)
         event: Dict[str, Any] = {"type": "ai_message_saved", "message": frame}
+        if link:
+            event["link"] = link
         if not in_turn:
             event["v2"] = [message_created_frame(frame, message.turn_id)]
             event["v2_pass"] = False  # nosec B105 - a v2 render flag, not a password
@@ -205,10 +211,12 @@ def persist_kazi_message(
     channel_layer: Any = None,
     turn_continues: bool = False,
     sound: str = "",
+    link: Optional[Dict[str, Any]] = None,
 ) -> Message:
     """Persist and broadcast one Kazi-authored message.
 
-    ``sound`` is the storage path of the message read aloud.
+    ``sound`` is the storage path of the message read aloud. ``link`` says which room
+    a line about a link means, and who made it (chatbot/room_links.py).
 
     ``origin`` is stored with the message so the transcript can decide whether
     it was the assistant speaking (``turn``) or a harness note. ``turn`` may be
@@ -238,6 +246,8 @@ def persist_kazi_message(
     else:
         if harness_text:
             payload["harness"] = harness_text
+        if link:
+            payload["link"] = link
 
     encrypted = encrypt_for_room(room, payload)
     if encrypted is None:
@@ -256,6 +266,6 @@ def persist_kazi_message(
     if broadcast:
         broadcast_kazi_message(
             room, message, content, channel_layer=channel_layer,
-            turn_continues=turn_continues, in_turn=origin == ORIGIN_TURN, origin=origin,
+            turn_continues=turn_continues, in_turn=origin == ORIGIN_TURN, origin=origin, link=link,
         )
     return message

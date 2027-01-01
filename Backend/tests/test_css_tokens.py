@@ -267,7 +267,7 @@ class CssThemeColourTests(SimpleTestCase):
         line = _rgb(tokens["line-strong"])
         self.assertEqual([s for s in ("paper", "surface", "raised") if _contrast(line, _rgb(tokens[s])) < 3], [])
         field = re.compile(r"(?:^|[\s>(])(?:input|select|textarea)\b[^\s>]*$|\.(?:form-(?:control|select|input|check-input)|input-group-text"
-                           r"|comment-input|contact-search|linked-room-select)$|^:where\(\.app-main\) :where\(input")
+                           r"|comment-input|contact-search)$|^:where\(\.app-main\) :where\(input")
         outlined, faint = set(), []
         for path in _first_party(".css"):
             for prelude, body in _rule_blocks(_source(path)):
@@ -281,7 +281,7 @@ class CssThemeColourTests(SimpleTestCase):
                     if not re.search(r"var\(--line-strong\)|^(?:0|none|0 !important)$", borders[-1]):
                         faint.append(f"{path.name}: {selector}: {borders[-1]}")
         self.assertLessEqual({".form-control", ".form-select", ".input-group-text", ".form-check-input", ".form-input", ".comment-input",
-                              ".contact-search", ".linked-room-select", ".run-payload textarea", ".page .field input", ".page .field select",
+                              ".contact-search", ".run-payload textarea", ".page .field input", ".page .field select",
                               ':where(.app-main) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], '
                               '[type="hidden"]), select, textarea)'}, outlined)
         self.assertEqual(faint, [])

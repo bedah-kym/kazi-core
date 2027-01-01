@@ -187,8 +187,8 @@
       "test": "chatbot.test_text_sinks.TextSinkGuardTests.test_every_html_write_is_constant_escaped_or_listed",
       "mutation": {
         "file": "chatbot/static/js/context-panel.js",
-        "old": "${this.escapeHtml(note.content)}",
-        "new": "${note.content}"
+        "old": "${this.escapeHtml(text)}</div>",
+        "new": "${text}</div>"
       }
     },
     {

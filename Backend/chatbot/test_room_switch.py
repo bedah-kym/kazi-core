@@ -37,7 +37,7 @@ class El {
     querySelector(s) { return (this.parts[s] = this.parts[s] || new El()); }
     querySelectorAll() { return []; }
     get content() { return { firstElementChild: { cloneNode: () => new El() } }; } // of a <template>
-    replaceChildren(...els) { this.childNodes = els; } remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } append() {} scrollIntoView() {}
+    replaceChildren(...els) { this.childNodes = els; } remove() { this.gone = true; } focus() { document.activeElement = this; } appendChild(el) { return el; } append() {} prepend() {} scrollIntoView() {}
     contains(el) { return el === this; } closest() { return null; } matches() { return false; } hidePopover() {} showPopover() {} open = false;
     showModal() { this.open = true; dialogs.add(this); } close() { this.open = false; dialogs.delete(this); log.closed += 1; }
 }
@@ -1297,9 +1297,14 @@ class RoomSwitchTests(TestCase):
             face('Group of 3', ''); const group = online(); page.run("userPresenceMap.set('brian', { status: 'online' })"); face('Direct', 'brian'); return [group, online()];""")
         self.assertEqual(seen, [[False, True], [True, False]])
 
+    def test_a_room_that_is_opened_again_tells_its_parts(self):
+        seen = self._run("""const told = []; page.sandbox.KaziRooms = { show: (id) => told.push(['show', String(id)]), hear: (id, type) => told.push([type, String(id)]) };
+            page.run("activateRoomUI('2')"); return told;""")
+        self.assertEqual(seen, [["show", "2"], ["shown", "2"]])
+
     def test_the_list_of_people_is_a_tab_only_where_there_have_been_others(self):
         seen = self._run("""const tab = new page.El(); tab.dataset.tab = 'people'; page.id('contextPanelTabs').querySelectorAll = () => [tab];
-            page.sandbox.KaziRooms = { aside: (id) => `people of ${id}` }; page.id('room-li-3').dataset.shared = 'true';
+            page.sandbox.KaziRooms = { aside: (id) => `people of ${id}`, hear() {} }; page.id('room-li-3').dataset.shared = 'true';
             const at = () => [page.run('contextPanel.tab'), tab.hidden, page.id('contextPanelContent').childNodes], seen = [];
             page.run("contextPanel.updateRoom('3'); contextPanel.showTab('people')"); seen.push(at());
             page.run("contextPanel.updateRoom('2')"); seen.push(at().slice(0, 2)); page.run("contextPanel.updateRoom('3'); contextPanel.renderContext()"); seen.push(at());

@@ -290,7 +290,7 @@ async function caseObserverFollows(browser, args, seed, check) {
     try {
         const near = await page.evaluate(async () => {
             const el = document.getElementById('chat-rooms-container');
-            const list = document.querySelector('#chat-rooms-container ul');
+            const list = document.querySelector('#chat-rooms-container .room-view > ul');
             el.scrollTop = el.scrollHeight;
             el.dispatchEvent(new Event('scroll'));
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -318,7 +318,7 @@ async function caseObserverFollows(browser, args, seed, check) {
         });
         const up = await page.evaluate(async (stayTop) => {
             const el = document.getElementById('chat-rooms-container');
-            const list = document.querySelector('#chat-rooms-container ul');
+            const list = document.querySelector('#chat-rooms-container .room-view > ul');
             el.scrollTop = stayTop;
             el.dispatchEvent(new Event('scroll'));
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

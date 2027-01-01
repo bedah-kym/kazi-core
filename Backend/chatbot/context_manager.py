@@ -158,6 +158,7 @@ class ContextManager:
                             "room_id": n.room_context.chatroom_id,
                             "room": linked_names[n.room_context.chatroom_id],
                             "saved_by": ContextManager._saver(n),
+                            "saved_on": n.created_at,
                         }
                         for n in linked_notes
                     ]
@@ -273,7 +274,8 @@ class ContextManager:
 
         ``here`` is the people in this room: only their contacts count.
 
-        ``left_out`` is whether something was there and did not fit. Raises when it cannot be read.
+        ``left_out`` is whether a room of which nothing is read had something that did not fit.
+        Raises when it cannot be read.
         """
         data = ContextManager.get_context_for_ai(room)
         if "recent_notes" not in data or data.get("contacts_failed"):
@@ -298,6 +300,12 @@ class ContextManager:
     def _length(prompt_parts):
         """How long the text of these parts is, with the two line breaks before it."""
         return 1 + sum(len(part) + 1 for part in prompt_parts)
+
+    @staticmethod
+    def _day(moment):
+        """The day, with its year when that is not this one."""
+        day = timezone.localtime(moment)
+        return f"{day.day} {day:%B}" + (f" {day.year}" if day.year != timezone.localdate().year else "")
 
     @staticmethod
     def _saver(note):
@@ -348,7 +356,7 @@ class ContextManager:
             for item in data.get("linked_room_summaries") or []
         ] + [
             (item, f"- [#{item['id']}] [{piece(item['type'], 20).upper()}]"
-                   f" saved by {piece(item['saved_by'], LINKED_NAME_MAX_CHARS)}: "
+                   f" saved by {piece(item['saved_by'], LINKED_NAME_MAX_CHARS)} on {ContextManager._day(item['saved_on'])}: "
                    f"{piece(item['content'], LINKED_NOTE_MAX_CHARS)}")
             for item in data.get("linked_notes") or []
         ]
@@ -600,20 +608,21 @@ class ContextManager:
         return filtered[:max_items]
 
     @staticmethod
+    def open_notes(**room):
+        """The notes a room still works with: not put away, and not done more than a day ago."""
+        return RoomNote.objects.filter(is_archived=False, **room).exclude(
+            is_completed=True, completed_at__lt=timezone.now() - timedelta(days=1),
+        )
+
+    @staticmethod
     def _get_ranked_notes(context_obj, limit=8):
         """Fetch up to 30 non-archived notes, score them, return top `limit`.
         Excludes completed notes older than 1 day — they add noise without value
         and will be archived by the sweep task anyway.
         """
-        one_day_ago = timezone.now() - timedelta(days=1)
         candidates = list(
-            RoomNote.objects.filter(
-                room_context=context_obj,
-                is_archived=False,
-            ).exclude(
-                is_completed=True,
-                completed_at__lt=one_day_ago,
-            ).select_related("room_context__chatroom").order_by('-created_at')[:30]
+            ContextManager.open_notes(room_context=context_obj)
+            .select_related("room_context__chatroom").order_by('-created_at')[:30]
         )
         if not candidates:
             return []

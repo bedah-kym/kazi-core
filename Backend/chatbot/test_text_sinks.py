@@ -980,6 +980,7 @@ function runContextMethod() {
     const doc = createDocument();
     const sandbox = makeSandbox(doc, {});
     const holder = vm.runInContext('(' + input.source + ')', sandbox);
+    holder.openTexts = new Set();
     const html = holder[input.method].apply(holder, input.args);
     return {
         html: html == null ? '' : String(html),
@@ -1164,7 +1165,7 @@ class TextSinkNodeTests(SimpleTestCase):
     def test_context_panel_values_stay_inside_their_attributes(self):
         source = _extract_methods(
             CONTEXT_PANEL_JS.read_text(encoding="utf-8"),
-            ["renderNotes", "getNoteIcon", "formatNoteType",
+            ["renderNotes", "renderLong", "getNoteIcon", "formatNoteType",
              "renderReceipts", "formatTimestamp", "escapeHtml"],
         )
         row = {"type": QUOTES, "priority": QUOTES, "status": QUOTES, "content": "x"}
@@ -1360,7 +1361,7 @@ class TextSinkNodeTests(SimpleTestCase):
     def test_context_panel_renders_note_fields_escaped(self):
         source = _extract_methods(
             CONTEXT_PANEL_JS.read_text(encoding="utf-8"),
-            ["renderNotes", "getNoteIcon", "formatNoteType", "escapeHtml"],
+            ["renderNotes", "renderLong", "getNoteIcon", "formatNoteType", "escapeHtml"],
         )
         result = _run_node_case(self.node, {
             "mode": "context",
@@ -2011,14 +2012,11 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "originalText"): (
         "saved innerHTML of the save button, whose markup is a constant"
     ),
-    ("static/js/context-panel.js", "this._renderContactList(data.contacts || [])"): (
+    ("static/js/context-panel.js", "this._renderFewContacts(this._allContacts())"): (
         "contact names and details are escaped by this.escapeHtml; ids are server integers"
     ),
     ("static/js/context-panel.js", "this._renderContactsContent(contacts)"): (
         "contact names and details are escaped by this.escapeHtml; ids are server integers"
-    ),
-    ("static/js/context-panel.js", "this._renderLinkedRoomsContent(data)"): (
-        "room names are escaped by this.escapeHtml; ids are server integers"
     ),
     ("static/js/context-panel.js", "this.renderNotes(notes)"): (
         "note content, type and priority are escaped by this.escapeHtml"
@@ -2110,17 +2108,17 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "globalIcon"): (
         "one of two constants"
     ),
-    ("static/js/context-panel.js", '''linkable.map(r => `<option value="${r.id}">${this.escapeHtml(r.name || `Room #${r.id}`)}</option>`).join('')'''): (
-        "room names are escaped by this.escapeHtml; ids are server integers"
-    ),
     ("static/js/context-panel.js", "mark"): (
         "icon class from a fixed map in this file, with a constant fallback"
     ),
     ("static/js/context-panel.js", "new Date(note.created_at || Date.now()).toLocaleDateString()"): (
         "browser-formatted date"
     ),
-    ("static/js/context-panel.js", "r.id"): (
-        "room id, a server integer"
+    ("static/js/context-panel.js", "open"): (
+        "true or false"
+    ),
+    ("static/js/context-panel.js", "word"): (
+        "one of two constants"
     ),
     ("static/js/context-panel.js", "section.icon"): (
         "from the fixed section definitions in this file"
@@ -2134,8 +2132,26 @@ SAFE_HTML_VALUES = {
     ("static/js/context-panel.js", "this._renderContactList(contacts)"): (
         "contact names and details are escaped by this.escapeHtml; ids are server integers"
     ),
-    ("static/js/context-panel.js", "count"): (
+    ("static/js/context-panel.js", "className"): (
+        "'context-summary-text' or 'note-content', both constants in this file"
+    ),
+    ("static/js/context-panel.js", "notes.length"): (
         "a number"
+    ),
+    ("static/js/context-panel.js", "this._contactCount()"): (
+        "a number, with a plus sign when there may be more"
+    ),
+    ("static/js/context-panel.js", "this._renderFewContacts(contacts)"): (
+        "contact names and details are escaped by this.escapeHtml; ids are server integers"
+    ),
+    ("static/js/context-panel.js", "this.allContacts"): (
+        "true or false"
+    ),
+    ("static/js/context-panel.js", "this.contextData.notes_total"): (
+        "a number the server counted"
+    ),
+    ("static/js/context-panel.js", "this.renderLong('note-content', note.content, note.id)"): (
+        "the text is escaped by this.escapeHtml in renderLong"
     ),
     ("static/js/context-panel.js", "this.getNoteIcon(note.type)"): (
         "constant icon markup from a fixed map"

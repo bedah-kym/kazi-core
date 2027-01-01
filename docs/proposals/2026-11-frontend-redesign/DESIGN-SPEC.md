@@ -468,6 +468,7 @@ Researcher, Analyst, Designer, Copywriter), the rooms, messages, file names and 
 | `SearchMedia.dc.html` | 380 × 900 | Search panel filtered to media: images, files, voice. |
 | `GlobalSearch.dc.html` | 1000 × 760 | Command palette searching across rooms with scopes. |
 | `TeamRoom.dc.html` | 1200 × 900 | Team room: people and owner-tagged assistants, thread summary, handoff line, approval owned by someone else, `@` picker, "Who's here" roster. |
+| `DetailsBusy.dc.html` | 1476 × 1791 | The details of a busy team, light and dark: every list starts with four rows, then "Show all" and a field to find one by name; a linked room is one line that opens; long notes and summaries start with five lines. For the list of linked rooms it replaces the cards in `RoomsMain`, `RoomsMainDark` and `RoomsLinkStates`. |
 | `VoiceRecordPhone.dc.html` | 390 × 844 | Recording bar and "hearing" bubble. |
 | `VoiceReviewPhone.dc.html` | 390 × 844 | Review and send. |
 | `VoiceFailedPhone.dc.html` | 390 × 844 | Transcription failure, and the microphone-blocked message. |

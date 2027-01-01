@@ -46,6 +46,10 @@
     outline-offset: 2px;
 }
 
+#chatApp .search-field input:focus-visible {
+    outline-color: transparent; /* the field around it has the ring; with forced colours this one is seen */
+}
+
 #chatApp .status-dot {
     display: inline-block;
     flex: none;
@@ -1005,6 +1009,55 @@
     min-width: 0;
     margin: 0;
     overflow-wrap: anywhere;
+}
+
+/* The other rooms Kazi reads: at the top of a person's own chat, and the saved line of a link. */
+#chatApp .room-view > .part-links {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    display: flex;
+    justify-content: center;
+    pointer-events: none; /* what is beside the line stays in reach */
+}
+
+#chatApp .room-view > .part-links > * {
+    pointer-events: auto;
+}
+
+#chatApp .also-reads,
+#chatApp .room-line.is-link .content-text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 560px;
+    padding: 5px 14px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--bar);
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+}
+
+#chatApp .also-reads {
+    margin: 0 0 16px;
+    overflow-wrap: anywhere;
+}
+
+#chatApp .also-reads[hidden] {
+    display: none;
+}
+
+#chatApp .also-reads strong {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+#chatApp .also-reads .icon,
+#chatApp .room-line.is-link .icon {
+    flex: none;
+    width: 15px;
+    height: 15px;
 }
 
 #chatApp .history-sentinel {

@@ -204,6 +204,80 @@ class DetailsColumnTests(SimpleTestCase):
                     badge.textContent, badge.hidden, [1, 2, 3, 4].map((id) => box.innerHTML.includes(`data-delete-contact="${id}"`))]; })();""")
         self.assertEqual(seen, [[1, 1, 1, 1], 1, 4, False, [True, True, False, True]])
 
+    MANY = """const panel = window.contextPanel, list = {}, badge = {}; panel.escapeHtml = String; panel.isOpen = false;
+        const names = (n, from = 1) => Array.from({ length: n }, (_, at) => ({ id: from + at, name: `Person ${from + at};`, email: `p${from + at}@example.com`, room_id: 901 }));
+        const button = { focus: () => { button.focused = true; } };
+        panel.panel = { querySelector: (s) => ({ '#contactList': list, '[data-toggle-section="contacts"] .notes-count': badge, '[data-more-contacts]': button }[s] || null) };
+        const drawn = () => (list.innerHTML.match(/Person \\d+;/g) || []).length;
+        const click = (what) => panel.handlePanelClick({ preventDefault() {}, target: { closest: (s) => (s === `[data-${what}]` ? button : null) } });
+        """
+
+    def test_many_contacts_start_with_the_first_few(self):
+        seen = self._run(self.MANY + """const at = (n) => { panel.contextData = { contacts: names(n) }; panel.allContacts = false; panel.searchContacts(''); return [drawn(), list.innerHTML.includes('Show all')]; };
+            const start = [at(5), at(6), at(30)]; const words = list.innerHTML.includes('>Show all 30<');
+            click('more-contacts'); const all = [drawn(), list.innerHTML.includes('>Show fewer<'), button.focused];
+            click('more-contacts'); return [start, words, all, drawn()];""")
+        self.assertEqual(seen, [[[5, False], [4, True], [4, True]], True, [30, True, True], 4])
+
+    def test_a_contact_that_is_not_yours_is_found_too(self):
+        seen = self._run(self.MANY + """panel.contextData = { contacts: names(8) }; const asked = [];
+            global.fetch = async (url) => { asked.push(url.split('q=')[1]); return { ok: true, json: async () => ({ contacts: url.includes('Per') ? names(1, 90) : [] }) }; };
+            return (async () => { await panel.searchContacts('p7@EXAMPLE'); const one = [drawn(), list.innerHTML.includes('Person 7;')];
+                await panel.searchContacts('Per'); const both = [drawn(), list.innerHTML.includes('Person 90;')];
+                await panel.searchContacts('nobody'); const none = list.innerHTML; await panel.searchContacts('');
+                return [one, both, none.includes('No contact with that name'), none.includes('No contacts yet'), drawn(), asked.length]; })();""")
+        self.assertEqual(seen, [[1, True], [9, True], True, False, 4, 3])
+
+    def test_an_older_search_does_not_replace_a_newer_one(self):
+        seen = self._run(self.MANY + """panel.contextData = { contacts: [] }; const answers = [];
+            global.fetch = () => new Promise((done) => answers.push((id) => done({ ok: true, json: async () => ({ contacts: names(1, id) }) })));
+            return (async () => { const first = panel.searchContacts('a'), second = panel.searchContacts('ab');
+                answers[1](2); await second; answers[0](1); await first; const now = list.innerHTML.includes('Person 2;');
+                const third = panel.searchContacts('b'); panel.searchContacts(''); answers[2](3); await third; return [now, list.innerHTML.includes('No contacts yet')]; })();""")
+        self.assertEqual(seen, [True, True])
+
+    def test_the_list_fills_up_again_when_a_contact_is_deleted(self):
+        seen = self._run(self.MANY + """panel.contextData = { contacts: names(7) }; panel.getCookie = () => ''; const search = { value: '' }, row = { remove() {} };
+            const find = panel.panel.querySelector; panel.panel.querySelector = (s) => (s === '[data-contact-search]' ? search : s.startsWith('[data-contact-id') ? row : find(s));
+            global.fetch = async () => ({ ok: true }); return (async () => { await panel.deleteContact(1); return [drawn(), list.innerHTML.includes('Person 1;'), list.innerHTML.includes('Show all 6')]; })();""")
+        self.assertEqual(seen, [4, False, True])
+
+    def test_the_next_room_starts_short_again(self):
+        seen = self._run("""const panel = window.contextPanel; let ran = 0; panel.allContacts = true; panel.openTexts.add('summary'); panel.contactSearchTimeout = setTimeout(() => { ran += 1; }, 5);
+            panel.updateRoom('902'); return new Promise((done) => setTimeout(() => done([panel.allContacts, panel.openTexts.size, ran]), 30));""")
+        self.assertEqual(seen, [False, 0, 0])
+
+    def test_the_keyboard_goes_to_the_new_button_after_a_refresh(self):
+        seen = self._run("""const panel = window.contextPanel, box = ids.contextPanelContent; panel.escapeHtml = String; panel.tab = 'notes';
+            panel.contextData = { recent_notes: [{ id: 7, type: 'written', content: 'a'.repeat(300), priority: 'low' }], notes_total: 1 };
+            const old = { dataset: { wholeText: '7' } }, fresh = { focus() { document.activeElement = fresh; } }, asked = [];
+            ids.contextPanel.querySelector = (s) => { asked.push(s); return fresh; };
+            Object.defineProperty(box, 'innerHTML', { set() { document.activeElement = document.body; } });
+            document.activeElement = old; panel.renderContext(); const back = document.activeElement === fresh;
+            document.activeElement = ids.composer; panel._giveFocusBack(); return [back, asked, document.activeElement === ids.composer];""")
+        self.assertEqual(seen, [True, ['[data-whole-text="7"]'], True])
+
+    def test_fifty_of_your_own_may_not_be_all_of_them(self):
+        seen = self._run("""const panel = window.contextPanel; panel.contextData = {}; const count = (n) => { panel.ownContacts = Array.from({ length: n }, (_, id) => ({ id })); return String(panel._contactCount()); };
+            return [count(49), count(50)];""")
+        self.assertEqual(seen, ["49", "50+"])
+
+    def test_the_notes_say_when_there_are_more(self):
+        seen = self._run("""const panel = window.contextPanel, box = {}; panel.escapeHtml = String; const note = { type: 'written', content: 'x', priority: 'low' };
+            return [[2, 1], [2, 2], [0, 5], [2, 40]].map(([n, notes_total]) => { panel.contextData = { recent_notes: Array(n).fill(note), notes_total }; panel._loadNotesSection(box);
+                return (box.innerHTML.match(/These .* room\\./) || [null])[0]; });""")
+        self.assertEqual(seen, [None, None, None, "These 2 matter most now. 40 are kept in this room."])
+
+    def test_a_long_text_starts_with_its_first_lines_and_opens(self):
+        seen = self._run("""const panel = window.contextPanel; panel.escapeHtml = (text) => String(text).split('<').join('&lt;');
+            const long = [`<b>${'a'.repeat(277)}`, `<b>${'a'.repeat(278)}`, 'a\\n'.repeat(6), 'short'].map((text) => { const html = panel.renderLong('note-content', text, 1);
+                return [html.includes('is-long'), html.includes('Show more'), html.includes('<b>')]; });
+            const text = { textContent: 'A', classList: { on: true, toggle(name, on) { this.on = on; } } };
+            const button = { previousElementSibling: text, dataset: { wholeText: '7' }, attrs: { 'aria-expanded': 'false', 'aria-label': 'Show more: A' }, getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; } };
+            const click = () => { panel.handlePanelClick({ target: { closest: (s) => (s === '[data-whole-text]' ? button : null) } }); return [text.classList.on, button.attrs['aria-label'], button.textContent, panel.renderLong('note-content', 'a'.repeat(300), 7).includes('is-long')]; };
+            return [long, click(), click()];""")
+        self.assertEqual(seen, [[[False] * 3, [True, True, False], [True, True, False], [False] * 3], [False, "Show less: A", "Show less", False], [True, "Show more: A", "Show more", True]])
+
     def test_the_contact_count_has_its_place_before_the_list_is_there(self):
         seen = self._run("""const panel = window.contextPanel; const count = (contacts) => { panel.contextData = { contacts }; return panel._getSectionBadge('contacts'); };
             return [count(undefined), count([{}, {}])];""")
@@ -241,11 +315,11 @@ class DetailsColumnTests(SimpleTestCase):
         seen = self._run("""const panel = window.contextPanel, loaded = [], part = { classList: { contains: () => false, toggle() {} } };
             panel._loadSectionState = panel._saveSectionState = panel._loadNotesSection = () => {}; panel.panel = { querySelector: () => part };
             panel.loadSection = (id) => { loaded.push(id); panel.sectionLoaded[id] = true; };
-            panel.contextData = {}; panel.sectionExpanded = { summary: false, contacts: true, linked_rooms: false };
-            panel.sectionLoaded = { summary: true, contacts: true, linked_rooms: true };
+            panel.contextData = {}; panel.sectionExpanded = { summary: false, contacts: true };
+            panel.sectionLoaded = { summary: true, contacts: true };
             panel.tab = 'notes'; panel.renderContext(); panel.tab = 'context'; panel.renderContext(); const shown = loaded.splice(0);
-            ['summary', 'contacts', 'linked_rooms'].forEach((id) => panel.toggleSection(id)); return [shown, loaded];""")
-        self.assertEqual(seen, [["contacts"], ["summary", "linked_rooms"]])
+            ['summary', 'contacts'].forEach((id) => panel.toggleSection(id)); return [shown, loaded];""")
+        self.assertEqual(seen, [["contacts"], ["summary"]])
 
     GROUPS = """const panel = window.contextPanel; let id = 100;
         const step = (turn, summary, status = 'success', outcome = 'Done') => ({ id: id--, turn, summary, status, outcome, by_helper: false, created_at: '2026-12-26T09:00:00Z' });
@@ -319,6 +393,12 @@ class DetailsColumnTests(SimpleTestCase):
             ids.contextPanel.dataset.loaded = 'true'; ids.contextPanelToggle.click(); const activity = asked;
             ids.x.click(); panel.tab = 'notes'; ids.contextPanelToggle.click(); return { activity, notes: asked - activity };""")
         self.assertEqual(seen, {"activity": 1, "notes": 0})
+
+    def test_opening_the_panel_tells_the_parts_of_the_room(self):
+        seen = self._run("""const panel = window.contextPanel, told = []; window.KaziRooms = { hear: (...all) => told.push(all) };
+            ids.contextPanel.dataset.loaded = 'true'; return ['people', 'context', 'notes'].map((tab) => {
+                panel.tab = tab; ids.contextPanelToggle.click(); ids.x.click(); return told.splice(0); });""")
+        self.assertEqual(seen, [[["901", "panel", {}]], [["901", "panel", {}]], []])
 
     def test_the_column_and_the_sheet_change_over_at_the_same_width(self):
         css = _css("chat.css")

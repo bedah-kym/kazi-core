@@ -4,7 +4,8 @@
 // 4003; not while the line is down). `samples` are frames that make the part do something:
 // chatbot/test_room_modules.py plays them in two rooms, with the room's own mark in every text. Name in `fixed` the
 // fields that choose what the part does ({ status: 'ready' } -> fixed: ['status']): those stay as they are. `answers`
-// are what the server says there to room.fetch, by path.
+// are what the server says there to room.fetch, by path. With `first` its place in the chat is above
+// the messages, not under them, and in the details panel it is under the other parts.
 (function () {
     'use strict';
 
@@ -16,10 +17,13 @@
         const { signal } = room.ending;
         const root = document.createElement('div');
         root.className = `room-part part-${module.name}`;
-        room.view.append(root);
+        if (module.first) room.view.prepend(root);
+        else room.view.append(root);
         const aside = document.createElement('div');
         aside.className = `room-part part-${module.name}`;
-        room.aside.append(aside);
+        if (module.first) room.aside.append(aside);
+        else room.aside.prepend(aside);
+        room.asides.set(module.name, aside);
         room.roots.push(root, aside);
         // One part that fails must not stop the others, or the frame it was told about.
         const run = (fn) => async (...args) => {
@@ -39,6 +43,62 @@
                 return el;
             },
             icon: (name) => window.KaziOverlay.icon(name),
+            // Whether the keyboard is on this element; with none given, whether it is on nothing at all.
+            hasFocus: (el = document.body) => document.activeElement === el,
+            // A list that may get long: the first few rows, "Show all", and a field to find a row by its name.
+            // Put `find`, `none` and `more` around it, and tell `show` what is in it: [{ name, row }], and what to say beside "Show all".
+            // Without `few` every row is always there, and only the field comes with a long one. A row with `kept` stays in sight.
+            longList(list, { find: label, none: nothing, few = 0 }) {
+                const MANY = 5; // up to here all rows are shown
+                const find = this.el('label', 'search-field');
+                const input = this.el('input');
+                const none = this.el('p', 'list-none', nothing);
+                const more = this.el('button', 'text-btn list-more');
+                const inUse = () => list.contains(document.activeElement);
+                let rows = [];
+                let beside = '';
+                let all = !few;
+                const arrange = () => {
+                    const long = rows.length > MANY;
+                    const words = long && all ? input.value.trim().toLowerCase() : '';
+                    rows.forEach(({ name, row, kept }, at) => { row.hidden = !(name.toLowerCase().includes(words) && (!long || all || at < few || kept)); });
+                    find.hidden = !(long && all);
+                    list.hidden = rows.every(({ row }) => row.hidden);
+                    none.hidden = !words || !list.hidden;
+                    more.hidden = !long || !few;
+                    more.textContent = all ? 'Show fewer' : `Show all ${rows.length}`;
+                    more.setAttribute('aria-label', [more.textContent, !all && beside].filter(Boolean).join(', '));
+                    if (!all && beside) more.append(' ', this.el('span', 'list-note', beside));
+                    more.setAttribute('aria-expanded', all);
+                };
+                const clear = () => {
+                    input.value = '';
+                    arrange();
+                };
+                input.type = 'search';
+                input.autocomplete = 'off';
+                input.placeholder = label;
+                input.setAttribute('aria-label', label);
+                input.addEventListener('input', arrange);
+                find.append(this.icon('search'), input);
+                none.setAttribute('role', 'status');
+                more.type = 'button';
+                more.addEventListener('click', () => {
+                    all = !all;
+                    clear();
+                });
+                arrange();
+                // Nobody moves while someone is in the list: a menu may be open, and a row that is moved loses the keyboard.
+                const inOrder = (found, order) => {
+                    const place = ({ id }) => { const at = rows.findIndex((one) => one.id === id); return at < 0 ? rows.length : at; };
+                    return found.sort(inUse() ? (a, b) => place(a) - place(b) : order);
+                };
+                return { find, none, more, clear, inOrder, show(next, note = '') {
+                    rows = next;
+                    beside = note;
+                    arrange();
+                } };
+            },
             on(type, fn) {
                 if (!room.heard.has(type)) room.heard.set(type, []);
                 room.heard.get(type).push(run(fn));
@@ -90,13 +150,19 @@
         // `page` is what main.js lends the room: { view, name(), send(frame), face(shown), left(shownNow), ended() }.
         open(id, page) {
             if (rooms.has(String(id))) return;
-            const room = { ...page, id: String(id), aside: document.createElement('div'), ending: new AbortController(), heard: new Map(), roots: [], leaving: 0 };
+            const room = { ...page, id: String(id), aside: document.createElement('div'), asides: new Map(), ending: new AbortController(), heard: new Map(), roots: [], leaving: 0 };
             rooms.set(room.id, room);
             modules.forEach((module) => mount(room, module));
         },
         show(id) { onScreen = String(id); },
-        // This room's place in the details panel, for context-panel.js to show.
-        aside(id) { return rooms.get(String(id))?.aside || null; },
+        // This room's place in the details panel, for context-panel.js to show. With the name of a part only that part's, for a second tab:
+        // it is the same element, and goes back when the whole place is asked for.
+        aside(id, part) {
+            const room = rooms.get(String(id));
+            if (!room || part) return room?.asides.get(part) || null;
+            room.asides.forEach((aside) => { if (aside.parentElement !== room.aside) room.aside.append(aside); });
+            return room.aside;
+        },
         hear(id, type, frame) { rooms.get(String(id))?.heard.get(type)?.forEach((fn) => fn(frame)); },
         close(id) {
             const room = rooms.get(String(id));

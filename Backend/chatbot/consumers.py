@@ -1266,6 +1266,7 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             messages = result['messages']
             # Let message_to_json handle decryption & formatting
             messages_json = [await self.message_to_json(m) for m in messages]
+            await self._name_links(messages_json, messages)
             if getattr(self, "stream_protocol", 1) == 2:
                 for entry, message in zip(messages_json, messages):
                     entry["turn_id"] = str(message.turn_id) if message.turn_id else None
@@ -1934,8 +1935,37 @@ class ChatConsumer(LoginBoundSocket, AsyncWebsocketConsumer):
             "event": event.get("event") or {},
         }))
 
+    async def _words_for_links(self, links):
+        from .room_links import words_for
+
+        return await sync_to_async(words_for)(self.scope["user"], int(self.room_name), links)
+
+    async def _name_links(self, entries, messages):
+        """Lines about a linked room name it for a reader who is in it."""
+        from .room_links import link_of
+
+        links = [
+            (entry, link) for entry, message in zip(entries, messages)
+            if (link := link_of((await self._decrypt_stored(message))[1]))
+        ]
+        if links:
+            for (entry, _), text in zip(links, await self._words_for_links([link for _, link in links])):
+                entry["content"] = text or entry["content"]
+
+    async def _with_link_named(self, event):
+        """The same event with the words for this reader. The other sockets get their own."""
+        [text] = await self._words_for_links([event["link"]])
+        if not text:
+            return event
+        named = {**event, "message": {**event["message"], "content": text}}
+        if event.get("v2"):
+            named["v2"] = [{**frame, "message": {**frame["message"], "content": text}} for frame in event["v2"]]
+        return named
+
     async def ai_message_saved(self, event):
         """Send saved AI message to client for proper rendering with dropdown."""
+        if event.get("link"):
+            event = await self._with_link_named(event)
         if getattr(self, "stream_protocol", 1) == 2:
             if self._v2_rendered(event):
                 await self._send_v2_frames(event.get("v2"))

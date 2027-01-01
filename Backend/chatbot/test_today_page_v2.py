@@ -2011,6 +2011,7 @@ function runMainExtraCases() {
             const step = (call_id) => ({ call_id, name: 'send_telegram_message', kind: 'tool', status: 'error', effect: 'failed', target: call_id });
             const row = (id, turn_id) => ({ id, member: 'kazi', content: 'Go on? ' + id, turn_id, parent_id: null,
                 timestamp: '2026-12-21T10:00:00Z', steps: [step('a'), step('b')] });
+            p.emit({ v: 2, type: 'turn.resync', turn_id: 't-made', state: 'paused', final_message_id: null, active_part: null });
             p.emit({ v: 2, type: 'messages', has_more: false, oldest_id: 1, messages: [row(2, 't-made'), row(1, 't-other')] });
             seq = 6;
         } else {
@@ -2022,7 +2023,7 @@ function runMainExtraCases() {
         }
         const waiting = lines();
         human(3, 'Yes');
-        turn('turn.resumed', { request_message_id: 3, user: p.sandbox.usernameGlobal });
+        turn('turn.resumed', { request_message_id: 3 });
         send('c', 'accepted', { settled: ['a'] });
         turn('turn.failed', { reason_code: 'effect_failed', partial: true, final_message_id: 4, final_text: 'Told.' });
         return [waiting, lines()];
@@ -2815,11 +2816,11 @@ class TodayPageNodeTests(SimpleTestCase):
 
     def test_a_line_above_a_question_goes_when_the_send_goes_out_after_the_yes(self):
         a, b = (f"Not done: sending a Telegram message, \u201c{one}\u201d" for one in "ab")
-        sent = "Sent: Telegram accepted the message, \u201cc\u201d"
+        sent = "Sent: Telegram accepted the message"
         live, fetched = self._scroll()["extra"]["madeUpAcrossAPause"]
-        self.assertEqual(live, [[a, b], [b, sent]])
-        self.assertEqual(fetched[0], [a, b, a, b])
-        self.assertEqual(fetched[1][:3], [a, b, b], "only the row of this turn changes")
+        self.assertEqual(live, [[a, b], [b, f"{sent}, \u201cc\u201d"]])
+        # a page that came in later was not told who asked, so the new line has no name until the next reload
+        self.assertEqual(fetched, [[a, b, a, b], [a, b, b, sent]], "only the row of this turn changes")
 
     def test_steps_fold_into_one_line_and_stay_open_once_opened(self):
         self.assertEqual(self._view()["folded"], {

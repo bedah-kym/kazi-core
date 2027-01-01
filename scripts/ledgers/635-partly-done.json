@@ -444,7 +444,7 @@
       "mutation": {
         "file": "chatbot/static/js/turn-store.js",
         "old": "turn.tools[earlier].settled = true;",
-        "new": ""
+        "new": "void 0;"
       }
     },
     {

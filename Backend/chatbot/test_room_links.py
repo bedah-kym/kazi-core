@@ -206,7 +206,7 @@ class WhatKaziIsToldOfTimeTests(LinkCase):
         self.own.context.related_rooms.clear()
         self.assertEqual(quiet, build_system_prompt(context_prompt=self._prompt(self.own)))
         for prompt in (quiet, build_system_prompt(), build_system_prompt(tool_names=[])):
-            self.assertEqual(prompt.count("What you said earlier may come from text that you cannot read now."), 1)
+            self.assertEqual(prompt.count("What you said earlier may come from text that you could read then and cannot read now."), 1)
 
 
 class CardAnswerTests(LinkCase):

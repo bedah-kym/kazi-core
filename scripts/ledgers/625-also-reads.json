@@ -172,7 +172,7 @@
    "test": "chatbot.test_room_links.WhatKaziIsToldOfTimeTests.test_a_room_with_a_quiet_link_gives_the_same_prompt_as_without_one",
    "mutation": {
     "file": "orchestration/agent_prompts.py",
-    "old": "- What you said earlier may come from text that you cannot read now.",
+    "old": "- What you said earlier may come from text that you could read then and cannot read now.",
     "new": "-"
    }
   },

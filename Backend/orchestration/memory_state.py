@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 from asgiref.sync import sync_to_async
 from django.core.cache import cache
 
-from orchestration.security_policy import redact_sensitive_text
+from orchestration.security_policy import _PII_EMAIL_RE, _PII_PHONE_RE, redact_sensitive_text
 from orchestration.telemetry import record_event
 
 MEMORY_STATE_TTL_SECONDS = 60 * 60 * 24
@@ -33,7 +33,12 @@ PRIVATE_KEYS = {"email", "phone_number"}
 
 
 def is_private_fact(fact: Any) -> bool:
-    return isinstance(fact, dict) and str(fact.get("key") or "").strip().lower() in PRIVATE_KEYS
+    """Whether a fact holds somebody's address, whatever its name is."""
+    if not isinstance(fact, dict):
+        return False
+    value = str(fact.get("value") or "")
+    return bool(
+        str(fact.get("key") or "").strip().lower() in PRIVATE_KEYS or _PII_EMAIL_RE.search(value) or _PII_PHONE_RE.search(value))
 
 
 def _without_private(entities: Any) -> Dict[str, Any]:

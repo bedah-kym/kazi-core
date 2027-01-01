@@ -94,10 +94,22 @@ def what_people_wrote(messages: Optional[List[Dict[str, Any]]]) -> str:
 
 
 def _addresses(text: Any) -> Set[str]:
-    """The addresses and numbers in a text. A number counts as the same with and without its country code."""
+    """The addresses and numbers in a text. A number with a country code keeps its plus."""
     text = str(text or "")
     emails = {found.group().rstrip(".").lower() for found in _PII_EMAIL_RE.finditer(text)}
-    return emails | {re.sub(r"\D", "", found.group())[-9:] for found in _PII_PHONE_RE.finditer(text)}
+    return emails | {re.sub(r"[^\d+]", "", found.group()) for found in _PII_PHONE_RE.finditer(text)}
+
+
+def _same(one: str, other: str) -> bool:
+    """Whether both are the same address. A number is the same with and without its country code."""
+    if one == other or "@" in one + other or one.startswith("+") == other.startswith("+"):
+        return one == other
+    whole, local = sorted((one, other))  # a plus sorts before every digit
+    return whole.endswith(local.lstrip("0"))
+
+
+def _not_among(held: Set[str], known: Set[str]) -> Set[str]:
+    return {one for one in held if not any(_same(one, other) for other in known)}
 
 
 def _in_notes_and_contacts(room_id: Any) -> str:
@@ -113,7 +125,8 @@ def _in_notes_and_contacts(room_id: Any) -> str:
 
 def _with_a_new_address(notes: List[Dict[str, Any]], wrote: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The notes that hold an address which not everybody in the room can read yet (#636)."""
-    held = [(tc, _addresses(tc["input"][_NOTE_TEXT[_action(tc["name"])]]) - _addresses(wrote)) for tc in notes]
+    written = _addresses(wrote)
+    held = [(tc, _not_among(_addresses(tc["input"][_NOTE_TEXT[_action(tc["name"])]]), written)) for tc in notes]
     if not any(new for _, new in held):
         return []
     try:
@@ -121,7 +134,7 @@ def _with_a_new_address(notes: List[Dict[str, Any]], wrote: str, context: Dict[s
     except Exception as exc:
         logger.error("The notes of room %s could not be read: %s", context.get("room_id"), type(exc).__name__)
         known = set()
-    return [tc for tc, new in held if new - known]
+    return [tc for tc, new in held if _not_among(new, known)]
 
 
 async def say_why_a_note_asks(

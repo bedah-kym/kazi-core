@@ -85,7 +85,9 @@ class ApprovedBeforeTests(TransactionTestCase):
         for what, given in (
             ("a link", {"text": "See https://example.org/?q=secret"}), ("a link in the subject", {"subject": "example.org/secret"}),
             ("a link without https", {"text": "See example.org/secret"}),
-            ("a line break in the subject", {"subject": f"Rent\r\nBcc: {BEN}"}), ("html", {"html": "<b>Hi</b>"}), ("a sender", {"from": BEN}),
+            ("a line break in the subject", {"subject": f"Rent\r\nBcc: {BEN}"}),
+            ("a line break at its end", {"subject": "Rent\n"}), ("another one", {"subject": "Rent\r"}),
+            ("html", {"html": "<b>Hi</b>"}), ("a sender", {"from": BEN}),
             ("a copy", {"cc": BEN}), ("somebody new", {"to": BEN}), ("somebody new too", {"to": f"{ANN}, {BEN}"}),
             ("a name in front", {"to": f"Ann <{ANN}>"}), ("one never plainly approved", {"to": "cy@example.com"}),
             ("another separator", {"to": f"{ANN};{BEN}"}), ("no words", {"text": None, "html": "x"}),
@@ -137,7 +139,7 @@ class ApprovedBeforeTests(TransactionTestCase):
 
 class PlainTests(SimpleTestCase):
     def test_links_are_found_in_every_form(self):
-        for text in ("https://a.example/x", "HTTP://10.0.0.1", "go to example.com", "go to example.com/secret", "www.x", "a\uff0eexample\u3002com",
+        for text in ("https://a.example/x", "HTTP://10.0.0.1", "https:example", "http:/example", "go to example.com", "go to example.com/secret", "www.x", "a\uff0eexample\u3002com",
                      "exam\u200bple.\u200bcom", "[here](x)", "<img src=x>", "1.2.3.4", "mailto:x", "tel:123", "ann@example.com/secret",
                      "ann@example.com?body=secret", "x:y@example.com", "//ann@example.com", "пример.рф", "xn--e1afmkfd.xn--p1ai", "\\\\host\\x"):
             with self.subTest(text):

@@ -26,7 +26,8 @@ _LABEL = re.compile(
 )
 # The next value of JSON written without spaces.
 _NEXT_VALUE = re.compile(r"[\"'`][:,]\[?\\*[\"'`]")
-# The next column of a table, after one that holds a whole web address and nothing else.
+# The next column of a table, after one that holds a whole web address and nothing else. Nothing tells such a row from
+# ``https://site,token@host``, which no program writes, so that is read as a row too.
 _NEXT_COLUMN = re.compile(r"(?i)(?:\A|,)https?://(?:[a-z0-9-]+\.)+[a-z]{2,},")
 _KEY = re.compile(r"(?<![\w.-])[\w.-]+=")
 _SECRET_KEY = re.compile(r"(?i)pass|pwd|pw=|secret|token|key")
@@ -62,7 +63,8 @@ class _Logins(_GroupRedactingPattern):
         super().__init__(_PII_EMAIL_RE, "")
 
     def spans(self, text: str) -> List[Tuple[int, int]]:
-        # In the JSON of a tool's answer a line break is written out. It ends a word as a real one does.
+        # In the JSON of a tool's answer a line break is written out. It ends a word as a real one does. Nothing tells
+        # ``\n`` inside a password from that, so there too it ends the word.
         flat = with_real_line_breaks(text)
         return [span for word in re.finditer(r"\S+", flat) if "@" in word.group() for span in self._in_word(flat, *word.span())]
 

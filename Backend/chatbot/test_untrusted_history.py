@@ -8,6 +8,7 @@ import json
 from unittest.mock import patch
 
 import httpx
+from asgiref.sync import async_to_sync
 from django.core.cache import cache
 from django.db import DatabaseError
 
@@ -15,6 +16,7 @@ from chatbot.kazi_messages import persist_kazi_message
 from chatbot.stream_v2_testkit import _response, _text, _tool
 from chatbot.test_pictures import BLIND, PictureCase, call, colours, finished, said
 from chatbot.test_voice_note_reply import VoiceNoteCase
+from chatbot.turn_runner import _read_untrusted_before
 from orchestration.agent_loop import AGENT_TAINT_KEY
 from orchestration.models import Turn, TurnToolCall
 from orchestration.preference_mining import LEARNED_OVERRIDES_KEY
@@ -253,9 +255,12 @@ class PictureAnswerTests(UntrustedHistoryCase, PictureCase):
 
     def _asks_first(self):
         self._clock_runs_out()
+        ran = self.execute_tool.await_count
         network = self._network(finished(call("run_command", command="ls")), finished(said("Listed.")))
         self._turn("List my files", network)
-        return self._latest().state == "paused", network
+        state = self._latest().state
+        self.assertIn((state, self.execute_tool.await_count - ran), (("paused", 0), ("completed", 1)))
+        return state == "paused", network
 
     def _about_a_picture(self):
         self._turn(f"{self._upload()} What does it say?", self._network(finished(said(PAGE))))
@@ -304,6 +309,50 @@ class PictureAnswerTests(UntrustedHistoryCase, PictureCase):
         with self.settings(DEEPSEEK_API_KEY="fake-token"):
             self._turn("List my files", self._network(_chat_call("run_command", command="ls"), _chat("Listed.")))
         self.assertEqual((self.execute_tool.await_count, self._latest().state), (0, "paused"))
+
+    def _asks_after_a_yes_about_a_picture(self, between=0):
+        """Whether the next turn asks, when only the answer after the yes is left of a turn that saw a picture."""
+        self._turn(f"{self._upload()} Mail what it says", self._network(finished(call("send_email", to="a@b.c", body="hi"))))
+        asked = self._latest()
+        self.assertEqual(asked.state, "paused")
+        self._chatter(between)
+        # The model that goes on cannot see the picture, and still has what the first one wrote about it.
+        self._choose("deepseek", BLIND)
+        with self.settings(DEEPSEEK_API_KEY="fake-token"):
+            self._turn("yes", self._network(_chat(PAGE)))
+            asked.refresh_from_db()
+            self.assertEqual((self._saved_by_kazi()[-1], asked.state), (PAGE, "completed"))
+            self._chatter(6)  # with the yes and its answer, 8 messages
+            self._clock_runs_out()
+            ran = self.execute_tool.await_count
+            network = self._network(_chat_call("run_command", command="ls"), _chat("Listed."))
+            self._turn("List my files", network)
+        sent = json.dumps(network.bodies()[0])
+        self.assertNotIn("shot.png", sent)
+        self.assertIn(PAGE, sent)
+        return (self.execute_tool.await_count - ran, self._latest().state) == (0, "paused")
+
+    def test_the_answer_after_a_yes_counts_when_the_picture_and_the_question_are_gone(self):
+        self.assertTrue(self._asks_after_a_yes_about_a_picture())
+
+    def test_it_counts_too_when_the_question_was_gone_before_the_yes(self):
+        self.assertTrue(self._asks_after_a_yes_about_a_picture(between=8))
+
+    def test_when_the_question_cannot_be_read_the_answer_counts(self):
+        turn = Turn.objects.create(room=self.room, user=self.user, state="running")
+        read = async_to_sync(_read_untrusted_before)
+        self.assertFalse(read(self.room, turn.id, []))
+        with patch("chatbot.turn_runner.Message.objects.filter", side_effect=DatabaseError("down")):
+            self.assertTrue(read(self.room, turn.id, []))
+
+    def test_the_answer_after_a_yes_in_a_turn_that_read_nothing_does_not_count(self):
+        self._turn("Mail Ann", self._network(finished(call("send_email", to="a@b.c", body="hi"))))
+        asked = self._latest()
+        self.assertEqual(asked.state, "paused")
+        self._turn("yes", self._network(finished(said("Sent."))))
+        asked.refresh_from_db()
+        self.assertEqual(asked.state, "completed")
+        self.assertFalse(self._asks_first()[0])
 
     def test_a_picture_that_no_model_saw_does_not_count(self):
         self._choose("deepseek", BLIND)

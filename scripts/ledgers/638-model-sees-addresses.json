@@ -260,8 +260,8 @@
       "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_key_that_a_cut_would_split_is_hidden_whole",
       "mutation": {
         "file": "orchestration/whole_cuts.py",
-        "old": "    hidden = hide(text[:4 * limit])\n",
-        "new": "    hidden = hide(text[:limit])\n"
+        "old": "    hidden = hide(whole)\n",
+        "new": "    hidden = hide(whole[:limit])\n"
       }
     },
     {
@@ -509,7 +509,7 @@
       "test": "orchestration.test_ask_first.AskFirstTests.test_a_note_with_an_address_from_an_earlier_record_asks_when_others_read_it",
       "mutation": {
         "file": "orchestration/ask_first.py",
-        "old": "    return [tc for tc, new in held if new - known]",
+        "old": "    return [tc for tc, new in held if _not_among(new, known)]",
         "new": "    return []"
       }
     },
@@ -630,7 +630,7 @@
       "test": "orchestration.test_approved_before.ApprovedBeforeTests.test_any_other_call_asks_and_says_why",
       "mutation": {
         "file": "orchestration/approved_before.py",
-        "old": "len(subject.splitlines()) > 1 or ",
+        "old": "len(f\"{subject}.\".splitlines()) > 1 or ",
         "new": ""
       }
     },
@@ -775,6 +775,160 @@
         "file": "orchestration/tool_calls.py",
         "old": "fingerprint(room, name, record.get(\"input\")) if effect else \"\"",
         "new": "\"\""
+      }
+    },
+    {
+      "id": "S69",
+      "since": "r2",
+      "rule": "In a room with others a number of another country counts as another number.",
+      "test": "orchestration.test_ask_first.AskFirstTests.test_a_number_of_another_country_is_another_number",
+      "mutation": {
+        "file": "orchestration/ask_first.py",
+        "old": "    if one == other or \"@\" in one + other or one.startswith(\"+\") == other.startswith(\"+\"):\n        return one == other\n",
+        "new": "    if \"@\" in one + other:\n        return one == other\n    return one[-9:] == other[-9:]\n"
+      }
+    },
+    {
+      "id": "S70",
+      "since": "r2",
+      "rule": "The answer after a yes counts when the turn read a picture before it asked, also when both are gone.",
+      "test": "chatbot.test_untrusted_history.PictureAnswerTests.test_the_answer_after_a_yes_counts_when_the_picture_and_the_question_are_gone",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "result.read_untrusted = await _read_untrusted_before(room, result.turn_id, history_rows)",
+        "new": "pass"
+      }
+    },
+    {
+      "id": "S71",
+      "since": "r2",
+      "rule": "A fact of the room that holds an address is not read, whatever its name is.",
+      "test": "orchestration.test_addresses_in_the_record.RecordTests.test_an_address_saved_as_a_fact_before_is_not_given_to_the_model",
+      "mutation": {
+        "file": "orchestration/memory_state.py",
+        "old": " or _PII_EMAIL_RE.search(value) or _PII_PHONE_RE.search(value))",
+        "new": ")"
+      }
+    },
+    {
+      "id": "S72",
+      "since": "r2",
+      "rule": "The summary job saves no fact that holds an address.",
+      "test": "orchestration.test_addresses_in_the_record.RecordTests.test_the_summary_job_neither_reads_nor_writes_one",
+      "mutation": {
+        "file": "chatbot/tasks.py",
+        "old": "_coerce_memory_list(payload.get(\"memory_facts\")) if not is_private_fact(fact)]",
+        "new": "_coerce_memory_list(payload.get(\"memory_facts\"))]"
+      }
+    },
+    {
+      "id": "S73",
+      "since": "r2",
+      "rule": "A no counts at once, also when it could not be stored as the end of a rule.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_the_nightly_job_ends_what_a_no_could_not_end",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "        value = _without_refused(value, _refused(user_id, timezone.now() - timedelta(days=_window_days())))",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "S74",
+      "since": "r2",
+      "rule": "When the answers of a person cannot be read, no learned rule is used.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_when_the_answers_cannot_be_read_no_rule_is_used",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "        value = _without_refused(value, _refused(user_id, timezone.now() - timedelta(days=_window_days())))",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "S75",
+      "since": "r2",
+      "rule": "A rule that was read while it was taken back does not come back.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_a_rule_read_while_it_was_taken_back_does_not_come_back",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "if \"rules\" in cached and cached.get(\"mark\") == mark:",
+        "new": "if \"rules\" in cached:"
+      }
+    },
+    {
+      "id": "S76",
+      "since": "r2",
+      "rule": "A rule that was read before the change was saved for good does not come back.",
+      "test": "orchestration.test_learned_rules.RuleTests.test_a_rule_read_before_a_no_was_saved_for_good_does_not_come_back",
+      "mutation": {
+        "file": "orchestration/preference_mining.py",
+        "old": "        transaction.on_commit(partial(_mark_changed, user_id))",
+        "new": "        pass"
+      }
+    },
+    {
+      "id": "S77",
+      "since": "r2",
+      "rule": "Half of a login at the end of what was read of a long result is not kept.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_half_of_a_login_at_the_end_of_what_was_read_is_not_kept",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "if _LOGIN_SIGN.search(flat, start) else read",
+        "new": "if False else read"
+      }
+    },
+    {
+      "id": "S78",
+      "since": "r2",
+      "rule": "A long result without spaces is kept.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_long_result_without_spaces_is_kept",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "start = max(flat.rfind(mark) for mark in \" \\t\\n\\r\\\"'`\") + 1",
+        "new": "start = flat.rfind(\" \") + 1"
+      }
+    },
+    {
+      "id": "S79",
+      "since": "r2",
+      "rule": "In a list of numbers a cut leaves whole numbers, wherever the list starts.",
+      "test": "orchestration.test_addresses_in_the_record.CutTests.test_a_cut_in_a_list_of_numbers_keeps_them_whole_wherever_it_starts",
+      "mutation": {
+        "file": "orchestration/whole_cuts.py",
+        "old": "base = _behind_the_last(not_in_it, text, max(0, at - _NEAR))",
+        "new": "base = max(0, at - _NEAR)"
+      }
+    },
+    {
+      "id": "S80",
+      "since": "r2",
+      "rule": "A web address counts as a link without its slashes too.",
+      "test": "orchestration.test_approved_before.PlainTests.test_links_are_found_in_every_form",
+      "mutation": {
+        "file": "orchestration/approved_before.py",
+        "old": "(?:https?|mailto|",
+        "new": "(?:mailto|"
+      }
+    },
+    {
+      "id": "S81",
+      "since": "r2",
+      "rule": "It counts too when the question was out of the messages before the yes.",
+      "test": "chatbot.test_untrusted_history.PictureAnswerTests.test_it_counts_too_when_the_question_was_gone_before_the_yes",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "        return await sync_to_async(stored)()\n",
+        "new": "        return False\n"
+      }
+    },
+    {
+      "id": "S82",
+      "since": "r2",
+      "rule": "When the messages of that turn cannot be read, its answer counts.",
+      "test": "chatbot.test_untrusted_history.PictureAnswerTests.test_when_the_question_cannot_be_read_the_answer_counts",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "could not be read: %s\", type(exc).__name__)\n        return True\n",
+        "new": "could not be read: %s\", type(exc).__name__)\n        return False\n"
       }
     }
   ]

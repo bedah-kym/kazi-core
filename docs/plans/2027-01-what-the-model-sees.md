@@ -191,7 +191,7 @@ No change. Telemetry has ids and counts, no texts. Logs get error names and a fe
 ## Which companies get it, and where the user is told
 
 - **You picked a model for the room:** the chat goes to that company only.
-- **Auto:** the install's standard company. If it fails, another one that is set up, but never OpenAI by itself.
+- **Auto:** the install's standard company. If it fails, another one that is set up, but never OpenAI by itself. A chat with a picture goes first to one that can see pictures, when the standard one cannot.
 - **Summaries of the room** are made by the install's standard model, also when you picked another one.
 - Possible today: Anthropic, DeepSeek, Hugging Face, OpenAI.
 

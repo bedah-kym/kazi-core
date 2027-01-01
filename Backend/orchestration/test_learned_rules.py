@@ -13,6 +13,7 @@ from chatbot.stream_v2_testkit import _response, _text, _tool
 from chatbot.test_untrusted_history import READS, ScriptedChatCase, _uses
 from orchestration.preference_mining import (
     LEARNED_OVERRIDES_KEY,
+    _profile,
     ask_again,
     effective_approval_overrides,
     get_learned_overrides,
@@ -156,12 +157,44 @@ class RuleTests(LearnedRuleCase, TestCase):
         mine_approval_overrides()
         self.assertEqual(self._learned(), {"send_email": "auto", "schedule_meeting": "auto"})
 
+    def test_a_rule_read_while_it_was_taken_back_does_not_come_back(self):
+        self._learn("send_email")
+        cache.clear()
+
+        def read_and_then_taken_back(user_id):
+            profile = _profile(user_id)
+            self.assertTrue(ask_again(user_id, self.room.id, "send_email"))
+            return profile
+
+        with patch("orchestration.preference_mining._profile", side_effect=read_and_then_taken_back) as read:
+            get_learned_overrides(self.user.id)
+        read.assert_called_once()
+        self.assertEqual(effective_approval_overrides(self.user.id, self.room.id), {})
+
+    def test_a_rule_read_before_a_no_was_saved_for_good_does_not_come_back(self):
+        self._learn("send_email")
+        cache.clear()
+        before = _profile(self.user.id)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertTrue(ask_again(self.user.id, self.room.id, "send_email"))
+            with patch("orchestration.preference_mining._profile", return_value=before):  # as another process still sees it
+                get_learned_overrides(self.user.id)
+        self.assertEqual(effective_approval_overrides(self.user.id, self.room.id), {})
+
+    def test_when_the_answers_cannot_be_read_no_rule_is_used(self):
+        self._learn("send_email")
+        cache.clear()
+        with patch("orchestration.preference_mining._refused", side_effect=DatabaseError("down")):
+            with self.assertRaises(DatabaseError):  # a turn then goes on without learned rules
+                merge_learned_overrides({}, self.user.id, self.room.id)
+
     def test_the_nightly_job_ends_what_a_no_could_not_end(self):
         self._learn("send_email")
         with patch("orchestration.preference_mining.change_preferences", side_effect=DatabaseError("down")), \
                 self.assertLogs("orchestration.preference_mining", "ERROR"):
             self._answer("send_email", status="cancelled", by=self.user)
-        self.assertEqual(self._learned(), {"send_email": "auto"})
+        self.assertEqual(self._stored(), {str(self.room.id): {"send_email": "auto"}})
+        self.assertEqual(self._learned(), {})  # it is still stored, and not used
         mine_approval_overrides()
         self.assertEqual(self._learned(), {})
         self.assertIsNone(self._stored())
@@ -267,6 +300,9 @@ class SettingsPageTests(LearnedRuleCase, TestCase):
 
     def test_nobody_changes_the_rules_of_another_person(self):
         self._learn("send_email")
-        self.client.force_login(get_user_model().objects.create_user(username="other"))
-        self.client.post("/accounts/settings/", {"section": "asks", "room": self.room.id, "action": "send_email"})
+        other = get_user_model().objects.create_user(username="other")
+        Workspace.objects.update_or_create(user=other, defaults={"onboarding_completed": True})
+        self.client.force_login(other)
+        reply = self.client.post("/accounts/settings/", {"section": "asks", "room": self.room.id, "action": "send_email"})
+        self.assertRedirects(reply, "/accounts/settings/#asks", fetch_redirect_response=False)
         self.assertEqual(self._learned(), {"send_email": "auto"})

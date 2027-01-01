@@ -77,8 +77,40 @@ class CutTests(SimpleTestCase):
         for cut in range(2000, 2013):
             for at in (end_before(row, cut), start_after(row, cut)):
                 self.assertLess(abs(at - cut), 20)
-                self.assertFalse(row[at - 1].isdigit() and row[at].isdigit(), (cut, at))
+                self.assertIn(at % 13, (0, 12), (cut, at))  # before a number, or right behind it
+        chain = "0700 000 111a@b.c." * 300  # each address holds the end of a number and the start of the next
+        for cut in range(2000, 2018):
+            for at in (end_before(chain, cut), start_after(chain, cut)):
+                self.assertLess(abs(at - cut), 30)
         self.assertGreater(len(_sanitize_tool_result("7" * 25_000)), 7900)
+
+    def test_a_cut_in_a_list_of_numbers_keeps_them_whole_wherever_it_starts(self):
+        for shift in range(13):
+            text = "z" * shift + "0700 000 111 " * 1000
+            for cut in (8000, 8001, 8006):
+                for at in (end_before(text, cut), start_after(text, cut)):
+                    with self.subTest(shift=shift, cut=cut):
+                        self.assertLess(abs(at - cut), 13)
+                        self.assertIn((at - shift) % 13, (0, 12))
+        left = _sanitize_tool_result("z" * 5 + "0700 000 111 " * 1000).replace('..."}', "")
+        self.assertEqual(re.sub(r"0700 000 111", "", left).strip(" z"), "")
+
+    def test_half_of_a_login_at_the_end_of_what_was_read_is_not_kept(self):
+        login = "https://joe:" + "B" * 40_000 + "@example.com"
+        for before, kept in (("password=" + "A" * 9000, "[REDACTED SECRET] "), ("The site is", "The site is "), ("z" * 9000, "zzz")):
+            with self.subTest(before[:12]):
+                left = _sanitize_tool_result(json.dumps({"stdout": f"{before} {login} " + "z" * 1000}))
+                self.assertNotIn("BB", left)
+                self.assertTrue(left.startswith('{"stdout": "' + kept), left[:60])
+
+    def test_a_long_result_without_spaces_is_kept(self):
+        for rows in ([{"id": n, "name": "x"} for n in range(5000)], [[n, n] for n in range(9000)], [{"id": n} for n in range(9000)]):
+            text = json.dumps(rows, separators=(",", ":"))
+            with self.subTest(text[:12]):
+                self.assertGreater(len(text), 32_000)
+                left = _sanitize_tool_result(text)
+                self.assertGreater(len(left), 7900)
+                self.assertTrue(text.startswith(left.replace('..."}', "")))
 
     def test_a_stored_input(self):
         self._sweep(lambda text: stored_input({"content": text})["content"], range(40, 110))
@@ -224,7 +256,8 @@ class RecordTests(TestCase):
     def _old_facts(self):
         now = timezone.now().isoformat()
         facts = [{"key": key, "value": value, "confidence": 0.8, "updated_at": now}
-                 for key, value in (("Email", ANN), ("phone_number", CLINIC), ("city", "Nairobi"))]
+                 for key, value in (("Email", ANN), ("phone_number", CLINIC), ("city", "Nairobi"),
+                                    ("work_email", f"Ann <{ANN}>"), ("clinic", {"call": CLINIC}))]
         RoomContext.objects.update_or_create(chatroom=self.room, defaults={"memory_facts": facts})
         return facts
 
@@ -242,7 +275,8 @@ class RecordTests(TestCase):
                 member=self.room.participants.get(User=self.user), content=f"Message {number}", timestamp=timezone.now())
             self.room.chats.add(message)
         told = AsyncMock(return_value=json.dumps({"summary": "s", "memory_facts": [
-            {"key": "phone_number", "value": "+254 733 999 888"}, {"key": "team", "value": "Blue"}]}))
+            {"key": "phone_number", "value": "+254 733 999 888"}, {"key": "team", "value": "Blue"},
+            {"key": "desk", "value": "0733 999 888"}, {"key": "boss", "value": "cy@example.com"}]}))
         with patch("chatbot.tasks.get_llm_client") as client:
             client.return_value.generate_text = told
             refresh_room_context_summary(self.room.id, message_delta=12)
@@ -250,7 +284,8 @@ class RecordTests(TestCase):
         self.assertIn("Nairobi", prompt)
         self.assertFalse([address for address in (ANN, CLINIC) if address in prompt])
         self.assertEqual({fact["key"]: fact["value"] for fact in self._facts()},
-                         {"Email": ANN, "phone_number": CLINIC, "city": "Nairobi", "team": "Blue"})
+                         {"Email": ANN, "phone_number": CLINIC, "city": "Nairobi", "team": "Blue",
+                          "work_email": f"Ann <{ANN}>", "clinic": {"call": CLINIC}})
 
     def test_the_digest_goes_on_hiding_them(self):
         self.assertEqual(initiative._sanitize(f"Write to {ANN}"), "Write to [REDACTED EMAIL]")

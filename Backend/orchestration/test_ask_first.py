@@ -282,6 +282,17 @@ class AskFirstTests(TransactionTestCase):
         Contact.objects.create(user=self.user, **contact)
         self.assertFalse(self._asks_to_note(text))
 
+    def test_a_number_of_another_country_is_another_number(self):
+        self._join("bea")
+        for text, said, asks in (
+            ("+1 212 555 0199", "+1 312 555 0199", True), ("+1 212 555 0199", "+1 (212) 555-0199", False),
+            ("+1 212 555 0199", "(212) 555-0199", False), ("(212) 555-0199", "(312) 555-0199", True),
+            ("0712 345 678", "+254 712 345 678", False), ("+254 712 345 678", "0712 345 678", False),
+            ("+254 712 345 678", "+255 712 345 678", True),
+        ):
+            with self.subTest(text=text, said=said):
+                self.assertEqual(self._asks_to_note(f"Call {text}", said=f"note {said}"), asks)
+
     def test_an_address_in_a_tool_result_is_not_one_that_a_person_wrote(self):
         self._join("bea")
         page = {"role": "user", "content": [

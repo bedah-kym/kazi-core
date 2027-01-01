@@ -13,10 +13,13 @@ Some actions always ask: they are not learned, and not read if they were (#637).
 from __future__ import annotations
 
 import logging
+import uuid
 from collections import defaultdict
 from datetime import timedelta
+from functools import partial
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
+from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -27,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 LEARNED_OVERRIDES_KEY = "learned_approval_overrides"
 _CACHE_TTL_SECONDS = 60
+_CHANGE_MARK_SECONDS = 24 * 60 * 60
 # When the person took a rule back: what they approved before that does not teach it again.
 ASK_AGAIN_KEY = "learned_ask_again"
 _DENY_STATUSES = {"rejected", "cancelled", "timed_out"}
@@ -112,10 +116,11 @@ def get_learned_overrides(user_id: Optional[int]) -> Dict[str, Dict[str, str]]:
         return {}
     from django.core.cache import cache
 
-    cache_key = f"learned_overrides:{user_id}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
+    cache_key, mark_key = _cache_keys(user_id)
+    kept_there = cache.get_many([cache_key, mark_key])
+    mark, cached = kept_there.get(mark_key), kept_there.get(cache_key) or {}
+    if "rules" in cached and cached.get("mark") == mark:
+        return cached["rules"]
     profile = _profile(user_id)
     stored = ((profile.notification_preferences or {}).get(LEARNED_OVERRIDES_KEY) or {}) if profile else {}
     value = {}
@@ -123,8 +128,24 @@ def get_learned_overrides(user_id: Optional[int]) -> Dict[str, Dict[str, str]]:
         kept = {action: policy for action, policy in actions.items() if not _about_money(action)}
         if kept:
             value[room] = kept
-    cache.set(cache_key, value, _CACHE_TTL_SECONDS)
+    if value:
+        value = _without_refused(value, _refused(user_id, timezone.now() - timedelta(days=_window_days())))
+    # With the mark from before the read: when the rules were changed meanwhile, nobody uses this.
+    cache.set(cache_key, {"mark": mark, "rules": value}, _CACHE_TTL_SECONDS)
     return value
+
+
+def _cache_keys(user_id: Any) -> Tuple[str, str]:
+    return f"learned_overrides:{user_id}", f"learned_overrides_changed:{user_id}"
+
+
+def _without_refused(rooms: Dict[str, Dict[str, str]], refused: Set[Tuple[str, str]]) -> Dict[str, Dict[str, str]]:
+    """The rules without those the person said no to: a "no" counts also when it could not be stored as the end of one."""
+    left = {
+        room: {action: policy for action, policy in actions.items() if (room, resolve_action_alias(action)) not in refused}
+        for room, actions in rooms.items()
+    }
+    return {room: actions for room, actions in left.items() if actions}
 
 
 def clear_learned_overrides(user_id: Optional[int]) -> bool:
@@ -137,9 +158,19 @@ def clear_learned_overrides(user_id: Optional[int]) -> bool:
 
 
 def _invalidate(user_id: Any) -> None:
+    _mark_changed(user_id)
+    # Until the change is saved for good, another process still reads and keeps the old rules.
+    if transaction.get_connection().in_atomic_block:
+        transaction.on_commit(partial(_mark_changed, user_id))
+
+
+def _mark_changed(user_id: Any) -> None:
     try:
         from django.core.cache import cache
-        cache.delete(f"learned_overrides:{user_id}")
+
+        cache_key, mark_key = _cache_keys(user_id)
+        cache.set(mark_key, uuid.uuid4().hex, _CHANGE_MARK_SECONDS)
+        cache.delete(cache_key)
     except Exception:
         pass
 
@@ -190,7 +221,7 @@ def end_rules_on_a_no(sender, instance, update_fields=None, **kwargs) -> None:
     try:
         change_preferences(user_id, lambda prefs: _end(prefs, room_key(instance.room_id), actions))
     except Exception:
-        # The "no" itself must still go through; the nightly job ends the rule then.
+        # The "no" itself must still go through. The rule is not used after it, and the nightly job ends it.
         logger.exception("A learned rule was not ended for user %s", user_id)
     _invalidate(user_id)
 
@@ -232,7 +263,7 @@ def _refused(user_id: Any, since) -> Set[Tuple[str, str]]:
     from workflows.models import WorkflowApprovalRecord
 
     rows = WorkflowApprovalRecord.objects.filter(
-        kind="agent_loop", created_at__gte=since, requested_by_id=user_id,
+        kind="agent_loop", created_at__gte=since, requested_by_id=user_id, reviewed_by__isnull=False,
     ).values_list("room_id", "status", "reviewed_by_id", "metadata", "action")
     return {
         (room_key(room_id), name)

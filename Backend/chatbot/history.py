@@ -188,6 +188,7 @@ def get_history_rows(
                 "model": payload.get("model"),
                 "harness": payload.get("harness") or "",
                 "origin": origin,
+                "turn_id": msg.turn_id,
                 "untrusted": untrusted,
             }
         rows.append((msg.id, member, content, extra))

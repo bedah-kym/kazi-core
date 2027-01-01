@@ -28,7 +28,7 @@ _NO_PATH = r"(?!\S*[/#\\])(?!\S*\?\S)"
 _AN_ADDRESS_IN_THE_TEXT = re.compile(rf"(?<![/:@\\]){_PII_EMAIL_RE.pattern}{_NO_PATH}")
 # What a mail program can make a link of, or a picture. A full stop without a space behind it counts too.
 _LINK = re.compile(
-    r"://|\\\\|<[a-z!/?]|\]\(|(?<!\w)(?:www\.|(?:mailto|tel|sms|data|file|javascript):)|[^\W_]\.[^\W\d_]{2,}|(?:\d{1,3}\.){3}\d",
+    r"://|\\\\|<[a-z!/?]|\]\(|(?<!\w)(?:www\.|(?:https?|mailto|tel|sms|data|file|javascript):)|[^\W_]\.[^\W\d_]{2,}|(?:\d{1,3}\.){3}\d",
     re.IGNORECASE,
 )
 
@@ -53,7 +53,7 @@ def _plain_email_to(call: Dict[str, Any]) -> FrozenSet[str]:
     if not set(given) <= _PLAIN or not all(isinstance(value, str) for value in given.values()):
         return frozenset()
     subject, text = given.get("subject", ""), given.get("text", "")
-    if len(subject.splitlines()) > 1 or _holds_a_link(subject) or _holds_a_link(text):
+    if len(f"{subject}.".splitlines()) > 1 or _holds_a_link(subject) or _holds_a_link(text):
         return frozenset()
     return _addresses(given.get("to"))
 

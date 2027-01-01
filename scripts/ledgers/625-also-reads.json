@@ -5,7 +5,10 @@
   "chatbot.test_room_links",
   "chatbot.test_linked_text",
   "chatbot.test_room_modules",
-  "chatbot.test_chat_layout"
+  "chatbot.test_chat_layout",
+  "chatbot.test_who_is_here",
+  "chatbot.test_room_context_members",
+  "chatbot.test_text_sinks"
  ],
  "entries": [
   {
@@ -213,7 +216,7 @@
    "test": "chatbot.test_room_links.LinksPartTests.test_the_line_at_the_top_names_only_what_is_read_and_only_in_your_own_room",
    "mutation": {
     "file": "chatbot/static/js/rooms/links.js",
-    "old": "links.filter(({ state }) => state === 'reading')",
+    "old": "links.filter((link) => !isQuiet(link))",
     "new": "links"
    }
   },
@@ -246,8 +249,8 @@
    "test": "chatbot.test_room_links.LinksPartTests.test_when_it_cannot_be_checked_no_card_stays_and_it_can_be_asked_again",
    "mutation": {
     "file": "chatbot/static/js/rooms/links.js",
-    "old": "            const links = answer ? answer.linked : [];\n",
-    "new": "            if (!answer) { again.hidden = false; return; }\n            const links = answer.linked;\n"
+    "old": "            const links = rooms.inOrder(answer ? answer.linked : [], ",
+    "new": "            if (!answer) { again.hidden = false; return; }\n            const links = rooms.inOrder(answer.linked, "
    }
   },
   {
@@ -257,8 +260,8 @@
    "test": "chatbot.test_room_links.LinksPartTests.test_the_keyboard_stays_on_a_card_when_the_list_changes",
    "mutation": {
     "file": "chatbot/static/js/rooms/links.js",
-    "old": "if (list.children[at] !== card) list.insertBefore(card, list.children[at] || null);",
-    "new": "list.append(card);"
+    "old": "if (list.children[at] !== row) list.insertBefore(row, list.children[at] || null);",
+    "new": "list.append(row);"
    }
   },
   {
@@ -402,6 +405,314 @@
     "file": "chatbot/static/js/rooms/links.js",
     "old": "return back ? read() : look();",
     "new": "return look();"
+   }
+  },
+  {
+   "id": "L37",
+   "since": "r2",
+   "rule": "A room is one line, closed, and opens with a tap.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_room_is_one_line_and_opens_with_a_tap",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "                turn(inside.hidden);\n",
+    "new": "                turn(false);\n"
+   }
+  },
+  {
+   "id": "L38",
+   "since": "r2",
+   "rule": "One or two linked rooms are open from the start, so stopping one takes no more taps than before.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_one_or_two_rooms_are_open_from_the_start_and_stay_so",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "cardOf(link.id, links.length < 3)",
+    "new": "cardOf(link.id, false)"
+   }
+  },
+  {
+   "id": "L39",
+   "since": "r2",
+   "rule": "A long list shows the first four, and all of them when asked.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_long_list_shows_four_and_the_rest_when_asked",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "(!long || all || at < few || kept)",
+    "new": "(true)"
+   }
+  },
+  {
+   "id": "L40",
+   "since": "r2",
+   "rule": "Rooms are in the order of their names, the quiet ones last.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_long_list_shows_four_and_the_rest_when_asked",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "isQuiet(a) - isQuiet(b) || ",
+    "new": ""
+   }
+  },
+  {
+   "id": "L41",
+   "since": "r2",
+   "rule": "The number beside the title counts only rooms that are read.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_the_number_counts_only_rooms_that_are_read",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "` ${links.length - quiet}`",
+    "new": "` ${links.length}`"
+   }
+  },
+  {
+   "id": "L42",
+   "since": "r2",
+   "rule": "A room is found by a part of its name, in any case.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_room_is_found_by_its_name",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "name.toLowerCase().includes(words)",
+    "new": "name.includes(words)"
+   }
+  },
+  {
+   "id": "L43",
+   "since": "r2",
+   "rule": "What was looked for ends with the long list: no room stays out of sight.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_room_is_found_by_its_name",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "                    all = !all;\n                    clear();\n",
+    "new": "                    all = !all;\n                    arrange();\n"
+   }
+  },
+  {
+   "id": "L44",
+   "since": "r2",
+   "rule": "A room with the keyboard on it is not put away when another comes before it.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_row_with_the_keyboard_on_it_is_not_put_away",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "found.sort(inUse() ? (a, b) => place(a) - place(b) : order)",
+    "new": "found.sort(order)"
+   }
+  },
+  {
+   "id": "L45",
+   "since": "r2",
+   "rule": "With many rooms to choose from, the window finds one by its name.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_the_window_finds_a_room_when_there_are_many",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "others.show(rows);",
+    "new": "others.show([]);"
+   }
+  },
+  {
+   "id": "L46",
+   "since": "r2",
+   "rule": "In a big team the owner, you and who is online come first.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_a_big_team_starts_with_the_owner_you_and_who_is_online",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "b.owner - a.owner || b.you - a.you || online.has(b.name) - online.has(a.name) || ",
+    "new": ""
+   }
+  },
+  {
+   "id": "L47",
+   "since": "r2",
+   "rule": "Nobody in the list moves while someone is on a button in it.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_nobody_moves_while_someone_is_in_the_list",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "found.sort(inUse() ? (a, b) => place(a) - place(b) : order)",
+    "new": "found.sort(order)"
+   }
+  },
+  {
+   "id": "L48",
+   "since": "r2",
+   "rule": "A long list of people shows the first four until more is asked.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_a_big_team_starts_with_the_owner_you_and_who_is_online",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "none: 'Nobody with that name.', few: 4",
+    "new": "none: 'Nobody with that name.', few: 0"
+   }
+  },
+  {
+   "id": "L49",
+   "since": "r2",
+   "rule": "A long list of contacts shows the first four until more is asked.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_many_contacts_start_with_the_first_few",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "long && !this.allContacts ? contacts.slice(0, 4) : contacts",
+    "new": "contacts"
+   }
+  },
+  {
+   "id": "L50",
+   "since": "r2",
+   "rule": "The search finds every contact in the list, not only your own.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_contact_that_is_not_yours_is_found_too",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "found.concat(this._allContacts()",
+    "new": "found.concat([]"
+   }
+  },
+  {
+   "id": "L51",
+   "since": "r2",
+   "rule": "The answer to older words does not replace a newer one.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_an_older_search_does_not_replace_a_newer_one",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": " || call !== this._contactCall",
+    "new": ""
+   }
+  },
+  {
+   "id": "L52",
+   "since": "r2",
+   "rule": "The Notes tab says when the room keeps more notes than it shows.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_notes_say_when_there_are_more",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "notes.length > 0 && this.contextData.notes_total > notes.length",
+    "new": "false"
+   }
+  },
+  {
+   "id": "L53",
+   "since": "r2",
+   "rule": "The number of notes counts what the room keeps, not what was put away.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_the_page_is_told_how_many_notes_the_room_keeps",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "RoomNote.objects.filter(is_archived=False, **room)",
+    "new": "RoomNote.objects.filter(**room)"
+   }
+  },
+  {
+   "id": "L54",
+   "since": "r2",
+   "rule": "A long note or summary starts with its first lines.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_long_text_starts_with_its_first_lines_and_opens",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "${long && !open ? ' is-long' : ''}",
+    "new": ""
+   }
+  },
+  {
+   "id": "L55",
+   "since": "r2",
+   "rule": "The number of contacts says when there may be more than the page was sent.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_fifty_of_your_own_may_not_be_all_of_them",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "this.ownContacts.length >= 50",
+    "new": "false"
+   }
+  },
+  {
+   "id": "L56",
+   "since": "r2",
+   "rule": "A linked room with the keyboard on its line does not move when it is read again.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_a_row_with_the_keyboard_on_it_does_not_move",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": "found.sort(inUse() ? (a, b) => place(a) - place(b) : order)",
+    "new": "found.sort(order)"
+   }
+  },
+  {
+   "id": "L57",
+   "since": "r2",
+   "rule": "A room the person opened is open again after a check that failed.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_an_opened_room_is_open_again_after_a_check_that_failed",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "opened.get(id) ?? open",
+    "new": "open"
+   }
+  },
+  {
+   "id": "L58",
+   "since": "r2",
+   "rule": "The room that was added is in sight, also in a long list.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_the_room_that_was_added_is_in_sight_in_a_long_list",
+   "mutation": {
+    "file": "chatbot/static/js/room-host.js",
+    "old": " || at < few || kept",
+    "new": " || at < few"
+   }
+  },
+  {
+   "id": "L59",
+   "since": "r2",
+   "rule": "Who came online moves up when the panel shows the list.",
+   "test": "chatbot.test_who_is_here.PeoplePartTests.test_who_came_online_moves_up_when_the_panel_is_shown",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/people.js",
+    "old": "if (people) people = inOrder(people);",
+    "new": ""
+   }
+  },
+  {
+   "id": "L60",
+   "since": "r2",
+   "rule": "An opened note or summary stays open when the panel is drawn again.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_long_text_starts_with_its_first_lines_and_opens",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "const open = this.openTexts.has(String(id));",
+    "new": "const open = false;"
+   }
+  },
+  {
+   "id": "L61",
+   "since": "r2",
+   "rule": "The next room starts with short lists and texts again.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_next_room_starts_short_again",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "        this.allContacts = false;\n        this.openTexts.clear();\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L62",
+   "since": "r2",
+   "rule": "After a refresh the keyboard is on the same button.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_keyboard_goes_to_the_new_button_after_a_refresh",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "        this.panel.querySelector(this.heldFocus)?.focus();\n",
+    "new": ""
+   }
+  },
+  {
+   "id": "L63",
+   "since": "r2",
+   "rule": "The number of notes leaves out the ones done more than a day ago, as the list does.",
+   "test": "chatbot.test_room_context_members.RoomContextMembersTests.test_the_page_is_told_how_many_notes_the_room_keeps",
+   "mutation": {
+    "file": "chatbot/context_manager.py",
+    "old": "is_completed=True, completed_at__lt=timezone.now() - timedelta(days=1),",
+    "new": "pk=None,"
+   }
+  },
+  {
+   "id": "L64",
+   "since": "r2",
+   "rule": "The few contacts fill up again when one is deleted.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_the_list_fills_up_again_when_a_contact_is_deleted",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "if (search && !search.value.trim()) this.searchContacts('');",
+    "new": ""
    }
   }
  ]

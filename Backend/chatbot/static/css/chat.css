@@ -46,6 +46,10 @@
     outline-offset: 2px;
 }
 
+#chatApp .search-field input:focus-visible {
+    outline-color: transparent; /* the field around it has the ring; with forced colours this one is seen */
+}
+
 #chatApp .status-dot {
     display: inline-block;
     flex: none;

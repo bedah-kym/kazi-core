@@ -228,7 +228,12 @@ class LinksPartTests(SimpleTestCase):
         const now = new Date(), two = (n) => String(n).padStart(2, '0');
         const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
         const tab = page.host.aside('1', 'links'), view = page.views[1];
-        const buttons = () => tab.querySelectorAll('button').filter((one) => !one.hidden);
+        const shown = (el) => !el.hidden && (el === tab || !el.parentElement || shown(el.parentElement));
+        const heads = () => tab.querySelectorAll('.link-head').filter(shown);
+        const rows = () => heads().map((one) => one.textContent);
+        const buttons = () => tab.querySelectorAll('button').filter((one) => shown(one) && one.className !== 'link-head');
+        const more = () => buttons().find((one) => one.className.includes('list-more'));
+        const many = (names, ...quiet) => names.map((name, id) => link({ id, name, ...(quiet.includes(name) && { state: 'quiet', why: 'not everyone' }) }));
         const cards = () => tab.querySelectorAll('.link-words').map((one) => one.textContent);
         const said = () => tab.querySelector('.links-said').textContent;
         const top = () => { const line = view.querySelector('.also-reads'); return line.hidden ? null : line.textContent; };
@@ -261,12 +266,73 @@ class LinksPartTests(SimpleTestCase):
                 link({ id: 1, notes: 5, summary_date: today, cannot_see: ['amina', 'brian'] }), link({ id: 2, summary_date: today, only_you: true }),
                 link({ id: 3, notes: 1, contacts: 2, summary_date: '2020-12-31', cannot_see: ['amina'], reads_this: true }), link({ id: 4 }),
             ]);
-            return [cards(), buttons().map((one) => one.textContent), said()];"""), [[
+            return [cards(), rows(), said()];"""), [[
             "5 notes and today's summary. amina and brian cannot see this room.",
             "Today's summary. Only you are in that room.",
             "1 note, 2 contacts and the summary of 31 December 2020. amina cannot see this room. In that room Kazi reads this one too.",
             "Nothing to read there yet.",
-        ], ["Stop reading"] * 4 + ["Read another room"], ""])
+        ], ["Brand 5 notes", "Brand Summary", "Brand 1 note", "Brand Nothing yet"], ""])
+
+    def test_a_room_is_one_line_and_opens_with_a_tap(self):
+        seen = self._run("""
+            const three = many(['A', 'B', 'C']); await again(three);
+            const at = () => [heads().map((one) => one.attrs['aria-expanded']), buttons().map((one) => one.textContent)], told = [at()];
+            heads()[1].fire('click'); told.push(at()); await again(three); told.push(at());
+            heads()[1].fire('click'); told.push(at());
+            return [told, heads()[1].attrs['aria-controls'] === tab.querySelectorAll('.link-more')[1].id];""")
+        self.assertEqual(seen, [[[["false"] * 3, ["Add"]], [["false", "true", "false"], ["Add", "Stop reading"]], [["false", "true", "false"], ["Add", "Stop reading"]], [["false"] * 3, ["Add"]]], True])
+
+    def test_one_or_two_rooms_are_open_from_the_start_and_stay_so(self):
+        self.assertEqual(self._run("""
+            const open = () => heads().map((one) => one.attrs['aria-expanded']);
+            await again(many(['A', 'B'])); const before = open(); await again(many(['A', 'B', 'C'])); return [before, open()];"""),
+                         [["true", "true"], ["true", "true", "false"]])
+
+    def test_a_long_list_shows_four_and_the_rest_when_asked(self):
+        seen = self._run("""
+            const names = () => heads().map((one) => one.querySelector('.link-name').textContent).join(' ');
+            await again(many(['e', 'B', 'x', 'd', 'A'], 'B')); const five = [names(), more() === undefined];
+            await again(many(['e', 'B', 'x', 'd', 'A', 'c', 'f'], 'B', 'x')); const told = [];
+            const at = () => told.push([names(), more().textContent, more().attrs['aria-expanded'], shown(tab.querySelector('input'))]);
+            at(); more().fire('click'); at(); await again(many(['e', 'B', 'x', 'd', 'A', 'c', 'f'], 'B', 'x')); at(); more().fire('click'); at();
+            return [five, told];""")
+        self.assertEqual(seen, [["A d e x B", True], [["A c d e", "Show all 7 2 quiet", "false", False], ["A c d e f B x", "Show fewer", "true", True], ["A c d e f B x", "Show fewer", "true", True], ["A c d e", "Show all 7 2 quiet", "false", False]]])
+
+    def test_the_number_counts_only_rooms_that_are_read(self):
+        self.assertEqual(self._run("""
+            const title = () => tab.querySelector('h3').textContent, told = [title()];
+            await again(many(['A', 'B', 'C'], 'B')); told.push(title()); await again(many(['A'], 'A')); told.push(title());
+            await again(many(['A'])); page.host.hear('1', 'panel', {}); page.asked.shift().refuse({ error: 'no' }); await settle(); told.push(title());
+            return told;"""), ["Kazi also reads", "Kazi also reads 2", "Kazi also reads", "Kazi also reads"])
+
+    def test_a_room_is_found_by_its_name(self):
+        seen = self._run("""
+            const all = ['Trip', 'Work', 'Road trip', 'Home', 'Books', 'Team'], find = tab.querySelector('input'), none = () => shown(tab.querySelector('.list-none'));
+            await again(many(all)); more().fire('click'); const told = [];
+            const type = (words) => { find.value = words; find.fire('input'); told.push([rows().length, rows()[0] || null, none()]); };
+            type(' TRIP '); type('zebra'); type(''); type('trip');
+            await again(many(all)); told.push([rows().length]); more().fire('click'); told.push([rows().length, find.value]);
+            more().fire('click'); find.value = 'zebra'; find.fire('input'); await again(many(['Trip', 'Work'])); told.push([rows().length, none()]);
+            return told;""")
+        self.assertEqual(seen, [[2, "Road trip Nothing yet", False], [0, None, True], [6, "Books Nothing yet", False], [2, "Road trip Nothing yet", False], [2], [4, ""], [2, False]])
+
+    def test_a_row_with_the_keyboard_on_it_is_not_put_away(self):
+        self.assertEqual(self._run("""
+            await again(many(['B', 'C', 'D', 'E', 'F', 'G'])); const last = heads()[3]; last.focus();
+            await again(many(['B', 'C', 'D', 'E', 'F', 'G', 'A']));
+            return [rows().length, page.focused() === last, shown(last)];"""), [4, True, True])
+
+    def test_the_window_finds_a_room_when_there_are_many(self):
+        seen = self._run("""
+            const dialog = view.querySelector('dialog'), find = dialog.querySelector('input'), told = [];
+            const at = () => told.push([!dialog.querySelector('.search-field').hidden, [...dialog.querySelectorAll('li'), ...dialog.querySelectorAll('.list-none')].filter((one) => !one.hidden).map((one) => one.textContent).join(' ')]);
+            const rooms = (names) => ({ linkable: names.map((name, id) => ({ id, name })) });
+            await again([], rooms(['A', 'B', 'C', 'D', 'E'])); at();
+            const six = rooms(['A', 'B', 'C', 'D', 'E', 'Bee']); await again([], six); dialog.showModal(); at();
+            find.value = 'b'; find.fire('input'); at(); await again([], rooms(['A', 'B', 'C', 'D', 'E', 'Bee', 'Bo'])); at();
+            find.value = 'zebra'; find.fire('input'); at(); dialog.close(); dialog.showModal(); at();
+            return told;""")
+        self.assertEqual(seen, [[False, "A B C D E"], [True, "A B C D E Bee"], [True, "B Bee"], [True, "B Bee Bo"], [True, "No room with that name."], [True, "A B C D E Bee Bo"]])
 
     def test_a_quiet_card_says_why(self):
         self.assertEqual(self._run("""
@@ -274,7 +340,7 @@ class LinksPartTests(SimpleTestCase):
             return [cards(), tab.querySelectorAll('.state-pill').map((one) => one.textContent), buttons().map((one) => [one.textContent, one.attrs['aria-label']]), top()];"""), [[
             "Quiet: not everyone here is in Brand. It works again when they are.",
             "Quiet: Kazi has no space left for it. This chat and its other linked rooms fill it.",
-        ], ["Quiet", "Quiet"], [["Unlink", "Unlink: Brand"]] * 2 + [["Read another room", None]], None])
+        ], ["Quiet", "Quiet"], [["Add", "Add: read another room"]] + [["Unlink", "Unlink: Brand"]] * 2, None])
 
     def test_the_line_at_the_top_names_only_what_is_read_and_only_in_your_own_room(self):
         self.assertEqual(self._run("""
@@ -326,34 +392,63 @@ class LinksPartTests(SimpleTestCase):
 
     def test_the_keyboard_stays_on_a_card_when_the_list_changes(self):
         self.assertEqual(self._run("""
-            await again([link({ id: 1, name: 'One' }), link({ id: 2, name: 'Two' })]); const [, second] = buttons(); second.focus();
+            await again([link({ id: 1, name: 'One' }), link({ id: 2, name: 'Two' })]); const [, , second] = buttons(); second.focus();
             await again([link({ id: 3, name: 'New' }), link({ id: 1, name: 'One' }), link({ id: 2, name: 'Two', notes: 3 })]);
             const grown = [page.focused() === second, cards()];
             await again([link({ id: 2, name: 'Zwei', state: 'quiet', why: 'not everyone' })]);
             return [grown, page.focused() === second, second.textContent, second.attrs['aria-label'], cards().length, tab.querySelector('li').className,
                     tab.querySelectorAll('.link-head').map((one) => one.textContent)];"""),
-                         [[True, ["Nothing to read there yet.", "Nothing to read there yet.", "3 notes."]], True, "Unlink", "Unlink: Zwei", 1,
-                          "link-card is-quiet", ["ZweiQuiet"]])
+                         [[True, ["Nothing to read there yet.", "3 notes.", "Nothing to read there yet."]], True, "Unlink", "Unlink: Zwei", 1,
+                          "link-card is-quiet", ["Zwei Quiet"]])
+
+    def test_a_row_with_the_keyboard_on_it_does_not_move(self):
+        seen = self._run("""
+            const names = () => heads().map((one) => one.querySelector('.link-name').textContent).join(' ');
+            await again(many(['A', 'B', 'C'], 'A', 'C')); const last = heads()[2], told = [names()]; last.focus();
+            await again(many(['A', 'B', 'C'], 'A')); told.push([names(), page.focused() === last]);
+            buttons()[0].focus(); await again(many(['A', 'B', 'C'], 'A')); return [...told, names()];""")
+        self.assertEqual(seen, ["B A C", ["B A C", True], "B C A"])
+
+    def test_an_opened_room_is_open_again_after_a_check_that_failed(self):
+        seen = self._run("""
+            const three = many(['A', 'B', 'C']), open = () => heads().map((one) => one.attrs['aria-expanded']);
+            await again(three); heads()[1].fire('click'); page.host.hear('1', 'panel', {}); page.asked.shift().refuse({}); await settle();
+            const failed = heads().length; await again(three); return [failed, open()];""")
+        self.assertEqual(seen, [0, ["false", "true", "false"]])
+
+    def test_the_room_that_was_added_is_in_sight_in_a_long_list(self):
+        seen = self._run("""
+            const six = ['A', 'B', 'C', 'D', 'E', 'F'], dialog = view.querySelector('dialog');
+            await again(many(six), { linkable: [{ id: 6, name: 'Zebra' }] }); dialog.showModal();
+            dialog.querySelector('.link-choice').fire('click'); await settle(); await answer({}); await lists(many([...six, 'Zebra']));
+            return rows().map((one) => one.split(' ')[0]);""")
+        self.assertEqual(seen, ["A", "B", "C", "D", "Zebra"])
+
+    def test_the_line_and_the_button_say_their_words_apart(self):
+        seen = self._run("""
+            await again(many(['A', 'B', 'C', 'D', 'E', 'Team 1'], 'E')); const few = [more().textContent, more().attrs['aria-label']]; more().fire('click');
+            return [...few, more().attrs['aria-label'], rows()[4]];""")
+        self.assertEqual(seen, ["Show all 6 1 quiet", "Show all 6, 1 quiet", "Show fewer", "Team 1 Nothing yet"])
 
     def test_stop_reading_asks_the_server_and_moves_on_to_what_is_left(self):
         self.assertEqual(self._run("""
-            await again([link()]); buttons()[0].fire('click'); await settle();
-            const held = buttons()[0].disabled, url = page.asked[0].url;
+            await again([link()]); buttons()[1].fire('click'); await settle();
+            const held = buttons()[1].disabled, url = page.asked[0].url;
             await answer({}); await lists([]);
             return [held, url, cards(), page.focused() === buttons()[0], buttons()[0].textContent, page.notices];"""),
-                         [True, "http://test/chatbot/api/rooms/1/linked/8/", [], True, "Read another room", []])
+                         [True, "http://test/chatbot/api/rooms/1/linked/8/", [], True, "Add", []])
 
     def test_a_stop_that_ends_later_does_not_take_the_keyboard_from_the_message_box(self):
         self.assertEqual(self._run("""
-            await again([link()]); buttons()[0].focus(); buttons()[0].fire('click'); await settle();
+            await again([link()]); buttons()[1].focus(); buttons()[1].fire('click'); await settle();
             const box = view.querySelector('dialog'); box.focus();
             await answer({}); await lists([]);
             return [cards(), page.focused() === box];"""), [[], True])
 
     def test_a_stop_that_fails_says_so_and_the_card_stays(self):
         self.assertEqual(self._run("""
-            await again([link()]); buttons()[0].fire('click'); page.asked.shift().refuse({ error: 'Access denied' }); await settle();
-            return [cards().length, buttons()[0].disabled, page.notices.map(({ text }) => text), page.asked.length];"""),
+            await again([link()]); buttons()[1].fire('click'); page.asked.shift().refuse({ error: 'Access denied' }); await settle();
+            return [cards().length, buttons()[1].disabled, page.notices.map(({ text }) => text), page.asked.length];"""),
                          [1, False, ["Access denied"], 0])
 
     WINDOW = """
@@ -386,7 +481,7 @@ class LinksPartTests(SimpleTestCase):
             return [said(), view.querySelector('dialog').querySelector('ul').textContent];"""), ["Could not check which rooms Kazi reads.", "Trip"])
 
     def test_the_window_says_when_there_is_no_other_room(self):
-        self.assertEqual(self._run("return view.querySelector('dialog').querySelector('.links-none').textContent;"),
+        self.assertEqual(self._run("return view.querySelector('dialog').querySelector('.list-none').textContent;"),
                          "You have no other room that is not linked yet.")
 
     def test_its_place_moves_to_a_second_tab_and_back(self):

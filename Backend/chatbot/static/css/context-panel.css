@@ -759,7 +759,7 @@
 }
 
 .part-people .people-rows {
-    margin: 4px 0 12px;
+    margin: 4px 0 0;
     padding: 0;
     list-style: none;
 }
@@ -810,8 +810,8 @@
     margin-right: -10px;
 }
 
-.part-people > .pill-btn + .pill-btn:not([hidden]) {
-    margin-left: 8px;
+.part-people > .pill-btn {
+    margin-top: 8px;
 }
 
 /* ---------- The other rooms Kazi reads: in Who's here and in Context ---------- */
@@ -835,40 +835,88 @@
     font-size: var(--text-secondary);
 }
 
+:is(.part-links, .part-people) .list-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+:is(.part-links, .part-people) .list-top .section-label {
+    margin: 0;
+}
+
+:is(.part-links, .part-people) .list-count {
+    margin-left: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--paper);
+    letter-spacing: 0;
+}
+
+:is(.part-links, .part-people) .list-top .pill-btn {
+    margin-right: -14px; /* its words end where the list ends */
+}
+
+:is(.part-links, .part-people) .search-field {
+    margin: 8px 0;
+}
+
+/* One block, a line for each room. The gaps are the lines between them. */
 .part-links .link-cards {
     display: grid;
-    gap: 8px;
+    gap: 1px;
     margin: 8px 0;
     padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--line);
     list-style: none;
 }
 
+.part-links .link-cards[hidden] {
+    display: none;
+}
+
 .part-links .link-card {
-    display: grid;
-    gap: 8px;
-    justify-items: start;
-    padding: 12px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
     background: var(--raised);
 }
 
 .part-links .link-card.is-quiet {
-    border: 1px dashed var(--line-strong);
     background: var(--paper);
 }
 
 .part-links .link-head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.part-links .link-head:focus-visible {
+    border-radius: 12px;
+    outline: 2px solid var(--clay-fg);
+    outline-offset: -3px;
 }
 
 .part-links .link-head .icon {
     flex: none;
     width: 16px;
     height: 16px;
+    color: var(--ink-2);
+}
+
+.part-links .link-head[aria-expanded="true"] .icon {
+    transform: rotate(180deg);
 }
 
 .part-links .link-name {
@@ -876,6 +924,39 @@
     min-width: 0;
     font-weight: 600;
     overflow-wrap: anywhere;
+}
+
+.list-note {
+    flex: none;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
+    font-weight: 400;
+}
+
+.part-links .link-more {
+    padding: 0 12px 12px;
+}
+
+.part-links .link-more .pill-btn {
+    margin-top: 8px;
+}
+
+.context-panel .list-more {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0 12px;
+}
+
+.context-panel .list-more[hidden] {
+    display: none;
+}
+
+:is(.part-links, .part-people) .list-none {
+    margin: 8px 0;
+    color: var(--ink-2);
+    font-size: var(--text-secondary);
 }
 
 .part-links .link-words {
@@ -970,5 +1051,21 @@
     background: var(--fill-1);
     color: var(--ink);
     font-size: var(--text-control);
+    overflow-wrap: anywhere;
+}
+
+.context-panel .is-long {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+}
+
+.context-panel .long-more {
+    margin-left: -8px;
+}
+
+:is(.note-content, .context-summary-text) {
+    white-space: pre-line;
     overflow-wrap: anywhere;
 }

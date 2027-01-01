@@ -45,6 +45,60 @@
             icon: (name) => window.KaziOverlay.icon(name),
             // Whether the keyboard is on this element; with none given, whether it is on nothing at all.
             hasFocus: (el = document.body) => document.activeElement === el,
+            // A list that may get long: the first few rows, "Show all", and a field to find a row by its name.
+            // Put `find`, `none` and `more` around it, and tell `show` what is in it: [{ name, row }], and what to say beside "Show all".
+            // Without `few` every row is always there, and only the field comes with a long one. A row with `kept` stays in sight.
+            longList(list, { find: label, none: nothing, few = 0 }) {
+                const MANY = 5; // up to here all rows are shown
+                const find = this.el('label', 'search-field');
+                const input = this.el('input');
+                const none = this.el('p', 'list-none', nothing);
+                const more = this.el('button', 'text-btn list-more');
+                const inUse = () => list.contains(document.activeElement);
+                let rows = [];
+                let beside = '';
+                let all = !few;
+                const arrange = () => {
+                    const long = rows.length > MANY;
+                    const words = long && all ? input.value.trim().toLowerCase() : '';
+                    rows.forEach(({ name, row, kept }, at) => { row.hidden = !(name.toLowerCase().includes(words) && (!long || all || at < few || kept)); });
+                    find.hidden = !(long && all);
+                    list.hidden = rows.every(({ row }) => row.hidden);
+                    none.hidden = !words || !list.hidden;
+                    more.hidden = !long || !few;
+                    more.textContent = all ? 'Show fewer' : `Show all ${rows.length}`;
+                    more.setAttribute('aria-label', [more.textContent, !all && beside].filter(Boolean).join(', '));
+                    if (!all && beside) more.append(' ', this.el('span', 'list-note', beside));
+                    more.setAttribute('aria-expanded', all);
+                };
+                const clear = () => {
+                    input.value = '';
+                    arrange();
+                };
+                input.type = 'search';
+                input.autocomplete = 'off';
+                input.placeholder = label;
+                input.setAttribute('aria-label', label);
+                input.addEventListener('input', arrange);
+                find.append(this.icon('search'), input);
+                none.setAttribute('role', 'status');
+                more.type = 'button';
+                more.addEventListener('click', () => {
+                    all = !all;
+                    clear();
+                });
+                arrange();
+                // Nobody moves while someone is in the list: a menu may be open, and a row that is moved loses the keyboard.
+                const inOrder = (found, order) => {
+                    const place = ({ id }) => { const at = rows.findIndex((one) => one.id === id); return at < 0 ? rows.length : at; };
+                    return found.sort(inUse() ? (a, b) => place(a) - place(b) : order);
+                };
+                return { find, none, more, clear, inOrder, show(next, note = '') {
+                    rows = next;
+                    beside = note;
+                    arrange();
+                } };
+            },
             on(type, fn) {
                 if (!room.heard.has(type)) room.heard.set(type, []);
                 room.heard.get(type).push(run(fn));

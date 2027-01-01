@@ -369,11 +369,11 @@ class PeoplePartTests(SimpleTestCase):
             await answer({ people: both, room: { name: 'amina' } });
             const drawn = shown(); says('amina', 'offline');
             const [add] = buttons();
-            return [before, drawn, shown(), [add.textContent, add.attrs['data-dialog']], page.sent];""")
+            return [before, drawn, shown(), [add.textContent, add.attrs['aria-label'], add.attrs['data-dialog']], page.sent];""")
         self.assertEqual(before, [])
         self.assertEqual(drawn, ["a|amina|Owner|Online", "b|You"])
         self.assertEqual(away, ["a|amina|Owner|Away", "b|You"])
-        self.assertEqual(button, ["Add someone", "inviteUserModal"])
+        self.assertEqual(button, ["Add", "Add someone", "inviteUserModal"])
         self.assertEqual(face, [{"through": "1", "chatid": "1", "shown": {"name": "amina"}}])
 
     def test_a_line_about_people_reads_them_again_and_other_lines_do_not(self):
@@ -436,10 +436,53 @@ class PeoplePartTests(SimpleTestCase):
             buttons()[0].fire('click');
             await answer({ people: both, room: {} });
             return [failed, again, said()?.attrs.role, said()?.textContent, buttons()[0].textContent, shown().length];"""),
-                         [["Could not check this room.", []], ["Try again"], "status", "", "Add someone", 2])
+                         [["Could not check this room.", []], ["Try again"], "status", "", "Add", 2])
 
     def test_the_people_are_read_also_when_the_live_line_does_not_open(self):
         self.assertEqual(self._run("return mounted;"), ["Checking who is here...", 0, [f"http://test/chatbot/api/rooms/{room}/people/" for room in (1, 2)]])
+
+    TEAM = """
+        const team = ['zed', 'eve', 'dan', 'cat', 'bob', 'ann'].map((name, at) => ({ id: 20 + at, ...person(name) }));
+        const crowd = [...team, { id: 2, ...person('brian', { you: true }) }, { id: 1, ...person('amina', { owner: true }) }];
+        const seen = () => tab.querySelectorAll('li').filter((row) => row.className === 'person-row' && !row.hidden).map((row) => row.querySelector('.person-name').textContent);
+        const more = () => tab.querySelector('.list-more');
+        const answerAll = () => answer({ people: crowd, room: {} });
+        says('zed', 'online');
+        while (page.asked.length) await answerAll();
+        """
+
+    def test_a_big_team_starts_with_the_owner_you_and_who_is_online(self):
+        few, words, everyone, fewer = self._run(self.TEAM + """
+            const few = seen(), words = [tab.querySelector('h3').textContent, more().textContent]; more().fire('click');
+            const everyone = seen(); more().fire('click'); return [few, words, everyone, seen()];""")
+        self.assertEqual(few, ["amina", "You", "zed", "ann"])
+        self.assertEqual(words, ["People 8", "Show all 8 2 online"])
+        self.assertEqual(everyone, ["amina", "You", "zed", "ann", "bob", "cat", "dan", "eve"])
+        self.assertEqual(fewer, few)
+
+    def test_who_came_online_moves_up_when_the_panel_is_shown(self):
+        seen = self._run(self.TEAM + """
+            says('dan', 'online'); const before = [seen(), more().textContent]; page.host.hear('1', 'panel', {}); await settle();
+            return [before, seen()];""")
+        self.assertEqual(seen, [[["amina", "You", "zed", "ann"], "Show all 8 3 online"], ["amina", "You", "dan", "zed"]])
+
+    def test_someone_in_a_big_team_is_found_by_name(self):
+        self.assertEqual(self._run(self.TEAM + """
+            const find = tab.querySelector('.search-field'), none = tab.querySelector('.list-none'), hidden = find.hidden; more().fire('click');
+            const look = (words) => { const input = find.querySelector('input'); input.value = words; input.heard.input.forEach((fn) => fn({})); return [seen(), none.hidden]; };
+            return [hidden, find.hidden, look(' CA'), look('nobody'), look('')[0].length];"""), [True, False, [["cat"], True], [[], False], 8])
+
+    def test_nobody_moves_while_someone_is_in_the_list(self):
+        seen = self._run(self.TEAM + """
+            more().fire('click'); const [, , , ann] = tab.querySelectorAll('.person-row'); ann.focus();
+            page.host.hear('1', 'message.created', { message: { about: 'people' } }); says('eve', 'online');
+            await answerAll(); const stay = seen(); tab.querySelector('.pill-btn').focus();
+            page.host.hear('1', 'message.created', { message: { about: 'people' } }); await answerAll(); return [stay, seen()];""")
+        self.assertEqual(seen, [["amina", "You", "zed", "ann", "bob", "cat", "dan", "eve"], ["amina", "You", "eve", "zed", "ann", "bob", "cat", "dan"]])
+
+    def test_two_people_have_no_long_list(self):
+        self.assertEqual(self._run("""await answer({ people: both, room: {} });
+            return [tab.querySelector('h3').textContent, tab.querySelector('.list-more').hidden, tab.querySelector('.search-field').hidden, shown().length];"""), ["People 2", True, True, 2])
 
     def test_the_button_stays_where_it_is_when_someone_comes_online(self):
         self.assertEqual(self._run("""
@@ -447,7 +490,7 @@ class PeoplePartTests(SimpleTestCase):
             const [add] = buttons(); says('amina', 'offline');
             page.host.hear('1', 'message.created', { message: { about: 'people' } });
             await answer({ people: [...both, person('dan')], room: {} });
-            return [buttons()[0] === add, add.parentElement?.parentElement === tab, shown().length];"""), [True, True, 3])
+            return [buttons()[0] === add, add.parentElement?.parentElement?.parentElement === tab, shown().length];"""), [True, True, 3])
 
 
 @skipUnless(connection.vendor == "postgresql", "needs Postgres row locks")

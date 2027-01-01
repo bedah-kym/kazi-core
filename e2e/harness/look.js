@@ -907,7 +907,7 @@ async function linked(browser, size, own) {
         if (method === 'GET') return route.fulfill({ json: now });
         page.did.push(method);
         if (method === 'POST') now.linked = [linkedRoom({ id: 903, name: 'Trip planning' }), ...now.linked];
-        else now.linked = now.linked.slice(1);
+        else now.linked = now.linked.filter(({ id }) => !route.request().url().endsWith(`/linked/${id}/`));
         return route.fulfill({ json: { success: true } });
     });
     await page.reload({ waitUntil: 'load' });
@@ -935,10 +935,10 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
             const panel = document.getElementById('contextPanelContent');
             const cards = [...panel.querySelectorAll('.link-card')];
             return { first: panel.firstElementChild.className, words: cards.map((card) => card.querySelector('.link-words').textContent),
-                borders: cards.map((card) => getComputedStyle(card).borderTopStyle), wide: panel.scrollWidth > panel.clientWidth };
-        }), { first: 'room-part part-links', wide: false, borders: ['solid', 'dashed'],
+                open: cards.map((card) => card.querySelector('.link-head').getAttribute('aria-expanded')), wide: panel.scrollWidth > panel.clientWidth };
+        }), { first: 'room-part part-links', wide: false, open: ['true', 'true'],
             words: ['5 notes. Amina cannot see this room.', 'Quiet: not everyone here is in Brand assets. It works again when they are.'] });
-        await page.focus('#contextPanel .part-links > .pill-btn');
+        await page.focus('#contextPanel .list-top .pill-btn');
         await page.keyboard.press('Enter');
         await page.waitForSelector('dialog[open] .link-choice');
         await still(page, 'dialog[open]');
@@ -948,17 +948,50 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
         if (width < 1360) { // the sheet made room for the window
             await hasFocus(page, '#contextPanelToggle');
             await page.keyboard.press('Enter');
-        } else await hasFocus(page, '#contextPanel .part-links > .pill-btn');
-        assert.strictEqual((await line()).text, 'Kazi also reads Trip planning and Spring campaign');
+        } else await hasFocus(page, '#contextPanel .list-top .pill-btn');
+        assert.strictEqual((await line()).text, 'Kazi also reads Spring campaign and Trip planning');
         await page.focus('#contextPanel .link-card .pill-btn');
-        page.now.linked[0].notes = 6;
+        page.now.linked.find(({ id }) => id === 901).notes = 6;
         await page.evaluate(() => window.KaziRooms.hear(window.currentRoomId, 'panel', {})); // read again under the keyboard
         await page.waitForFunction(() => document.querySelector('#contextPanel .link-words').textContent.startsWith('6 notes'));
         await hasFocus(page, '#contextPanel .link-card .pill-btn');
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.querySelectorAll('#contextPanel .link-card').length === 2);
-        await hasFocus(page, '#contextPanel .part-links > .pill-btn');
+        await hasFocus(page, '#contextPanel .list-top .pill-btn');
         assert.deepStrictEqual(page.did, ['POST', 'DELETE']);
+    });
+}
+
+for (const [width, theme] of [[390, 'light'], [1440, 'dark']]) {
+    check(`links, ${width}px: with many rooms a few are shown, and one is found by its name and opened`, async (browser) => {
+        const page = await linked(browser, { width, height: 900, theme }, true);
+        const names = ['Book club', 'Client: Acacia', 'Family trip', 'Finance', 'House repairs', 'Marketing', 'My recipes', 'A room with a name that is much longer than the line it has to fit in'];
+        page.now.linked = [...names.map((name, at) => linkedRoom({ id: 910 + at, name })), linkedRoom({ id: 930, name: 'Brand assets', state: 'quiet', why: 'not everyone' })];
+        page.now.linkable = names.map((name, at) => ({ id: 950 + at, name: `${name} 2` }));
+        await page.click('#contextPanelToggle');
+        await page.click('#contextTab-context');
+        await page.waitForSelector('#contextPanel .part-links > .list-more');
+        const at = () => page.evaluate(() => {
+            const panel = document.getElementById('contextPanelContent');
+            const rows = [...panel.querySelectorAll('.link-card')].filter((row) => row.checkVisibility()).map((row) => row.getBoundingClientRect());
+            return { rows: rows.length, gaps: rows.slice(1).every((row, i) => row.top - rows[i].bottom === 1), small: rows.every((row) => row.height >= 44), wide: panel.scrollWidth > panel.clientWidth,
+                more: panel.querySelector('.part-links > .list-more').textContent, find: panel.querySelector('.part-links > .search-field').checkVisibility() };
+        });
+        const few = { rows: 4, gaps: true, small: true, wide: false, more: 'Show all 9 1 quiet', find: false };
+        assert.deepStrictEqual(await at(), few);
+        await page.click('#contextPanel .part-links > .list-more');
+        assert.deepStrictEqual(await at(), { ...few, rows: 9, more: 'Show fewer', find: true });
+        await page.fill('#contextPanel .part-links > .search-field input', 'fin');
+        assert.deepStrictEqual(await at(), { ...few, rows: 1, more: 'Show fewer', find: true });
+        assert.strictEqual(await page.locator('#contextPanel .link-card .pill-btn:visible').count(), 0);
+        await page.click('#contextPanel .link-card:visible .link-head');
+        assert.strictEqual(await page.locator('#contextPanel .link-card .pill-btn:visible').count(), 1);
+        await page.click('#contextPanel .list-top .pill-btn');
+        await page.waitForSelector('dialog[open] .link-choice');
+        await still(page, 'dialog[open]');
+        assert.strictEqual(await page.locator('dialog[open] .link-choice:visible').count(), 8);
+        await page.fill('dialog[open] .search-field input', 'trip');
+        assert.deepStrictEqual(await page.locator('dialog[open] .link-choice:visible').allTextContents(), ['Family trip 2']);
     });
 }
 
@@ -998,6 +1031,65 @@ async function owned(browser, size, answer) {
     await page.goto(base + TEAM, { waitUntil: 'load' });
     await page.waitForFunction(() => !document.querySelector('.room-loader-overlay') && document.querySelector('.chat-header h6').textContent === 'demo-amina, demo-otieno');
     return page;
+}
+// A team of 24 with 30 contacts, 40 notes and long texts: every tab of the details starts short, and the rest is one tap away.
+for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
+    check(`busy, ${width}px: the details of a busy team start short, and what is not shown is found`, async (browser) => {
+        const page = await owned(browser, { width, height: 900, theme }, { json: { success: true } });
+        const names = 'Amina Baraka Chege Deng Esther Farah Gathoni Hassan Imani Juma Kamau Lulu Mwangi Njeri Otieno Purity Rehema Salim Tabitha Umar Wanjiru Yusuf Zawadi'.split(' ');
+        const people = [PEOPLE[0], ...names.map((name, at) => ({ ...PEOPLE[1], id: 50 + at, name, initials: name[0] }))];
+        await page.route(`**/api/rooms/${seed.team_room}/people/**`, (route) => route.fulfill({ json: { people, room: { is_ai: false, shared: true, can_leave: true, name: 'demo-amina, demo-otieno', initials: 'DA', avatar: '' } } }));
+        const contacts = names.map((name, at) => ({ id: at + 1, name: `${name} Client`, email: `${name.toLowerCase()}@example.com`, phone: '', room_id: null }));
+        const shared = Array.from({ length: 7 }, (_, at) => ({ id: 90 + at, name: `Shared ${at}`, email: '', phone: '0700', room_id: seed.team_room, mine: false }));
+        await page.route('**/api/contacts/**', (route) => route.fulfill({ json: { contacts: route.request().url().includes('/search/') ? contacts.filter((one) => one.name.includes(new URL(route.request().url()).searchParams.get('q'))) : contacts } }));
+        const long = 'The supplier moved the delivery to the second week, so the stand is built from the parts we have. '.repeat(8);
+        const notes = Array.from({ length: 8 }, (_, id) => ({ id, type: 'decision', priority: 'high', content: id ? 'Print 200 flyers' : long }));
+        await page.route(`**/api/rooms/${seed.team_room}/context/`, (route) => route.fulfill({ json: { summary: long, active_topics: ['stand'], recent_notes: notes, notes_total: 40, contacts: shared } }));
+        await page.route(`**/api/rooms/${seed.team_room}/linked/`, (route) => route.fulfill({ json: { own: false, linked: [], linkable: [] } }));
+        await page.reload({ waitUntil: 'load' });
+        await page.waitForFunction(() => !document.querySelector('.room-loader-overlay'));
+        await page.click('#contextPanelToggle');
+        const panel = '#contextPanelContent';
+        const picture = async (name) => { if (process.env.HARNESS_SHOTS) await page.screenshot({ path: `${__dirname}/out/busy-${width}-${name}.png` }); };
+        const fits = () => page.evaluate((s) => { const el = document.querySelector(s); return el.scrollWidth <= el.clientWidth; }, panel);
+        const count = (what) => page.locator(`${panel} ${what}:visible`).count();
+
+        await page.click('#contextTab-people');
+        await page.waitForFunction((s) => document.querySelectorAll(`${s} .person-row`).length === 24, panel);
+        assert.deepStrictEqual([await count('.person-row'), await count('.search-field'), await page.locator(`${panel} .list-more:visible`).innerText(), await fits()], [4, 0, 'Show all 24', true]);
+        assert.ok(await page.evaluate((s) => [...document.querySelectorAll(`${s} .part-people > .pill-btn`)].filter((el) => el.checkVisibility()).at(-1).getBoundingClientRect().bottom <= innerHeight, panel)); // Leave room is in sight
+        await picture('people');
+        await page.click(`${panel} .list-more:visible`);
+        assert.strictEqual(await count('.person-row'), 24);
+        await page.fill(`${panel} .search-field:visible input`, 'nje');
+        assert.deepStrictEqual(await page.locator(`${panel} .person-row:visible .person-name`).allTextContents(), ['Njeri']);
+        await picture('people-found');
+
+        await page.click('#contextTab-notes');
+        await page.waitForSelector(`${panel} .note-card`);
+        const height = () => page.locator(`${panel} .note-content`).first().evaluate((el) => [el.clientHeight, el.scrollHeight > el.clientHeight + 2]);
+        const [short, cut] = await height();
+        assert.deepStrictEqual([cut, await count('.long-more'), await page.locator(`${panel} .receipts-hint`).innerText(), await fits()], [true, 1, 'These 8 matter most now. 40 are kept in this room.', true]);
+        await picture('notes');
+        await page.click(`${panel} .long-more`);
+        const [whole, still] = await height();
+        assert.ok(whole > short && !still);
+        await page.evaluate(() => window.contextPanel.loadContext()); // as it does every 30 seconds
+        await page.waitForTimeout(500);
+        assert.deepStrictEqual(await height(), [whole, false]);
+        assert.strictEqual(await page.evaluate(() => document.activeElement.textContent), 'Show less');
+
+        await page.click('#contextTab-context');
+        await page.waitForSelector(`${panel} .contact-item`);
+        assert.deepStrictEqual([await count('.contact-item'), await page.locator(`${panel} .list-more:visible`).innerText(), await fits()], [4, 'Show all 30', true]);
+        await picture('context');
+        await page.focus(`${panel} [data-more-contacts]`);
+        await page.keyboard.press('Enter');
+        assert.deepStrictEqual([await count('.contact-item'), await page.evaluate(() => document.activeElement.textContent)], [30, 'Show fewer']);
+        await page.fill(`${panel} .contact-search`, 'Shared 3');
+        await page.waitForFunction((s) => document.querySelectorAll(`${s} .contact-item`).length === 1, panel);
+        assert.strictEqual(await page.locator(`${panel} .contact-item-name`).innerText(), 'Shared 3');
+    });
 }
 const inWindow = (page) => page.evaluate(() => {
     const box = document.querySelector('dialog[open]');

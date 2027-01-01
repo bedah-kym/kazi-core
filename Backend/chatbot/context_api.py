@@ -37,6 +37,7 @@ def get_room_context(request, room_id):
         context = ContextManager.get_context_for_ai(chatroom, lookback_hours=24)
         for contact in context.get("contacts", []):
             contact["mine"] = contact.pop("user_id") == request.user.id
+        context["notes_total"] = ContextManager.open_notes(room_context__chatroom=chatroom).count()
 
         return Response(context, status=status.HTTP_200_OK)
 

@@ -17,6 +17,8 @@ class ContextPanel {
         this.actionBodies = {};
         this.contextData = null;
         this.ownContacts = []; // the reader's, as last loaded in this room
+        this.allContacts = false; // shown, not only the first few
+        this.openTexts = new Set(); // the long ones that are open: note ids, and 'summary'
         this.contactSearchTimeout = null;
         this._abortController = null;
         this._requestGeneration = 0;
@@ -169,6 +171,7 @@ class ContextPanel {
         const contentEl = document.getElementById('contextPanelContent');
         if (!contentEl || this.isAddingNote || this.isAddingContact) return;
 
+        this._holdFocus();
         if (this.tab === 'activity') {
             this.renderActivity();
             this.loadActivity();
@@ -187,6 +190,7 @@ class ContextPanel {
         }
         if (this.tab === 'notes') {
             this._loadNotesSection(contentEl);
+            this._giveFocusBack();
             return;
         }
 
@@ -230,11 +234,24 @@ class ContextPanel {
         }
     }
 
+    // These buttons are drawn again with the text they belong to: the keyboard goes to the new one.
+    _holdFocus() {
+        const at = document.activeElement;
+        if (at?.dataset?.wholeText) this.heldFocus = `[data-whole-text="${at.dataset.wholeText}"]`;
+        else if (at?.dataset?.moreContacts !== undefined) this.heldFocus = '[data-more-contacts]';
+        else this.heldFocus = null;
+    }
+
+    _giveFocusBack() {
+        if (!this.heldFocus || document.activeElement !== document.body) return;
+        this.panel.querySelector(this.heldFocus)?.focus();
+    }
+
     _getSectionBadge(sectionId) {
         if (!this.contextData) return '';
         if (sectionId === 'contacts') {
             const count = this._allContacts().length;
-            return `<span class="notes-count"${count ? '' : ' hidden'}>${count}</span>`;
+            return `<span class="notes-count"${count ? '' : ' hidden'}>${this._contactCount()}</span>`;
         }
         return '';
     }
@@ -269,6 +286,7 @@ class ContextPanel {
                 break;
             case 'summary':
                 this._loadSummarySection(contentEl);
+                this._giveFocusBack();
                 break;
         }
     }
@@ -291,6 +309,7 @@ class ContextPanel {
             const contacts = this._allContacts();
             contentEl.innerHTML = this._renderContactsContent(contacts);
             this._countContacts();
+            this._giveFocusBack();
         } catch (err) {
             if (err.name === 'AbortError') return;
             console.error('Contacts load error:', err);
@@ -307,8 +326,21 @@ class ContextPanel {
         const badge = this.panel.querySelector('[data-toggle-section="contacts"] .notes-count');
         if (!badge) return;
         const count = this._allContacts().length;
-        badge.textContent = count;
+        badge.textContent = this._contactCount();
         badge.hidden = !count;
+    }
+
+    // contact_api.py sends the first 50 of your own.
+    _contactCount() {
+        const count = this._allContacts().length;
+        return this.ownContacts.length >= 50 ? `${count}+` : count;
+    }
+
+    _withListed(found, query) {
+        const words = query.toLowerCase();
+        const ids = new Set(found.map((contact) => contact.id));
+        return found.concat(this._allContacts().filter((contact) => !ids.has(contact.id)
+            && [contact.name, contact.email, contact.phone].some((text) => (text || '').toLowerCase().includes(words))));
     }
 
     _renderContactsContent(contacts) {
@@ -320,9 +352,15 @@ class ContextPanel {
                 </button>
             </div>
             <div id="contactList">
-                ${this._renderContactList(contacts)}
+                ${this._renderFewContacts(contacts)}
             </div>
         `;
+    }
+
+    _renderFewContacts(contacts) {
+        const long = contacts.length > 5;
+        const more = !long ? '' : `<button class="text-btn list-more" type="button" data-more-contacts aria-expanded="${this.allContacts}">${this.allContacts ? 'Show fewer' : `Show all ${this._contactCount()}`}</button>`;
+        return this._renderContactList(long && !this.allContacts ? contacts.slice(0, 4) : contacts) + more;
     }
 
     _renderContactList(contacts) {
@@ -355,6 +393,11 @@ class ContextPanel {
     async searchContacts(query) {
         const listEl = this.panel.querySelector('#contactList');
         if (!listEl) return;
+        const call = this._contactCall = (this._contactCall || 0) + 1;
+        if (!query) {
+            listEl.innerHTML = this._renderFewContacts(this._allContacts());
+            return;
+        }
 
         const gen = this._requestGeneration;
         try {
@@ -364,8 +407,10 @@ class ContextPanel {
             });
             if (gen !== this._requestGeneration) return;
             if (!response.ok) return;
-            const data = await response.json();
-            listEl.innerHTML = this._renderContactList(data.contacts || []);
+            const found = (await response.json()).contacts || [];
+            if (gen !== this._requestGeneration || call !== this._contactCall) return; // another room, or other words by now
+            const contacts = this._withListed(found, query); // the server looks through your own only
+            listEl.innerHTML = contacts.length ? this._renderContactList(contacts) : '<div class="receipts-empty">No contact with that name, email or phone.</div>';
         } catch (err) {
             if (err.name === 'AbortError') return;
             console.error('Contact search error:', err);
@@ -462,6 +507,8 @@ class ContextPanel {
                 this.ownContacts = this.ownContacts.filter(stays);
                 if (this.contextData?.contacts) this.contextData.contacts = this.contextData.contacts.filter(stays);
                 this._countContacts();
+                const search = this.panel.querySelector('[data-contact-search]');
+                if (search && !search.value.trim()) this.searchContacts('');
             }
         } catch (err) {
             console.error('Error deleting contact:', err);
@@ -846,6 +893,7 @@ class ContextPanel {
 
     _loadNotesSection(contentEl) {
         const notes = this.contextData?.recent_notes || [];
+        const hidden = notes.length > 0 && this.contextData.notes_total > notes.length;
         contentEl.innerHTML = `
             <div class="d-flex justify-content-end mb-2">
                 <button class="btn btn-sm btn-outline-primary" data-add-note>
@@ -853,6 +901,7 @@ class ContextPanel {
                 </button>
             </div>
             ${this.renderNotes(notes)}
+            ${hidden ? `<div class="receipts-hint">These ${notes.length} matter most now. ${this.contextData.notes_total} are kept in this room.</div>` : ''}
         `;
     }
 
@@ -863,9 +912,7 @@ class ContextPanel {
     _loadSummarySection(contentEl) {
         const data = this.contextData || {};
         let html = `
-            <div class="context-summary-text">
-                ${this.escapeHtml(data.summary || 'No summary available yet. Keep chatting!')}
-            </div>
+            ${this.renderLong('context-summary-text', data.summary || 'No summary available yet. Keep chatting!', 'summary')}
         `;
         if (data.active_topics && data.active_topics.length > 0) {
             html += `
@@ -1000,9 +1047,7 @@ class ContextPanel {
                     <span class="note-priority note-priority-${this.escapeHtml(note.priority)}"
                           title="${this.escapeHtml(note.priority)} priority"></span>
                 </div>
-                <div class="note-content">
-                    ${this.escapeHtml(note.content)}
-                </div>
+                ${this.renderLong('note-content', note.content, note.id)}
                 <div class="d-flex justify-content-between align-items-center mt-2">
                     <small class="text-muted" style="font-size: 0.7em;">
                         ${new Date(note.created_at || Date.now()).toLocaleDateString()}
@@ -1010,6 +1055,15 @@ class ContextPanel {
                 </div>
             </div>
         `).join('');
+    }
+
+    // A long text starts with its first lines. Every text is there for the search in the page.
+    renderLong(className, text, id) {
+        const long = text.length > 280 || text.split('\n').length > 6;
+        const open = this.openTexts.has(String(id));
+        const word = open ? 'Show less' : 'Show more';
+        return `<div class="${className}${long && !open ? ' is-long' : ''}">${this.escapeHtml(text)}</div>`
+            + (long ? `<button class="text-btn long-more" type="button" data-whole-text="${this.escapeHtml(id)}" aria-expanded="${open}" aria-label="${word}: ${this.escapeHtml(text.slice(0, 40))}">${word}</button>` : '');
     }
 
     getNoteIcon(type) {
@@ -1096,6 +1150,25 @@ class ContextPanel {
         if (noteForm && event.target.closest('[data-submit-note]')) {
             event.preventDefault();
             this.submitNote(noteForm);
+            return;
+        }
+
+        const whole = event.target.closest('[data-whole-text]');
+        if (whole) {
+            const open = whole.getAttribute('aria-expanded') !== 'true';
+            whole.previousElementSibling.classList.toggle('is-long', !open);
+            whole.setAttribute('aria-expanded', String(open));
+            if (open) this.openTexts.add(whole.dataset.wholeText);
+            else this.openTexts.delete(whole.dataset.wholeText);
+            whole.textContent = open ? 'Show less' : 'Show more';
+            whole.setAttribute('aria-label', whole.getAttribute('aria-label').replace(/^Show (more|less)/, whole.textContent));
+            return;
+        }
+
+        if (event.target.closest('[data-more-contacts]')) {
+            this.allContacts = !this.allContacts;
+            this.searchContacts('');
+            this.panel.querySelector('[data-more-contacts]')?.focus(); // it was drawn again
             return;
         }
 
@@ -1238,6 +1311,9 @@ class ContextPanel {
         this.contextData = null;
         this.ownContacts = [];
         this.contextFailed = false;
+        this.allContacts = false;
+        this.openTexts.clear();
+        clearTimeout(this.contactSearchTimeout);
         this.activity = null;
         this.openActions.clear();
         this.folds = {};

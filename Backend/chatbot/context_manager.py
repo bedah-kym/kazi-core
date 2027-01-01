@@ -608,20 +608,21 @@ class ContextManager:
         return filtered[:max_items]
 
     @staticmethod
+    def open_notes(**room):
+        """The notes a room still works with: not put away, and not done more than a day ago."""
+        return RoomNote.objects.filter(is_archived=False, **room).exclude(
+            is_completed=True, completed_at__lt=timezone.now() - timedelta(days=1),
+        )
+
+    @staticmethod
     def _get_ranked_notes(context_obj, limit=8):
         """Fetch up to 30 non-archived notes, score them, return top `limit`.
         Excludes completed notes older than 1 day — they add noise without value
         and will be archived by the sweep task anyway.
         """
-        one_day_ago = timezone.now() - timedelta(days=1)
         candidates = list(
-            RoomNote.objects.filter(
-                room_context=context_obj,
-                is_archived=False,
-            ).exclude(
-                is_completed=True,
-                completed_at__lt=one_day_ago,
-            ).select_related("room_context__chatroom").order_by('-created_at')[:30]
+            ContextManager.open_notes(room_context=context_obj)
+            .select_related("room_context__chatroom").order_by('-created_at')[:30]
         )
         if not candidates:
             return []

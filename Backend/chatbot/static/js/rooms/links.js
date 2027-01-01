@@ -1,4 +1,4 @@
-// Which other rooms Kazi also reads here: the line at the top of a person's own chat, the cards in the details panel, and the window to add a room.
+// Which other rooms Kazi also reads here: the line at the top of a person's own chat, the list in the details panel, and the window to add a room.
 // The server says what is read. The list is asked for when the room opens, after every connection, when a line in the chat is about people or
 // links, when the chat is opened again, and when the panel shows it.
 KaziRooms.module({
@@ -33,19 +33,27 @@ KaziRooms.module({
         room.root.append(top);
 
         // These stay, and so does the card of a room that is still linked: someone may be on a button with the keyboard.
+        const head = room.el('div', 'list-top');
         const title = room.el('h3', 'section-label', 'Kazi also reads');
+        const number = room.el('span', 'list-count');
         const said = room.el('p', 'links-said', 'Checking which rooms Kazi reads...');
         const list = room.el('ul', 'link-cards');
+        const BY_NAME = { find: 'Find a room', none: 'No room with that name.' };
+        const rooms = room.longList(list, { ...BY_NAME, few: 4 });
         const add = room.el('button', 'pill-btn is-plain');
         const again = room.el('button', 'pill-btn', 'Try again');
         said.setAttribute('role', 'status');
         add.type = 'button';
         add.hidden = true;
-        add.append(room.icon('plus'), 'Read another room');
+        add.append(room.icon('plus'), 'Add');
+        add.setAttribute('aria-label', 'Add: read another room');
+        number.hidden = true;
         again.type = 'button';
         again.hidden = true;
         again.addEventListener('click', read);
-        room.aside.append(title, said, list, add, again);
+        title.append(number);
+        head.append(title, add);
+        room.aside.append(head, said, rooms.find, list, rooms.none, rooms.more, again);
 
         const joined = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
         const count = (number, one) => number > 0 && `${number} ${one}${number === 1 ? '' : 's'}`;
@@ -57,6 +65,10 @@ KaziRooms.module({
             const name = new Date(year, month - 1, day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(year !== now.getFullYear() && { year: 'numeric' }) });
             return `the summary of ${name}`;
         }
+
+        const opened = new Map(); // what the person chose, also for a line that is made again
+        let added = null; // the room that was added last: it is shown, also when the list is long
+        const isQuiet = ({ state }) => state !== 'reading';
 
         function wordsOf(link) {
             if (link.why === 'not everyone') return `Quiet: not everyone here is in ${link.name}. It works again when they are.`;
@@ -70,14 +82,30 @@ KaziRooms.module({
             ].filter(Boolean).join(' ');
         }
 
-        function cardOf(id) {
+        // The most there is, for the line of a room that is closed.
+        const shortOf = (link) => count(link.notes, 'note') || count(link.contacts, 'contact') || (link.summary_date ? 'Summary' : 'Nothing yet');
+
+        function cardOf(id, open) {
             const card = room.el('li');
-            const head = room.el('div', 'link-head');
+            const line = room.el('button', 'link-head');
             const name = room.el('span', 'link-name');
             const state = room.el('span');
+            const inside = room.el('div', 'link-more');
             const words = room.el('p', 'link-words');
             const stop = room.el('button', 'pill-btn');
-            head.append(room.icon('link'), name, state);
+            const turn = (now) => {
+                inside.hidden = !now;
+                line.setAttribute('aria-expanded', now);
+            };
+            inside.id = `link-${room.id}-${id}`;
+            line.type = 'button';
+            line.setAttribute('aria-controls', inside.id);
+            line.addEventListener('click', () => {
+                turn(inside.hidden);
+                opened.set(id, !inside.hidden);
+            });
+            line.append(name, ' ', state, room.icon('chevron-down'));
+            turn(opened.get(id) ?? open);
             stop.type = 'button';
             stop.addEventListener('click', async () => {
                 stop.disabled = true;
@@ -87,13 +115,16 @@ KaziRooms.module({
                 if (why) room.say(why, 'error');
                 else await read(add);
             });
-            card.append(head, words, stop);
-            return { id, card, fill(link) {
-                const quiet = link.state !== 'reading';
+            inside.append(words, stop);
+            card.append(line, inside);
+            return { id, row: card, fill(link) {
+                const quiet = isQuiet(link);
+                this.name = link.name;
+                this.kept = id === added;
                 card.className = quiet ? 'link-card is-quiet' : 'link-card';
                 name.textContent = link.name;
-                state.className = quiet ? 'state-pill' : 'state-pill is-done';
-                state.textContent = quiet ? 'Quiet' : 'Reading';
+                state.className = quiet ? 'state-pill' : 'list-note';
+                state.textContent = quiet ? 'Quiet' : shortOf(link);
                 words.textContent = wordsOf(link);
                 stop.textContent = quiet ? 'Unlink' : 'Stop reading';
                 stop.setAttribute('aria-label', `${stop.textContent}: ${link.name}`);
@@ -112,14 +143,18 @@ KaziRooms.module({
 
         function draw(links) {
             const next = links.map((link) => {
-                const one = drawn.find(({ id }) => id === link.id) || cardOf(link.id);
+                const one = drawn.find(({ id }) => id === link.id) || cardOf(link.id, links.length < 3); // one or two rooms: nothing to look for
                 one.fill(link);
                 return one;
             });
-            drawn.filter((one) => !next.includes(one)).forEach(({ card }) => card.remove());
+            drawn.filter((one) => !next.includes(one)).forEach(({ row }) => row.remove());
             // A card that is in its place is not touched: taken out and put back it would lose the focus.
-            next.forEach(({ card }, at) => { if (list.children[at] !== card) list.insertBefore(card, list.children[at] || null); });
+            next.forEach(({ row }, at) => { if (list.children[at] !== row) list.insertBefore(row, list.children[at] || null); });
             drawn = next;
+            const quiet = links.filter(isQuiet).length;
+            rooms.show(drawn, quiet ? `${quiet} quiet` : '');
+            number.hidden = links.length === quiet;
+            number.textContent = number.hidden ? '' : ` ${links.length - quiet}`;
         }
 
         function drawTop(names) {
@@ -139,8 +174,12 @@ KaziRooms.module({
         const choices = room.el('ul', 'link-choices');
         const problem = room.el('p', 'links-problem');
         problem.setAttribute('role', 'alert');
-        body.append(about, choices, problem);
-        dialog.addEventListener('kazi:open', () => { problem.textContent = ''; });
+        const others = room.longList(choices, BY_NAME);
+        body.append(about, others.find, choices, others.none, problem);
+        dialog.addEventListener('kazi:open', () => {
+            problem.textContent = '';
+            others.clear();
+        });
         add.setAttribute('data-dialog', dialog.id);
 
         function choiceOf({ id, name }) {
@@ -157,6 +196,7 @@ KaziRooms.module({
                 problem.textContent = why;
                 if (why) return;
                 if (dialog.open) dialog.close();
+                added = id;
                 await read();
             });
             row.append(choose);
@@ -164,11 +204,14 @@ KaziRooms.module({
         }
 
         let offered = '';
-        function offer(rooms) {
-            const key = JSON.stringify(rooms);
+        function offer(linkable) {
+            const key = JSON.stringify(linkable);
             if (key === offered) return;
             offered = key;
-            choices.replaceChildren(...(rooms.length ? rooms.map(choiceOf) : [room.el('li', 'links-none', 'You have no other room that is not linked yet.')]));
+            const rows = linkable.length ? linkable.map((one) => ({ name: one.name, row: choiceOf(one) }))
+                : [{ name: '', row: room.el('li', 'list-none', 'You have no other room that is not linked yet.') }];
+            choices.replaceChildren(...rows.map(({ row }) => row));
+            others.show(rows);
         }
 
         // `then` gets the focus when the button that had it is gone, and nothing else has it by now.
@@ -184,9 +227,9 @@ KaziRooms.module({
             if (mine !== latest || room.signal.aborted) return;
             waiting = false;
             const onAgain = room.hasFocus(again);
-            const links = answer ? answer.linked : [];
+            const links = rooms.inOrder(answer ? answer.linked : [], (a, b) => isQuiet(a) - isQuiet(b) || a.name.localeCompare(b.name));
             draw(links);
-            drawTop(answer?.own ? links.filter(({ state }) => state === 'reading').map(({ name }) => name) : []);
+            drawTop(answer?.own ? links.filter((link) => !isQuiet(link)).map(({ name }) => name) : []);
             if (answer) offer(answer.linkable);
             said.textContent = !answer ? 'Could not check which rooms Kazi reads.' : links.length ? '' : 'No other room. Kazi reads only this chat.';
             add.hidden = !answer;

@@ -1,0 +1,590 @@
+{
+  "pr": 635,
+  "branch": "feat/221-ending-follows-the-record",
+  "suites": [
+    "orchestration.test_endings",
+    "chatbot.test_partly_done",
+    "orchestration.test_effects",
+    "orchestration.test_not_twice",
+    "orchestration.test_turns",
+    "orchestration.test_turn_leases",
+    "chatbot.test_turn_runner",
+    "chatbot.test_stream_won_endings",
+    "chatbot.test_stream_v2_tool_ledger",
+    "chatbot.test_stream_v2_approval_id_reply",
+    "chatbot.test_stop_notice_order",
+    "chatbot.test_today_page_v2",
+    "chatbot.test_chat_layout",
+    "chatbot.test_activity"
+  ],
+  "entries": [
+    {
+      "id": "PD01",
+      "since": "r1",
+      "rule": "A turn that only reads, or whose saves and sends all landed, ends as finished.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_reading_commands_and_what_landed_leave_nothing",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "if word in left), \"\")",
+        "new": "if word in left), \"effect_failed\")"
+      }
+    },
+    {
+      "id": "PD02",
+      "since": "r1",
+      "rule": "The worst call names the ending: missing, then unknown, then failed.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_the_worst_one_names_the_ending",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "WORST_FIRST = (\"missing\", \"unknown\", \"failed\")",
+        "new": "WORST_FIRST = (\"failed\", \"unknown\", \"missing\")"
+      }
+    },
+    {
+      "id": "PD03",
+      "since": "r1",
+      "rule": "The same full input that lands later makes up for a send that failed or got no clear answer.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_the_same_send_that_lands_later_makes_up_for_it",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "if landed and call.fingerprint and call.fingerprint == later.fingerprint:",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "PD04",
+      "since": "r1",
+      "rule": "A send to someone else, or with other words, does not make up for one that failed.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_another_send_does_not_make_up_for_it",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "if landed and call.fingerprint and call.fingerprint == later.fingerprint:",
+        "new": "if landed:"
+      }
+    },
+    {
+      "id": "PD05",
+      "since": "r1",
+      "rule": "A later try that did not land makes up for no send.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_another_send_does_not_make_up_for_it",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "landed = later.effect in LANDED",
+        "new": "landed = True"
+      }
+    },
+    {
+      "id": "PD06",
+      "since": "r1",
+      "rule": "What may have happened is settled only by the same full input.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_note_saved_later_under_the_same_words_is_the_same_note",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "if call.effect == \"unknown\":",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "PD07",
+      "since": "r1",
+      "rule": "An email without a recipient, or a note without words, is made up for by the next one of its kind that lands.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_call_that_could_not_leave_is_made_up_for_by_the_next_one_that_lands",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "return landed and _never_left(call, stored) or call.action",
+        "new": "return call.action"
+      }
+    },
+    {
+      "id": "PD08",
+      "since": "r1",
+      "rule": "A note tried again under the same words is the same note, and its last try counts.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_note_saved_later_under_the_same_words_is_the_same_note",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": " or call.action in SAME_BY_TARGET and _same_target(call, later, stored)",
+        "new": ""
+      }
+    },
+    {
+      "id": "PD09",
+      "since": "r1",
+      "rule": "A text that is cut is never taken for the same one.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_note_saved_later_under_the_same_words_is_the_same_note",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "whole = not target.endswith(\"…\") and not",
+        "new": "whole = not"
+      }
+    },
+    {
+      "id": "PD10",
+      "since": "r1",
+      "rule": "Two reminders with the same words are two reminders.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_two_reminders_with_the_same_words_are_two",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "SAME_BY_TARGET = frozenset({\"create_note\",",
+        "new": "SAME_BY_TARGET = frozenset({\"set_reminder\", \"create_note\","
+      }
+    },
+    {
+      "id": "PD11",
+      "since": "r1",
+      "rule": "A helper's saves and sends count like those of the main conversation.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_helper_and_the_main_conversation_make_up_for_each_other",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "enumerate(records_of_event(event_data)):",
+        "new": "enumerate(records_of_event(event_data)[-1:]):"
+      }
+    },
+    {
+      "id": "PD12",
+      "since": "r1",
+      "rule": "What a tool says about itself settles nothing.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_tool_cannot_say_that_it_made_up_for_something",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "fingerprint(room, name, record.get(\"input\")),",
+        "new": "record[\"result\"].get(\"fingerprint\") or fingerprint(room, name, record.get(\"input\")),"
+      }
+    },
+    {
+      "id": "PD13",
+      "since": "r1",
+      "rule": "Without a usable room key two sends are never taken for the same one.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_room_without_a_usable_key_never_matches_two_sends",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "if landed and call.fingerprint and call",
+        "new": "if landed and call"
+      }
+    },
+    {
+      "id": "PD14",
+      "since": "r1",
+      "rule": "A run that was never paused ends without an extra read.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_run_that_was_never_paused_reads_nothing_and_a_resumed_one_reads_once",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "if own is not None and not own.resumed:",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "PD15",
+      "since": "r1",
+      "rule": "A resumed run counts each of its own calls once.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_resumed_run_counts_each_call_once",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "own.first_seq if own is not None else None",
+        "new": "None"
+      }
+    },
+    {
+      "id": "PD16",
+      "since": "r1",
+      "rule": "What a run could not note is left to the record, never called finished.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_a_call_that_could_not_be_noted_leaves_the_ending_to_the_record",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "= [], None, True",
+        "new": "= [], None, False"
+      }
+    },
+    {
+      "id": "PD17",
+      "since": "r1",
+      "rule": "When noting a call fails, the run asks the record how the turn ended.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_a_call_that_could_not_be_noted_leaves_the_ending_to_the_record",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                own.leave_it_to_the_record()\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "PD18",
+      "since": "r1",
+      "rule": "A workflow that was never scheduled does not end as finished.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_a_workflow_that_was_never_scheduled_is_not_all_done",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "            reason = reason_left(turn_id, own)\n",
+        "new": "            reason = \"\"\n"
+      }
+    },
+    {
+      "id": "PD19",
+      "since": "r1",
+      "rule": "No path ends a turn whose calls it cannot read.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_no_path_ends_a_turn_whose_calls_it_cannot_read",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "logger.warning(\"Turn not ended, its calls could not be read: %s\", type(exc).__name__)\n            return False",
+        "new": "reason = \"\""
+      }
+    },
+    {
+      "id": "PD20",
+      "since": "r1",
+      "rule": "The cleanup leaves a turn whose calls it cannot read for its next round.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_no_path_ends_a_turn_whose_calls_it_cannot_read",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "logger.warning(\"Turn not reaped, its calls could not be read: %s\", type(exc).__name__)\n            return False",
+        "new": "ending = Ending(\"\")"
+      }
+    },
+    {
+      "id": "PD21",
+      "since": "r1",
+      "rule": "The cleanup after a restart ends a turn as its calls say.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_each_path_ends_the_turn_as_its_calls_say",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "ending = Ending(reason_left(turn.pk))",
+        "new": "ending = Ending(\"\")"
+      }
+    },
+    {
+      "id": "PD22",
+      "since": "r1",
+      "rule": "A partly done turn whose reply is there gets no notice that Kazi stopped partway.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_each_path_ends_the_turn_as_its_calls_say",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "if ending is None or expired:",
+        "new": "if target != \"completed\" or expired:"
+      }
+    },
+    {
+      "id": "PD23",
+      "since": "r1",
+      "rule": "The frame of the cleanup says how the turn ended.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_each_path_ends_the_turn_as_its_calls_say",
+      "mutation": {
+        "file": "orchestration/turns.py",
+        "old": "frame_type, fields = ending.frame(reply_id)",
+        "new": "frame_type, fields = Ending().frame(reply_id)"
+      }
+    },
+    {
+      "id": "PD24",
+      "since": "r1",
+      "rule": "The frame sent at a shutdown says how the turn ended.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_each_path_ends_the_turn_as_its_calls_say",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "frame_type, fields = won.frame(saved_reply_id)",
+        "new": "frame_type, fields = Ending().frame(saved_reply_id)"
+      }
+    },
+    {
+      "id": "PD25",
+      "since": "r1",
+      "rule": "The frame of the runner's own ending says how the turn ended.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_each_path_ends_the_turn_as_its_calls_say",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "return written.frame(fields[\"final_message_id\"])",
+        "new": "return Ending().frame(fields[\"final_message_id\"])"
+      }
+    },
+    {
+      "id": "PD26",
+      "since": "r1",
+      "rule": "A write that lands late still says how the turn ended.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_a_write_that_lands_late_still_tells_how_the_turn_ended",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "ref, *_frame_of(landed, frame_type, fields), sink=sink, room_id=room_id,\n                approval=approval, **bound,",
+        "new": "ref, *_frame_of(Ending(), frame_type, fields), sink=sink, room_id=room_id,\n                approval=approval, **bound,"
+      }
+    },
+    {
+      "id": "PD27",
+      "since": "r1",
+      "rule": "A write that lands after a cancel still says how the turn ended.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_a_write_that_lands_after_a_stop_still_tells_how_the_turn_ended",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "ref, *_frame_of(landed, frame_type, fields), sink=sink, room_id=room_id,\n                    approval=approval,",
+        "new": "ref, *_frame_of(Ending(), frame_type, fields), sink=sink, room_id=room_id,\n                    approval=approval,"
+      }
+    },
+    {
+      "id": "PD28",
+      "since": "r1",
+      "rule": "What failed before a question still counts after the yes.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_what_failed_before_a_question_still_counts_after_the_yes",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "stream_state[\"own_calls\"].resumed = stream_state[\"own_calls\"].resumed or resumed",
+        "new": "stream_state[\"own_calls\"].resumed = False"
+      }
+    },
+    {
+      "id": "PD29",
+      "since": "r1",
+      "rule": "The open page learns which earlier try a later one made up for, also across a question.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_what_failed_before_a_question_can_be_made_up_for_after_the_yes",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "\"settled\": made_up_for,",
+        "new": "\"settled\": [],"
+      }
+    },
+    {
+      "id": "PD30",
+      "since": "r1",
+      "rule": "A run knows its own calls also when the record is down.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_a_run_knows_its_own_calls_also_when_the_record_is_down",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "reply_saved=reply_saved, own=result.own_calls,",
+        "new": "reply_saved=reply_saved,"
+      }
+    },
+    {
+      "id": "PD31",
+      "since": "r1",
+      "rule": "The last frame of a partly done turn carries the whole reply.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_a_message_to_someone_else_or_with_other_words_does_not_make_up_for_it",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "result.full_response if reply_saved else None,",
+        "new": "None,"
+      }
+    },
+    {
+      "id": "PD32",
+      "since": "r1",
+      "rule": "A stop notice that waits for the reply is released by a partly done turn too.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_only_an_ending_with_its_reply_releases_a_waiting_stop_notice",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "Q(state=\"completed\") | Q(end_reason__in=REASONS), pk",
+        "new": "Q(state=\"completed\"), pk"
+      }
+    },
+    {
+      "id": "PD33",
+      "since": "r1",
+      "rule": "After a reload the steps say the same as live about what a later try made up for.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_a_message_that_fails_and_then_lands_is_done",
+      "mutation": {
+        "file": "chatbot/message_steps.py",
+        "old": "if row.pk in settled:",
+        "new": "if False:"
+      }
+    },
+    {
+      "id": "PD34",
+      "since": "r1",
+      "rule": "Activity knows that a request is partly done.",
+      "test": "chatbot.test_activity.ActivityTests.test_a_request_says_that_it_is_partly_done",
+      "mutation": {
+        "file": "chatbot/activity_api.py",
+        "old": "turn.end_reason in REASONS",
+        "new": "False"
+      }
+    },
+    {
+      "id": "PD35",
+      "since": "r1",
+      "rule": "Activity says \"partly done\", beside what failed.",
+      "test": "chatbot.test_chat_layout.DetailsColumnTests.test_a_partly_done_request_says_so_beside_what_failed",
+      "mutation": {
+        "file": "chatbot/static/js/context-panel.js",
+        "old": "else if (request.partly_done) group.partly = 'partly done';",
+        "new": ""
+      }
+    },
+    {
+      "id": "PD36",
+      "since": "r1",
+      "rule": "A partly done reply is not called cut off.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_partly_done_reply_is_whole_and_says_what_did_not_go_through",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "            if (isPartlyDone(turn)) return Boolean(turn.incomplete);\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "PD37",
+      "since": "r1",
+      "rule": "A partly done reply offers no Retry.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_partly_done_reply_offers_no_retry",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": " && !window.KaziTurnView.isPartlyDone(turn)",
+        "new": ""
+      }
+    },
+    {
+      "id": "PD38",
+      "since": "r1",
+      "rule": "A try that a later one made up for has no line of its own.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_what_went_wrong_is_never_folded_away_and_a_second_try_that_worked_replaces_the_first",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": " && tool.settled !== true;",
+        "new": ";"
+      }
+    },
+    {
+      "id": "PD39",
+      "since": "r1",
+      "rule": "Everyone in the room sees the same lines live as after a reload.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_others_see_the_same_lines_live_as_after_a_reload",
+      "mutation": {
+        "file": "chatbot/static/js/turn-store.js",
+        "old": "turn.tools[earlier].settled = true;",
+        "new": ""
+      }
+    },
+    {
+      "id": "PD40",
+      "since": "r1",
+      "rule": "Two runs of the same turn are the same also when a call took a millisecond longer.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ComparableTests.test_two_run_times_are_the_same",
+      "mutation": {
+        "file": "chatbot/test_stream_v2_approval_id_reply.py",
+        "old": "f\"<{type(value).__name__}>\" if key == \"duration_ms\" else walk(value)",
+        "new": "walk(value)"
+      }
+    },
+    {
+      "id": "PD41",
+      "since": "r1",
+      "rule": "A run time that is empty, missing or no number is still a difference.",
+      "test": "chatbot.test_stream_v2_approval_id_reply.ComparableTests.test_a_run_time_that_is_empty_missing_or_no_number_is_a_difference",
+      "mutation": {
+        "file": "chatbot/test_stream_v2_approval_id_reply.py",
+        "old": "f\"<{type(value).__name__}>\" if key",
+        "new": "\"<time>\" if key"
+      }
+    },
+    {
+      "id": "PD42",
+      "since": "r1",
+      "rule": "Nothing runs a partly done turn again.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_nothing_runs_a_partly_done_turn_again",
+      "mutation": [
+        {
+          "file": "orchestration/turns.py",
+          "old": "Turn.objects.filter(room_id=room_id, user_id=user_id, state=\"queued\")\n            .annotate(",
+          "new": "Turn.objects.filter(room_id=room_id, user_id=user_id, state__in=(\"queued\", \"failed\"))\n            .annotate("
+        },
+        {
+          "file": "orchestration/turns.py",
+          "old": "pk=oldest.pk, state=\"queued\", version=oldest.version,",
+          "new": "pk=oldest.pk, version=oldest.version,"
+        }
+      ]
+    },
+    {
+      "id": "PD43",
+      "since": "r1",
+      "rule": "A removal that named its item in another way is not taken for an empty one.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_call_that_was_about_something_is_not_taken_for_an_empty_one",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "(\"item_id\", \"id\", \"title\", \"name\")",
+        "new": "(\"item_id\", \"title\")"
+      }
+    },
+    {
+      "id": "PD44",
+      "since": "r1",
+      "rule": "Two notes that differ only in something hidden are never taken for the same one.",
+      "test": "orchestration.test_endings.EndingRuleTests.test_a_note_saved_later_under_the_same_words_is_the_same_note",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": " and not may_stand_for_more(target)",
+        "new": ""
+      }
+    },
+    {
+      "id": "PD45",
+      "since": "r1",
+      "rule": "A failed send is told also when Kazi said nothing, without naming a reply.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_a_send_that_failed_is_told_also_when_kazi_said_nothing",
+      "mutation": {
+        "file": "orchestration/endings.py",
+        "old": "{} if message_id is None else {\"final_message_id\": message_id}",
+        "new": "{\"final_message_id\": message_id}"
+      }
+    },
+    {
+      "id": "PD46",
+      "since": "r1",
+      "rule": "An ending that fails once is written with what the run still knows.",
+      "test": "chatbot.test_partly_done.PartlyDoneTests.test_an_ending_that_fails_once_is_written_with_what_the_run_still_knows",
+      "mutation": {
+        "file": "chatbot/turn_runner.py",
+        "old": "                room_id=box.get(\"room_id\", turn.room_id), own=box.get(\"own_calls\"),",
+        "new": "                room_id=box.get(\"room_id\", turn.room_id),"
+      }
+    },
+    {
+      "id": "PD47",
+      "since": "r1",
+      "rule": "A shutdown tells what the run still knows.",
+      "test": "chatbot.test_partly_done.AfterARestartTests.test_a_shutdown_tells_what_the_run_still_knows",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "reply_saved=True, own=stream_state.get(\"own_calls\")",
+        "new": "reply_saved=True"
+      }
+    },
+    {
+      "id": "PD48",
+      "since": "r1",
+      "rule": "A line above a question goes when the send goes out after the yes.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_line_above_a_question_goes_when_the_send_goes_out_after_the_yes",
+      "mutation": {
+        "file": "chatbot/static/js/main.js",
+        "old": "room.turnView.settle(data.turn_id, data.settled);",
+        "new": "void 0;"
+      }
+    },
+    {
+      "id": "PD49",
+      "since": "r1",
+      "rule": "A call made up for in one turn leaves the lines of other turns alone.",
+      "test": "chatbot.test_today_page_v2.TodayPageNodeTests.test_a_line_above_a_question_goes_when_the_send_goes_out_after_the_yes",
+      "mutation": {
+        "file": "chatbot/static/js/turn-view.js",
+        "old": "if (!shown || String(shown.turn) !== String(turnId)) return;",
+        "new": "if (!shown) return;"
+      }
+    },
+    {
+      "id": "PD50",
+      "since": "r1",
+      "rule": "Someone who joins the room while a turn waits counts: the resumed turn is told to use names.",
+      "test": "chatbot.test_names_after_a_pause.NamesAfterAPauseTests.test_someone_who_joins_while_kazi_waits_counts",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "    if names_note and not _was_told(state.messages, names_note):\n",
+        "new": "    if not resumed_state and names_note:\n"
+      }
+    },
+    {
+      "id": "PD51",
+      "since": "r1",
+      "rule": "A turn that was told before it waited is not told again.",
+      "test": "chatbot.test_names_after_a_pause.NamesAfterAPauseTests.test_a_turn_that_was_told_before_it_waited_is_not_told_again",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "    if names_note and not _was_told(state.messages, names_note):\n",
+        "new": "    if names_note:\n"
+      }
+    }
+  ]
+}

@@ -17,7 +17,7 @@ from django.utils import timezone
 from orchestration.action_catalog import get_action_definition, resolve_action_alias
 from orchestration.ask_first import add_reason
 from orchestration.effects import _postcondition
-from orchestration.tool_record import tool_record_input
+from orchestration.tool_record import may_stand_for_more, tool_record_input
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +76,9 @@ def _stored(row: Any) -> Optional[str]:
 
 def _from_record(action: str, given: Any, context: Dict[str, Any], logged: bool) -> str:
     """The record hides addresses and shortens long texts. A match on such an input only says "like"."""
-    wanted = _text(tool_record_input(given))
-    exact = wanted == _text(given)
+    recorded = tool_record_input(given)
+    wanted = _text(recorded)
+    exact = wanted == _text(given) and not may_stand_for_more(recorded)
     this_turn = Q(turn_id=context.get("turn_id"))
     for row in _rows(action, context, Q(effect="unknown") | this_turn & Q(effect="accepted")):
         ours = str(row.turn_id) == str(context.get("turn_id"))

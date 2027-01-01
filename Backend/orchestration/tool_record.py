@@ -112,3 +112,12 @@ def tool_record_input(raw_input: Any) -> Dict[str, Any]:
     if not isinstance(raw_input, dict):
         return {}
     return _record_value(sanitize_parameters(raw_input))
+
+
+def may_stand_for_more(recorded: Any) -> bool:
+    """Whether a stored input can be what is left of a longer one: a text hidden or shortened, or a list cut off."""
+    if isinstance(recorded, dict):
+        return any(may_stand_for_more(value) for value in recorded.values())
+    if isinstance(recorded, list):
+        return len(recorded) >= _MAX_RECORD_LIST_ITEMS or any(may_stand_for_more(item) for item in recorded)
+    return isinstance(recorded, str) and (SHORTENED_MARK in recorded or "[REDACTED " in recorded)

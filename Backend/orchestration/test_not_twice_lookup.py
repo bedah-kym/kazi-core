@@ -15,6 +15,7 @@ from orchestration.ask_first import REASON
 from orchestration.connectors.telegram_bot_connector import TelegramBotConnector
 from orchestration.models import Turn, TurnToolCall
 from orchestration.tool_calls import record_tool_calls
+from orchestration.tool_record import tool_record_input
 
 SEND = "send_telegram_message"
 HELLO = {"chat_id": "5", "message": "hi"}
@@ -106,6 +107,20 @@ class EarlierSendTests(TransactionTestCase):
                 self.assertEqual(self._look(given=second, log=[entry]), (None, []))
                 self.assertEqual(self._look(given=first, log=[entry])[1][0][1]["data"], {"message_id": 42})
                 self.assertEqual(self._look(given=second), (not_twice.LIKE_THIS, []))
+
+    def test_a_message_that_reads_like_the_record_of_another_one_is_not_answered_from_it(self):
+        """The record hides, shortens and leaves off. What it then holds can be the whole text of another message."""
+        for what, name, first in (
+            ("hidden", SEND, {**HELLO, "message": "Tell ann@example.com"}),
+            ("shortened", SEND, {**HELLO, "message": "x" * 300}),
+            ("left off", "send_telegram_keyboard", {**HELLO, "buttons": [f"Room {number}" for number in range(12)]}),
+        ):
+            with self.subTest(what):
+                copy = tool_record_input(first)
+                self.assertNotEqual(copy, first)
+                self.assertEqual(tool_record_input(copy), copy)
+                self._was(SENT, given=first, turn=self.now, name=name, provenance="delegated")
+                self.assertEqual(self._look(given=copy, name=name), (not_twice.LIKE_THIS, []))
 
     def test_another_message_that_looks_the_same_does_not_clear_the_doubt(self):
         ann, ben = ({**HELLO, "message": f"Tell {name}@example.com"} for name in ("ann", "ben"))

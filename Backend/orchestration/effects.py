@@ -24,13 +24,18 @@ _LOOP_TOOLS = tuple({"action": action, "mutates_state": True, "reaches": "self",
                     for action, target in (("save_skill", "name"), ("handoff_to_workflow", "description")))
 
 
-def _postcondition(name: str) -> Optional[Dict[str, Any]]:
+def entry_of(name: str) -> Dict[str, Any]:
+    """What is declared of a tool, in whichever catalog it stands. Empty: nobody declared anything."""
     from orchestration.contact_tools import CONTACT_TOOL_CATALOG
     from orchestration.memory_tools import MEMORY_TOOL_CATALOG
 
     action = resolve_action_alias(name)
     own = (e for e in (*CONTACT_TOOL_CATALOG, *MEMORY_TOOL_CATALOG, *_LOOP_TOOLS) if e["action"] == action)
-    entry = next(own, None) or get_action_definition(action) or {}
+    return next(own, None) or get_action_definition(action) or {}
+
+
+def _postcondition(name: str) -> Optional[Dict[str, Any]]:
+    entry = entry_of(name)
     found = entry.get("postcondition")
     return found if entry.get("mutates_state") is True and isinstance(found, dict) else None
 

@@ -30,6 +30,7 @@ from orchestration.agent_prompts import (
     build_system_prompt,
 )
 from orchestration.ask_first import AFTER_UNTRUSTED, REASON, add_reason, contact_looked_up, say_why_a_note_asks, sends_on_telegram
+from orchestration.hidden_values import COPIED_MARK_REASON, copies_a_mark
 from orchestration.not_twice import SAME_STEP, look_back, note_send, once_each, start_run
 from orchestration.llm_client import TokenQuotaExceeded, _humanize_seconds, get_llm_client
 from orchestration.memory_state import update_memory_state_batch
@@ -445,6 +446,7 @@ def _bucket_tool_calls(
     preferences: Optional[Dict[str, Any]],
     persona=None,
     tainted: bool = False,
+    said: Any = "",
 ) -> Tuple[List[Dict[str, Any]], List[Tuple[Dict[str, Any], Optional[str]]], List[Tuple[Dict[str, Any], str]]]:
     """Split tool calls into ``(auto, pause, denied)`` for the loop.
 
@@ -454,6 +456,8 @@ def _bucket_tool_calls(
     scope deterministically (#203); a tainted run escalates external-write
     and credential-scoped actions so no stored rule can bypass them (#170). A
     schedule handoff is always confirmed, whatever the rules or taint (#222).
+    A call that copied a hidden value's mark is refused before anyone is asked,
+    unless the person wrote that mark in this message, ``said`` (#613).
     """
     auto: List[Dict[str, Any]] = []
     pause: List[Tuple[Dict[str, Any], Optional[str]]] = []
@@ -469,6 +473,9 @@ def _bucket_tool_calls(
     for tc in tool_calls:
         if _has_unreadable_arguments(tc):
             denied.append((tc, UNREADABLE_ARGUMENTS_REASON.format(name=tc["name"])))
+            continue
+        if copies_a_mark(tc["name"], tc.get("input"), said):
+            denied.append((tc, COPIED_MARK_REASON))
             continue
         risk = get_tool_risk_info(tc["name"], risk_preferences, tc.get("input"))
         if persona is not None:
@@ -2364,7 +2371,7 @@ async def _execute_scoped_tool_calls(
             for _done, earlier in await look_back([tc], [], context):
                 unsure[_dedup_key(tc["name"], tc["input"])] = earlier
             auto, _pause, denied = _bucket_tool_calls(
-                [tc], preferences, persona=persona, tainted=run_tainted,
+                [tc], preferences, persona=persona, tainted=run_tainted, said=context.get("user_message"),
             )
         if _untrusted_source(tc["name"]):
             tainted = True
@@ -3647,10 +3654,12 @@ async def run_agent_loop(
                 [tc for tc in tool_calls if not any(tc is sent for sent, _earlier in already_sent)], preferences,
                 persona=persona,
                 tainted=run_tainted,
+                said=context.get("user_message"),
             )
             for denied_tc, denial_reason in denied_calls:
+                written_wrong = _has_unreadable_arguments(denied_tc) or denial_reason == COPIED_MARK_REASON
                 yield _non_run_event(
-                    denied_tc, "skipped" if _has_unreadable_arguments(denied_tc) else "denied",
+                    denied_tc, "skipped" if written_wrong else "denied",
                     denial_reason, state.iteration,
                 )
 

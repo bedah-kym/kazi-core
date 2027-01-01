@@ -117,10 +117,10 @@ KaziRooms.module({
             });
             inside.append(words, stop);
             card.append(line, inside);
-            return { id, row: card, fill(link) {
+            const one = { id, row: card, fill(link) {
                 const quiet = isQuiet(link);
-                this.name = link.name;
-                this.kept = id === added;
+                one.name = link.name;
+                one.kept = id === added;
                 card.className = quiet ? 'link-card is-quiet' : 'link-card';
                 name.textContent = link.name;
                 state.className = quiet ? 'state-pill' : 'list-note';
@@ -129,6 +129,7 @@ KaziRooms.module({
                 stop.textContent = quiet ? 'Unlink' : 'Stop reading';
                 stop.setAttribute('aria-label', `${stop.textContent}: ${link.name}`);
             } };
+            return one;
         }
 
         // Why it did not work, or nothing.

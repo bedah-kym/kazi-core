@@ -3,6 +3,7 @@
 The real loop, connectors and records run here. Only the model is a fake, and the HTTP call.
 """
 import json
+import re
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
@@ -127,9 +128,20 @@ class CopiedMarkTests(SendLoopCase):
                 self.assertEqual(self.sent, [])
                 self.assertEqual(self._statuses(), [(MAIL[0], "skipped")])
 
+    def test_a_mark_they_wrote_is_not_saved_as_the_whole_note(self):
+        """The note would be stripped and saved with only the mark in it."""
+        cuts = [re.search(r"\[record shortened.*?\]", text).group() for text in (COPIED["text"], shorten_for_record("a b " * 999, 2000)[0])]
+        for alone in (f"\n{COPIED['to']}\n", *(f" ... {cut} ... " for cut in cuts)):
+            with self.subTest(alone):
+                self._next_turn()
+                self.context["user_message"] = f"Why did it say {alone}?"
+                self._run(_step(("create_note", {"content": alone})), preferences=ALWAYS)
+                self.assertEqual(self._statuses(), [("create_note", "skipped")])
+                self.assertFalse(RoomNote.objects.exists())
+
     def test_another_mark_than_the_one_they_wrote_is_still_refused(self):
         self.context["user_message"] = f"Email support: why does the page show {COPIED['to']}?"
-        self._run(_step(_mail(text=f"{COPIED['to']} {COPIED['phone']}")), preferences=ALWAYS)
+        self._run(_step(_mail(text=f"The page shows {COPIED['to']} and {COPIED['phone']}.")), preferences=ALWAYS)
         self.assertEqual(self.sent, [])
         self.assertEqual(self._statuses(), [(MAIL[0], "skipped")])
 
@@ -163,6 +175,15 @@ class WhichCallTests(SimpleTestCase):
                                ({"client": f"<{mark}>"}, True), ({"phone_number": f"Ann {mark}"}, True)):
             with self.subTest(given):
                 self.assertEqual(copies_a_mark("no_such_tool", given, f"Why {mark.lower()}?"), refused)
+
+    def test_an_address_in_the_steps_of_a_workflow_is_an_address(self):
+        """They come as JSON text, so the whole list looks like one text."""
+        mark = COPIED["to"]
+        for params, refused in (({"to": f"Ann <{mark}>"}, True), ({"text": f"It said {mark}."}, False)):
+            steps = json.dumps([{"action": "send_email", "params": params}])
+            with self.subTest(steps):
+                self.assertEqual(copies_a_mark("handoff_to_workflow", {"steps": steps}, f"Why {mark}?"), refused)
+        self.assertTrue(copies_a_mark("handoff_to_workflow", {"steps": f"[{mark}"}, None))
 
     def test_small_letters_and_a_part_of_the_cut_are_marks_too(self):
         cut = COPIED["text"]

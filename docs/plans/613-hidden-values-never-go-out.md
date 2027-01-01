@@ -23,7 +23,7 @@ Only `save_contact` refuses such a value today (#612).
    - A shortened text belongs here: copied from the record, it would go out with "characters; omitted" in the middle. It is the same mistake and the same check.
    - The step shows as skipped, as an unreadable call does. The model can try again in the same turn.
 2. **Say so in the record.** When a replayed call holds a mark, its result ends with one line: "[A hidden or shortened part of this call's input is only a mark in the record. Never copy it into a call.]" Records without a mark do not change, so they cost nothing.
-3. **Exception:** the person wrote the mark in the current message, for example to ask about it. Then the call goes the normal way. This holds for a mark inside a text only. As an address (`to`, `phone_number` and so on), or as a whole value, a mark is refused also then: "You sent that to [REDACTED EMAIL], send it again" must not send it there again.
+3. **Exception:** the person wrote the mark in the current message, for example to ask about it. Then the call goes the normal way. This holds for a mark inside a text only. As an address (`to`, `phone_number` and so on), or as a whole value, a mark is refused also then. The steps of a workflow come as JSON text and are read as steps, so an address in them is an address: "You sent that to [REDACTED EMAIL], send it again" must not send it there again.
 
 `save_contact` keeps its own check, for a run outside the loop.
 

@@ -6,6 +6,7 @@ A model may copy the mark into a new call. The loop refuses such a call.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Iterator, List, Tuple
 
 from orchestration.effects import entry_of
@@ -15,6 +16,7 @@ TRIMMED_MESSAGE = "[... middle of this message trimmed for length ...]"
 # A long input and a long result are cut with different words, but both start like this.
 _SHORTENED = "[record shortened:"
 MARKS = tuple(mark.lower() for mark in (_SECRET, _EMAIL, _PHONE, _SHORTENED, TRIMMED_MESSAGE))
+_WHOLE_MARK = re.compile("|".join(re.escape(mark.rstrip("]")) + r"[^\]]*(?:\]|$)" for mark in MARKS), re.IGNORECASE)
 # Where something goes, or who it is about. A mark there is never what the person meant.
 _ADDRESSES = frozenset({"to", "cc", "bcc", "from", "reply_to", "recipient", "recipients", "email", "payer_email",
                         "phone", "phone_number", "chat_id"})
@@ -33,8 +35,19 @@ def marks_in(given: Any) -> List[str]:
     return [mark for mark in MARKS if mark in text.lower()]
 
 
+def _unpacked(key: str, given: Any) -> Any:
+    """The steps of a workflow come as JSON text. An address in them is an address."""
+    if key == "steps" and isinstance(given, str):
+        try:
+            return json.loads(given)
+        except ValueError:
+            pass
+    return given
+
+
 def _places(given: Any, key: str = "") -> Iterator[Tuple[str, bool]]:
-    """Each mark in an input, and whether it stands in for an address there and not inside a text."""
+    """Each mark in an input, and whether it is the value there (an address, or nothing but marks) and not part of a text."""
+    given = _unpacked(key, given)
     if isinstance(given, dict):
         for name, value in given.items():
             yield from ((mark, False) for mark in marks_in(str(name)))
@@ -44,8 +57,9 @@ def _places(given: Any, key: str = "") -> Iterator[Tuple[str, bool]]:
             yield from _places(value, key)
     else:
         text = str(given)
+        nothing_else = not re.search(r"\w", _WHOLE_MARK.sub("", text))
         for mark in marks_in(text):
-            yield mark, key in _ADDRESSES or text.lower().strip(" <>") == mark
+            yield mark, key in _ADDRESSES or nothing_else
 
 
 def copies_a_mark(name: str, given: Any, said: Any) -> bool:

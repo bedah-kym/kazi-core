@@ -269,8 +269,8 @@
       "test": "orchestration.test_hidden_values.WhichCallTests.test_a_mark_the_person_wrote_may_be_in_a_text_but_not_be_the_value",
       "mutation": {
         "file": "orchestration/hidden_values.py",
-        "old": "key in _ADDRESSES or text.lower().strip(\" <>\") == mark",
-        "new": "text.lower().strip(\" <>\") == mark"
+        "old": "key in _ADDRESSES or nothing_else",
+        "new": "nothing_else"
       }
     },
     {
@@ -280,7 +280,7 @@
       "test": "orchestration.test_hidden_values.WhichCallTests.test_a_mark_the_person_wrote_may_be_in_a_text_but_not_be_the_value",
       "mutation": {
         "file": "orchestration/hidden_values.py",
-        "old": "key in _ADDRESSES or text.lower().strip(\" <>\") == mark",
+        "old": "key in _ADDRESSES or nothing_else",
         "new": "key in _ADDRESSES"
       }
     },
@@ -293,6 +293,39 @@
         "file": "orchestration/agent_loop.py",
         "old": " said=context.get(\"user_message\"),\n            )\n        if _untrusted_source",
         "new": "\n            )\n        if _untrusted_source"
+      }
+    },
+    {
+      "id": "H27",
+      "since": "r2",
+      "rule": "A mark that the person wrote is not saved as a whole note, also with line breaks around it.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_mark_they_wrote_is_not_saved_as_the_whole_note",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "not re.search(r\"\\w\", _WHOLE_MARK.sub(\"\", text))",
+        "new": "not _WHOLE_MARK.sub(\"\", text).strip(\" <>.\")"
+      }
+    },
+    {
+      "id": "H28",
+      "since": "r2",
+      "rule": "Nor is the whole mark of a shortened text, with its numbers.",
+      "test": "orchestration.test_hidden_values.CopiedMarkTests.test_a_mark_they_wrote_is_not_saved_as_the_whole_note",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "+ r\"[^\\]]*(?:\\]|$)\" for mark in MARKS",
+        "new": "+ r\"(?:\\]|$)\" for mark in MARKS"
+      }
+    },
+    {
+      "id": "H29",
+      "since": "r2",
+      "rule": "An address in the steps of a workflow is an address, although they come as JSON text.",
+      "test": "orchestration.test_hidden_values.WhichCallTests.test_an_address_in_the_steps_of_a_workflow_is_an_address",
+      "mutation": {
+        "file": "orchestration/hidden_values.py",
+        "old": "if key == \"steps\" and isinstance(given, str):",
+        "new": "if False:"
       }
     }
   ]

@@ -4,6 +4,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -20,6 +21,8 @@ OPEN, CLOSE = "<<<linked rooms", "linked rooms>>>"
 
 class LinkedRoomsCase(TestCase):
     def setUp(self):
+        cache.clear()  # the requests a person made in another test count towards the limit
+        self.addCleanup(cache.clear)
         self.kazi = get_kazi_member()
         self.alice, self.bob, self.carol = (self._person(name) for name in ("alice", "bob", "carol"))
         self.own = self._room(self.alice)

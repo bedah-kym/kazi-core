@@ -177,7 +177,9 @@ KaziRooms.module({
         problem.setAttribute('role', 'alert');
         const others = room.longList(choices, BY_NAME);
         body.append(about, others.find, choices, others.none, problem);
+        let opening = 0;
         dialog.addEventListener('kazi:open', () => {
+            opening += 1;
             problem.textContent = '';
             others.clear();
         });
@@ -188,15 +190,17 @@ KaziRooms.module({
             const choose = room.el('button', 'link-choice', name);
             choose.type = 'button';
             choose.addEventListener('click', async () => {
+                const time = opening;
                 choose.disabled = true;
                 problem.textContent = '';
                 const why = await ask('linked/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_room_id: id }) });
                 if (room.signal.aborted) return;
                 choose.disabled = false;
-                if (why && !dialog.open) room.say(why, 'error');
-                problem.textContent = why;
+                const here = dialog.open && time === opening; // not closed, or opened again, meanwhile
+                if (why && here) problem.textContent = why;
+                else if (why) room.say(why, 'error');
                 if (why) return;
-                if (dialog.open) dialog.close();
+                if (here) dialog.close();
                 added = id;
                 await read();
             });

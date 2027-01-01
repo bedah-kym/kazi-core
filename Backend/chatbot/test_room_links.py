@@ -474,6 +474,16 @@ class LinksPartTests(SimpleTestCase):
             page.asked.shift().refuse({ error: 'You left it' }); await settle();
             return [seen, page.notices.map(({ text }) => text)];"""), [[True, "You left it", 0], ["You left it"]])
 
+    def test_an_earlier_choice_does_not_close_or_speak_in_a_window_that_was_opened_again(self):
+        again = self.WINDOW + "dialog.close(); dialog.showModal(); choices()[0].fire('click'); await settle(); const [first, second] = page.asked.splice(0);"
+        self.assertEqual(self._run(again + """
+            first.answer({ success: true }); await settle(); const open = dialog.open, read = page.asked.map(({ url }) => url); await lists([link({ id: 6, name: 'Work' })]);
+            second.answer({ success: true }); await settle(); return [open, read, cards().length, dialog.open];"""),
+                         [True, ["http://test/chatbot/api/rooms/1/linked/"], 1, False])
+        self.assertEqual(self._run(again + """
+            first.refuse({ error: 'You left it' }); await settle(); return [dialog.open, problem(), page.notices.map(({ text }) => text)];"""),
+                         [True, "", ["You left it"]])
+
     def test_a_failed_check_leaves_the_choices_of_an_open_window(self):
         self.assertEqual(self._run("""
             await again([], { linkable: [{ id: 5, name: 'Trip' }] }); view.querySelector('dialog').showModal();

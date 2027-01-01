@@ -51,6 +51,8 @@ class ContextPanel {
                     this.loadContext();
                 } else if (this.tab === 'activity') {
                     this.loadActivity(); // nothing refreshes it while it is closed
+                } else if (this.tab !== 'notes') {
+                    window.KaziRooms.hear(this.roomId, 'panel', {}); // the parts of the room are seen again
                 }
             },
             onClose: () => {

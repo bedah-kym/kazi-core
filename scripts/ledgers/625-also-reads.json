@@ -293,7 +293,7 @@
    "test": "chatbot.test_room_links.LinksPartTests.test_a_choice_that_fails_says_so_in_the_window_and_later_as_a_notice",
    "mutation": {
     "file": "chatbot/static/js/rooms/links.js",
-    "old": "if (why && !dialog.open) room.say(why, 'error');",
+    "old": "else if (why) room.say(why, 'error');",
     "new": ""
    }
   },
@@ -713,6 +713,28 @@
     "file": "chatbot/static/js/context-panel.js",
     "old": "if (search && !search.value.trim()) this.searchContacts('');",
     "new": ""
+   }
+  },
+  {
+   "id": "L65",
+   "since": "r3",
+   "rule": "An earlier choice does not close a window that was opened again.",
+   "test": "chatbot.test_room_links.LinksPartTests.test_an_earlier_choice_does_not_close_or_speak_in_a_window_that_was_opened_again",
+   "mutation": {
+    "file": "chatbot/static/js/rooms/links.js",
+    "old": "dialog.open && time === opening",
+    "new": "dialog.open"
+   }
+  },
+  {
+   "id": "L66",
+   "since": "r3",
+   "rule": "The parts of the room hear it when the details are opened again.",
+   "test": "chatbot.test_chat_layout.DetailsColumnTests.test_opening_the_panel_tells_the_parts_of_the_room",
+   "mutation": {
+    "file": "chatbot/static/js/context-panel.js",
+    "old": "else if (this.tab !== 'notes')",
+    "new": "else if (false)"
    }
   }
  ]

@@ -394,6 +394,12 @@ class DetailsColumnTests(SimpleTestCase):
             ids.x.click(); panel.tab = 'notes'; ids.contextPanelToggle.click(); return { activity, notes: asked - activity };""")
         self.assertEqual(seen, {"activity": 1, "notes": 0})
 
+    def test_opening_the_panel_tells_the_parts_of_the_room(self):
+        seen = self._run("""const panel = window.contextPanel, told = []; window.KaziRooms = { hear: (...all) => told.push(all) };
+            ids.contextPanel.dataset.loaded = 'true'; return ['people', 'context', 'notes'].map((tab) => {
+                panel.tab = tab; ids.contextPanelToggle.click(); ids.x.click(); return told.splice(0); });""")
+        self.assertEqual(seen, [[["901", "panel", {}]], [["901", "panel", {}]], []])
+
     def test_the_column_and_the_sheet_change_over_at_the_same_width(self):
         css = _css("chat.css")
         self.assertIn("position: absolute;", _rule(css, "#chatApp .context-panel"))

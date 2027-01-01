@@ -9,9 +9,11 @@ import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from orchestration.hidden_values import IN_THE_RECORD, TRIMMED_MESSAGE, marks_in
+
 BOT_USERNAME = "kazi"
 _WAKE_WORD = re.compile(r"^@kazi(?=$|[\s,:;.!?])[\s,:;]*", re.IGNORECASE)
-_TRIMMED = "\n[... middle of this message trimmed for length ...]\n"
+_TRIMMED = f"\n{TRIMMED_MESSAGE}\n"
 _DID_NOT_RUN = frozenset({
     "denied", "skipped", "declined", "expired", "superseded",
     "budget_skipped", "policy_stopped",
@@ -184,6 +186,8 @@ def _assistant_messages(
                     body = body[len("not executed:"):].strip()
                 label = status.replace("_", " ")
                 shown = f"not executed ({label}): {body}".strip()
+            if marks_in(tool_input):
+                shown = f"{shown}\n{IN_THE_RECORD}".strip()
             result = {
                 "type": "tool_result",
                 "tool_use_id": tool_id,

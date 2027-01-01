@@ -506,9 +506,9 @@
       "rule": "A detail that Kazi hid in its own record is never saved as a contact's detail.",
       "test": "orchestration.test_effects.EffectsTests.test_a_detail_that_kazi_hid_in_its_own_record_is_not_saved_as_one",
       "mutation": {
-        "file": "orchestration/contact_tools.py",
-        "old": "    if any(\"[REDACTED\" in value for value in (name, email, phone, label)):\n",
-        "new": "    if False:\n"
+        "file": "orchestration/agent_loop.py",
+        "old": "if copies_a_mark(tc[\"name\"], tc.get(\"input\"), said):",
+        "new": "if False:"
       }
     },
     {

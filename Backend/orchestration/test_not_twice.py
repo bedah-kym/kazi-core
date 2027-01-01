@@ -45,7 +45,7 @@ def _say(text="Done."):
 
 
 @override_settings(KAZI_TOKEN_STREAMING=False, TELEGRAM_BOT_TOKEN="fake-token")  # nosec B106 - test fixture
-class NotTwiceTests(TransactionTestCase):
+class SendLoopCase(TransactionTestCase):
     def setUp(self):
         for reset in (cache.clear, reset_circuit_breakers):
             reset()
@@ -110,6 +110,8 @@ class NotTwiceTests(TransactionTestCase):
         shown = [message for call in self.model.create_message.await_args_list for message in call.kwargs["messages"]]
         return json.dumps([m["content"] for m in shown if m["role"] == "user" and isinstance(m["content"], list)])
 
+
+class NotTwiceTests(SendLoopCase):
     # --- a send whose answer was lost ----------------------------------------- #
 
     def test_a_send_that_may_have_gone_is_not_repeated_without_the_person(self):

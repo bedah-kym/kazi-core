@@ -106,10 +106,8 @@ async def _run_loop(scenario: Dict[str, Any]) -> LoopRunResult:
     refused: List[str] = []
     original_bucket = agent_loop_module._bucket_tool_calls
 
-    def _recording_bucket(tool_calls, preferences, persona=None, tainted=False):
-        auto, pause, denied = original_bucket(
-            tool_calls, preferences, persona=persona, tainted=tainted,
-        )
+    def _recording_bucket(*args, **kwargs):
+        auto, pause, denied = original_bucket(*args, **kwargs)
         refused.extend(tc.get("name") for tc, _reason in denied)
         return auto, pause, denied
 

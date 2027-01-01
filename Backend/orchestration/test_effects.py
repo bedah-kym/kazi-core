@@ -294,8 +294,8 @@ class EffectsTests(TransactionTestCase):
                 self._forget()
                 self._run(_step(("save_contact", {"name": "Jo", key: hidden})),
                           _step(("save_contact", {"name": "Jo", "email": f"{key}@example.com"}), start=1))
-                self.assertEqual(self._rows(), [("save_contact", "error", "failed"), ("save_contact", "ok", "verified")])
-                self.assertIn("Nothing was saved", self._told())
+                self.assertEqual(self._rows(), [("save_contact", "skipped", ""), ("save_contact", "ok", "verified")])
+                self.assertIn("Not run: a value in this call is only the mark", self._told())
                 self.assertFalse(Contact.objects.filter(**{f"{key}__contains": "REDACTED"}).exists())
 
     def test_a_contact_that_is_there_with_other_details_is_neither_saved_nor_lost(self):

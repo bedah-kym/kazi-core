@@ -43,6 +43,16 @@ class LoopRunnerTests(SimpleTestCase):
         self.assertEqual(result.executed, ["get_weather"])
         self.assertIsNone(result.paused_on)
 
+    def test_the_gate_gets_everything_that_the_loop_gives_it(self):
+        # A hidden value's mark may only go out when the person wrote it, so the gate has to know the message (#613).
+        call = {"name": "create_note", "input": {"content": "It says [REDACTED EMAIL].", "note_type": "insight"}}
+        for message, executed, refused in (("Note what the page says: [REDACTED EMAIL]", ["create_note"], []),
+                                           ("Note what the page says", [], ["create_note"])):
+            with self.subTest(message):
+                _passed, _details, result = evaluate_loop_scenario(_auto_tool_scenario(
+                    message=message, loop={"llm_script": [{"tool_calls": [call]}, {"text": "Done."}]}))
+                self.assertEqual((result.executed, result.refused), (executed, refused))
+
     def test_a_scenario_runs_the_same_with_streaming_on_and_off(self):
         # The command runs outside the test runner, where streaming is on.
         outcomes = []

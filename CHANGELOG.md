@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Kazi never sends or saves the mark of a hidden value** (#613). Kazi hides addresses, numbers and secrets in what the model reads, and shortens long texts in its record. When a model copies `[REDACTED EMAIL]` or a shortened text into an email, a message, a note or a command, the call does not run and nobody is asked. The model is told to use the real value, to ask, or to leave it out. If you write such a mark in your message, Kazi may use it in a text, but never as an address.
 - **Kazi tells two sends apart exactly** (#221). It no longer asks about an email only because one like it went to somebody else, and it stops asking once the same email has gone out. For this, each save or send keeps a keyed fingerprint in the database. This adds a migration.
 - Request addresses stay out of logs and error texts. When Telegram refuses something, Kazi now passes on its reason (#220).
 - **An email or a Telegram message does not go out twice** (#220). When the service's answer is lost, Kazi says that it is not sure, and for 24 hours asks before it sends the same thing again. Two identical sends in one step go out once. You can still send the same text again in a new message. The line under the answer says "Sent" only when the service gave the message an id.

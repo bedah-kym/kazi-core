@@ -31,7 +31,8 @@ A deleted person takes the rows along. A deleted chat leaves the rows without a 
 - Asks less: the same text to another address, and a repeat in a new message after the same send went out.
 - Answers "already sent" more: a repeat in the same turn whose input has a hidden or shortened part.
 - Never looser for rows without a fingerprint, for a room whose key changed, or for a row that cannot be read: those still ask.
-- Still asks when the input is itself what the record shows of a hidden or shortened one. Kazi reads its own record in later turns, so it may mean the earlier send and hold only what is left of it.
+- Still asks when the input has a hidden or shortened part in it and the record looks the same. Kazi reads its own record in later turns, so it may mean the earlier send and hold only what is left of it.
+- No longer asks when the same address or number is written in another way (`Ann@` and `ann@`), because words are not changed. Before, both were hidden in the record and looked alike.
 
 ## Verification (executable)
 - `python Backend/manage.py test orchestration.test_call_fingerprint orchestration.test_not_twice_lookup orchestration.test_not_twice`
@@ -40,4 +41,4 @@ A deleted person takes the rows along. A deleted chat leaves the rows without a 
 - Injection case: a result or an input that brings its own fingerprint changes nothing.
 
 ## Rollback
-Revert the PR and run `migrate orchestration 0010`. The column holds nothing that anything else reads.
+Revert the PR and leave the column: it has a database default, so the older code can write rows. To remove the column too, stop the app and run `migrate orchestration 0010` before the revert.

@@ -28,9 +28,10 @@ def room_key(room: Any) -> Optional[bytes]:
     if key.startswith("enc:"):
         key = TokenEncryption.safe_decrypt(key[4:], default=None)
     try:
-        return base64.b64decode(key.encode("utf-8")) or None if key else None
+        raw = base64.b64decode(key.encode("utf-8"))
     except Exception:
         return None
+    return raw if len(raw) in (16, 24, 32) else None  # the lengths that encryption takes
 
 
 def _plain(value: Any) -> Any:

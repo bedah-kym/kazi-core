@@ -133,6 +133,32 @@ class EarlierSendTests(TransactionTestCase):
                         self._was(result, given=first, turn=turn, name=name, provenance="delegated", fingerprint=fingerprint)
                         self.assertEqual(self._look(given=copy, name=name), (not_twice.LIKE_THIS, []))
 
+    def test_an_input_that_is_partly_a_copy_of_the_record_still_asks(self):
+        """The model fills in the address it was told, and takes the rest from its record."""
+        mail, keyboard = {"to": "ann@example.com", "subject": "Rent"}, "send_telegram_keyboard"
+
+        def shown(text):
+            return tool_record_input({"text": text})["text"]
+
+        def rows(*texts):
+            return {**HELLO, "buttons": [[{"text": text, "callback_data": "x"}] for text in texts]}
+
+        call, long, rooms = "Call +254700111222", "x" * 300, [f"Room {number}" for number in range(12)]
+        for what, name, first, copy in (
+            ("hidden number", "send_email", {**mail, "text": call}, {**mail, "text": shown(call)}),
+            ("shortened text", "send_email", {**mail, "text": long}, {**mail, "text": shown(long)}),
+            ("first ten rows", keyboard, rows(*rooms), rows(*rooms[:10])),
+            ("button with a hidden number", keyboard, rows(call), rows(shown(call))),
+        ):
+            self.assertNotEqual(copy, first)
+            self.assertEqual(tool_record_input(copy), tool_record_input(first))
+            self.assertNotEqual(tool_record_input(copy), copy)  # so it is not the whole record
+            for result, turn in ((SENT, self.now), (UNKNOWN, self._turn())):
+                with self.subTest(what, effect=result["effect"]):
+                    TurnToolCall.objects.all().delete()
+                    self._was(result, given=first, turn=turn, name=name, provenance="delegated")
+                    self.assertEqual(self._look(given=copy, name=name), (not_twice.LIKE_THIS, []))
+
     def test_another_message_that_looks_the_same_does_not_clear_the_doubt(self):
         ann, ben = ({**HELLO, "message": f"Tell {name}@example.com"} for name in ("ann", "ben"))
         self._was(UNKNOWN, given=ann, fingerprint=False)

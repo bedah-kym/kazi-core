@@ -79,7 +79,7 @@ class CallFingerprintTests(TestCase):
             self.assertNotEqual(made, hashlib.sha256(text.encode()).hexdigest()[:32])
 
     def test_a_room_without_a_usable_key_has_none(self):
-        for key in ("", "enc:broken"):
+        for key in ("", "enc:broken", base64.b64encode(b"short").decode()):
             with self.subTest(key=key):
                 self.room.encryption_key = key
                 self.assertEqual(fingerprint(self.room, "send_email", MAIL), "")

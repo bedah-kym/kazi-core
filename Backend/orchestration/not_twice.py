@@ -77,12 +77,12 @@ def _stored(row: Any) -> Optional[str]:
 
 def _from_record(action: str, given: Any, context: Dict[str, Any], logged: bool) -> str:
     """The fingerprint says whether two sends are the same. A row without one has only its record, which hides
-    addresses and shortens long texts: a match on such an input only says "like". So does an input that is itself
-    what the record shows of a longer one: the model may mean that one."""
+    addresses and shortens long texts: a match on such an input only says "like". So does an input with a hidden
+    or shortened part in it: the model may have taken that from the record, and mean the earlier send."""
     recorded = tool_record_input(given)
     wanted = _text(recorded)
     exact = wanted == _text(given) and not may_stand_for_more(recorded)
-    copied = wanted == _text(given) and may_stand_for_more(recorded)  # the model may have read it in its own record
+    copied = may_stand_for_more(given)  # the model may have read a part of it in its own record
     this_turn = Q(turn_id=context.get("turn_id"))
 
     def alike(row: Any) -> str:

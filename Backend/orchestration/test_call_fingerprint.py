@@ -66,6 +66,12 @@ class CallFingerprintTests(TestCase):
         for chat in (5, 5.0, "5"):
             self.assertEqual(one_form({"chat_id": chat, "silent": False}), '{"chat_id": "5", "silent": false}')
 
+    def test_an_empty_option_that_the_connector_would_have_filled_in_is_another_call(self):
+        for name, option in (("send_telegram_message", "parse_mode"), ("send_telegram_media", "media_type")):
+            with self.subTest(option):
+                given = {"chat_id": "5", "message": "hi"}
+                self.assertNotEqual(fingerprint(self.room, name, given), fingerprint(self.room, name, {**given, option: ""}))
+
     def test_another_action_or_another_room_is_another_call(self):
         other = Chatroom.objects.get(participants__User=get_user_model().objects.create_user(username="other", password="pw"))  # nosec B106 (fake)
         prints = {fingerprint(self.room, "send_email", MAIL), fingerprint(self.room, "create_note", MAIL), fingerprint(other, "send_email", MAIL)}

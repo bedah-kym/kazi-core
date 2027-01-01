@@ -1,5 +1,5 @@
 # Plan: #221 tell two sends apart exactly (first of two parts)
-Status: approved by Bedan on 2027-01-01. The migration waits for its own OK.
+Status: approved by Bedan on 2027-01-01, the migration too.
 
 ## Goal
 Kazi knows whether a send is the very same as an earlier one, also when the record hides or shortens what it said.
@@ -17,7 +17,7 @@ The record of a call hides addresses and shortens long texts. An email to one pe
 
 ## Approach
 - A save or a send keeps a fingerprint on its call row: HMAC-SHA256 over the action's main name and the full input, 32 characters.
-- The input is first put in one fixed form: sorted keys, empty values left out, whole numbers as text. Words are not changed.
+- The input is first put in one fixed form: sorted keys, empty values left out, whole numbers as text. Words are not changed. Two Telegram options stay when they are empty (`parse_mode`, `media_type`): the connector fills them in when they are left out, so an empty one is another message.
 - The key is derived from the room's key under a label of its own. It is never the encryption key itself.
 - `not_twice.py` compares fingerprints when a row has one. A row without one is compared as before.
 - No usable key gives an empty fingerprint, and an empty one never equals anything.

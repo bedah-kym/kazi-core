@@ -204,6 +204,17 @@ class NotTwiceTests(TransactionTestCase):
         self.assertEqual(len(self.sent), 2)
         self.assertEqual([bool(result.get("repeated")) for result in self.results], [False, False])
 
+    def test_the_same_text_without_formatting_goes_out_too(self):
+        """Left out, the connector picks a format of its own. Empty, it sends plain text: another message."""
+        plain = (HELLO[0], {**HELLO[1], "parse_mode": ""})
+        for first, second in ((HELLO, plain), (plain, HELLO)):
+            with self.subTest(first=first[1]):
+                self._next_turn()
+                self.sent.clear()
+                self.assertIsNone(self._run(_step(first), _step(second, start=1), _step(second, start=2)))
+                self.assertEqual(len(self.sent), 2)
+                self.assertEqual([bool(result.get("repeated")) for result in self.results], [False, False, True])
+
     # --- two at once ------------------------------------------------------------ #
 
     def test_two_identical_sends_in_one_step_go_out_once(self):

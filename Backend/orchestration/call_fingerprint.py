@@ -20,6 +20,8 @@ from users.encryption import TokenEncryption
 
 LENGTH = 32
 _LABEL = b"kazi/call-fingerprint/v1"
+# Left out, the connector picks a value of its own. Empty, it does not: that is another message.
+_FILLED_IN = frozenset({"parse_mode", "media_type"})
 
 
 def room_key(room: Any) -> Optional[bytes]:
@@ -37,7 +39,7 @@ def room_key(room: Any) -> Optional[bytes]:
 def _plain(value: Any) -> Any:
     if isinstance(value, dict):
         fixed = {str(key): _plain(item) for key, item in value.items()}
-        return {key: item for key, item in fixed.items() if item not in (None, "", [], {})}
+        return {key: item for key, item in fixed.items() if item not in (None, "", [], {}) or key in _FILLED_IN}
     if isinstance(value, list):
         return [_plain(item) for item in value]
     if isinstance(value, bool):

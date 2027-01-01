@@ -237,6 +237,17 @@
         "old": "if len(raw) in (16, 24, 32) else None",
         "new": "or None"
       }
+    },
+    {
+      "id": "F22",
+      "since": "r2",
+      "rule": "An empty option that the connector would have filled in makes another message: it goes out.",
+      "test": "orchestration.test_not_twice.NotTwiceTests.test_the_same_text_without_formatting_goes_out_too",
+      "mutation": {
+        "file": "orchestration/call_fingerprint.py",
+        "old": " or key in _FILLED_IN",
+        "new": ""
+      }
     }
   ]
 }

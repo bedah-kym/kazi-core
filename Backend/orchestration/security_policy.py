@@ -14,7 +14,7 @@ from asgiref.sync import sync_to_async
 
 from chatbot.access_cache import CACHE_ERRORS, cache
 from chatbot.models import Chatroom
-from orchestration.secret_fields import find_secrets, with_real_line_breaks
+from orchestration.secret_fields import _ESCAPE_RE, find_secrets, with_real_line_breaks
 
 logger = logging.getLogger(__name__)
 
@@ -253,6 +253,12 @@ class _GroupRedactingPattern:
         return [match.span(self._group) for match in self._pattern.finditer(text)]
 
 
+# Only the value is hidden, so that the model still reads which field it is. The value ends where its line does, also
+# when the line break is written out, as in packed JSON. A value that is hidden already stays as it is.
+# A field with nothing on its own line has its value on the next one, unless that line is a field too (NAME=kazi).
+_VALUE = rf"(?:(?:{_ESCAPE_RE.pattern})+(?![A-Za-z_]\w*=[\w/]))?" \
+    rf"(?P<value>(?!\\*\[REDACTED(?!\S))(?:(?!{_ESCAPE_RE.pattern})\S)+)"
+
 _SECRET_PATTERNS = [
     _GroupRedactingPattern(
         re.compile(
@@ -282,8 +288,12 @@ _SECRET_PATTERNS = [
     re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{8,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"),
     re.compile(r"(?i)\bbearer[ \t]+[A-Za-z0-9._-]{16,}\b"),
-    re.compile(r"(?i)\b(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|refresh[_-]?token)\b[ \t]*[:=][ \t]*\S+"),
-    re.compile(r"(?i)\b(?:password|passwd|pwd|secret|client[_-]?secret)\b[ \t]*[:=][ \t]*\S+"),
+    _GroupRedactingPattern(re.compile(
+        r"(?i)\b(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|refresh[_-]?token)\b[ \t]*[:=][ \t]*" + _VALUE
+    ), "value"),
+    _GroupRedactingPattern(re.compile(
+        r"(?i)\b(?:password|passwd|pwd|secret|client[_-]?secret)\b[ \t]*[:=][ \t]*" + _VALUE
+    ), "value"),
 ]
 
 _PII_EMAIL_RE = re.compile(r'(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+')

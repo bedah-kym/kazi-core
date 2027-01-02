@@ -89,7 +89,7 @@ class CopiedMarkTests(SendLoopCase):
                   _step(("create_note", {"content": "Ann: Nakuru, password [REDACTED SECRET]"}), start=1),
                   _step(("create_note", {"content": "Ann: Nakuru"}), start=2), preferences=ALWAYS)
         told = self._told()
-        self.assertIn(f"Ann works in Nakuru, {REAL['to']}, [REDACTED SECRET]", told)
+        self.assertIn(f"Ann works in Nakuru, {REAL['to']}, password: [REDACTED SECRET]", told)
         self.assertIn(json.dumps(COPIED_MARK_REASON)[1:-1], told)
         self.assertEqual(self._statuses(), [("search_notes", "ok"), ("create_note", "skipped"), ("create_note", "ok")])
         saved = RoomNote.objects.filter(content__startswith="Ann:").values_list("content", flat=True)

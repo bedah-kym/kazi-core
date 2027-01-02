@@ -46,7 +46,7 @@ _QUOTE_OR_LINE_END = {quote: re.compile(rf"(?<!\\)(\\*+)([{quote}n\n])") for quo
 # All of the value is a place it comes from, or nothing. "$2b$12$..." only starts like a variable.
 _NO_VALUE = (
     r"(?:null|none|true|false|undefined|\$\w+|\$\{[^{}]*\}|\$\([^()]*\)|%\w+%|\{[^{}]*\}|<[^<>]*>|[\W_]*)\Z"
-    r"|\[REDACTED\b"
+    r"|\\*\[REDACTED\b"
 )
 _NO_VALUE_RE = re.compile(rf"(?i){_NO_VALUE}")
 # Without quotes it can also be code.

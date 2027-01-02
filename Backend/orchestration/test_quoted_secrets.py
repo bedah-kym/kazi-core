@@ -34,29 +34,29 @@ QUOTED_KEY = {
 SPACES = {
     '{"password": "correct horse battery", "a": 1}': '{"password": "' + HIDDEN + '", "a": 1}',
     "{'api_key': 'abc def'}": "{'api_key': '" + HIDDEN + "'}",
-    'password: "correct horse battery" ok': HIDDEN + '" ok',
+    'password: "correct horse battery" ok': "password: " + HIDDEN + '" ok',
     r'{"secret": "ab\" cd"}': '{"secret": "' + HIDDEN + '"}',
 }
 JSON_IN_JSON = {
     r'{"body": "{\"password\": \"hunter2 zebra\"}"}': r'{"body": "{\"password\": \"' + HIDDEN + r'\"}"}',
 }
 JOINED = {
-    'password="abc"def next': HIDDEN + " next",
-    "password='abc'\"def\" next": HIDDEN + " next",
-    'password="x",pin=4417zz next': HIDDEN + " next",
+    'password="abc"def next': "password=" + HIDDEN + " next",
+    "password='abc'\"def\" next": "password=" + HIDDEN + " next",
+    'password="x",pin=4417zz next': "password=" + HIDDEN + " next",
 }
 # What main hid and the first version of this change showed.
 NEVER_LESS = {
     r'{"stdout": "{\"secret\": \"DB password=\\\"hunter2\\\" host=x\"}", "exit_code": 0}':
         r'{"stdout": "{\"secret\": \"' + HIDDEN + r'\"}", "exit_code": 0}',
-    '{"password": "a secret="hunter2"}': '{"password": "' + HIDDEN,
-    '"password": "secret="hunter2': '"password": "' + HIDDEN,
+    '{"password": "a secret="hunter2"}': '{"password": "' + HIDDEN + HIDDEN,
+    '"password": "secret="hunter2': '"password": "' + HIDDEN + HIDDEN,
 }
 # A written-out tab or line break around and inside the value.
 WRITTEN = {
-    r'password\t= "abc\nfoo bar" ok': HIDDEN + '" ok',
-    r'password=\t"abc\nfoo bar" ok': HIDDEN + '" ok',
-    r'{"o": "password:\t\"a\\nb c\" d"}': r'{"o": "' + HIDDEN + r'\" d"}',
+    r'password\t= "abc\nfoo bar" ok': r"password\t= " + HIDDEN + '" ok',
+    r'password=\t"abc\nfoo bar" ok': r"password=\t" + HIDDEN + '" ok',
+    r'{"o": "password:\t\"a\\nb c\" d"}': r'{"o": "password:\t' + HIDDEN + r'\" d"}',
 }
 # A quoted value after a flag ends at its own quote; the other kind of quote belongs to it.
 FLAGS = {
@@ -174,8 +174,8 @@ class QuotedSecretTests(SimpleTestCase):
 
     def test_a_quote_that_never_closes_hides_its_line_and_no_more(self):
         self._saved({
-            'password="abc def\nnext': HIDDEN + "\nnext",
-            r'{"out": "password=\"abc def\nnext"}': r'{"out": "' + HIDDEN + r'\nnext"}',
+            'password="abc def\nnext': "password=" + HIDDEN + "\nnext",
+            r'{"out": "password=\"abc def\nnext"}': r'{"out": "password=' + HIDDEN + r'\nnext"}',
         })
 
     def test_a_word_that_is_no_secret_stays(self):
@@ -287,7 +287,7 @@ class QuotedSecretTests(SimpleTestCase):
 
     def test_secrets_only_keeps_the_people(self):
         text = f"password={VALUE} for joe@example.com, 0712 345 678"
-        self.assertEqual(redact_secrets(text), f"{HIDDEN} for joe@example.com, 0712 345 678")
+        self.assertEqual(redact_secrets(text), f"password={HIDDEN} for joe@example.com, 0712 345 678")
 
     def _assert_live(self, text, pieces):
         whole = redact_sensitive_text(text)
@@ -363,7 +363,7 @@ class QuotedSecretTests(SimpleTestCase):
         redactor.feed('Use password: "abc def" for it, ')
         self.assertEqual(redactor.take(), "Use ")
         redactor.feed("please.\nThen go on ")
-        self.assertEqual(redactor.take(), f'{HIDDEN}" for it, please.\nThen go on ')
+        self.assertEqual(redactor.take(), f'password: {HIDDEN}" for it, please.\nThen go on ')
 
     def test_long_odd_texts_cost_little(self):
         for name, text in {

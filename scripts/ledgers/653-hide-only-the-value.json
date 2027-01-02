@@ -35,7 +35,7 @@
     {
       "id": "HV03",
       "since": "r1",
-      "rule": "The lines after a secret stay in packed text.",
+      "rule": "The lines after a secret stay in packed text, when its value has a plain letter or digit.",
       "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_the_lines_after_a_secret_stay_in_packed_text",
       "mutation": {
         "file": "orchestration/security_policy.py",
@@ -57,7 +57,7 @@
     {
       "id": "HV05",
       "since": "r1",
-      "rule": "A value alone on the next line is hidden.",
+      "rule": "In packed text, where no line stands before the name, a value alone and not indented on the next line is hidden, unless it looks like a setting.",
       "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_a_value_alone_on_the_next_line_is_hidden",
       "mutation": {
         "file": "orchestration/security_policy.py",
@@ -79,7 +79,7 @@
     {
       "id": "HV07",
       "since": "r1",
-      "rule": "The field after an empty one stays.",
+      "rule": "In packed text, a field written NAME=value after an empty one stays.",
       "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_the_field_after_an_empty_one_stays",
       "mutation": {
         "file": "orchestration/security_policy.py",
@@ -112,7 +112,7 @@
     {
       "id": "HV10",
       "since": "r1",
-      "rule": "While it is written, a reply shows what the saved text shows.",
+      "rule": "While it is written, a reply shows what the saved text shows, apart from the exceptions named in stream_redaction.py.",
       "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_while_it_is_written_it_shows_what_the_saved_text_shows",
       "mutation": {
         "file": "orchestration/stream_redaction.py",
@@ -134,7 +134,7 @@
     {
       "id": "HV12",
       "since": "r1",
-      "rule": "A secret field after an empty one keeps its name, also when it is hidden again.",
+      "rule": "In packed text, a secret field written NAME=value after an empty one keeps its name, also when it is hidden again.",
       "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_a_secret_field_after_an_empty_one_keeps_its_name_however_often_it_is_hidden",
       "mutation": {
         "file": "orchestration/security_policy.py",
@@ -145,7 +145,7 @@
     {
       "id": "HV13",
       "since": "r1",
-      "rule": "A value on the next line is hidden, also when only signs stand after the name.",
+      "rule": "The same value on the next line is hidden when only signs, without spaces among or after them, stand after the name.",
       "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_signs_after_the_name_are_not_the_value",
       "mutation": {
         "file": "orchestration/security_policy.py",

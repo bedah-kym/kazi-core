@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List, Tuple
 
 from django.conf import settings
@@ -18,6 +19,22 @@ CUT_REPLY_NOTE = (
     "wrote it. The user can read the text that came before the cut. A tool call in it did not run: if it is still "
     "needed, write it again in full.]"
 )
+
+
+_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$", re.MULTILINE)
+
+
+def close_code_block(text: str) -> str:
+    """What ends the code block that ``text`` was cut off in, so that a note after it is not read as code."""
+    fence = ""
+    for mark, rest in _FENCE.findall(text):
+        if not fence:
+            fence = "" if mark[0] == "`" and "`" in rest else mark
+        elif mark.startswith(fence) and not rest.strip():
+            fence = ""
+    if not fence:
+        return ""
+    return ("" if text.endswith("\n") else "\n") + fence + "\n\n"
 
 
 def reply_ceiling(left: int) -> Tuple[int, bool]:

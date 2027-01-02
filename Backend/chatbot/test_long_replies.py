@@ -81,6 +81,21 @@ class CutOffByOurOwnLimitTests(StreamV2TestCase):
         self.assertIn(START.strip(), saved)
         self.assertIn(END, saved)
 
+    def test_what_kazi_says_after_half_a_code_block_is_not_inside_it(self):
+        provider = self._provider(
+            reply("```html\n" + PAGE, tokens=12_000, thinking=0), reply(END, thinking=0, prompt=11_100),
+        )
+        self._say("@kazi write the page")
+        code, after = self._all_saved().split("```html\n")[1].split("\n```\n")
+        self.assertIn(START.strip(), code)
+        self.assertNotIn("cut off", code)
+        self.assertIn("My reply was cut off here.", after)
+        self.assertIn("Reply **more budget**", after)
+
+        self._say("@kazi more budget")
+        # The model gets its own words back, without the end that we added.
+        self.assertEqual(provider.requests[1]["messages"][-2]["content"].count("```"), 1)
+
     def test_a_call_cut_off_by_the_budget_does_not_run_and_is_written_again(self):
         provider = self._provider(
             reply(tool=CALL, tokens=12_000, thinking=0), reply(tool=CALL, tokens=500, thinking=0, prompt=1_100),

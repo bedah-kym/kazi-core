@@ -14,7 +14,7 @@ from django.test import SimpleTestCase, override_settings
 from orchestration.agent_loop import LENGTH_LIMIT_NOTE, _run_sub_agent, reset_circuit_breakers, run_agent_loop
 from orchestration.fake_provider import FakeDeepSeek, reply
 from orchestration.llm_client import LLMClient, TokenQuotaExceeded, _read_hourly_usage
-from orchestration.reply_length import cut_by_us, read_again
+from orchestration.reply_length import close_code_block, cut_by_us, read_again
 from orchestration.token_stream import ModelStep
 
 MESSAGES = [{"role": "user", "content": "hi"}]
@@ -269,6 +269,15 @@ class LoopAsksForLongRepliesTests(_LoopCase):
         self.assertEqual(done["end_reason"], "length_limit")
         self.assertEqual([e.data["message"] for e in events if e.kind == "error"], [LENGTH_LIMIT_NOTE])
         self.executor.assert_not_awaited()
+
+    def test_an_open_code_block_is_closed_with_its_own_mark(self):
+        for text, end in (
+            ("no code", ""), ("```\na\n```\n", ""), ("```py\na", "\n```\n\n"), ("```py\na\n", "```\n\n"),
+            ("````md\n```\na\n```\n", "````\n\n"), ("~~~\n```\n", "~~~\n\n"), ("```md\n```js\n", "```\n\n"),
+            ("- a\n  ```\n  b\n  ```\n", ""), ("```one line``` and on", ""),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(close_code_block(text), end)
 
     def test_a_cut_reply_with_the_result_of_a_paused_search_is_not_thinned_out(self):
         call = {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}}

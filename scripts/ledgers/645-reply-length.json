@@ -449,6 +449,28 @@
         "old": "- {block.get(\"id\") for block in content}:\n        return 0",
         "new": "- {block.get(\"id\") for block in content}:\n        pass"
       }
+    },
+    {
+      "id": "RL41",
+      "since": "r1",
+      "rule": "What Kazi says after half a code block is saved outside of it.",
+      "test": "chatbot.test_long_replies.CutOffByOurOwnLimitTests.test_what_kazi_says_after_half_a_code_block_is_not_inside_it",
+      "mutation": {
+        "file": "orchestration/coordinator.py",
+        "old": "                        close_code_block(\"\".join(stream_state[\"full_response\"])),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "RL42",
+      "since": "r1",
+      "rule": "A code block is closed with its own mark.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_an_open_code_block_is_closed_with_its_own_mark",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "elif mark.startswith(fence) and not rest.strip():",
+        "new": "elif not rest.strip():"
+      }
     }
   ]
 }

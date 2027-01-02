@@ -90,6 +90,17 @@ class HideOnlyTheValueTests(SimpleTestCase):
                         self.assertTrue(hidden.startswith(f"{head}{name}:"), hidden)
                         self.assertTrue(hidden.endswith(f"{gap}NAME=kazi{gap}PORT=80"), hidden)
 
+    def test_a_sign_that_packing_writes_as_a_code_is_still_a_sign(self):
+        for sign in (" \U0001F447", " \u2014", "\u00a0", "\u200b", "\x1b[0m", " \x1b[1;31m-\x1b[0m", "\u2014\u2014"):
+            for depth in (1, 2):
+                with self.subTest(sign=sign, depth=depth):
+                    hidden = redact_sensitive_text(_packed(f"Password:{sign}\n{VALUE}\nPORT=80", depth))
+                    self.assertNotIn(VALUE, hidden)
+                    self.assertIn("Password:", hidden)
+                    self.assertIn("PORT=80", hidden)
+                    hidden = redact_sensitive_text(_packed(f"Password:{sign}\nNAME=kazi\nPORT=80", depth))
+                    self.assertIn("NAME=kazi", hidden)
+
     def test_the_field_after_an_empty_one_stays(self):
         for name in ("password", "API_KEY"):
             for sep in (":", "=", ": "):

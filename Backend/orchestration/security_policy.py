@@ -258,7 +258,9 @@ class _GroupRedactingPattern:
 # A field with nothing on its own line, or only signs ("password: -", the end of a bold name), has its value on the next
 # one, unless that line is a field too (NAME=kazi).
 _BREAK = rf"(?-i:{_ESCAPE_RE.pattern})"
-_VALUE = rf"(?:(?:(?:(?!{_BREAK})[^\w\s]|_)*{_BREAK})+(?![A-Za-z_]\w*=(?:[\w/]|\\*\[REDACTED)))?" \
+# Packed text writes an arrow, a dash or a colour code as \u1234, and that is a sign too.
+_SIGNS = rf"(?:(?<!\\)\\++u[0-9a-f]{{4}}(?:\[[\d;]*m)?|(?!{_BREAK})[^\w\s]|_)*+"
+_VALUE = rf"(?:(?:{_SIGNS}{_BREAK})+(?![A-Za-z_]\w*=(?:[\w/]|\\*\[REDACTED)))?" \
     rf"(?P<value>(?!\\*\[REDACTED(?!\S))(?:(?!{_BREAK})\S)+)"
 
 _SECRET_PATTERNS = [

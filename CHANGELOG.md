@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Kazi knows more ways to write a login** and hides the password in them, in replies, in the record and while a reply is being written. Counts and plain sentences such as "the tests pass: 12" or "Boarding pass: attached" stay readable.
 - **Kazi can read email addresses and phone numbers in what it reads for you** (#636): web pages, search results, command output, trips and bookings, and its own earlier actions. So "find the clinic's number and email them" and "send that again" work. Passwords, keys and logins stay hidden. In a room with other people nothing changes on the screen: they see the name, not the address. Alone with Kazi, the lines under a reply now show the address, and your own Activity page does too. The model menu says which company gets this.
 - **Kazi asks first for as long as it can still see what it read on a web page** (#636), and not only for 15 minutes. That counts for everybody in the room, and for pictures too.
 - **A note that others can read asks first when it holds an address that nobody wrote there** (#636). It does not ask when everybody in the room can already read that address.

@@ -31,7 +31,7 @@ class ReceiptSecretTests(TestCase):
             result={"stdout": f"A=1\nAPI_KEY={VALUE}\nready", "exit_code": 0},
         )
         self.assertEqual(row.params, {"command": f"DB_PASSWORD={HIDDEN} ./run"})
-        self.assertEqual(row.result, {"stdout": f"A=1\n{HIDDEN}\nready", "exit_code": 0})
+        self.assertEqual(row.result, {"stdout": f"A=1\nAPI_KEY={HIDDEN}\nready", "exit_code": 0})
 
     def test_a_secret_is_hidden_before_the_text_is_cut(self):
         key = "gh" + "p_" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2"
@@ -95,7 +95,7 @@ class ReceiptSecretTests(TestCase):
         self.assertEqual(self._stored(reason={"code": 7}).reason, "{'code': 7}")
 
     def test_a_secret_in_the_reason_is_not_stored(self):
-        self.assertEqual(self._stored(reason=f"login failed: password={VALUE}").reason, f"login failed: {HIDDEN}")
+        self.assertEqual(self._stored(reason=f"login failed: password={VALUE}").reason, f"login failed: password={HIDDEN}")
 
     def test_who_it_was_for_stays(self):
         params = {"to": "jane@example.com", "phone_number": "+254712345678", "subject": "Lunch"}

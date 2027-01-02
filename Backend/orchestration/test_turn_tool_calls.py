@@ -269,7 +269,7 @@ class TurnToolCallCoordinatorTests(TestCase):
         self.assertEqual(json.loads(answer)["results"], [self.MARY])
 
     WROTE = "I wrote to mary@example.com and rang 0700 000 111. The password=hunter2hunter2 stays here."
-    HIDDEN = "I wrote to [REDACTED EMAIL] and rang [REDACTED PHONE]. The [REDACTED SECRET] stays here."
+    HIDDEN = "I wrote to [REDACTED EMAIL] and rang [REDACTED PHONE]. The password=[REDACTED SECRET] stays here."
 
     def _someone_else_joins(self):
         other = get_user_model().objects.create_user(username="juma", password="pw")  # nosec B106 - fake test credential
@@ -284,7 +284,7 @@ class TurnToolCallCoordinatorTests(TestCase):
 
     def test_alone_with_kazi_an_address_is_shown_and_a_secret_is_not(self):
         saved, live, told = self._said_after_a_lookup()
-        self.assertEqual(saved, self.WROTE.replace("password=hunter2hunter2", "[REDACTED SECRET]"))
+        self.assertEqual(saved, self.WROTE.replace("hunter2hunter2", "[REDACTED SECRET]"))
         self.assertIn(saved, live)
         self.assertNotIn("hunter2", live)
         self.assertNotIn("other people can read this room", told)
@@ -330,8 +330,8 @@ class TurnToolCallCoordinatorTests(TestCase):
 
     def test_why_kazi_asks_for_more_budget_is_hidden_like_a_reply(self):
         why = "Still writing to mary@example.com, password=hunter2hunter2"
-        for joins, shown in ((False, "Still writing to mary@example.com, [REDACTED SECRET]"),
-                             (True, "Still writing to [REDACTED EMAIL], [REDACTED SECRET]")):
+        for joins, shown in ((False, "Still writing to mary@example.com, password=[REDACTED SECRET]"),
+                             (True, "Still writing to [REDACTED EMAIL], password=[REDACTED SECRET]")):
             with self.subTest(joins=joins):
                 if joins:
                     self._someone_else_joins()
@@ -378,7 +378,7 @@ class TurnToolCallCoordinatorTests(TestCase):
                 answer = {"results": [self.MARY], "summary": "password=hunter2hunter2 and https://joe:hunter2hunter2@example.com/x"}
                 told = json.loads(_serialize_tool_result(name, answer))
                 self.assertEqual(told["results"], [self.MARY])
-                self.assertEqual(told["summary"], "[REDACTED SECRET] and https://joe:[REDACTED SECRET]@example.com/x")
+                self.assertEqual(told["summary"], "password=[REDACTED SECRET] and https://joe:[REDACTED SECRET]@example.com/x")
 
     def test_a_declined_pause_replays_three_not_executed_results(self):
         calls = [

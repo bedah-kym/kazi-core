@@ -151,7 +151,7 @@ class KaziVoiceNoteTests(TestCase):
         self._ask(text="Your password=opensesame is set")
         [note] = self._notes()
         said, shown = self.asked[0]["input"], decrypt_stored(self.room, note)[0]
-        self.assertEqual((said, shown), ("Your [REDACTED SECRET] is set",) * 2)
+        self.assertEqual((said, shown), ("Your password=[REDACTED SECRET] is set",) * 2)
 
     def test_an_address_is_said_and_shown_only_when_nobody_else_is_in_the_room(self):
         words, hidden = "Write to ann@example.com", "Write to [REDACTED EMAIL]"

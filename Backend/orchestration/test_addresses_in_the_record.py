@@ -97,7 +97,7 @@ class CutTests(SimpleTestCase):
 
     def test_half_of_a_login_at_the_end_of_what_was_read_is_not_kept(self):
         login = "https://joe:" + "B" * 40_000 + "@example.com"
-        for before, kept in (("password=" + "A" * 9000, "[REDACTED SECRET] "), ("The site is", "The site is "), ("z" * 9000, "zzz")):
+        for before, kept in (("password=" + "A" * 9000, "password=[REDACTED SECRET] "), ("The site is", "The site is "), ("z" * 9000, "zzz")):
             with self.subTest(before[:12]):
                 left = _sanitize_tool_result(json.dumps({"stdout": f"{before} {login} " + "z" * 1000}))
                 self.assertNotIn("BB", left)
@@ -109,7 +109,7 @@ class CutTests(SimpleTestCase):
                 login = f"https://joe:x{mark}" + "B" * 40_000 + "@example.com"
                 left = _sanitize_tool_result(json.dumps({"stdout": "password=" + "A" * 9000 + f" {login} " + "z" * 1000}))
                 self.assertNotIn("BB", left)
-                self.assertTrue(left.startswith('{"stdout": "[REDACTED SECRET] '), left[:60])
+                self.assertTrue(left.startswith('{"stdout": "password=[REDACTED SECRET] '), left[:60])
 
     def test_a_long_answer_of_a_site_inside_a_result_is_kept(self):
         inside = json.dumps([{"id": n, "name": "x"} for n in range(5000)], separators=(",", ":"))

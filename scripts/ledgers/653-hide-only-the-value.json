@@ -1,0 +1,168 @@
+{
+  "pr": 653,
+  "branch": "feat/414-hide-only-the-value",
+  "suites": [
+    "orchestration.test_hide_only_the_value",
+    "orchestration.test_quoted_secrets",
+    "orchestration.test_receipt_secrets",
+    "orchestration.test_addresses_in_the_record",
+    "orchestration.test_stream_redaction",
+    "orchestration.test_turn_tool_calls"
+  ],
+  "entries": [
+    {
+      "id": "HV01",
+      "since": "r1",
+      "rule": "The name of a key stays when its value is hidden.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_the_name_of_a_key_stays",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "refresh[_-]?token)\\b[ \\t]*[:=][ \\t]*\" + _VALUE\n    ), \"value\"),",
+        "new": "refresh[_-]?token)\\b[ \\t]*[:=][ \\t]*\" + _VALUE\n    ), 0),"
+      }
+    },
+    {
+      "id": "HV02",
+      "since": "r1",
+      "rule": "The name of a login stays when its value is hidden.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_the_name_of_a_login_stays",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "client[_-]?secret)\\b[ \\t]*[:=][ \\t]*\" + _VALUE\n    ), \"value\"),",
+        "new": "client[_-]?secret)\\b[ \\t]*[:=][ \\t]*\" + _VALUE\n    ), 0),"
+      }
+    },
+    {
+      "id": "HV03",
+      "since": "r1",
+      "rule": "The lines after a secret stay in packed text, when its value has a plain letter or digit.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_the_lines_after_a_secret_stay_in_packed_text",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "(?:(?!{_BREAK})\\S)+)",
+        "new": "\\S+)"
+      }
+    },
+    {
+      "id": "HV04",
+      "since": "r1",
+      "rule": "A command's output keeps its names and its other lines.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_kazi_reads_the_names_and_the_other_lines_of_a_commands_output",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "(?:(?!{_BREAK})\\S)+)",
+        "new": "\\S+)"
+      }
+    },
+    {
+      "id": "HV05",
+      "since": "r1",
+      "rule": "In packed text, where no line stands before the name, a value alone and not indented on the next line is hidden, unless it looks like a setting.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_a_value_alone_on_the_next_line_is_hidden",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "rf\"(?:(?:{_SIGNS}{_BREAK})+(?![A-Za-z_]\\w*=(?:[\\w/]|\\\\*\\[REDACTED)))?\" \\",
+        "new": "\"\" \\"
+      }
+    },
+    {
+      "id": "HV06",
+      "since": "r1",
+      "rule": "A value that ends in = before a closing quote is no field.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_a_value_alone_on_the_next_line_is_hidden",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "\\w*=(?:[\\w/]|",
+        "new": "\\w*=(?:\\S|"
+      }
+    },
+    {
+      "id": "HV07",
+      "since": "r1",
+      "rule": "In packed text, a field written NAME=value after an empty one stays.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_the_field_after_an_empty_one_stays",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "(?![A-Za-z_]\\w*=(?:[\\w/]|\\\\*\\[REDACTED))",
+        "new": ""
+      }
+    },
+    {
+      "id": "HV08",
+      "since": "r1",
+      "rule": "A mark is not hidden again.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_hiding_twice_changes_nothing_more",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "(?!\\\\*\\[REDACTED(?!\\S))",
+        "new": ""
+      }
+    },
+    {
+      "id": "HV09",
+      "since": "r1",
+      "rule": "A mark behind a backslash is not hidden again.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_hiding_twice_changes_nothing_more",
+      "mutation": {
+        "file": "orchestration/secret_fields.py",
+        "old": "r\"|\\\\*\\[REDACTED\\b\"",
+        "new": "r\"|\\[REDACTED\\b\""
+      }
+    },
+    {
+      "id": "HV10",
+      "since": "r1",
+      "rule": "While it is written, a reply shows what the saved text shows, apart from the exceptions named in stream_redaction.py.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_while_it_is_written_it_shows_what_the_saved_text_shows",
+      "mutation": {
+        "file": "orchestration/stream_redaction.py",
+        "old": "    if flat != words:\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "HV11",
+      "since": "r1",
+      "rule": "Only a written-out break ends a value, not every letter after a backslash.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_only_a_written_out_break_ends_a_value",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "\"(?-i:{_ESCAPE_RE.pattern})\"",
+        "new": "\"(?:{_ESCAPE_RE.pattern})\""
+      }
+    },
+    {
+      "id": "HV12",
+      "since": "r1",
+      "rule": "In packed text, a secret field written NAME=value after an empty one keeps its name, also when it is hidden again.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_a_secret_field_after_an_empty_one_keeps_its_name_however_often_it_is_hidden",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "(?:[\\w/]|\\\\*\\[REDACTED)",
+        "new": "[\\w/]"
+      }
+    },
+    {
+      "id": "HV13",
+      "since": "r1",
+      "rule": "The same value on the next line is hidden when only signs, without spaces among or after them, stand after the name.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_signs_after_the_name_are_not_the_value",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "{_SIGNS}{_BREAK}",
+        "new": "{_BREAK}"
+      }
+    },
+    {
+      "id": "HV14",
+      "since": "r1",
+      "rule": "A sign that packing writes as a code is still a sign.",
+      "test": "orchestration.test_hide_only_the_value.HideOnlyTheValueTests.test_a_sign_that_packing_writes_as_a_code_is_still_a_sign",
+      "mutation": {
+        "file": "orchestration/security_policy.py",
+        "old": "(?<!\\\\)\\\\++u[0-9a-f]{{4}}(?:\\[[\\d;]*m)?|",
+        "new": ""
+      }
+    }
+  ]
+}

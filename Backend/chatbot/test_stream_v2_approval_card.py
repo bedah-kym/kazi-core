@@ -344,10 +344,10 @@ class ApprovalCardTests(StreamV2TestCase):
         self.assertEqual(cards[0]["effects"], row.metadata["effects"])
         self.assertEqual(cards[0]["calls"][0]["effects"], row.metadata["effects"])
         self.assertEqual(
-            cards[0]["calls"][0]["effects"], ["[REDACTED SECRET]"],
+            cards[0]["calls"][0]["effects"], ["API_KEY=[REDACTED SECRET]"],
         )
         self.assertEqual(
-            cards[0]["calls"][1]["effects"], ["[REDACTED SECRET]"],
+            cards[0]["calls"][1]["effects"], ["password=[REDACTED SECRET]"],
         )
         self.assertNotIn(first_secret, json.dumps(frames))
         self.assertNotIn(second_secret, json.dumps(frames))
@@ -366,9 +366,9 @@ class ApprovalCardTests(StreamV2TestCase):
 
         turn, frames = self._run(scenario())
         [card] = self._cards(frames)
-        shown = ["Email to ann@example.com, [REDACTED SECRET]"]
+        shown = ["Email to ann@example.com, password=[REDACTED SECRET]"]
         self.assertEqual((card["effects"], card["calls"][0]["effects"]), (shown, shown))
-        self.assertEqual(self._row(turn).metadata["effects"], ["Email to [REDACTED EMAIL], [REDACTED SECRET]"])
+        self.assertEqual(self._row(turn).metadata["effects"], ["Email to [REDACTED EMAIL], password=[REDACTED SECRET]"])
 
     def test_no_card_when_a_stop_lands_at_either_pause_edge(self):
         async def stop_before_confirmation():

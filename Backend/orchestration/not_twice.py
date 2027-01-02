@@ -18,7 +18,7 @@ from orchestration.action_catalog import get_action_definition, resolve_action_a
 from orchestration.ask_first import add_reason
 from orchestration.call_fingerprint import fingerprint, one_form
 from orchestration.effects import _postcondition
-from orchestration.tool_record import may_stand_for_more, tool_record_input
+from orchestration.tool_record import may_stand_for_more, stored_input, tool_record_input
 
 logger = logging.getLogger(__name__)
 
@@ -68,19 +68,19 @@ def _rows(action: str, context: Dict[str, Any], which: Q) -> List[Any]:
     ).select_related("turn__room").order_by("-id"))
 
 
-def _stored(row: Any) -> Optional[str]:
+def _stored(row: Any) -> Any:
     from orchestration.tool_calls import decrypt_body
 
-    stored = decrypt_body(row.turn.room, row.input_enc, turn_id=row.turn_id, seq=row.seq)
-    return None if stored is None else _text(stored)
+    return decrypt_body(row.turn.room, row.input_enc, turn_id=row.turn_id, seq=row.seq)
 
 
 def _from_record(action: str, given: Any, context: Dict[str, Any], logged: bool) -> str:
-    """The fingerprint says whether two sends are the same. A row without one has only its record, which hides
-    addresses and shortens long texts: a match on such an input only says "like". So does an input with a hidden
-    or shortened part in it: the model may have taken that from the record, and mean the earlier send."""
-    recorded = tool_record_input(given)
+    """The fingerprint says whether two sends are the same. A row without one has only its record, which shortens
+    long texts, and in older rows hides addresses: a match on such an input only says "like". So does an input with
+    a hidden or shortened part in it: the model may have taken that from the record, and mean the earlier send."""
+    recorded = stored_input(given)
     wanted = _text(recorded)
+    hidden = _text(tool_record_input(given))  # as the record was before #636
     exact = wanted == _text(given) and not may_stand_for_more(recorded)
     copied = may_stand_for_more(given)  # the model may have read a part of it in its own record
     this_turn = Q(turn_id=context.get("turn_id"))
@@ -92,7 +92,10 @@ def _from_record(action: str, given: Any, context: Dict[str, Any], logged: bool)
         made = row.call_fingerprint and fingerprint(row.turn.room, action, given)
         if made and (made == row.call_fingerprint or not copied):
             return "same" if made == row.call_fingerprint else ""
-        return "" if stored != wanted else "same" if exact else "like"
+        if _text(stored) == wanted:
+            return "same" if exact else "like"
+        # An older row hides addresses, and a copy of one can come back when the row itself has them.
+        return "like" if hidden == _text(tool_record_input(stored) if copied else stored) else ""
 
     for row in _rows(action, context, Q(effect="unknown") | this_turn & Q(effect="accepted")):
         ours = str(row.turn_id) == str(context.get("turn_id"))

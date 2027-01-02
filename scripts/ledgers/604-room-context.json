@@ -259,8 +259,8 @@
    "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_the_model_reads_the_contact_it_looked_up",
    "mutation": {
     "file": "orchestration/agent_loop.py",
-    "old": "if tool_name == \"lookup_contact\":",
-    "new": "if tool_name == \"\":"
+    "old": "redact=hide_secrets) -> str:",
+    "new": "redact=redact_sensitive_text) -> str:"
    }
   },
   {
@@ -298,6 +298,10 @@
     "file": "chatbot/activity_api.py",
     "old": "shorten_for_record(redact_sensitive_text(text), MAX_BODY)",
     "new": "shorten_for_record(text, MAX_BODY)"
+   },
+   "retired": {
+     "pr": 638,
+     "ok": "Bedan, 2027-01-01: \"yes to all four, once the lead is done reading\", to the plan in which the model reads addresses everywhere and the Activity page shows them to their owner. Secrets stay hidden (S26, S29 and S42 in 638)"
    }
   },
   {
@@ -307,8 +311,8 @@
    "test": "orchestration.test_turn_tool_calls.TurnToolCallCoordinatorTests.test_a_looked_up_contact_still_loses_secrets_and_instructions",
    "mutation": {
     "file": "orchestration/agent_loop.py",
-    "old": "redact=redact_secrets)",
-    "new": "redact=str)"
+    "old": "redact=hide_secrets) -> str:",
+    "new": "redact=str) -> str:"
    }
   },
   {
@@ -320,6 +324,10 @@
     "file": "orchestration/agent_loop.py",
     "old": "if tool_name == \"lookup_contact\":",
     "new": "if tool_name:"
+   },
+   "retired": {
+     "pr": 638,
+     "ok": "Bedan, 2027-01-01: \"yes to all four, once the lead is done reading\", to the plan in which the model reads addresses everywhere and the Activity page shows them to their owner. Secrets stay hidden (S26, S29 and S42 in 638)"
    }
   },
   {

@@ -11,7 +11,7 @@ from typing import Any, Callable, Collection, Dict, Iterable, List, NamedTuple, 
 from orchestration.action_catalog import resolve_action_alias
 from orchestration.call_fingerprint import fingerprint
 from orchestration.effects import effect_of, target_of
-from orchestration.tool_record import may_stand_for_more, tool_record_input
+from orchestration.tool_record import may_stand_for_more, stored_input
 
 WORST_FIRST = ("missing", "unknown", "failed")
 REASONS = frozenset(f"effect_{word}" for word in WORST_FIRST)
@@ -75,7 +75,7 @@ class OwnCalls:
                 call_id = rows[at].call_id if at < len(rows) else str(record.get("call_id") or "")
                 new.append(Call(
                     None, call_id, resolve_action_alias(name), effect, fingerprint(room, name, record.get("input")),
-                    partial(tool_record_input, record.get("input")),
+                    partial(stored_input, record.get("input")),
                 ))
         if rows and self.first_seq is None:
             self.first_seq = rows[0].seq

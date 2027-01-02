@@ -213,11 +213,10 @@ def build_environment_block(env: Optional[Dict[str, Any]]) -> str:
     image = env.get("image") or "a minimal image"
     if profile == "open":
         taint_minutes = int(env.get("taint_minutes") or 0)
-        recently = (
-            f"for about {taint_minutes} minutes after the room sees tool output "
-            "(shell, web search or delegated work)"
-            if taint_minutes else "once the current turn has read tool output"
-        )
+        recently = "for as long as an answer that read tool output (shell, web search or delegated work) is among the "
+        recently += "messages you see"
+        if taint_minutes:
+            recently += f", and for about {taint_minutes} minutes after the room saw such output"
         lines.append(
             "- This room's shell is not sandboxed: commands run directly on the host, as the "
             "account that runs Kazi."

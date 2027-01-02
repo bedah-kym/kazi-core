@@ -82,13 +82,14 @@ class CopiedMarkTests(SendLoopCase):
 
     def test_a_mark_from_a_fresh_result_is_left_out_of_a_note(self):
         """Not only the record hides: here a tool result does. The model can go on without the value."""
-        self._run(_step(("create_note", {"content": f"Ann works in Nakuru, {REAL['to']}"})), preferences=ALWAYS)
+        self._run(_step(("create_note", {"content": f"Ann works in Nakuru, {REAL['to']}, password: hunter2222"})),
+                  preferences=ALWAYS)
         self._next_turn()
         self._run(_step(("search_notes", {"query": "Ann works"})),
-                  _step(("create_note", {"content": f"Ann: Nakuru, {COPIED['to']}"}), start=1),
+                  _step(("create_note", {"content": "Ann: Nakuru, password [REDACTED SECRET]"}), start=1),
                   _step(("create_note", {"content": "Ann: Nakuru"}), start=2), preferences=ALWAYS)
         told = self._told()
-        self.assertIn(f"Ann works in Nakuru, {COPIED['to']}", told)
+        self.assertIn(f"Ann works in Nakuru, {REAL['to']}, [REDACTED SECRET]", told)
         self.assertIn(json.dumps(COPIED_MARK_REASON)[1:-1], told)
         self.assertEqual(self._statuses(), [("search_notes", "ok"), ("create_note", "skipped"), ("create_note", "ok")])
         saved = RoomNote.objects.filter(content__startswith="Ann:").values_list("content", flat=True)

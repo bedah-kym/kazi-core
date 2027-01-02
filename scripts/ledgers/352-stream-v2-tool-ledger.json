@@ -69,12 +69,12 @@
       "mutation": [
         {
           "file": "chatbot/stream_protocol.py",
-          "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))",
-          "new": "    text = str(text or \"\")"
+          "old": "    return one_line(hide(\" \".join(str(text or \"\").split())), limit)",
+          "new": "    return str(text or \"\")"
         },
         {
           "file": "chatbot/stream_protocol.py",
-          "old": "    text = redact_sensitive_text(text)\n    if len(text) > SUMMARY_MARGIN:",
+          "old": "    text = hide(text)\n    if len(text) > SUMMARY_MARGIN:",
           "new": "    text = text\n    if len(text) > SUMMARY_MARGIN:"
         },
         {
@@ -135,7 +135,7 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_every_no_dispatch_not_run_site_renders_a_started_and_result_pair",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
-        "old": "                frames.extend(self._pair(state, _started_fields(\n                    call_id, name, tool_kind(name),\n                    tool_summary(data.get(\"input\")),\n                ), result))",
+        "old": "                frames.extend(self._pair(state, _started_fields(\n                    call_id, name, tool_kind(name),\n                    tool_summary(data.get(\"input\"), self.hide),\n                ), result))",
         "new": "                frames.append(self._frame(state, \"tool.result\", **result))"
       }
     },
@@ -168,7 +168,7 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerTests.test_pairing_holds_over_a_multi_tool_session_and_nothing_follows_the_terminal",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
-        "old": "                frames.extend(self._pair(state, _started_fields(\n                    call_id, name, tool_kind(name),\n                    tool_summary(data.get(\"input\")),\n                ), result))",
+        "old": "                frames.extend(self._pair(state, _started_fields(\n                    call_id, name, tool_kind(name),\n                    tool_summary(data.get(\"input\"), self.hide),\n                ), result))",
         "new": "                frames.append(self._frame(state, \"tool.result\", **result))"
       }
     },
@@ -234,8 +234,8 @@
       "test": "chatbot.test_stream_v2_tool_ledger.ToolLedgerAdapterTests.test_a_secret_in_a_not_run_reason_is_redacted",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
-        "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))",
-        "new": "    text = \" \".join(str(text or \"\").split())"
+        "old": "    return one_line(hide(\" \".join(str(text or \"\").split())), limit)",
+        "new": "    return one_line(\" \".join(str(text or \"\").split()), limit)"
       }
     },
     {
@@ -284,7 +284,7 @@
         },
         {
           "file": "chatbot/stream_protocol.py",
-          "old": "    text = redact_sensitive_text(text)\n    if len(text) > SUMMARY_MARGIN:",
+          "old": "    text = hide(text)\n    if len(text) > SUMMARY_MARGIN:",
           "new": "    text = text\n    if len(text) > SUMMARY_MARGIN:"
         }
       ]
@@ -390,8 +390,8 @@
         },
         {
           "file": "orchestration/coordinator.py",
-          "old": "                            delegated = delegated_pairs(event.data, rows[:-1])",
-          "new": "                            delegated = delegated_pairs(event.data, rows[:-1] or None)"
+          "old": "                            delegated = delegated_pairs(event.data, rows[:-1], hide_in_lines)",
+          "new": "                            delegated = delegated_pairs(event.data, rows[:-1] or None, hide_in_lines)"
         }
       ]
     },
@@ -424,8 +424,8 @@
       "test": "chatbot.test_stream_v2_tool_ledger_r4.RoundFourAdapterTests.test_a_secret_straddling_the_preview_cut_is_redacted_before_the_cut",
       "mutation": {
         "file": "chatbot/stream_protocol.py",
-        "old": "    text = redact_sensitive_text(\" \".join(str(text or \"\").split()))\n    if len(text) > limit:\n        text = text[:limit - 1] + \"\\u2026\"\n    return text",
-        "new": "    text = \" \".join(str(text or \"\").split())\n    if len(text) > limit:\n        text = text[:limit - 1] + \"\\u2026\"\n    return redact_sensitive_text(text)"
+        "old": "    return one_line(hide(\" \".join(str(text or \"\").split())), limit)",
+        "new": "    return hide(one_line(\" \".join(str(text or \"\").split()), limit))"
       }
     },
     {

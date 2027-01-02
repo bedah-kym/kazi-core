@@ -171,6 +171,27 @@ CLAIM_RETRY_BASE_SECONDS = 2
 CLAIM_RETRY_MAX_SECONDS = 60
 
 
+async def _read_untrusted_before(room, turn_id, history_rows) -> bool:
+    """Whether this turn read untrusted text before it waited for a yes: the answer after the yes may repeat it (#636).
+
+    A call leaves a row that says so. A picture leaves only the sign on the message that asked, which is mostly still
+    among the messages that were read for this run.
+    """
+    asked = [extra for *_row, extra in history_rows if extra and str(extra.get("turn_id")) == str(turn_id)]
+    if asked:
+        return any(extra.get("untrusted") for extra in asked)
+
+    def stored() -> bool:
+        parts = [decrypt_stored(room, message) for message in Message.objects.filter(turn_id=turn_id)]
+        return any(content == DECRYPT_FAILED or payload.get("untrusted") for content, payload in parts)
+
+    try:
+        return await sync_to_async(stored)()
+    except Exception as exc:
+        logger.warning("The earlier messages of a turn could not be read: %s", type(exc).__name__)
+        return True
+
+
 def save_turn_reply(room, result, *, user_id):
     """Persist the reply and attach the Turn's rows to this message segment.
 
@@ -200,6 +221,7 @@ def save_turn_reply(room, result, *, user_id):
                 narration_text=result.narration,
                 tools=result.tools,
                 by=user_id,
+                untrusted=result.read_untrusted,
                 broadcast=broadcast,
             )
         except KaziMessageError:
@@ -226,6 +248,7 @@ def save_turn_reply(room, result, *, user_id):
                 narration_text=result.narration,
                 tools=None,
                 by=user_id,
+                untrusted=result.read_untrusted,
                 broadcast=False,
             )
             linked = link_turn_calls_to_message(
@@ -254,6 +277,7 @@ def save_turn_reply(room, result, *, user_id):
                 narration_text=result.narration,
                 tools=result.tools,
                 by=user_id,
+                untrusted=result.read_untrusted,
                 broadcast=broadcast,
             )
         except KaziMessageError:
@@ -1607,6 +1631,7 @@ class TurnRunner:
             get_context_prompt=get_context_prompt,
             bump_signals=bump_signals,
             history_messages=history_messages,
+            history_untrusted=any((extra or {}).get("untrusted") for *_row, extra in history_rows),
             claimed_turn=turn,
             continue_pause=continue_pause_cb,
             sink=sink,
@@ -1626,6 +1651,8 @@ class TurnRunner:
                 version=result.turn_version,
                 state=result.turn_state or box["ref"].state,
             )
+            if str(result.turn_id) != str(turn.id) and not result.read_untrusted:
+                result.read_untrusted = await _read_untrusted_before(room, result.turn_id, history_rows)
 
         reply_saved = not (result.persist and result.full_response.strip())
         result.broadcast_saved = False

@@ -238,8 +238,8 @@ class RoundFourAdapterTests(SimpleTestCase):
         # A key is joined unredacted until the final line pass, so a secret key
         # sitting across the 120-character cut is the case to prove.
         summary = tool_summary({"cmd": "a" * 105, SECRET: "v"})
-        expected = "cmd: " + "a" * 105 + ", [REDACT"
-        self.assertEqual(summary, expected + "\u2026")
+        # The mark in its place is kept whole or not at all (#636).
+        self.assertEqual(summary, "cmd: " + "a" * 105 + ", \u2026")
         self.assertNotIn("sk-", summary)
 
     def test_a_secret_straddling_the_key_budget_shows_no_fragment(self):
@@ -259,14 +259,10 @@ class RoundFourAdapterTests(SimpleTestCase):
             seen.append(len(text or ""))
             return real(text)
 
-        with patch(
-            "orchestration.security_policy.redact_sensitive_text",
-            new=recording,
-        ):
-            summary = tool_summary({
-                "cmd": "x" * 100000,
-                "nested": {"k": "y" * 100000},
-            })
+        summary = tool_summary({
+            "cmd": "x" * 100000,
+            "nested": {"k": "y" * 100000},
+        }, recording)
         self.assertLessEqual(len(summary), 120)
         self.assertTrue(summary.startswith("cmd: \u2026"), summary)
         self.assertTrue(seen)

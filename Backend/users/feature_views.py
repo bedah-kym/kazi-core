@@ -6,12 +6,15 @@ from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.utils import timezone
 from datetime import timedelta
+from users.dashboard_views import _room_display_name
 from users.decorators import workspace_required
 from users.models import PlatformInvite
 from users.forms import UserForm, UserProfileForm
 from users.invites import invite_link
+from orchestration.action_catalog import requires_confirmation
+from orchestration.preference_mining import ask_again, get_learned_overrides
 from orchestration.shell.profile_store import change_preferences
-from chatbot.models import Reminder
+from chatbot.models import Chatroom, Reminder
 
 
 # Wallet view moved to payments app
@@ -40,6 +43,24 @@ def reminders(request):
 def _hidden_event(event_type) -> bool:
     """A payment notice is not on the page while payments are off, and its saved choice is kept."""
     return not django_settings.PAYMENTS_ENABLED and str(event_type).startswith("payment.")
+
+
+def _learned_rules(user) -> list:
+    """What Kazi no longer asks this person about, by chat. Rules that change nothing are left out."""
+    learned = get_learned_overrides(user.id)
+    rooms = {
+        str(room.pk): _room_display_name(room, list(room.participants.all()), user)
+        for room in Chatroom.objects.filter(
+            participants__User=user, pk__in=[room for room in learned if room.isdigit()],
+        ).prefetch_related("participants__User")
+    }
+    return [
+        {"room_id": room_id, "room": rooms.get(room_id, "A chat you are not in any more"), "action": action,
+         "label": action.replace("_", " ").capitalize()}
+        for room_id, actions in learned.items() for action, policy in sorted(actions.items())
+        # A command is judged by what it does, never by a learned rule.
+        if policy == "auto" and action != "run_command" and requires_confirmation(action)
+    ]
 
 
 @workspace_required
@@ -178,6 +199,7 @@ def settings(request):
             'gmail_address': gmail_address,
             'capability_prefs': {**capability_defaults, **(profile.notification_preferences or {})},
             'ai_personalization_enabled': profile.ai_personalization_enabled,
+            'learned_rules': _learned_rules(request.user),
             'can_send_invites': can_send_invites,
             'sent_invites': sent_invites,
             'invites_remaining': invites_remaining,
@@ -261,6 +283,11 @@ def settings(request):
             cache.delete(f"agent_caps_enforced:{request.user.id}")
             messages.success(request, 'Capability settings updated.')
             return redirect('/accounts/settings/#capabilities')
+
+        elif section == 'asks':
+            if ask_again(request.user.id, request.POST.get('room', ''), request.POST.get('action', '')):
+                messages.success(request, 'Kazi will ask you about that again.')
+            return redirect('/accounts/settings/#asks')
 
         elif section == 'notifications':
             # Build notify_matrix from form checkboxes:

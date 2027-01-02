@@ -785,6 +785,8 @@
                     });
                 });
 
+                html += '<li><hr class="menu-divider"></li><li class="model-menu-says">What you write, and what Kazi reads for you, goes to the company that runs the model. Kazi hides passwords and keys in what it reads, but not ones you type.</li>';
+
                 document.querySelectorAll('.model-selector-menu').forEach(function (menu) {
                     var had = menu.contains(document.activeElement) ? document.activeElement.getAttribute('data-model') : null;
                     menu.innerHTML = html;

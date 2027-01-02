@@ -6,9 +6,10 @@ reads it as the content the call actually sent and may try to repair something
 that was never broken (C1). Restricted keys and secret patterns are still
 removed without a marker; only the length cut is announced.
 """
-from typing import Any, Dict
+from typing import Any, Callable, Dict
 
 from orchestration.security_policy import redact_sensitive_text, sanitize_parameters
+from orchestration.whole_cuts import end_before, start_after
 
 RECORD_STRING_LIMIT = 160
 RECORD_STRING_MAX = RECORD_STRING_LIMIT + 80
@@ -39,12 +40,11 @@ def _shorten_redacted(text: str) -> str:
     marker_bound = len(_SHORTENED.format(length=length, omitted=length))
     keep = max(0, RECORD_STRING_MAX - marker_bound)
     head = keep // 2
-    tail = keep - head
-    marker = _SHORTENED.format(length=length, omitted=length - keep)
-    return text[:head] + marker + text[-tail:]
+    end, start = end_before(text, head), start_after(text, length - (keep - head))
+    return text[:end] + _SHORTENED.format(length=length, omitted=start - end) + text[start:]
 
 
-def _stable_redacted_head(value: str, head: int) -> str:
+def _stable_redacted_head(value: str, head: int, hide: Callable[[str], str]) -> str:
     """The first ``head`` characters of the redacted text, without redacting all of it.
 
     The window starts at the text start, so every pattern's key or scheme before
@@ -58,21 +58,25 @@ def _stable_redacted_head(value: str, head: int) -> str:
     Known bound: a match whose deciding part lies more than ``_HUGE_MARGIN``
     past both windows (an email "local part" over 4096 characters) is not seen.
     """
+    def kept(window: int) -> str:
+        hidden = hide(value[:window])
+        return hidden[:end_before(hidden, head)]
+
     length = len(value)
     window = min(length, head + _HUGE_MARGIN)
-    current = redact_sensitive_text(value[:window])[:head]
+    current = kept(window)
     for _ in range(_HUGE_WIDEN_STEPS):
         if window >= length:
             return current
         window = min(length, window + _HUGE_MARGIN)
-        wider = redact_sensitive_text(value[:window])[:head]
+        wider = kept(window)
         if wider == current:
             return current
         current = wider
     return ""
 
 
-def _shorten_huge(value: str) -> str:
+def _shorten_huge(value: str, hide: Callable[[str], str]) -> str:
     """Keep only a redacted head of a value too long to redact whole.
 
     A tail has no safe window: ``Bearer``, ``key = `` and the email local part
@@ -82,36 +86,43 @@ def _shorten_huge(value: str) -> str:
     marker_bound = len(_SHORTENED.format(length=length, omitted=length))
     head = max(0, RECORD_STRING_MAX - marker_bound)
     marker = _SHORTENED.format(length=length, omitted=length - head)
-    return _stable_redacted_head(value, head) + marker.rstrip()
+    return _stable_redacted_head(value, head, hide) + marker.rstrip()
 
 
-def _record_string(value: str) -> str:
+def _record_string(value: str, hide: Callable[[str], str]) -> str:
     if len(value) > _REDACT_WHOLE_MAX:
-        return _shorten_huge(value)
-    return _shorten_redacted(redact_sensitive_text(value))
+        return _shorten_huge(value, hide)
+    return _shorten_redacted(hide(value))
 
 
-def _record_item(value: Any) -> Any:
+def _record_item(value: Any, hide: Callable[[str], str]) -> Any:
     if isinstance(value, str):
-        return _record_string(value)
+        return _record_string(value, hide)
     if isinstance(value, (int, float, bool)) or value is None:
         return value
-    return _record_string(str(value))
+    return _record_string(str(value), hide)
 
 
-def _record_value(value: Any) -> Any:
+def _record_value(value: Any, hide: Callable[[str], str]) -> Any:
     if isinstance(value, dict):
-        return {key: _record_value(nested) for key, nested in value.items()}
+        return {key: _record_value(nested, hide) for key, nested in value.items()}
     if isinstance(value, list):
-        return [_record_item(item) for item in value[:_MAX_RECORD_LIST_ITEMS]]
-    return _record_item(value)
+        return [_record_item(item, hide) for item in value[:_MAX_RECORD_LIST_ITEMS]]
+    return _record_item(value, hide)
 
 
-def tool_record_input(raw_input: Any) -> Dict[str, Any]:
-    """The call's input as it may be stored and replayed, with cuts announced."""
+def tool_record_input(raw_input: Any, hide: Callable[[str], str] = redact_sensitive_text) -> Dict[str, Any]:
+    """The call's input with cuts announced. Addresses are hidden too: for what is stored unencrypted, or shown to others."""
     if not isinstance(raw_input, dict):
         return {}
-    return _record_value(sanitize_parameters(raw_input))
+    return _record_value(sanitize_parameters(raw_input), hide)
+
+
+def stored_input(raw_input: Any) -> Dict[str, Any]:
+    """The same for the encrypted record, which only the person's own turns read: with real addresses (#636)."""
+    from orchestration.reply_addresses import hide_secrets
+
+    return tool_record_input(raw_input, hide_secrets)
 
 
 def may_stand_for_more(recorded: Any) -> bool:

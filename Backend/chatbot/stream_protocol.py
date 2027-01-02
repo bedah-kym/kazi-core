@@ -26,7 +26,9 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from asgiref.sync import async_to_sync, sync_to_async
 
 from orchestration.contracts import build_step_event
+from orchestration.security_policy import redact_sensitive_text
 from orchestration.stream_seq import clear_run_seq, set_run_seq
+from orchestration.whole_cuts import end_before, one_line
 
 logger = logging.getLogger(__name__)
 
@@ -118,13 +120,8 @@ NOT_RUN_REASON_LIMIT = 240
 PROVIDER_SEARCH_NAME = "web_search"
 
 
-def _one_line(text: str, limit: int) -> str:
-    from orchestration.security_policy import redact_sensitive_text
-
-    text = redact_sensitive_text(" ".join(str(text or "").split()))
-    if len(text) > limit:
-        text = text[:limit - 1] + "\u2026"
-    return text
+def _one_line(text: str, limit: int, hide: Callable[[str], str] = redact_sensitive_text) -> str:
+    return one_line(hide(" ".join(str(text or "").split())), limit)
 
 
 def tool_kind(name: str) -> str:
@@ -163,15 +160,13 @@ def _bounded_json(value: Any) -> Optional[str]:
     return "".join(chunks)
 
 
-def _summary_value(value: Any) -> str:
+def _summary_value(value: Any, hide: Callable[[str], str]) -> str:
     """One value, redacted and bounded, so no value can outgrow the budget.
 
     A value too large to format within ``VALUE_BUDGET`` is replaced whole by a
     placeholder: it is never cut first, so no unredacted prefix can escape, and
     the redactor and the serializer never see more than the budget.
     """
-    from orchestration.security_policy import redact_sensitive_text
-
     if isinstance(value, str):
         if len(value) > VALUE_BUDGET:
             return SUMMARY_PLACEHOLDER
@@ -180,19 +175,20 @@ def _summary_value(value: Any) -> str:
         text = _bounded_json(value)
         if text is None:
             return SUMMARY_PLACEHOLDER
-    text = redact_sensitive_text(text)
+    text = hide(text)
     if len(text) > SUMMARY_MARGIN:
-        text = text[:SUMMARY_MARGIN - 1] + "\u2026"
+        text = text[:end_before(text, SUMMARY_MARGIN - 1)] + "\u2026"
     return text
 
 
-def tool_summary(raw_input: Any) -> str:
+def tool_summary(raw_input: Any, hide: Callable[[str], str] = redact_sensitive_text) -> str:
     """One redacted line of a call's input, at most ``SUMMARY_LIMIT`` characters.
 
     Built from the stored record's input (restricted keys dropped), never the
     raw input. The work stops once the kept text is past the cap plus a margin,
     so a very large input costs no more than the cap. Every value is redacted
-    before it is cut, so no secret can straddle a cut.
+    before it is cut, so no secret can straddle a cut. ``hide`` is the turn's own: every screen in the room gets this
+    line, so without one it hides addresses too (#636).
     """
     from orchestration.security_policy import sanitize_parameters
 
@@ -206,12 +202,12 @@ def tool_summary(raw_input: Any) -> str:
         name = str(key)
         if len(name) > KEY_BUDGET:
             name = SUMMARY_PLACEHOLDER
-        piece = f"{name}: {_summary_value(value)}"
+        piece = f"{name}: {_summary_value(value, hide)}"
         pieces.append(piece)
         size += len(piece) + 2
         if size > SUMMARY_LIMIT + SUMMARY_MARGIN:
             break
-    return _one_line(", ".join(pieces), SUMMARY_LIMIT)
+    return _one_line(", ".join(pieces), SUMMARY_LIMIT, hide)
 
 
 def _ledger_call_id(value: Any) -> str:
@@ -283,6 +279,7 @@ def not_run_pair(
 def delegated_pairs(
     data: Dict[str, Any],
     rows: Optional[List[Any]] = None,
+    hide: Callable[[str], str] = redact_sensitive_text,
 ) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """A delegate's sub-calls, after the fact, with the delegate as parent.
 
@@ -312,19 +309,19 @@ def delegated_pairs(
         pairs.append((
             _started_fields(
                 call_id, name, tool_kind(name),
-                tool_summary(call.get("input")), parent,
+                tool_summary(call.get("input"), hide), parent,
             ),
-            {**_result_fields(call_id, status), **_effect_fields(name, result, call.get("input"))},
+            {**_result_fields(call_id, status), **_effect_fields(name, result, call.get("input"), hide)},
         ))
     return pairs
 
 
-def _effect_fields(name: str, result: Any, given: Any) -> Dict[str, str]:
+def _effect_fields(name: str, result: Any, given: Any, hide: Callable[[str], str]) -> Dict[str, str]:
     """What the record said about a save, and what it was about. Nothing for any other call."""
     from orchestration.effects import effect_of, target_of
 
     effect = effect_of(name, result)
-    return {"effect": effect, "target": target_of(name, given)} if effect else {}
+    return {"effect": effect, "target": target_of(name, given, hide)} if effect else {}
 
 
 def leaves_receipt(name: str) -> bool:
@@ -346,7 +343,9 @@ def _ending_fields(name: str, result: Any) -> Dict[str, Any]:
     return {"exit_code": code} if isinstance(code, int) and not isinstance(code, bool) else {}
 
 
-def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, Any]:
+def _call_result_fields(
+    data: Dict[str, Any], *, dispatched: bool, hide: Callable[[str], str] = redact_sensitive_text,
+) -> Dict[str, Any]:
     from orchestration.tool_calls import (
         HARNESS_NOT_RUN_STATUSES,
         did_not_run_reason,
@@ -373,7 +372,7 @@ def _call_result_fields(data: Dict[str, Any], *, dispatched: bool) -> Dict[str, 
     if not reason:
         name = str(data.get("name") or "")
         fields.update(_ending_fields(name, result))
-        fields.update(_effect_fields(name, result, data.get("input")))
+        fields.update(_effect_fields(name, result, data.get("input"), hide))
         if data.get("settled"):
             fields["settled"] = [_ledger_call_id(call_id) for call_id in data["settled"]]
         if status == "ok" and data.get("receipt_id") is None and leaves_receipt(name):
@@ -617,6 +616,7 @@ class V2Adapter:
         self._current: str = ""
         self._user: Optional[str] = None
         self._persona: Optional[Dict[str, Any]] = None
+        self.hide: Callable[[str], str] = redact_sensitive_text
 
     def set_owner(self, user: Optional[str], persona: Optional[Dict[str, Any]]) -> None:
         """Who owns every turn this adapter renders (one run serves one owner)."""
@@ -925,13 +925,13 @@ class V2Adapter:
             frames.append(self._frame(
                 state, "tool.started", **_started_fields(
                     call_id, name, tool_kind(name),
-                    tool_summary(data.get("input")),
+                    tool_summary(data.get("input"), self.hide),
                 ),
             ))
         elif event.kind == "tool_result":
             call_id = _ledger_call_id(data.get("id"))
             dispatched = call_id in open_calls
-            result = _call_result_fields(data, dispatched=dispatched)
+            result = _call_result_fields(data, dispatched=dispatched, hide=self.hide)
             if dispatched:
                 open_calls.remove(call_id)
                 frames.append(self._frame(state, "tool.result", **result))
@@ -942,7 +942,7 @@ class V2Adapter:
                 seen_calls.add(call_id)
                 frames.extend(self._pair(state, _started_fields(
                     call_id, name, tool_kind(name),
-                    tool_summary(data.get("input")),
+                    tool_summary(data.get("input"), self.hide),
                 ), result))
         return frames
 
@@ -1304,6 +1304,11 @@ class TurnEventSink:
         # One lock per sink: every v2 render-and-send is serialized so frames
         # reach the transport in seq order whoever renders them.
         self._v2_lock = asyncio.Lock()
+
+    def hide_in_lines(self, hide: Callable[[str], str]) -> None:
+        """What to hide in the lines about the calls. Until it is said, addresses are hidden too."""
+        if self._v2 is not None:
+            self._v2.hide = hide
 
     def set_resume_approval(self, approval_id: Any) -> None:
         self.resume_approval_id = str(approval_id or "")

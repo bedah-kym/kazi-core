@@ -16,7 +16,7 @@ from orchestration import not_twice
 from orchestration.ask_first import REASON
 from orchestration.connectors.telegram_bot_connector import TelegramBotConnector
 from orchestration.models import Turn, TurnToolCall
-from orchestration.tool_calls import record_tool_calls
+from orchestration.tool_calls import encrypt_body, record_tool_calls
 from orchestration.tool_record import tool_record_input
 from users.encryption import TokenEncryption
 
@@ -44,8 +44,9 @@ class EarlierSendTests(TransactionTestCase):
         turn = turn or self._turn()
         call = {"call_id": "old", "name": name, "input": given, "result": result, **more}
         row = record_tool_calls(turn.id, turn.room, [call])[0]
-        if not fingerprint:  # a row from before fingerprints, or of a room without a usable key
-            TurnToolCall.objects.filter(pk=row.pk).update(call_fingerprint="")
+        if not fingerprint:  # a row from before fingerprints: its record hid addresses too
+            TurnToolCall.objects.filter(pk=row.pk).update(call_fingerprint="", input_enc=encrypt_body(
+                turn.room, tool_record_input(given), turn_id=turn.id, seq=row.seq))
         return row
 
     def _look(self, given=HELLO, name=SEND, log=(), **more):
@@ -190,6 +191,13 @@ class EarlierSendTests(TransactionTestCase):
     def test_what_a_helper_sent_with_an_address_in_it_is_not_sent_again_in_this_turn(self):
         ann = {**HELLO, "message": "Tell ann@example.com"}
         self._was(SENT, given=ann, turn=self.now, provenance="delegated")
+        reason, done = self._look(given=ann)
+        self.assertEqual((reason, [call_id for call_id, _ in done]), (None, ["new"]))
+
+    def test_what_a_helper_sent_with_a_password_in_it_is_not_sent_again_in_this_turn(self):
+        ann = {**HELLO, "message": "The door password=hunter2hunter2"}
+        row = self._was(SENT, given=ann, turn=self.now, provenance="delegated")
+        self.assertNotIn("hunter2", str(not_twice._stored(row)))  # so only the fingerprint can tell
         reason, done = self._look(given=ann)
         self.assertEqual((reason, [call_id for call_id, _ in done]), (None, ["new"]))
 

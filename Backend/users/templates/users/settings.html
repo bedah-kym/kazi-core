@@ -27,6 +27,7 @@
             <a class="nav-link active" href="#profile"><i class="fas fa-user me-2"></i>Profile</a>
             <a class="nav-link" href="#ai"><i class="fas fa-brain me-2"></i>AI</a>
             <a class="nav-link" href="#capabilities"><i class="fas fa-sliders-h me-2"></i>Capabilities</a>
+            <a class="nav-link" href="#asks"><i class="fas fa-circle-question me-2"></i>Asking first</a>
             <a class="nav-link" href="#notifications"><i class="fas fa-bell me-2"></i>Notifications</a>
             <a class="nav-link" href="#integrations"><i class="fas fa-plug me-2"></i>Integrations</a>
             {% if can_send_invites %}<a class="nav-link" href="#invites"><i class="fas fa-envelope me-2"></i>Invites</a>{% endif %}
@@ -343,6 +344,28 @@
                     <i class="fas fa-save me-2"></i>Save Capabilities
                 </button>
             </form>
+        </div>
+
+        <div id="asks" class="settings-section">
+            <h3 class="mb-4">Asking first</h3>
+            {% if learned_rules %}
+            <p class="text-muted mb-3">You said yes to these several times and never no, so Kazi does them without asking in that chat. After it reads a web page or the output of a command, it can ask again. A &ldquo;no&rdquo; in the chat also ends one.</p>
+            {% for rule in learned_rules %}
+            <form method="post" class="asks-rule">
+                {% csrf_token %}
+                <input type="hidden" name="section" value="asks">
+                <input type="hidden" name="room" value="{{ rule.room_id }}">
+                <input type="hidden" name="action" value="{{ rule.action }}">
+                <div>
+                    <div class="fw-bold">{{ rule.label }}</div>
+                    <div class="text-muted">{{ rule.room }}</div>
+                </div>
+                <button type="submit" class="app-btn app-btn-ghost app-btn-sm" aria-label="Ask me again: {{ rule.label }}, {{ rule.room }}">Ask me again</button>
+            </form>
+            {% endfor %}
+            {% else %}
+            <p class="text-muted mb-0">Kazi asks before everything that needs your yes. When you say yes to the same thing several times in a chat and never no, it stops asking there, and you can change that here.</p>
+            {% endif %}
         </div>
 
         <div id="notifications" class="settings-section">

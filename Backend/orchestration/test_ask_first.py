@@ -12,11 +12,12 @@ from django.db import DatabaseError
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
-from chatbot.models import Chatroom, Contact, Member, RoomNote
+from chatbot.models import Chatroom, Contact, Member, RoomContext, RoomNote
 from chatbot.transcript import build_history_messages
 from orchestration.agent_loop import (
     _execute_scoped_tool_calls, pending_approval_prompt, reset_circuit_breakers, resume_after_confirmation, run_agent_loop,
 )
+from orchestration.ask_first import what_people_wrote
 from orchestration.models import Turn
 from workflows.models import WorkflowApprovalRecord
 
@@ -29,6 +30,7 @@ TELEGRAM = (
     ("edit_telegram_message", {"chat_id": "1", "message_id": 5, "text": "hi"}),
     ("delete_telegram_message", {"chat_id": "1", "message_id": 5}),
 )
+TYPED = "note this: amina@example.com"
 AFTER_UNTRUSTED = "Kazi recently read text it cannot vouch for, such as a web page or a command's output."
 
 
@@ -72,10 +74,10 @@ class AskFirstTests(TransactionTestCase):
             self.events = async_to_sync(events)()
         return next((event.data["message"] for event in self.events if event.kind == "confirmation"), None)
 
-    def _run(self, *replies, preferences=None, **more):
+    def _run(self, *replies, preferences=None, said="go", **more):
         """What the person is asked, or None when nothing asks."""
         return self._drive(lambda: run_agent_loop(
-            user_message="go", context=dict(self.context), preferences=preferences or {}, **more), *replies)
+            user_message=said, context=dict(self.context), preferences=preferences or {}, **more), *replies)
 
     def _told(self):
         shown = [message for call in self.model.create_message.await_args_list for message in call.kwargs["messages"]]
@@ -159,15 +161,15 @@ class AskFirstTests(TransactionTestCase):
         self._join("bea")
         always = {"approval_overrides": {"create_note": "auto"}}
         # The words of this note were written before the lookup answered.
-        self.assertIsNone(self._run(_step(LOOKUP, NOTE), preferences=always))
+        self.assertIsNone(self._run(_step(LOOKUP, NOTE), preferences=always, said=TYPED))
         self.assertEqual(RoomNote.objects.count(), 1)
         self._start_again()
-        self.assertIsNotNone(self._run(_step(LOOKUP), _step(NOTE, start=5), preferences=always))
+        self.assertIsNotNone(self._run(_step(LOOKUP), _step(NOTE, start=5), preferences=always, said=TYPED))
         self.assertEqual(RoomNote.objects.count(), 0)
 
     def test_other_saves_in_a_shared_room_do_not_ask(self):
         self._join("bea")
-        self.assertIsNone(self._run(_step(NOTE)))
+        self.assertIsNone(self._run(_step(NOTE), said=TYPED))
         note = RoomNote.objects.get()
         for name, given, field, value in (("complete_note", {}, "is_completed", True),
                                           ("update_note", {"priority": "high"}, "priority", "high"),
@@ -182,7 +184,7 @@ class AskFirstTests(TransactionTestCase):
 
     def test_every_way_to_write_text_in_a_note_asks(self):
         self._join("bea")
-        self._run(_step(NOTE))
+        self._run(_step(NOTE), said=TYPED)
         note = RoomNote.objects.get()
         for call in ((NOTE[0], {**NOTE[1], "is_private": True}), ("update_note", {"note_id": note.id, "content": "amina@example.com"}),
                      ("archive_note", {"note_id": note.id, "reason": "use amina@example.com"})):
@@ -210,7 +212,7 @@ class AskFirstTests(TransactionTestCase):
         ):
             with self.subTest(name, shown=shown, status=status):
                 self._start_again()
-                asked = self._run(_step(NOTE), history=self._earlier(name, shown, status))
+                asked = self._run(_step(NOTE), history=self._earlier(name, shown, status), said=TYPED)
                 self.assertEqual((bool(asked), RoomNote.objects.count()), (asks, 0 if asks else 1))
 
     def test_a_helper_cannot_save_what_the_person_must_see_first(self):
@@ -226,10 +228,89 @@ class AskFirstTests(TransactionTestCase):
 
     def test_a_helper_whose_parent_does_not_say_what_it_looked_up_does_not_save_the_note(self):
         self._join("bea")
-        for more, saved in (({}, 0), ({"contact_looked_up": False}, 1)):
+        for more, saved in (({"people_wrote": TYPED}, 0), ({"contact_looked_up": False}, 0),
+                            ({"contact_looked_up": False, "people_wrote": TYPED}, 1)):
             with self.subTest(more):
                 given = {"id": "c1", "name": NOTE[0], "input": dict(NOTE[1])}
                 async_to_sync(_execute_scoped_tool_calls)([given], {**self.context, **more}, {}, [], offered={NOTE[0]})
+                self.assertEqual(RoomNote.objects.count(), saved)
+
+    # --- a note with an address that nobody wrote here (#636) ------------------ #
+
+    def _earlier_mail(self, to="amina@example.com"):
+        """The history after an email to Amina: her address stands only in Kazi's record."""
+        record = {"seq": 0, "name": "send_email", "input": {"to": to}, "status": "ok", "shown": "{}"}
+        return build_history_messages(
+            [(1, "asker", "mail Amina"), (2, "kazi", "Sent.", {"by": self.user.id, "tool_calls": [record]})],
+            viewer_user_id=self.user.id)
+
+    def _asks_to_note(self, text, **more):
+        self._start_again()
+        asked = self._run(_step(("create_note", {"content": text})), history=self._earlier_mail(), **more)
+        self.assertEqual(RoomNote.objects.count(), 0 if asked else 1)
+        if asked:
+            self.assertIn("This note may include a contact, and 1 other person can read it.", asked)
+        return bool(asked)
+
+    def test_a_note_with_an_address_from_an_earlier_record_asks_when_others_read_it(self):
+        self.assertFalse(self._asks_to_note("Amina: amina@example.com"))  # alone with Kazi
+        self._join("bea")
+        for text, asks in (("Amina: amina@example.com", True), ("Call Amina on +254 700 111 222", True),
+                           ("Amina likes tea", False)):
+            with self.subTest(text):
+                self.assertEqual(self._asks_to_note(text), asks)
+
+    def test_it_does_not_ask_about_an_address_that_everybody_can_read_there(self):
+        self._join("bea")
+        text = "Amina: amina@example.com, 0700 111 222"
+        self.assertTrue(self._asks_to_note(text))
+        self.assertTrue(self._asks_to_note(text, said="note amina@example.com"))  # the number is still new
+        self.assertFalse(self._asks_to_note(text, said="note Amina@Example.com. and +254700111222"))
+
+        context, _ = RoomContext.objects.get_or_create(chatroom=self.room)
+        saved = {"room_context": context, "note_type": "reference", "created_by": self.user}
+
+        def asks_with(**note):
+            self._start_again()
+            RoomNote.objects.create(**saved, content="0700 111 222 amina@example.com", **note)
+            return bool(self._run(_step(("create_note", {"content": text})), history=self._earlier_mail()))
+
+        self.assertEqual([asks_with(), asks_with(is_private=True), asks_with(is_archived=True)], [False, True, True])
+        contact = {"room": self.room, "name": "A", "email": "amina@example.com", "phone": "0700111222"}
+        Contact.objects.create(user=self._person("gone"), **contact)
+        self.assertTrue(self._asks_to_note(text))
+        Contact.objects.create(user=self.user, **contact)
+        self.assertFalse(self._asks_to_note(text))
+
+    def test_a_number_of_another_country_is_another_number(self):
+        self._join("bea")
+        for text, said, asks in (
+            ("+1 212 555 0199", "+1 312 555 0199", True), ("+1 212 555 0199", "+1 (212) 555-0199", False),
+            ("+1 212 555 0199", "(212) 555-0199", False), ("(212) 555-0199", "(312) 555-0199", True),
+            ("0712 345 678", "+254 712 345 678", False), ("+254 712 345 678", "0712 345 678", False),
+            ("+254 712 345 678", "+255 712 345 678", True),
+        ):
+            with self.subTest(text=text, said=said):
+                self.assertEqual(self._asks_to_note(f"Call {text}", said=f"note {said}"), asks)
+
+    def test_an_address_in_a_tool_result_is_not_one_that_a_person_wrote(self):
+        self._join("bea")
+        page = {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "c0", "content": "amina@example.com"}, {"type": "text", "text": "note it"}]}
+        self.assertEqual(what_people_wrote([page, {"role": "assistant", "content": "amina@example.com"}]), "note it")
+
+    def test_when_the_notes_cannot_be_read_it_asks(self):
+        self._join("bea")
+        with patch("orchestration.ask_first._in_notes_and_contacts", side_effect=DatabaseError("down")):
+            self.assertTrue(self._asks_to_note("Amina: amina@example.com"))
+
+    def test_a_helper_does_not_save_an_address_that_nobody_wrote(self):
+        self._join("bea")
+        for said, saved in (("go", 0), (TYPED, 1)):
+            with self.subTest(said):
+                self._start_again()
+                self._run(_step(("delegate_task", {"task": "note amina@example.com"})), _step(NOTE, start=5), _say("Noted."),
+                          said=said)
                 self.assertEqual(RoomNote.objects.count(), saved)
 
     def test_other_spellings_ask_too(self):

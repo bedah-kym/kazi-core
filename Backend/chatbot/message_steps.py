@@ -11,6 +11,7 @@ from django.db.models import Case, Exists, F, OuterRef, Q, TextField, Value, Whe
 from orchestration.effects import target_of
 from orchestration.endings import LANDED, settled_rows
 from orchestration.models import TurnToolCall
+from orchestration.reply_addresses import how_to_hide_from
 from orchestration.tool_calls import decrypt_body
 
 from .stream_protocol import leaves_receipt, tool_kind
@@ -37,7 +38,7 @@ def stopped_early(room, row):
     return shown.startswith('{"status": "partial"') if isinstance(shown, str) and shown else None
 
 
-def _step(room, row, settled):
+def _step(room, row, settled, hide):
     step = {
         "call_id": row.call_id, "name": row.name, "status": row.status,
         "kind": "provider" if row.provenance == "provider" else tool_kind(row.name),
@@ -56,7 +57,7 @@ def _step(room, row, settled):
         if row.pk in settled:
             step["settled"] = True
     if row.own_input:
-        step["target"] = target_of(row.name, decrypt_body(room, row.own_input, turn_id=row.turn_id, seq=row.seq))
+        step["target"] = target_of(row.name, decrypt_body(room, row.own_input, turn_id=row.turn_id, seq=row.seq), hide)
         if row.receipt_id:
             step["receipt_id"] = row.receipt_id
     return step
@@ -74,7 +75,8 @@ def _helpers_calls_below(steps):
 def steps_for_messages(room, message_ids, viewer_id=None):
     """``{message id: [step, ...]}`` for the messages that have steps, in the order they ran.
 
-    What a save was about, and its receipt, are for the person whose turn it was.
+    What a save was about, and its receipt, are for the person whose turn it was. An email address in it is shown
+    only when nobody else can read the room, as in the live line.
     """
     ids = [message_id for message_id in message_ids if message_id is not None]
     steps = defaultdict(list)
@@ -85,8 +87,9 @@ def steps_for_messages(room, message_ids, viewer_id=None):
         rows = list(rows.defer("input_enc", "receipt__params", "receipt__undo_params"))
         # A later part of the same turn, under another message, can have made up for a call.
         settled = settled_rows({row.turn_id for row in rows if row.effect and row.effect not in LANDED})
+        hide = how_to_hide_from(viewer_id, room.id) if any(row.own_input for row in rows) else None
         for row in rows:
-            steps[row.message_id].append(_step(room, row, settled))
+            steps[row.message_id].append(_step(room, row, settled, hide))
     return {message_id: _helpers_calls_below(found) for message_id, found in steps.items()}
 
 

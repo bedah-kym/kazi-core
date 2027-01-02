@@ -106,9 +106,24 @@ migration, comparing the new column as well. `orchestration.test_receipt_trigger
 reads the trigger in the database and fails until you do.
 
 ### Output guardrails
-Secrets, email addresses and phone numbers are redacted from tool results before
-they re-enter the model. One tool differs: the model reads the email and phone of
-the asker's own contact when it looks that contact up by name.
+Passwords, keys and logins are redacted from tool results before they re-enter the
+model. Email addresses and phone numbers are not: the model reads them in what a
+tool gives back and in its own earlier calls, so that "send that again" works.
+
+**Which company gets them.** What people write, and what Kazi reads for them, goes
+to the company that runs the model: the one you picked for the room, or with Auto the
+install's standard one and, when that fails, another one that is set up (never OpenAI
+by itself). With Auto a chat with a picture goes first to one that can see pictures, when
+the standard one cannot. Summaries of a room are made by the install's standard model. Today these can be
+Anthropic, DeepSeek, Hugging Face and OpenAI. The model menu in the chat says this.
+
+**Who reads the record.** Kazi's record of its own calls is encrypted with the room's
+key and is given back only in turns of the person who asked. The lines under a reply show
+an address only when nobody else can read the room; the Activity page shows you your own
+actions with their addresses, without secrets, and to nobody else. Nothing that holds an email address or
+a phone number is added to the room's facts, and one that was saved there before is not read any
+more. It is not deleted. A note in a room with other people asks first when it holds an address that nobody
+there can read yet.
 
 In what Kazi writes or says, the secrets that its rules know are always hidden. Addresses and numbers are
 shown only when the person who asks is the only person in the room. In a room with

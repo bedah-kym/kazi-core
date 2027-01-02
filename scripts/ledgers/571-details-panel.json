@@ -71,8 +71,8 @@
       "test": "chatbot.test_activity.ActivityTests.test_secrets_are_removed_from_the_line_the_input_and_the_output",
       "mutation": {
         "file": "chatbot/activity_api.py",
-        "old": "\" \".join(redact_sensitive_text(text).split())",
-        "new": "\" \".join(text.split())"
+        "old": "one_line(hide_secrets(text), 120)",
+        "new": "one_line(text, 120)"
       }
     },
     {
@@ -82,7 +82,7 @@
       "test": "chatbot.test_activity.ActivityTests.test_secrets_are_removed_from_the_line_the_input_and_the_output",
       "mutation": {
         "file": "chatbot/activity_api.py",
-        "old": "shorten_for_record(redact_sensitive_text(text), MAX_BODY)",
+        "old": "shorten_for_record(hide_secrets(text), MAX_BODY)",
         "new": "shorten_for_record(text, MAX_BODY)"
       }
     },
@@ -247,8 +247,8 @@
       "test": "chatbot.test_activity.ActivityTests.test_a_long_summary_says_that_it_was_cut",
       "mutation": {
         "file": "chatbot/activity_api.py",
-        "old": "return line if len(line) <= 120 else line[:119] + \"…\"",
-        "new": "return line[:120]"
+        "old": "return one_line(hide_secrets(text), 120)  # hide, then cut",
+        "new": "return \" \".join(hide_secrets(text).split())[:120]"
       }
     },
     {

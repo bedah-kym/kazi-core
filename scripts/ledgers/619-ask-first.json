@@ -67,7 +67,7 @@
       "test": "orchestration.test_ask_first.AskFirstTests.test_other_saves_in_a_shared_room_do_not_ask",
       "mutation": {
         "file": "orchestration/ask_first.py",
-        "old": "    if not looked_up:\n        return\n",
+        "old": "    if notes and not looked_up:\n        notes = await sync_to_async(_with_a_new_address)(notes, wrote or \"\", context)\n",
         "new": ""
       }
     },
@@ -100,7 +100,7 @@
       "test": "orchestration.test_ask_first.AskFirstTests.test_a_helper_cannot_save_what_the_person_must_see_first",
       "mutation": {
         "file": "orchestration/agent_loop.py",
-        "old": "            await say_why_a_note_asks([tc], looked_up, context)\n",
+        "old": "            await say_why_a_note_asks([tc], looked_up, context, context.get(\"people_wrote\"))\n",
         "new": ""
       }
     },

@@ -212,8 +212,11 @@ def persist_kazi_message(
     turn_continues: bool = False,
     sound: str = "",
     link: Optional[Dict[str, Any]] = None,
+    untrusted: bool = False,
 ) -> Message:
     """Persist and broadcast one Kazi-authored message.
+
+    ``untrusted``: this run read untrusted text, which the reply may repeat (#636).
 
     ``sound`` is the storage path of the message read aloud. ``link`` says which room
     a line about a link means, and who made it (chatbot/room_links.py).
@@ -243,6 +246,8 @@ def persist_kazi_message(
             payload["tools"] = tools
         if by is not None:
             payload["by"] = by
+        if untrusted:
+            payload["untrusted"] = True
     else:
         if harness_text:
             payload["harness"] = harness_text

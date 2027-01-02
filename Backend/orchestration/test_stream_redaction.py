@@ -205,6 +205,14 @@ class StreamRedactorTests(SimpleTestCase):
         self.assertEqual(
             redactor.finish(), "//kazi:[REDACTED SECRET]@localhost now",
         )
+        # Only the word shown before makes this one a login.
+        redactor = StreamRedactor()
+        redactor.feed("Open postgres:")
+        self.assertEqual(redactor.pause(), "Open postgres:")
+        redactor.feed("//kazi:bluebird@warehouse now")
+        self.assertEqual(
+            redactor.finish(), "//kazi:[REDACTED SECRET]@warehouse now",
+        )
 
     def test_text_after_a_long_hold_is_looked_at_again_after_a_pause(self):
         for settle in (StreamRedactor.pause, StreamRedactor.finish):

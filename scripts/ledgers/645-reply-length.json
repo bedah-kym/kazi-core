@@ -405,6 +405,50 @@
         "old": "os.environ.get('DEEPSEEK_MODEL', 'deepseek-v4-flash')",
         "new": "'deepseek-v4-flash'"
       }
+    },
+    {
+      "id": "RL37",
+      "since": "r1",
+      "rule": "Thinking that broke off is charged too.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_thinking_that_breaks_off_is_charged_too",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "                            yield {\"type\": \"written\", \"chars\": len(delta[\"reasoning_content\"])}\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "RL38",
+      "since": "r1",
+      "rule": "Half a tool call from OpenAI is charged when another provider writes the reply.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_half_a_tool_call_from_openai_is_charged_and_nobody_saw_it",
+      "mutation": {
+        "file": "orchestration/llm_openai.py",
+        "old": "                yield {\"type\": \"written\", \"chars\": len(delta)}\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "RL39",
+      "since": "r1",
+      "rule": "A reply of which nobody saw anything yet may move to another provider.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_half_a_tool_call_from_openai_is_charged_and_nobody_saw_it",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "emitted = emitted or event.get(\"type\") != \"written\"",
+        "new": "emitted = True"
+      }
+    },
+    {
+      "id": "RL40",
+      "since": "r1",
+      "rule": "A cut reply that holds the result of a paused search is not thinned out.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_a_cut_reply_with_the_result_of_a_paused_search_is_not_thinned_out",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "- {block.get(\"id\") for block in content}:\n        return 0",
+        "new": "- {block.get(\"id\") for block in content}:\n        pass"
+      }
     }
   ]
 }

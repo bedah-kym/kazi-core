@@ -506,6 +506,7 @@ async def iter_responses_stream(
             if delta:
                 index = int(event.get("output_index") or 0)
                 inputs.setdefault(index, []).append(delta)
+                yield {"type": "written", "chars": len(delta)}
 
         elif event_type in ("response.completed", "response.incomplete", "response.failed"):
             response = event.get("response")

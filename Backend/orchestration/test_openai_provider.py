@@ -597,7 +597,11 @@ class ResponsesStreamTests(SimpleTestCase):
             for part in item.get("content") or []
             if part.get("type") == "output_text"
         )
-        types = ["text"] * len(deltas) if deltas else (["text"] if text else [])
+        # As they arrive: text, and for a piece of a call only that something was written (#491).
+        live = {"response.output_text.delta": "text", "response.function_call_arguments.delta": "written"}
+        types = [live[e["type"]] for e in raw_events if e.get("type") in live and e.get("delta")]
+        if text and not deltas:
+            types.append("text")
         calls = []
         for index, item in enumerate(terminal.get("output") or []):
             if item.get("type") != "function_call":
@@ -655,7 +659,9 @@ class ResponsesStreamTests(SimpleTestCase):
                 status="incomplete", reason="max_output_tokens",
             )},
         ])
-        self.assertEqual([event["type"] for event in events], ["text", "message_done"])
+        # Of the call only its length is known: nothing of it gets out (#491).
+        self.assertEqual(events[1], {"type": "written", "chars": 12})
+        self.assertEqual([event["type"] for event in events], ["text", "written", "message_done"])
         self.assertEqual(events[-1]["stop_reason"], "max_tokens")
 
     def test_argument_delta_without_added_still_has_one_ordered_call(self):
@@ -666,7 +672,7 @@ class ResponsesStreamTests(SimpleTestCase):
         ])
         self.assertEqual(
             [event["type"] for event in events],
-            ["tool_use_start", "tool_use_input", "tool_use_end", "message_done"],
+            ["written", "tool_use_start", "tool_use_input", "tool_use_end", "message_done"],
         )
         start = next(event for event in events if event["type"] == "tool_use_start")
         end = next(event for event in events if event["type"] == "tool_use_end")

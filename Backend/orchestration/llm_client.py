@@ -2045,13 +2045,15 @@ class LLMClient:
         Stream from Anthropic Messages API with tool_use support.
 
         ``unseen`` says that nobody is shown the pieces. A stream that breaks halfway then moves on to the next
-        provider, which writes the whole reply again, after a {"type": "restart"} event.
+        provider, which writes the whole reply again.
 
         Yields event dicts:
             {"type": "text", "text": "..."}
             {"type": "tool_use_start", "id": "...", "name": "..."}
             {"type": "tool_use_input", "id": "...", "partial_json": "..."}
             {"type": "tool_use_end", "id": "...", "name": "...", "input": {...}}
+            {"type": "written", "chars": n}: thinking, or a tool call that is not passed on yet; only to count it
+            {"type": "restart"}: the next provider writes the reply again; what came before counts all the same
             {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}, "reply_limit": {...}}
         """
         if not self.anthropic_key and not self.hf_key and not self.deepseek_key and not self.openai_key:
@@ -2072,11 +2074,11 @@ class LLMClient:
                 raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
 
         last_error: Optional[Exception] = None
-        emitted = False
+        written = False
         for candidate, model in await self._attempts(order, model, None if provider else pictures):
-            if emitted:
+            if written:
                 yield {"type": "restart"}
-            emitted = False
+            emitted = written = False
             saw_done = False
             model = self._model_for_provider(candidate, model)
             limit = self._reply_limit(candidate, model, max_tokens, hour_left)
@@ -2097,7 +2099,8 @@ class LLMClient:
                         if event.get("type") == "message_done":
                             saw_done = True
                             event = {**event, "reply_limit": limit}
-                        emitted = True
+                        written = True
+                        emitted = emitted or event.get("type") != "written"
                         yield event
                 if candidate == "anthropic" and not saw_done:
                     raise Exception("Anthropic stream ended before message_stop.")
@@ -2260,6 +2263,7 @@ class LLMClient:
                     elif delta_type == "thinking_delta":
                         if block is not None:
                             block["thinking"] = block.get("thinking", "") + delta.get("thinking", "")
+                        yield {"type": "written", "chars": len(delta.get("thinking") or "")}
 
                     elif delta_type == "signature_delta":
                         if block is not None:
@@ -2599,6 +2603,7 @@ class LLMClient:
                             continue
                         if isinstance(delta.get("reasoning_content"), str):
                             thought_parts.append(delta["reasoning_content"])
+                            yield {"type": "written", "chars": len(delta["reasoning_content"])}
                         content = delta.get("content")
                         if isinstance(content, str) and content:
                             text_parts.append(content)

@@ -65,7 +65,8 @@ One bound ends a normal turn — a **work-token budget** the model can see:
   `AGENT_TURN_TOKEN_BUDGET`) does not shrink as a conversation grows. A reply
   counts once, when it is written, and not again when the next call reads it.
 - One reply can be as long as the model allows, up to `AGENT_REPLY_TOKENS_MAX`
-  (32k) and never past what is left of the turn or of the person's hour. When
+  (32k), and no longer than what is left of the turn or of the person's hour (at
+  their very end it can still be 4,096 tokens). When
   one of those two cuts it off, the text stays, a cut tool call is dropped, and
   the turn pauses as it does at the bound.
 - The model is shown what is left on every call after the first, and can end a

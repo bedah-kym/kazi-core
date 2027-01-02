@@ -257,8 +257,8 @@
    "test": "orchestration.test_stream_parity.FallbackUsageTests.test_no_fallback_after_tool_use_start_event",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                            event = {**event, \"reply_limit\": limit}\n                        emitted = True\n",
-    "new": "                            event = {**event, \"reply_limit\": limit}\n                        if event.get(\"type\") == \"text\":\n                            emitted = True\n"
+    "old": "                        emitted = emitted or event.get(\"type\") != \"written\"\n",
+    "new": "                        emitted = emitted or event.get(\"type\") == \"text\"\n"
    }
   },
   {

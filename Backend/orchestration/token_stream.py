@@ -107,6 +107,8 @@ class ModelStep:
             # Only a call that Kazi runs is announced with ``tool_use_start``.
             if "id" in event and event["id"] not in self._our_calls:
                 self._provider_calls.add(event.get("id"))
+        elif kind == "written":
+            self._raw_chars += event["chars"]
         elif kind == "restart":
             self._dropped = (self.estimated_tokens, self.provider_tool_calls)
 

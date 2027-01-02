@@ -14,7 +14,7 @@ from django.test import SimpleTestCase, override_settings
 from orchestration.agent_loop import LENGTH_LIMIT_NOTE, _run_sub_agent, reset_circuit_breakers, run_agent_loop
 from orchestration.fake_provider import FakeDeepSeek, reply
 from orchestration.llm_client import LLMClient, TokenQuotaExceeded, _read_hourly_usage
-from orchestration.reply_length import read_again
+from orchestration.reply_length import cut_by_us, read_again
 from orchestration.token_stream import ModelStep
 
 MESSAGES = [{"role": "user", "content": "hi"}]
@@ -270,6 +270,14 @@ class LoopAsksForLongRepliesTests(_LoopCase):
         self.assertEqual([e.data["message"] for e in events if e.kind == "error"], [LENGTH_LIMIT_NOTE])
         self.executor.assert_not_awaited()
 
+    def test_a_cut_reply_with_the_result_of_a_paused_search_is_not_thinned_out(self):
+        call = {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}}
+        found = {"type": "web_search_tool_result", "tool_use_id": "s1", "content": []}
+        said = {"type": "text", "text": "So far"}
+        for content, limit in (([call, found, said], 9_000), ([found, said], 0)):
+            cut = {"content": content, "stop_reason": "max_tokens", "reply_limit": {"tokens": 9_000, "by": "hour"}}
+            self.assertEqual(cut_by_us(cut, False), limit)
+
     def test_a_reply_of_more_than_32000_tokens_ends_the_turn_as_too_long(self):
         provider = FakeDeepSeek(reply("word " * 100, tokens=40_000))
         done, _ = self._turn(provider)
@@ -330,14 +338,21 @@ class HelperReadsTheStreamTests(_LoopCase):
             def build_request(self, *args, **kwargs):
                 return super().build_request(*args, **{**kwargs, "timeout": silence})
 
+        account = ModelStep._account
+
+        def counted(step, event):
+            account(step, event)
+            self.piece_read.set()
+
         async def go():
+            self.piece_read = asyncio.Event()
             server = await asyncio.start_server(handle, "127.0.0.1", 0)
             port = server.sockets[0].getsockname()[1]
             client.deepseek_url = f"http://127.0.0.1:{port}/"
             async with Impatient() as http:
                 with patch("orchestration.llm_client._get_http_client", return_value=http), patch(
                     "orchestration.agent_loop.get_llm_client", return_value=client,
-                ):
+                ), patch.object(ModelStep, "_account", counted):
                     result = await _run_helper(
                         {"task": "write the page"}, {"user_id": None, "room_id": None, **context},
                         None, "system", WEATHER,
@@ -391,7 +406,7 @@ class HelperReadsTheStreamTests(_LoopCase):
             chunk = {"choices": [{"index": 0, "delta": {"content": "x" * 400}}]}
             writer.write(f"data: {json.dumps(chunk)}\n\n".encode())
             await writer.drain()
-            await asyncio.sleep(0.3)
+            await self.piece_read.wait()
             live["turn"] = False
             stopped_at.append(time.monotonic())
             await reader.read()  # until the client hangs up
@@ -411,10 +426,10 @@ class HelperReadsTheStreamTests(_LoopCase):
         return result, _read_hourly_usage(555)[0]
 
     @staticmethod
-    async def _write_piece(reader, writer, text):
+    async def _write_piece(reader, writer, text, field="content"):
         await HelperReadsTheStreamTests._read_request(reader)
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
-        writer.write(f"data: {json.dumps({'choices': [{'index': 0, 'delta': {'content': text}}]})}\n\n".encode())
+        writer.write(f"data: {json.dumps({'choices': [{'index': 0, 'delta': {field: text}}]})}\n\n".encode())
         await writer.drain()
 
     def test_a_reply_that_breaks_off_is_charged_to_the_turn_and_to_the_hour(self):
@@ -427,13 +442,49 @@ class HelperReadsTheStreamTests(_LoopCase):
         self.assertEqual(result["status"], "error", result)
         self.assertEqual((result["tokens_used"], hour), (100, 100))
 
+    def test_thinking_that_breaks_off_is_charged_too(self):
+        async def thinks_then_silence(reader, writer):
+            await self._write_piece(reader, writer, "x" * 400, field="reasoning_content")
+            await reader.read()
+            writer.close()
+
+        result, hour = self._charged(lambda: self._served(thinks_then_silence, user_id=555))
+        self.assertEqual((result["tokens_used"], hour), (100, 100))
+
+    def _after_openai_broke(self, event, **request):
+        """OpenAI sends ``event`` and is gone; DeepSeek answers. Returns who was asked and the counts."""
+        client = _client(openai="fake", deepseek="fake")
+        asked = []
+
+        def wire(request):
+            asked.append(_provider_of(request))
+            if asked[-1] == "deepseek":
+                return _done("deepseek", True)
+            return httpx.Response(200, text=f"data: {json.dumps(event)}\n\n")
+
+        async def go():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(wire)) as http:
+                with patch("orchestration.llm_client._get_http_client", return_value=http):
+                    step = ModelStep(client.stream_message(messages=MESSAGES, **request), still_live=lambda: True)
+                    async for _piece in step.pieces():
+                        pass
+                    return step.response
+        with override_settings(LLM_DEFAULT_PROVIDER="openai"):
+            return asked, asyncio.run(go())["usage"]["output_tokens"]
+
+    def test_half_a_tool_call_from_openai_is_charged_and_nobody_saw_it(self):
+        half = {"type": "response.function_call_arguments.delta", "output_index": 0, "delta": "x" * 400}
+        for request in ({}, {"unseen": True}):  # the person saw nothing either, so the main turn may move on too
+            with self.subTest(request=request):
+                self.assertEqual(self._after_openai_broke(half, **request), (["openai", "deepseek"], 102))
+
     def test_a_reply_that_is_cancelled_is_charged_to_the_hour(self):
         self.SILENCE = 15
         running = {}
 
         async def half_then_cancel(reader, writer):
             await self._write_piece(reader, writer, "x" * 400)
-            await asyncio.sleep(0.3)
+            await self.piece_read.wait()
             running["helper"].cancel()
             await reader.read()
             writer.close()

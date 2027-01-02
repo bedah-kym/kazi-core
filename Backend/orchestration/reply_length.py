@@ -38,7 +38,14 @@ def reply_ceiling(left: int) -> Tuple[int, bool]:
 
 
 def cut_by_us(response: Dict[str, Any], budget_limits: bool) -> int:
-    """The limit in tokens that cut this reply off, if it was our budget or the hour's. 0 when it was not."""
+    """The limit in tokens that cut this reply off, if it was our budget or the hour's. 0 when it was not.
+
+    Also 0 for a reply that starts with the result of a search from the paused reply before it. That result cannot be
+    left out of the next request, so such a turn ends as too long.
+    """
+    content = [block for block in response.get("content") or [] if isinstance(block, dict)]
+    if {block["tool_use_id"] for block in content if block.get("tool_use_id")} - {block.get("id") for block in content}:
+        return 0
     limit = response.get("reply_limit") or {}
     ours = limit.get("by") == "hour" or (limit.get("by") == "caller" and budget_limits)
     return int(limit["tokens"]) if ours and response.get("stop_reason") == "max_tokens" else 0

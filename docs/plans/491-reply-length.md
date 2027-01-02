@@ -52,7 +52,7 @@ If the model's own limit or the 32,000 was the smallest, the turn ends as "too l
 - A cut-off reply already runs none of its tool calls (`llm_client.py`, "a length stop even if it carries tool calls"). So half a file is never written. A test pins it.
 
 ## The risk: time
-Calls to DeepSeek and Anthropic give up after 120 seconds without data, OpenAI after 300. A streamed reply keeps sending data. Helpers wait for the whole reply in one piece. The lead read that DeepSeek sends empty lines meanwhile, which may hide the problem there, and that Anthropic advises against a large limit without streaming.
+Calls give up after some time without data: a whole reply after 120 seconds (OpenAI 300), a stream from DeepSeek after 60. A streamed reply keeps sending data. Helpers wait for the whole reply in one piece. The lead read that DeepSeek sends empty lines meanwhile, which may hide the problem there, and that Anthropic advises against a large limit without streaming.
 So helpers read the stream through `ModelStep`, with the same lease check as the main loop, and can be stopped mid-reply.
 - A stream that breaks after its first piece does not move to another provider. A helper does today. Nobody has seen a helper's pieces, so it may still move on.
 - With `KAZI_TOKEN_STREAMING` off, the main loop also waits for the whole reply. It then keeps 4,096.

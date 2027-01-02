@@ -186,7 +186,7 @@ the plain-HTTP lite profile keeps working.
 | `ANTHROPIC_API_KEY` | — | Claude API key. |
 | `HF_API_TOKEN` | — | Hugging Face token. |
 | `DEEPSEEK_API_KEY` | — | DeepSeek API key (OpenAI-compatible, full tool-calling). |
-| `DEEPSEEK_MODEL` | `deepseek-chat` | Model name for DeepSeek. |
+| `DEEPSEEK_MODEL` | `deepseek-v4-flash` | Model name for DeepSeek. A name that is not in Kazi's model list gets replies of at most 4,096 tokens and no pictures. |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1/chat/completions` | DeepSeek endpoint. |
 | `OPENAI_API_KEY` | — | OpenAI API key. Also used for voice-note transcription and voice-mode speech. |
 | `OPENAI_MODEL` | `gpt-6.1-sol` | Default OpenAI model. |

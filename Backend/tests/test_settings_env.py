@@ -38,6 +38,41 @@ class ResultBackendEnvTests(TestCase):
         self.assertIn("RB=redis://fake-host:6379/2", proc.stdout)
 
 
+@skipIf(HAS_DOTENV, "the repo's env file may name the models")
+class DefaultModelTests(TestCase):
+    """What a new install asks for. A name that is not in the catalog gets short replies and no pictures (#644)."""
+
+    def _models(self, **extra):
+        env = {k: v for k, v in os.environ.items() if not k.endswith("_MODEL")}
+        script = (
+            "from django.conf import settings; from orchestration.llm_client import LLMClient; "
+            "from orchestration.model_catalog import find_model\n"
+            "def show(when):\n"
+            "    c = LLMClient()\n"
+            "    for p, m in (('deepseek', c.deepseek_model), ('openai', c.openai_model), "
+            "('anthropic', c.claude_model), ('huggingface', c.hf_model)):\n"
+            "        print('MODEL', when, p, m, find_model(p, m) is not None)\n"
+            "show('settings')\n"
+            "del settings.DEEPSEEK_MODEL, settings.OPENAI_MODEL\n"
+            "show('client')\n"
+        )
+        proc = subprocess.run(  # nosec B603 — test infra spawns manage.py with fixed argv
+            [sys.executable, str(BACKEND_DIR / "manage.py"), "shell", "-c", script],
+            env={**env, **extra}, capture_output=True, text=True, cwd=str(BACKEND_DIR), timeout=300,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return [line.split()[1:] for line in proc.stdout.splitlines() if line.startswith("MODEL ")]
+
+    def test_every_default_model_is_in_the_catalog(self):
+        models = self._models()
+        self.assertEqual(len(models), 8)
+        self.assertEqual([row for row in models if row[3] != "True"], [])
+
+    def test_a_deepseek_model_that_the_operator_named_stays(self):
+        names = [row[2] for row in self._models(DEEPSEEK_MODEL="my-own-model") if row[1] == "deepseek"]
+        self.assertEqual(names, ["my-own-model", "my-own-model"])
+
+
 @skipIf(HAS_DOTENV, "repo .env provides DJANGO_SECRET_KEY; no-key scenarios need a bare env")
 class ProductionSecretRequiredTests(TestCase):
     def test_prod_boot_without_secret_fails_loudly(self):

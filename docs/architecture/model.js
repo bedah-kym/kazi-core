@@ -385,7 +385,7 @@ window.KAZI_ARCH = {
          "refs": [{"file": "Backend/orchestration/llm_client.py", "symbol": "_check_token_quota"}]},
         {"level": "loop", "edge": "l_call_llm", "title": "Request to the provider",
          "body": "HTTPS to the provider. The system prompt and tool list are a cached prefix on providers that support it. A voice note is a marker in the messages: for an OpenAI model that can hear, the client puts the recording in its place (voice_sound.py, read once per run after checking room and sender); for every other model it drops the marker and the words remain. Pictures work the same way for every provider with a model that sees (pictures.py): made small and without hidden data, at most four, and a note in their place when the model cannot see. A picture that a model got marks the room as untrusted.",
-         "payload": {"model": "deepseek-chat", "system": "<persona + rules + environment, ~1.6k tokens>", "messages": "8 history + 1 new", "tools": "[offered tool schemas]", "max_tokens": 700},
+         "payload": {"model": "deepseek-v4-flash", "system": "<persona + rules + environment, ~1.6k tokens>", "messages": "8 history + 1 new", "tools": "[offered tool schemas]", "max_tokens": 700},
          "refs": [{"file": "Backend/orchestration/llm_client.py", "symbol": "_create_openai_message"}, {"file": "Backend/chatbot/voice_sound.py", "symbol": "TurnSound"}, {"file": "Backend/chatbot/pictures.py", "symbol": "TurnPictures"}]},
         {"level": "loop", "edge": "l_call_parse", "title": "Response and work tokens",
          "body": "end_turn. Work tokens = output + newly read input (the resent prefix is not charged). Recorded against the hourly quota bucket.",

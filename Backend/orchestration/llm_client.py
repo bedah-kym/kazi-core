@@ -385,7 +385,7 @@ class LLMClient:
         self.hf_model = "meta-llama/Llama-3.1-8B-Instruct"  # router-friendly chat model
         self.deepseek_model = getattr(
             settings, 'DEEPSEEK_MODEL',
-            os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat'),
+            os.environ.get('DEEPSEEK_MODEL', 'deepseek-v4-flash'),
         )
         self.openai_model = getattr(
             settings, 'OPENAI_MODEL',

@@ -722,7 +722,7 @@ KAZI_AGENT_NAME = os.environ.get('KAZI_AGENT_NAME', 'Kazi')
 # LLM providers (Anthropic first, DeepSeek + Hugging Face fallbacks)
 ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY', '')
 DEEPSEEK_API_KEY = os.environ.get('DEEPSEEK_API_KEY', '')
-DEEPSEEK_MODEL = os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat')
+DEEPSEEK_MODEL = os.environ.get('DEEPSEEK_MODEL', 'deepseek-v4-flash')
 DEEPSEEK_BASE_URL = os.environ.get('DEEPSEEK_BASE_URL', 'https://api.deepseek.com/v1/chat/completions')
 # OpenAI uses the native Responses API. The key is also read by voice-note
 # transcription, so it answers chat only when named (a room model or

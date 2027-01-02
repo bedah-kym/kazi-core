@@ -1,0 +1,410 @@
+{
+  "pr": 645,
+  "branch": "feat/491-reply-length",
+  "suites": [
+    "orchestration.test_reply_length",
+    "chatbot.test_long_replies",
+    "orchestration.test_turn_budget",
+    "orchestration.test_hourly_quota",
+    "orchestration.test_openai_provider",
+    "tests.test_settings_env"
+  ],
+  "entries": [
+    {
+      "id": "RL01",
+      "since": "r1",
+      "rule": "A model in the catalog gets its own limit.",
+      "test": "orchestration.test_reply_length.EachModelsOwnLimitTests.test_a_known_model_gets_its_own_limit",
+      "mutation": {
+        "file": "orchestration/model_catalog.py",
+        "old": "\"high\", max_output=384_000",
+        "new": "\"high\", max_output=8_000"
+      }
+    },
+    {
+      "id": "RL02",
+      "since": "r1",
+      "rule": "A model that is not in the catalog gets 4,096 tokens.",
+      "test": "orchestration.test_reply_length.EachModelsOwnLimitTests.test_a_model_that_is_not_in_the_catalog_gets_4096",
+      "mutation": {
+        "file": "orchestration/model_catalog.py",
+        "old": "return info.max_output if info is not None else DEFAULT_MAX_OUTPUT",
+        "new": "return info.max_output if info is not None else 32000"
+      }
+    },
+    {
+      "id": "RL03",
+      "since": "r1",
+      "rule": "A caller that asks for less gets less.",
+      "test": "orchestration.test_reply_length.EachModelsOwnLimitTests.test_a_shorter_reply_than_the_model_allows_stays_as_it_was_asked",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "        if own <= tokens:\n",
+        "new": "        if True:\n"
+      }
+    },
+    {
+      "id": "RL04",
+      "since": "r1",
+      "rule": "After a switch to another provider the limit is the new model's.",
+      "test": "orchestration.test_reply_length.EachModelsOwnLimitTests.test_after_a_switch_to_another_provider_the_limit_is_the_new_models",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "limit = self._reply_limit(candidate, model, max_tokens, hour_left)",
+        "new": "limit = self._reply_limit(order[0] if not provider else provider, None, max_tokens, hour_left)"
+      }
+    },
+    {
+      "id": "RL05",
+      "since": "r1",
+      "rule": "A model that is picked because it sees pictures gets its own limit.",
+      "test": "orchestration.test_reply_length.EachModelsOwnLimitTests.test_a_model_that_is_picked_because_it_sees_pictures_gets_its_own_limit",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "own = max_output(provider, model or self._model_for(provider, \"default\"))",
+        "new": "own = max_output(\"anthropic\", self.claude_model)"
+      }
+    },
+    {
+      "id": "RL06",
+      "since": "r1",
+      "rule": "A reply is no longer than what is left of the hour.",
+      "test": "orchestration.test_reply_length.HourLimitTests.test_a_reply_is_no_longer_than_what_is_left_of_the_hour",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "        return limit - used\n",
+        "new": "        return None\n"
+      }
+    },
+    {
+      "id": "RL07",
+      "since": "r1",
+      "rule": "Near the end of the hour a reply can still have 4,096 tokens.",
+      "test": "orchestration.test_reply_length.HourLimitTests.test_a_reply_is_no_longer_than_what_is_left_of_the_hour",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "tokens, by = max(hour_left, DEFAULT_MAX_OUTPUT), \"hour\"",
+        "new": "tokens, by = hour_left, \"hour\""
+      }
+    },
+    {
+      "id": "RL08",
+      "since": "r1",
+      "rule": "The loop asks for up to 32,000 tokens.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_a_turn_asks_for_32000_tokens",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            \"max_tokens\": ceiling,\n",
+        "new": "            \"max_tokens\": 4096,\n"
+      }
+    },
+    {
+      "id": "RL09",
+      "since": "r1",
+      "rule": "The operator can go back to short replies.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_the_operator_can_go_back_to_short_replies",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "getattr(settings, \"AGENT_REPLY_TOKENS_MAX\", DEFAULT_REPLY_TOKENS_MAX)",
+        "new": "DEFAULT_REPLY_TOKENS_MAX"
+      }
+    },
+    {
+      "id": "RL10",
+      "since": "r1",
+      "rule": "Without streaming a reply keeps 4,096 tokens.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_without_streaming_a_reply_stays_short",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "    if not token_streaming_enabled():\n",
+        "new": "    if False:\n"
+      }
+    },
+    {
+      "id": "RL11",
+      "since": "r1",
+      "rule": "A reply is no longer than what is left of the turn.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_a_reply_is_no_longer_than_what_is_left_of_the_turn",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "reply_ceiling(state.token_budget - state.tokens_used)",
+        "new": "reply_ceiling(state.token_budget)"
+      }
+    },
+    {
+      "id": "RL12",
+      "since": "r1",
+      "rule": "A helper's reply is no longer than what is left of its share.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_a_helpers_reply_is_no_longer_than_what_is_left_of_its_share",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "reply_ceiling(sub_budget - tokens_used)[0]",
+        "new": "reply_ceiling(10**6)[0]"
+      }
+    },
+    {
+      "id": "RL13",
+      "since": "r1",
+      "rule": "A reply that the model's own limit cuts off ends the turn as too long and runs nothing.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_a_reply_cut_off_by_the_models_own_limit_ends_the_turn_and_runs_nothing",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "ours = limit.get(\"by\") == \"hour\" or (limit.get(\"by\") == \"caller\" and budget_limits)",
+        "new": "ours = bool(limit)"
+      }
+    },
+    {
+      "id": "RL14",
+      "since": "r1",
+      "rule": "A reply of more than the 32,000 ends the turn as too long.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_a_reply_of_more_than_32000_tokens_ends_the_turn_as_too_long",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "    return ceiling, ceiling < most\n",
+        "new": "    return ceiling, True\n"
+      }
+    },
+    {
+      "id": "RL15",
+      "since": "r1",
+      "rule": "A reply counts once in the turn, and tool results in full.",
+      "test": "orchestration.test_reply_length.AReplyIsCountedOnceTests.test_it_is_exact_when_the_provider_reports_its_thinking",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            state.prev_input_tokens += read_again(response, kept_blocks)\n",
+        "new": "            pass\n"
+      }
+    },
+    {
+      "id": "RL16",
+      "since": "r1",
+      "rule": "A reply counts once in a helper.",
+      "test": "orchestration.test_reply_length.AReplyIsCountedOnceTests.test_it_is_exact_when_the_provider_reports_its_thinking",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            prev_input_tokens += read_again(response, content_blocks)\n",
+        "new": "            pass\n"
+      }
+    },
+    {
+      "id": "RL17",
+      "since": "r1",
+      "rule": "Without a count of the thinking, a reply is never counted too low.",
+      "test": "orchestration.test_reply_length.AReplyIsCountedOnceTests.test_it_is_never_too_little_when_the_provider_does_not",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "    return min(output, len(\"\".join(\"\".join(parts).split())) // 5)",
+        "new": "    return output"
+      }
+    },
+    {
+      "id": "RL18",
+      "since": "r1",
+      "rule": "DeepSeek's count of thinking is kept from a stream.",
+      "test": "orchestration.test_reply_length.AReplyIsCountedOnceTests.test_it_is_exact_when_the_provider_reports_its_thinking",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "done_usage = {**result[\"usage\"], **thinking}",
+        "new": "done_usage = {**result[\"usage\"]}"
+      }
+    },
+    {
+      "id": "RL19",
+      "since": "r1",
+      "rule": "OpenAI's count of thinking is kept.",
+      "test": "orchestration.test_reply_length.AReplyIsCountedOnceTests.test_openai_reports_its_thinking_too",
+      "mutation": {
+        "file": "orchestration/llm_openai.py",
+        "old": "        **({\"thinking_tokens\": thinking} if type(thinking) is int and thinking >= 0 else {}),\n",
+        "new": ""
+      }
+    },
+    {
+      "id": "RL20",
+      "since": "r1",
+      "rule": "A long reply of a helper does not time out while data comes.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_a_long_reply_does_not_time_out_while_data_comes",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            if token_streaming_enabled():\n                # Nobody is shown",
+        "new": "            if False:\n                # Nobody is shown"
+      }
+    },
+    {
+      "id": "RL21",
+      "since": "r1",
+      "rule": "A helper can be stopped in the middle of a reply.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_it_can_be_stopped_in_the_middle_of_a_reply",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "llm.stream_message(**call_args, unseen=True),\n                    still_live=lambda: _context_lease_live(context),",
+        "new": "llm.stream_message(**call_args, unseen=True),\n                    still_live=lambda: True,"
+      }
+    },
+    {
+      "id": "RL22",
+      "since": "r1",
+      "rule": "What a stopped helper had written is charged.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_it_can_be_stopped_in_the_middle_of_a_reply",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            _settle_cut_reply(step)\n            stopped_reason = \"lease_lost\"",
+        "new": "            stopped_reason = \"lease_lost\""
+      }
+    },
+    {
+      "id": "RL23",
+      "since": "r1",
+      "rule": "What a helper had written when its stream broke is charged to the turn and to the hour.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_a_reply_that_breaks_off_is_charged_to_the_turn_and_to_the_hour",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "        except Exception as exc:\n            _settle_cut_reply(step)\n",
+        "new": "        except Exception as exc:\n"
+      }
+    },
+    {
+      "id": "RL24",
+      "since": "r1",
+      "rule": "What a cancelled helper had written is charged to the hour.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_a_reply_that_is_cancelled_is_charged_to_the_hour",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            _settle_cut_reply(step)\n            raise\n",
+        "new": "            raise\n"
+      }
+    },
+    {
+      "id": "RL25",
+      "since": "r1",
+      "rule": "A helper moves to another provider when its stream breaks halfway.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_it_moves_to_another_provider_when_the_stream_breaks",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "if provider or saw_done or (emitted and not unseen):",
+        "new": "if provider or saw_done or emitted:"
+      }
+    },
+    {
+      "id": "RL26",
+      "since": "r1",
+      "rule": "What the first provider wrote and searched counts after such a move.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_it_moves_to_another_provider_when_the_stream_breaks",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "                yield {\"type\": \"restart\"}\n",
+        "new": "                pass\n"
+      }
+    },
+    {
+      "id": "RL27",
+      "since": "r1",
+      "rule": "What the first provider wrote is not taken off the next call.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_what_the_first_provider_wrote_is_not_taken_off_the_next_call",
+      "mutation": {
+        "file": "orchestration/token_stream.py",
+        "old": "            usage[\"thinking_tokens\"] += tokens",
+        "new": "            usage[\"thinking_tokens\"] += 0"
+      }
+    },
+    {
+      "id": "RL28",
+      "since": "r1",
+      "rule": "A reply that somebody reads never starts again at another provider.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_a_reply_that_somebody_reads_never_starts_again_at_another_provider",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "if provider or saw_done or (emitted and not unseen):",
+        "new": "if provider or saw_done:"
+      }
+    },
+    {
+      "id": "RL29",
+      "since": "r1",
+      "rule": "When the budget cuts a reply off, the turn pauses and goes on after more budget.",
+      "test": "chatbot.test_long_replies.CutOffByOurOwnLimitTests.test_a_page_cut_off_by_the_budget_pauses_and_goes_on_after_more_budget",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "cut_at = cut_by_us(response, budget_limits)",
+        "new": "cut_at = 0"
+      }
+    },
+    {
+      "id": "RL30",
+      "since": "r1",
+      "rule": "The model reads that its reply was cut off.",
+      "test": "chatbot.test_long_replies.CutOffByOurOwnLimitTests.test_a_page_cut_off_by_the_budget_pauses_and_goes_on_after_more_budget",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "state.messages.append({\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": CUT_REPLY_NOTE}]})",
+        "new": "pass"
+      }
+    },
+    {
+      "id": "RL31",
+      "since": "r1",
+      "rule": "A tool call that was cut off is not sent back, and it is written again.",
+      "test": "chatbot.test_long_replies.CutOffByOurOwnLimitTests.test_a_call_cut_off_by_the_budget_does_not_run_and_is_written_again",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "kept_blocks = text_only(content_blocks) if cut_at else content_blocks",
+        "new": "kept_blocks = content_blocks"
+      }
+    },
+    {
+      "id": "RL32",
+      "since": "r1",
+      "rule": "When the hour cuts a reply off, the turn pauses for the hour and goes on.",
+      "test": "chatbot.test_long_replies.CutOffByOurOwnLimitTests.test_a_page_cut_off_by_the_hour_pauses_for_the_hour_and_goes_on",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "ours = limit.get(\"by\") == \"hour\" or (",
+        "new": "ours = ("
+      }
+    },
+    {
+      "id": "RL33",
+      "since": "r1",
+      "rule": "At the highest budget the turn ends and keeps the text.",
+      "test": "chatbot.test_long_replies.CutOffByOurOwnLimitTests.test_at_the_highest_budget_the_turn_ends_and_says_so",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "and response.get(\"stop_reason\") == \"max_tokens\" else 0",
+        "new": "and False else 0"
+      }
+    },
+    {
+      "id": "RL34",
+      "since": "r1",
+      "rule": "A provider that reports too little cannot make a cut-off turn go on by itself.",
+      "test": "chatbot.test_long_replies.CutOffByOurOwnLimitTests.test_a_provider_that_reports_too_little_cannot_make_the_turn_go_on_by_itself",
+      "mutation": {
+        "file": "orchestration/agent_loop.py",
+        "old": "            iter_work += max(0, cut_at - int((response.get(\"usage\") or {}).get(\"output_tokens\") or 0))\n",
+        "new": "            pass\n"
+      }
+    },
+    {
+      "id": "RL35",
+      "since": "r1",
+      "rule": "The default models are in the catalog.",
+      "test": "tests.test_settings_env.DefaultModelTests.test_every_default_model_is_in_the_catalog",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get('DEEPSEEK_MODEL', 'deepseek-v4-flash')",
+        "new": "os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat')"
+      }
+    },
+    {
+      "id": "RL36",
+      "since": "r1",
+      "rule": "A DeepSeek model that the operator named stays.",
+      "test": "tests.test_settings_env.DefaultModelTests.test_a_deepseek_model_that_the_operator_named_stays",
+      "mutation": {
+        "file": "Backend/settings.py",
+        "old": "os.environ.get('DEEPSEEK_MODEL', 'deepseek-v4-flash')",
+        "new": "'deepseek-v4-flash'"
+      }
+    }
+  ]
+}

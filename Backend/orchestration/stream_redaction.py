@@ -33,13 +33,16 @@ _PEM_END = r"-----END [A-Z ]*PRIVATE KEY-----"
 # A new pattern that can contain a space needs an entry here; the split tests
 # fail until every pattern has a sample.
 _SPANS = tuple(re.compile(f"(?=({body}))") for body in (
-    rf"(?i:{NAMES}|token)(?:\\*[\"'])?[ \t]*(?:\Z|(?:=>|:=|[:=])[ \t]*(?:\Z|\S))",
+    rf"(?i:{NAMES}|token|pass)(?:\\*[\"'])?[ \t]*(?:\Z|(?:=>|:=|[:=])[ \t]*(?:\Z|\S))",
     r"(?<![\w-])(?:-u|--user)[ \t=]*(?:\Z|\S)",
     # "The password for ... is ...": at most seven words after "for", the last one is the value.
     rf"(?i:{SAID_NAMES})(?:[ \t]+(?:(?i:for|to|on|of)(?:[ \t]+\S+){{0,7}}|(?i:is|was):?(?:[ \t]+\S+){{0,2}}))?[ \t]*",
     # "api key" is two words.
     r"(?i:api|private|secret|access|encryption|signing)[ \t]*\Z",
-    rf"(?i:{NAMES})[:*]{{2,3}}[ \t]*(?:\Z|\S)",
+    rf"(?i:{NAMES}|pass)[:*]{{2,3}}[ \t]*(?:\Z|\S)",
+    # "User: kim, pass: ...": the name before it decides what the word after it is.
+    r"(?i:user(?:[ _-]?name)?|login)\*{0,2}[ \t]*(?:\Z|[:=]\*{0,2}[ \t]*(?:\Z|[^\s,;]{1,100}[\s,;/|*-]{0,8}(?i:and[ \t]*)?"
+    r"(?:\Z|(?i:pass)\*{0,2}[ \t]*(?:\Z|:\*{0,2}[ \t]*(?:\Z|\S)))))",
     r"(?i:bearer)[ \t]+(?:\Z|\S+)",
     rf"\+\d{{1,3}}(?:{_GAP}\d{{2,4}}(?:{_GAP}\d{{3,4}})?)?\s\Z",
     rf"\+\d{{1,3}}{_GAP}\d{{2,4}}{_GAP}\d{{3,4}}{_GAP}\d+",
@@ -52,13 +55,13 @@ _SPANS = tuple(re.compile(f"(?=({body}))") for body in (
     # No lookahead: a block inside a block ends where the outer one does.
     re.compile(rf"(-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:{_PEM_END}|\Z))"),
     # Values that can run to the end of their line. The first one on a line holds all of it.
-    re.compile(rf"((?i:{NAMES}|token)(?:\\*[\"'])?[ \t]*(?:=>|:=|[:=])[ \t]*(?i:[bfru]{{1,2}})?\\*[\"'][^\n]*)"),
+    re.compile(rf"((?i:{NAMES}|token|pass)(?:\\*[\"'])?[ \t]*(?:=>|:=|[:=])[ \t]*(?i:[bfru]{{1,2}})?\\*[\"'][^\n]*)"),
     re.compile(r"((?<![\w-])(?:-u|--user)[ \t=]*\\*[\"'][^\n]*)"),
     # The flag decides where a cookie without quotes ends, so it is held with it.
     re.compile(r"((?<![\w-])(?i:-H|--header)[ \t=]*(?:\Z|(?i:cookie)[^\n]*))"),
     re.compile(r"((?i:cookie|authorization)\\*[\"']?[ \t]*(?:\Z|[:=][^\n]*))"),
-    re.compile(rf"(<(?i:{NAMES}|token)>[^\n]*)"),
-    re.compile(rf"((?<![\w-])--[\w-]*(?i:{NAMES}|token)[ \t]+[^\n]*)"),
+    re.compile(rf"(<(?i:{NAMES}|token|pass)>[^\n]*)"),
+    re.compile(rf"((?<![\w-])--[\w-]*(?i:{NAMES}|token|pass)[ \t]+[^\n]*)"),
 )
 # Longer held text is looked at again only once it has grown by a tenth, so a
 # reply that keeps everything open cannot cost a full scan for every piece.

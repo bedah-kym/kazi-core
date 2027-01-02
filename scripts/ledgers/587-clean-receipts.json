@@ -90,7 +90,7 @@
       "test": "orchestration.test_receipt_secrets.ReceiptSecretTests.test_any_text_in_a_token_field_is_hidden_and_a_count_stays",
       "mutation": {
         "file": "orchestration/secret_fields.py",
-        "old": "(isinstance(value, str) or _fits_name(match, text))",
+        "old": "(isinstance(value, str) and not _ends_in_pass(match) or _fits_name(match, text))",
         "new": "_fits_name(match, text)"
       }
     },

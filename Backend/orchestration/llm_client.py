@@ -35,7 +35,7 @@ from orchestration.llm_openai import (
     strip_provider_state_blocks,
     text_from_result,
 )
-from orchestration.model_catalog import available_models, find_model
+from orchestration.model_catalog import DEFAULT_MAX_OUTPUT, available_models, find_model, max_output
 from orchestration.tool_arguments import UNREADABLE_ARGUMENTS, parse_tool_arguments
 
 logger = logging.getLogger(__name__)
@@ -385,7 +385,7 @@ class LLMClient:
         self.hf_model = "meta-llama/Llama-3.1-8B-Instruct"  # router-friendly chat model
         self.deepseek_model = getattr(
             settings, 'DEEPSEEK_MODEL',
-            os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat'),
+            os.environ.get('DEEPSEEK_MODEL', 'deepseek-v4-flash'),
         )
         self.openai_model = getattr(
             settings, 'OPENAI_MODEL',
@@ -846,6 +846,7 @@ class LLMClient:
             message = (data.get("choices") or [{}])[0].get("message") or {}
             usage = self._estimate_missing_usage(usage, body, message)
         result = self._openai_response_to_anthropic({**data, "usage": usage}, self._call_ids(body))
+        result["usage"].update(self._thinking_count(data.get("usage")))
         if usage.get("estimated"):
             result["usage"]["estimated"] = True
         return result
@@ -858,6 +859,13 @@ class LLMClient:
             name: counts[name] for name in ("prompt_tokens", "completion_tokens")
             if type(counts.get(name)) is int and counts[name] > 0
         }
+
+    @staticmethod
+    def _thinking_count(usage: Any) -> Dict[str, int]:
+        """How much of the output was thinking, if the provider says so. Thinking is not sent back with the next call."""
+        details = usage.get("completion_tokens_details") if isinstance(usage, dict) else None
+        count = details.get("reasoning_tokens") if isinstance(details, dict) else None
+        return {"thinking_tokens": count} if type(count) is int and count >= 0 else {}
 
     def _estimate_missing_usage(
         self, usage: Dict[str, Any], body: Dict[str, Any], message: Dict[str, Any],
@@ -1071,24 +1079,25 @@ class LLMClient:
 
     async def _check_token_quota(
         self, estimated_new_tokens: int, user_id: Optional[int],
-    ) -> None:
+    ) -> Optional[int]:
         """Refuse a call that breaks the hourly work-token quota (T-F3b).
 
         ``estimated_new_tokens`` is the work about to be done: an estimate for a
         single-shot call, or 0 for an agent-loop call (whose work is only known
         after it runs and is recorded separately). Raises ``TokenQuotaExceeded``
         when the hour is already full or this call would overrun it. Fails
-        closed: if usage cannot be read, the call is refused.
+        closed: if usage cannot be read, the call is refused. Returns what is
+        left of the hour, or None when no limit applies.
         """
         if not user_id:
-            return  # No tracking for anonymous
+            return None  # No tracking for anonymous
 
         if not getattr(settings, "LLM_TOKEN_QUOTA_ENABLED", True):
-            return  # Quota disabled (dev) — don't starve batch jobs
+            return None  # Quota disabled (dev) — don't starve batch jobs
 
         budget = await self._get_user_token_budget(user_id)
         if budget.get("exempt"):
-            return
+            return None
 
         used = budget.get("used")
         limit = int(budget.get("limit") or 0)
@@ -1115,6 +1124,7 @@ class LLMClient:
                 user_id, used, estimated_new_tokens, limit,
             )
             raise TokenQuotaExceeded(retry, reason="limit", user_id=user_id)
+        return limit - used
 
     async def check_hourly_quota(self, user_id: Optional[int]) -> Optional["TokenQuotaExceeded"]:
         """Whether a quota-bound call would be refused right now (T-F3b).
@@ -1560,7 +1570,9 @@ class LLMClient:
         Returns the raw response dict with keys:
             content: List of content blocks (text and/or tool_use)
             stop_reason: "end_turn" | "tool_use" | "max_tokens"
-            usage: {input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens}
+            usage: {input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens}, and
+                thinking_tokens when the provider says how much of the output was thinking
+            reply_limit: {tokens, by}, the limit this reply was asked with (see ``_reply_limit``)
         """
         if not self.anthropic_key and not self.hf_key and not self.deepseek_key and not self.openai_key:
             raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
@@ -1572,15 +1584,16 @@ class LLMClient:
         # The whole prompt is resent every call, so charging it here would bill
         # the cached prefix over and over (T-F3b). Just refuse a call that
         # starts once the hour is already spent.
-        await self._check_token_quota(0, user_id)
+        hour_left = await self._check_token_quota(0, user_id)
 
         if provider:
             if provider == "anthropic" and not self.anthropic_key:
                 raise Exception("Anthropic API key is not configured.")
             if provider == "openai" and not self.openai_key:
                 raise Exception("OpenAI API key is not configured.")
-            return await self._create_showing(
+            return await self._create_limited(
                 provider,
+                hour_left=hour_left,
                 pictures=pictures,
                 model=self._model_for_provider(provider, model),
                 messages=messages,
@@ -1603,8 +1616,9 @@ class LLMClient:
         last_error: Optional[Exception] = None
         for candidate, model in await self._attempts(order, model, pictures):
             try:
-                return await self._create_showing(
+                return await self._create_limited(
                     candidate,
+                    hour_left=hour_left,
                     pictures=pictures,
                     model=self._model_for_provider(candidate, model),
                     messages=messages,
@@ -1630,6 +1644,29 @@ class LLMClient:
         if model and find_model(provider, model) is not None:
             return model
         return None
+
+    def _reply_limit(
+        self, provider: str, model: Optional[str], asked: int, hour_left: Optional[int],
+    ) -> Dict[str, Any]:
+        """How long the reply of this model may be, and whose limit that is: the "caller", the "hour" or the "model".
+
+        It is worked out for each try, because a switch to another provider or model happens here. What is left of
+        the hour never makes it shorter than ``DEFAULT_MAX_OUTPUT``, so a call near the end of it is still useful.
+        """
+        tokens, by = asked, "caller"
+        if hour_left is not None and max(hour_left, DEFAULT_MAX_OUTPUT) <= tokens:
+            tokens, by = max(hour_left, DEFAULT_MAX_OUTPUT), "hour"
+        own = max_output(provider, model or self._model_for(provider, "default"))
+        if own <= tokens:
+            tokens, by = own, "model"
+        return {"tokens": tokens, "by": by}
+
+    async def _create_limited(
+        self, provider: str, *, model: Optional[str], max_tokens: int, hour_left: Optional[int], **request: Any,
+    ) -> Dict[str, Any]:
+        limit = self._reply_limit(provider, model, max_tokens, hour_left)
+        reply = await self._create_showing(provider, model=model, max_tokens=limit["tokens"], **request)
+        return {**reply, "reply_limit": limit}
 
     def _sees(self, provider: str, model: Optional[str]) -> bool:
         info = find_model(provider, model or self._model_for(provider, "default"))
@@ -2002,22 +2039,28 @@ class LLMClient:
         provider: Optional[str] = None,
         sound: Optional[Any] = None,
         pictures: Optional[Any] = None,
+        unseen: bool = False,
     ):
         """
         Stream from Anthropic Messages API with tool_use support.
+
+        ``unseen`` says that nobody is shown the pieces. A stream that breaks halfway then moves on to the next
+        provider, which writes the whole reply again.
 
         Yields event dicts:
             {"type": "text", "text": "..."}
             {"type": "tool_use_start", "id": "...", "name": "..."}
             {"type": "tool_use_input", "id": "...", "partial_json": "..."}
             {"type": "tool_use_end", "id": "...", "name": "...", "input": {...}}
-            {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}}
+            {"type": "written", "chars": n}: thinking, or a tool call that is not passed on yet; only to count it
+            {"type": "restart"}: the next provider writes the reply again; what came before counts all the same
+            {"type": "message_done", "content": [...], "stop_reason": "...", "usage": {...}, "reply_limit": {...}}
         """
         if not self.anthropic_key and not self.hf_key and not self.deepseek_key and not self.openai_key:
             raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
 
         system = _inject_current_datetime(system)
-        await self._check_token_quota(0, user_id)
+        hour_left = await self._check_token_quota(0, user_id)
 
         if provider:
             if provider == "anthropic" and not self.anthropic_key:
@@ -2031,9 +2074,14 @@ class LLMClient:
                 raise Exception("No valid API keys configured for DeepSeek, Anthropic, Hugging Face, or OpenAI.")
 
         last_error: Optional[Exception] = None
+        written = False
         for candidate, model in await self._attempts(order, model, None if provider else pictures):
-            emitted = False
+            if written:
+                yield {"type": "restart"}
+            emitted = written = False
             saw_done = False
+            model = self._model_for_provider(candidate, model)
+            limit = self._reply_limit(candidate, model, max_tokens, hour_left)
             try:
                 async with contextlib.aclosing(self._stream_showing(
                     candidate,
@@ -2042,21 +2090,23 @@ class LLMClient:
                     system=system,
                     tools=tools,
                     temperature=temperature,
-                    max_tokens=max_tokens,
-                    model=self._model_for_provider(candidate, model),
+                    max_tokens=limit["tokens"],
+                    model=model,
                     use_prompt_cache=use_prompt_cache,
                     sound=sound,
                 )) as events:
                     async for event in events:
                         if event.get("type") == "message_done":
                             saw_done = True
-                        emitted = True
+                            event = {**event, "reply_limit": limit}
+                        written = True
+                        emitted = emitted or event.get("type") != "written"
                         yield event
                 if candidate == "anthropic" and not saw_done:
                     raise Exception("Anthropic stream ended before message_stop.")
                 return
             except Exception as exc:
-                if provider or emitted:
+                if provider or saw_done or (emitted and not unseen):
                     raise
                 last_error = exc
                 logger.warning(
@@ -2213,6 +2263,7 @@ class LLMClient:
                     elif delta_type == "thinking_delta":
                         if block is not None:
                             block["thinking"] = block.get("thinking", "") + delta.get("thinking", "")
+                        yield {"type": "written", "chars": len(delta.get("thinking") or "")}
 
                     elif delta_type == "signature_delta":
                         if block is not None:
@@ -2388,6 +2439,8 @@ class LLMClient:
                 "messages": messages,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                # A short reply has no room to think first: it came back empty.
+                **({"thinking": {"type": "disabled"}} if provider == "deepseek" else {}),
             },
             timeout=60.0,
         )
@@ -2552,6 +2605,7 @@ class LLMClient:
                             continue
                         if isinstance(delta.get("reasoning_content"), str):
                             thought_parts.append(delta["reasoning_content"])
+                            yield {"type": "written", "chars": len(delta["reasoning_content"])}
                         content = delta.get("content")
                         if isinstance(content, str) and content:
                             text_parts.append(content)
@@ -2641,6 +2695,7 @@ class LLMClient:
             }
             if raw_tool_calls:
                 message["tool_calls"] = raw_tool_calls
+            thinking = self._thinking_count(usage)
             usage = self._real_token_counts(usage)
             prompt_tokens = usage.get("prompt_tokens")
             completion_tokens = usage.get("completion_tokens")
@@ -2664,7 +2719,7 @@ class LLMClient:
                         "name": block.get("name", ""),
                         "input": block.get("input", {}),
                     }
-            done_usage = result["usage"]
+            done_usage = {**result["usage"], **thinking}
             if usage.get("estimated"):
                 done_usage = dict(done_usage)
                 done_usage["estimated"] = True

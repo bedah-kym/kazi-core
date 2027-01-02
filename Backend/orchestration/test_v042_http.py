@@ -1,8 +1,10 @@
 """Mocked-HTTP tests for v0.4.2 I/O paths: Telegram connector and DeepSeek
 provider calls. No network, no Redis."""
 import asyncio
+import json
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from django.test import SimpleTestCase, override_settings
 
 from orchestration.llm_client import LLMClient
@@ -131,6 +133,24 @@ class DeepSeekHTTPTests(SimpleTestCase):
         with patch("orchestration.llm_client.httpx.AsyncClient", return_value=_FakeAsyncClient(fake)):
             text = _run(client._call_huggingface("sys", "user", 0.3, 100, False, provider="deepseek"))
         self.assertEqual(text, "answer")
+
+    def test_a_short_call_to_deepseek_does_not_think_first(self):
+        client = LLMClient()
+        client.deepseek_key = client.hf_key = "k"
+        for provider, thinking in (("deepseek", {"type": "disabled"}), ("huggingface", None)):
+            sent = []
+
+            def answer(request):
+                sent.append(json.loads(request.content))
+                return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+            async def go():
+                async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+                    with patch("orchestration.llm_client._get_http_client", return_value=http):
+                        return await client._call_huggingface("s", "u", 0.3, 700, False, provider=provider)
+            with self.subTest(provider=provider):
+                self.assertEqual(_run(go()), "ok")
+                self.assertEqual(sent[0].get("thinking"), thinking)
 
     def test_call_huggingface_error_status(self):
         client = LLMClient()

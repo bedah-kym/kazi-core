@@ -255,9 +255,9 @@ class LoopRecordsWorkTokensTests(SimpleTestCase):
         )))
 
         # Only work is charged: 20 generated, then 500 newly-read + 10 generated.
-        # The 60k/60.5k resent prompt is never billed.
+        # The 60k/60.5k resent prompt is never billed, nor the first reply a second time (2 of the 500, #491).
         used, _ = _read_hourly_usage(555)
-        self.assertEqual(used, 530)
+        self.assertEqual(used, 528)
 
 
 class AgentLoopQuotaStopTests(SimpleTestCase):

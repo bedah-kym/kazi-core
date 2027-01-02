@@ -722,7 +722,7 @@ KAZI_AGENT_NAME = os.environ.get('KAZI_AGENT_NAME', 'Kazi')
 # LLM providers (Anthropic first, DeepSeek + Hugging Face fallbacks)
 ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY', '')
 DEEPSEEK_API_KEY = os.environ.get('DEEPSEEK_API_KEY', '')
-DEEPSEEK_MODEL = os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat')
+DEEPSEEK_MODEL = os.environ.get('DEEPSEEK_MODEL', 'deepseek-v4-flash')
 DEEPSEEK_BASE_URL = os.environ.get('DEEPSEEK_BASE_URL', 'https://api.deepseek.com/v1/chat/completions')
 # OpenAI uses the native Responses API. The key is also read by voice-note
 # transcription, so it answers chat only when named (a room model or
@@ -773,6 +773,9 @@ LLM_CACHE_MIN_TEMP = float(os.environ.get('LLM_CACHE_MIN_TEMP', 0.3))
 # never silently gets a smaller budget.
 AGENT_TURN_TOKEN_BUDGET = int(os.environ.get('AGENT_TURN_TOKEN_BUDGET', 100000))
 AGENT_TURN_TOKEN_BUDGET_MAX = int(os.environ.get('AGENT_TURN_TOKEN_BUDGET_MAX', 500000))
+# The longest single reply an agent asks a model for (#491). The model's own limit, what is left of the turn's budget
+# and what is left of the person's hour can make it shorter. A value under 4096 counts as 4096.
+AGENT_REPLY_TOKENS_MAX = int(os.environ.get('AGENT_REPLY_TOKENS_MAX', 32000))
 
 # Orchestration startup integrity checks (connector <-> action catalog).
 # Previously only checked via getattr(settings, ..., True) which could never be

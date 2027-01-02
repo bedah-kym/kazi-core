@@ -89,6 +89,7 @@ from orchestration.tool_calls import (
     record_tool_calls,
 )
 from orchestration.reply_addresses import hide_secrets
+from orchestration.reply_length import close_code_block
 from orchestration.security_policy import redact_sensitive_text
 from orchestration.tool_record import tool_record_input
 from orchestration.whole_cuts import end_before
@@ -2094,10 +2095,10 @@ class OrchestrationCoordinator:
                     if stream_state["open_part"]:
                         # The step died without an ending of its own.
                         file_open_part(TEXT_CHANNEL_NARRATION, cut=True)
-                    stream_state["full_response"].append(
-                        chunk_text.lstrip("\n") if stream_state["after_cut"]
-                        else chunk_text
-                    )
+                    stream_state["full_response"] += [
+                        close_code_block("".join(stream_state["full_response"])),
+                        chunk_text.lstrip("\n") if stream_state["after_cut"] else chunk_text,
+                    ]
                     stream_state["after_cut"] = False
                 elif text_channel == TEXT_CHANNEL_PENDING:
                     stream_state["open_part"].append(chunk_text)

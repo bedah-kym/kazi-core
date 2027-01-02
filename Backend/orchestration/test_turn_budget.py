@@ -137,8 +137,9 @@ class ResentHistoryBudgetTests(_LoopHarness):
         )))
 
         done = next(e for e in events if e.kind == "done")
-        # 20 generated + (500 growth + 10 generated); the 60k prefix is not work.
-        self.assertEqual(done.data["budget_used"], 530)
+        # 20 generated + (500 growth + 10 generated); the 60k prefix is not work. 2 of the growth is the first
+        # reply, which was counted when it was written (#491).
+        self.assertEqual(done.data["budget_used"], 528)
         self.assertEqual(done.data["end_reason"], "finished")
 
 
@@ -528,8 +529,9 @@ class DelegatedSpendTests(_LoopHarness):
             )))
 
         done = next(e for e in events if e.kind == "done")
-        # 10 + 110 from the two LLM calls, plus the 7000 the sub-run spent.
-        self.assertEqual(done.data["budget_used"], 7120)
+        # 10 + 110 from the two LLM calls, plus the 7000 the sub-run spent, less 5 for the first reply, which the
+        # second call reads again (#491).
+        self.assertEqual(done.data["budget_used"], 7115)
         self.assertEqual(done.data["end_reason"], "finished")
 
     @override_settings(AGENT_TURN_TOKEN_BUDGET=8000, AGENT_TURN_TOKEN_BUDGET_MAX=500000)
@@ -662,8 +664,8 @@ class DelegatedSpendTests(_LoopHarness):
 
         done = next(e for e in events if e.kind == "done")
         # 10 (parent call 1) + 40 (sub call 1, charged despite the crash) +
-        # 110 (parent call 2: 100 new input + 10 generated).
-        self.assertEqual(done.data["budget_used"], 160)
+        # 105 (parent call 2: 100 new input + 10 generated, less 5 for its own first reply, #491).
+        self.assertEqual(done.data["budget_used"], 155)
         mock_exec.assert_awaited_once()
 
     @override_settings(AGENT_TURN_TOKEN_BUDGET=100000, AGENT_TURN_TOKEN_BUDGET_MAX=500000)
@@ -705,8 +707,8 @@ class DelegatedSpendTests(_LoopHarness):
 
         done = next(e for e in events if e.kind == "done")
         # 10 (parent call 1) + 49995 (the full granted share, since the result
-        # carried no spend) + 110 (parent call 2).
-        self.assertEqual(done.data["budget_used"], 50115)
+        # carried no spend) + 105 (parent call 2, less 5 for its own first reply, #491).
+        self.assertEqual(done.data["budget_used"], 50110)
 
 
 class BatchDelegatedGrantTests(SimpleTestCase):

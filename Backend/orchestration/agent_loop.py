@@ -39,6 +39,9 @@ from orchestration.llm_client import TokenQuotaExceeded, _humanize_seconds, get_
 from orchestration.memory_state import update_memory_state_batch
 from orchestration.model_catalog import find_model, parse_model_id, provider_configured
 from orchestration.reply_addresses import hide_secrets, how_to_hide
+from orchestration.reply_length import (
+    CUT_REPLY_LINE, CUT_REPLY_NOTE, CUT_STEP_LINE, cut_by_us, read_again, reply_ceiling, text_only,
+)
 from orchestration.security_policy import (
     RESTRICTED_PARAM_KEYS,
     redact_sensitive_text,
@@ -2523,6 +2526,17 @@ async def _run_sub_agent(
         scoped_tools = kept
     prev_input_tokens = 0
 
+    def _settle_cut_reply(step: Optional[ModelStep]) -> None:
+        """A reply that ended early has no usage report. What was written and searched still counts."""
+        nonlocal tokens_used, server_searches
+        written, searches = (step.estimated_tokens, step.provider_tool_calls) if step is not None else (0, 0)
+        if written:
+            tokens_used += written
+            llm.record_work_tokens(written, context.get("user_id"))
+        if searches:
+            server_searches += searches
+            _record_search_usage(context.get("user_id"), searches)
+
     while iteration < HARD_CAP_ITERATIONS:
         if not _context_lease_live(context):
             # The parent lost its lease: the child stops before its next call.
@@ -2545,17 +2559,35 @@ async def _run_sub_agent(
             _rebuild_search_tool(scoped_tools, context.get("user_id"))
             if scoped_tools else scoped_tools
         )
+        call_args = {
+            "messages": sub_messages,
+            "system": sub_system,
+            "tools": tools_this_call if tools_this_call else None,
+            "temperature": 0.3,
+            "max_tokens": reply_ceiling(sub_budget - tokens_used)[0],
+            "user_id": context.get("user_id"),
+            "use_prompt_cache": True,
+        }
+        step = None
         try:
-            response = await llm.create_message(
-                messages=sub_messages,
-                system=sub_system,
-                tools=tools_this_call if tools_this_call else None,
-                temperature=0.3,
-                max_tokens=4096,
-                user_id=context.get("user_id"),
-                use_prompt_cache=True,
-            )
+            if token_streaming_enabled():
+                # Nobody is shown the pieces. Read one by one, a long reply does
+                # not run into the provider's timeout, and a stop ends it at once.
+                step = ModelStep(
+                    llm.stream_message(**call_args, unseen=True),
+                    still_live=lambda: _context_lease_live(context),
+                )
+                async with contextlib.aclosing(step.pieces()) as pieces:
+                    async for _piece in pieces:
+                        pass
+                response = step.response
+            else:
+                response = await llm.create_message(**call_args)
+        except (asyncio.CancelledError, GeneratorExit):
+            _settle_cut_reply(step)
+            raise
         except Exception as exc:
+            _settle_cut_reply(step)
             # Report what the run already spent, so the parent charges it: a
             # delegation that fails mid-task still consumed the turn's budget.
             return {
@@ -2566,10 +2598,17 @@ async def _run_sub_agent(
                 "_server_tool_uses": server_searches,
             }
 
+        if step is not None and step.stopped:
+            _settle_cut_reply(step)
+            stopped_reason = "lease_lost"
+            break
+
         content_blocks = response.get("content", [])
         stop_reason = response.get("stop_reason", "end_turn")
         sub_messages.append({"role": "assistant", "content": content_blocks})
         work, prev_input_tokens = _work_tokens(response, prev_input_tokens)
+        if prev_input_tokens:
+            prev_input_tokens += read_again(response, content_blocks)
         tokens_used += work
         # Charge the delegated run's work to the user's rolling-hour quota too:
         # it is the user's work, and only this run knows what it newly read
@@ -3376,12 +3415,13 @@ async def run_agent_loop(
             if native_search else tools
         )
         override_provider, override_model = await sync_to_async(_resolve_model_override)(room_id)
+        ceiling, budget_limits = reply_ceiling(state.token_budget - state.tokens_used)
         call_args = {
             "messages": state.messages,
             "system": system,
             "tools": call_tools if call_tools else None,
             "temperature": 0.3,
-            "max_tokens": 4096,
+            "max_tokens": ceiling,
             "user_id": user_id,
             "model": override_model,
             "provider": override_provider,
@@ -3505,6 +3545,15 @@ async def run_agent_loop(
         # Count only work: generated tokens plus the input newly read since the
         # previous call. The resent prefix is not charged (T-F3).
         iter_work, state.prev_input_tokens = _work_tokens(response, state.prev_input_tokens)
+        # Our own budget, or the hour's, can be what cut the reply off. Then it
+        # used all of that limit, also when the provider's count says less.
+        cut_at = cut_by_us(response, budget_limits)
+        if cut_at:
+            iter_work += max(0, cut_at - int((response.get("usage") or {}).get("output_tokens") or 0))
+        kept_blocks = text_only(content_blocks) if cut_at else content_blocks
+        if state.prev_input_tokens:
+            # The next call reads this reply again. It is counted once, here.
+            state.prev_input_tokens += read_again(response, kept_blocks)
         state.tokens_used += iter_work
         # Charge the same work to the rolling-hour quota, so a long conversation
         # does not spend the hour's limit just by being resent (T-F3b).
@@ -3519,6 +3568,7 @@ async def run_agent_loop(
 
         if (
             not state.budget_warning_sent
+            and not cut_at
             and state.tokens_used >= state.token_budget * TURN_TOKEN_WARNING_RATIO
         ):
             state.budget_warning_sent = True
@@ -3530,7 +3580,8 @@ async def run_agent_loop(
             yield search_event
 
         # Append the assistant message to the conversation
-        state.messages.append({"role": "assistant", "content": content_blocks})
+        if kept_blocks or not cut_at:
+            state.messages.append({"role": "assistant", "content": kept_blocks})
 
         # ---- Emit the model's text as one block, unless it streamed -- #
         if text and not text_streamed:
@@ -3542,6 +3593,18 @@ async def run_agent_loop(
         if stop_reason == "end_turn":
             state.end_reason = "finished"
             break
+
+        if cut_at:
+            # The limit is ours, so the turn can go on. The next pass finds the
+            # budget or the hour used up, and pauses or ends the turn for it.
+            if kept_blocks:
+                state.messages.append({"role": "user", "content": [{"type": "text", "text": CUT_REPLY_NOTE}]})
+            else:
+                _append_note_to_last_user(state.messages, CUT_REPLY_NOTE)
+            yield AgentEvent("harness", {
+                "text": CUT_STEP_LINE if _extract_tool_calls(content_blocks) else CUT_REPLY_LINE,
+            })
+            continue
 
         if stop_reason == "max_tokens":
             state.end_reason = "length_limit"

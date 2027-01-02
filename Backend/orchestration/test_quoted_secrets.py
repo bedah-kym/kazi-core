@@ -133,7 +133,7 @@ def _packed(text, depth):
 
 
 def _by_patterns_alone(text):
-    """What the rules hid before this change: one after the other, each on what the last one left."""
+    """What the patterns hide without the field rules: one after the other, each on what the last one left."""
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub(HIDDEN, text)
     return _PII_PHONE_RE.sub("[REDACTED PHONE]", _PII_EMAIL_RE.sub("[REDACTED EMAIL]", text))

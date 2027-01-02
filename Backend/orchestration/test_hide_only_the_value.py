@@ -72,12 +72,43 @@ class HideOnlyTheValueTests(SimpleTestCase):
                                 self.assertNotIn(VALUE, hidden)
                                 self.assertTrue(hidden.startswith(f"{name}{sep}"), hidden)
 
+    def test_signs_after_the_name_are_not_the_value(self):
+        for head, sign in (("", "-"), ("", " -"), ("", " ---"), ("", " |"), ("", "="), ("", "_"), ("", " {},"), ("**", "**"), ("*", "*")):
+            for name in ("Password", "API_KEY"):
+                for gap in LINE_BREAKS:
+                    for value in (VALUE, f"{VALUE}=", f"{VALUE}/{VALUE}"):
+                        text = f"{head}{name}:{sign}{gap}{value}{gap}PORT=80"
+                        with self.subTest(text=text):
+                            hidden = redact_sensitive_text(text)
+                            self.assertNotIn(VALUE, hidden)
+                            self.assertTrue(hidden.startswith(f"{head}{name}:"), hidden)
+                            self.assertTrue(hidden.endswith(f"{gap}{HIDDEN}{gap}PORT=80"), hidden)
+                            self.assertEqual(redact_sensitive_text(hidden), hidden)
+                    text = f"{head}{name}:{sign}{gap}NAME=kazi{gap}PORT=80"
+                    with self.subTest(text=text):
+                        hidden = redact_sensitive_text(text)
+                        self.assertTrue(hidden.startswith(f"{head}{name}:"), hidden)
+                        self.assertTrue(hidden.endswith(f"{gap}NAME=kazi{gap}PORT=80"), hidden)
+
     def test_the_field_after_an_empty_one_stays(self):
         for name in ("password", "API_KEY"):
             for sep in (":", "=", ": "):
                 for gap in LINE_BREAKS:
                     text = f"{name}{sep}{gap}NAME=kazi{gap}HOME=/srv/app{gap}PORT=80"
                     self._hides(text, text)
+
+    def test_only_a_written_out_break_ends_a_value(self):
+        for value in (f"abc({VALUE}\\T{OTHER}", f"<{VALUE}\\N{OTHER}", f"abc({VALUE}\\R{OTHER}", f"abc({VALUE}\\x{OTHER}"):
+            for name in ("password", "API_KEY"):
+                self._hides(f"{name}={value} ok", f"{name}={HIDDEN} ok")
+
+    def test_a_secret_field_after_an_empty_one_keeps_its_name_however_often_it_is_hidden(self):
+        for name in ("password", "API_KEY"):
+            for gap in LINE_BREAKS:
+                for field, value in (("DB_PASSWORD", VALUE), ("FOO", "sk-" + f"ant-{VALUE}{VALUE}")):
+                    hidden = f"{name}={gap}{field}={HIDDEN}{gap}PORT=80"
+                    self._hides(f"{name}={gap}{field}={value}{gap}PORT=80", hidden)
+                    self._hides(hidden, hidden)
 
     def test_hiding_twice_changes_nothing_more(self):
         for name in ("password", "api_key", "dbPassword", "A=1\\npassword"):

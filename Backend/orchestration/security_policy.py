@@ -255,9 +255,11 @@ class _GroupRedactingPattern:
 
 # Only the value is hidden, so that the model still reads which field it is. The value ends where its line does, also
 # when the line break is written out, as in packed JSON. A value that is hidden already stays as it is.
-# A field with nothing on its own line has its value on the next one, unless that line is a field too (NAME=kazi).
-_VALUE = rf"(?:(?:{_ESCAPE_RE.pattern})+(?![A-Za-z_]\w*=[\w/]))?" \
-    rf"(?P<value>(?!\\*\[REDACTED(?!\S))(?:(?!{_ESCAPE_RE.pattern})\S)+)"
+# A field with nothing on its own line, or only signs ("password: -", the end of a bold name), has its value on the next
+# one, unless that line is a field too (NAME=kazi).
+_BREAK = rf"(?-i:{_ESCAPE_RE.pattern})"
+_VALUE = rf"(?:(?:(?:(?!{_BREAK})[^\w\s]|_)*{_BREAK})+(?![A-Za-z_]\w*=(?:[\w/]|\\*\[REDACTED)))?" \
+    rf"(?P<value>(?!\\*\[REDACTED(?!\S))(?:(?!{_BREAK})\S)+)"
 
 _SECRET_PATTERNS = [
     _GroupRedactingPattern(

@@ -21,20 +21,22 @@ CUT_REPLY_NOTE = (
 )
 
 
-_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$", re.MULTILINE)
+# A code block in a list stands further in, and can start on the line of its bullet.
+_FENCE = re.compile(r"^([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})(.*)$", re.MULTILINE)
 
 
 def close_code_block(text: str) -> str:
     """What ends the code block that ``text`` was cut off in, so that a note after it is not read as code."""
-    fence = ""
-    for mark, rest in _FENCE.findall(text):
+    fence = before = ""
+    for start, mark, rest in _FENCE.findall(text):
         if not fence:
-            fence = "" if mark[0] == "`" and "`" in rest else mark
-        elif mark.startswith(fence) and not rest.strip():
+            before, fence = start, "" if mark[0] == "`" and "`" in rest else mark
+        elif mark.startswith(fence) and not rest.strip() and not start.strip():
             fence = ""
     if not fence:
         return ""
-    return ("" if text.endswith("\n") else "\n") + fence + "\n\n"
+    # As far in as it was opened: further out, the mark would open a block instead.
+    return ("" if text.endswith("\n") else "\n") + re.sub(r"\S", " ", before) + fence + "\n\n"
 
 
 def reply_ceiling(left: int) -> Tuple[int, bool]:
@@ -51,7 +53,7 @@ def reply_ceiling(left: int) -> Tuple[int, bool]:
         most = DEFAULT_REPLY_TOKENS_MAX
     most = max(most, DEFAULT_MAX_OUTPUT)
     ceiling = max(DEFAULT_MAX_OUTPUT, min(most, left))
-    return ceiling, ceiling < most
+    return ceiling, left <= most
 
 
 def cut_by_us(response: Dict[str, Any], budget_limits: bool) -> int:
@@ -78,7 +80,7 @@ def read_again(response: Dict[str, Any], kept: List[Dict[str, Any]]) -> int:
     """How many tokens of this reply come back as input of the next call. They were counted when they were written.
 
     Exact when the provider says how much was thinking, which is not sent back. Otherwise a low guess from what was
-    kept, so that a mistake counts too much work and never too little.
+    kept, so that a mistake mostly counts too much work. It is never more than what the reply was charged.
     """
     usage = response.get("usage") or {}
     output = int(usage.get("output_tokens") or 0)

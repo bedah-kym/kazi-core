@@ -160,7 +160,7 @@
       "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_a_reply_of_more_than_32000_tokens_ends_the_turn_as_too_long",
       "mutation": {
         "file": "orchestration/reply_length.py",
-        "old": "    return ceiling, ceiling < most\n",
+        "old": "    return ceiling, left <= most\n",
         "new": "    return ceiling, True\n"
       }
     },
@@ -468,8 +468,74 @@
       "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_an_open_code_block_is_closed_with_its_own_mark",
       "mutation": {
         "file": "orchestration/reply_length.py",
-        "old": "elif mark.startswith(fence) and not rest.strip():",
-        "new": "elif not rest.strip():"
+        "old": "elif mark.startswith(fence) and not rest.strip()",
+        "new": "elif not rest.strip()"
+      }
+    },
+    {
+      "id": "RL43",
+      "since": "r1",
+      "rule": "What is left of the turn limits a reply also when it is exactly the longest reply.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_what_is_left_counts_as_the_limit_also_when_it_is_exactly_the_longest_reply",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "return ceiling, left <= most",
+        "new": "return ceiling, ceiling < most"
+      }
+    },
+    {
+      "id": "RL44",
+      "since": "r1",
+      "rule": "What is left of the hour limits a reply also when it is exactly the longest reply.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_what_is_left_counts_as_the_limit_also_when_it_is_exactly_the_longest_reply",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "max(hour_left, DEFAULT_MAX_OUTPUT) <= tokens:",
+        "new": "max(hour_left, DEFAULT_MAX_OUTPUT) < tokens:"
+      }
+    },
+    {
+      "id": "RL45",
+      "since": "r1",
+      "rule": "A code block in a list is closed as far in as it was opened.",
+      "test": "orchestration.test_reply_length.LoopAsksForLongRepliesTests.test_an_open_code_block_is_closed_with_its_own_mark",
+      "mutation": {
+        "file": "orchestration/reply_length.py",
+        "old": "re.sub(r\"\\S\", \" \", before) + fence",
+        "new": "fence"
+      }
+    },
+    {
+      "id": "RL46",
+      "since": "r1",
+      "rule": "A whole tool call from OpenAI is counted once.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_a_whole_tool_call_from_openai_is_counted_once",
+      "mutation": {
+        "file": "orchestration/llm_openai.py",
+        "old": ", \"counted\": True}",
+        "new": "}"
+      }
+    },
+    {
+      "id": "RL47",
+      "since": "r1",
+      "rule": "A reply that was reported is charged as reported when the run is cancelled after it.",
+      "test": "orchestration.test_reply_length.HelperReadsTheStreamTests.test_a_reply_that_was_reported_is_charged_as_reported_when_it_is_cancelled_after",
+      "mutation": {
+        "file": "orchestration/token_stream.py",
+        "old": "return int(reported) if reported else self._raw_chars // 4",
+        "new": "return self._raw_chars // 4"
+      }
+    },
+    {
+      "id": "RL48",
+      "since": "r1",
+      "rule": "A short call to DeepSeek does not think first.",
+      "test": "orchestration.test_v042_http.DeepSeekHTTPTests.test_a_short_call_to_deepseek_does_not_think_first",
+      "mutation": {
+        "file": "orchestration/llm_client.py",
+        "old": "if provider == \"deepseek\" else {}),",
+        "new": "if False else {}),"
       }
     }
   ]

@@ -1654,7 +1654,7 @@ class LLMClient:
         the hour never makes it shorter than ``DEFAULT_MAX_OUTPUT``, so a call near the end of it is still useful.
         """
         tokens, by = asked, "caller"
-        if hour_left is not None and max(hour_left, DEFAULT_MAX_OUTPUT) < tokens:
+        if hour_left is not None and max(hour_left, DEFAULT_MAX_OUTPUT) <= tokens:
             tokens, by = max(hour_left, DEFAULT_MAX_OUTPUT), "hour"
         own = max_output(provider, model or self._model_for(provider, "default"))
         if own <= tokens:
@@ -2439,6 +2439,8 @@ class LLMClient:
                 "messages": messages,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                # A short reply has no room to think first: it came back empty.
+                **({"thinking": {"type": "disabled"}} if provider == "deepseek" else {}),
             },
             timeout=60.0,
         )

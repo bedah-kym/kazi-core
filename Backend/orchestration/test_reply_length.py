@@ -14,7 +14,8 @@ from django.test import SimpleTestCase, override_settings
 from orchestration.agent_loop import LENGTH_LIMIT_NOTE, _run_sub_agent, reset_circuit_breakers, run_agent_loop
 from orchestration.fake_provider import FakeDeepSeek, reply
 from orchestration.llm_client import LLMClient, TokenQuotaExceeded, _read_hourly_usage
-from orchestration.reply_length import close_code_block, cut_by_us, read_again
+from orchestration.llm_openai import iter_responses_stream
+from orchestration.reply_length import close_code_block, cut_by_us, read_again, reply_ceiling
 from orchestration.token_stream import ModelStep
 
 MESSAGES = [{"role": "user", "content": "hi"}]
@@ -275,9 +276,20 @@ class LoopAsksForLongRepliesTests(_LoopCase):
             ("no code", ""), ("```\na\n```\n", ""), ("```py\na", "\n```\n\n"), ("```py\na\n", "```\n\n"),
             ("````md\n```\na\n```\n", "````\n\n"), ("~~~\n```\n", "~~~\n\n"), ("```md\n```js\n", "```\n\n"),
             ("- a\n  ```\n  b\n  ```\n", ""), ("```one line``` and on", ""),
+            # Written further out, each of these would open a new block around the note.
+            ("1. a\n   ```py\n   b", "\n   ```\n\n"), ("- ```py\n  b", "\n  ```\n\n"), ("- ```py\n  b\n  ```\n", ""),
+            ("```\n- ```\n", "```\n\n"),
+            ("a\n\n    ```py\n    b\n", "    ```\n\n"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(close_code_block(text), end)
+
+    def test_what_is_left_counts_as_the_limit_also_when_it_is_exactly_the_longest_reply(self):
+        for left, ours in ((31_999, True), (32_000, True), (32_001, False)):
+            with self.subTest(left=left):
+                self.assertEqual(reply_ceiling(left), (min(left, 32_000), ours))
+                by = _client(deepseek="fake")._reply_limit("deepseek", "deepseek-v4-flash", 32_000, left)["by"]
+                self.assertEqual(by, "hour" if ours else "caller")
 
     def test_a_cut_reply_with_the_result_of_a_paused_search_is_not_thinned_out(self):
         call = {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}}
@@ -486,6 +498,48 @@ class HelperReadsTheStreamTests(_LoopCase):
         for request in ({}, {"unseen": True}):  # the person saw nothing either, so the main turn may move on too
             with self.subTest(request=request):
                 self.assertEqual(self._after_openai_broke(half, **request), (["openai", "deepseek"], 102))
+
+    def test_a_whole_tool_call_from_openai_is_counted_once(self):
+        item = {"type": "function_call", "id": "f1", "call_id": "c1", "name": "a", "arguments": '{"a": "' + "x" * 391 + '"}'}
+        events = [
+            {"type": "response.function_call_arguments.delta", "output_index": 0, "delta": item["arguments"]},
+            {"type": "response.completed", "response": {"id": "r1", "status": "completed", "output": [item], "usage": {}}},
+        ]
+
+        async def go():
+            async def lines():
+                for event in events:
+                    yield f"data: {json.dumps(event)}"
+            step = ModelStep(lines(), still_live=lambda: True)
+            kinds = []
+            async for event in iter_responses_stream(lines(), "gpt-6.1-terra"):
+                kinds.append(event["type"])
+                if event["type"] != "message_done":  # a stop can come before it is read
+                    step._account(event)
+            return kinds, step.estimated_tokens
+        kinds, tokens = asyncio.run(go())
+        self.assertIn("tool_use_input", kinds)
+        self.assertEqual(tokens, len(item["arguments"]) // 4)
+
+    def test_a_reply_that_was_reported_is_charged_as_reported_when_it_is_cancelled_after(self):
+        async def go():
+            async def stream():
+                yield {"type": "text", "text": "x" * 400}
+                yield {"type": "message_done", "content": [], "stop_reason": "end_turn", "usage": {"output_tokens": 9_000}}
+                await asyncio.Event().wait()  # the connection is slow to close
+            step = ModelStep(stream(), still_live=lambda: True)
+
+            async def read():
+                async for _piece in step.pieces():
+                    pass
+            reading = asyncio.create_task(read())
+            async with asyncio.timeout(10):
+                while step.response is None:
+                    await asyncio.sleep(0)
+            reading.cancel()
+            await asyncio.wait({reading})
+            return step.estimated_tokens
+        self.assertEqual(asyncio.run(go()), 9_000)
 
     def test_a_reply_that_is_cancelled_is_charged_to_the_hour(self):
         self.SILENCE = 15

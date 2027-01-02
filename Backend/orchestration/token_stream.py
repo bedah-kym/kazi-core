@@ -87,8 +87,9 @@ class ModelStep:
 
     @property
     def estimated_tokens(self) -> int:
-        """Tokens written so far, for a step that ended with no usage report."""
-        return self._raw_chars // 4
+        """Tokens written so far, for a step that ended early. Exact once the provider has reported them."""
+        reported = ((self.response or {}).get("usage") or {}).get("output_tokens")
+        return int(reported) if reported else self._raw_chars // 4
 
     @property
     def provider_tool_calls(self) -> int:
@@ -103,7 +104,8 @@ class ModelStep:
         elif kind == "tool_use_start":
             self._our_calls.add(event.get("id"))
         elif kind == "tool_use_input":
-            self._raw_chars += len(event.get("partial_json") or "")
+            if not event.get("counted"):  # it came as ``written`` before
+                self._raw_chars += len(event.get("partial_json") or "")
             # Only a call that Kazi runs is announced with ``tool_use_start``.
             if "id" in event and event["id"] not in self._our_calls:
                 self._provider_calls.add(event.get("id"))

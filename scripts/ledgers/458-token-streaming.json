@@ -315,8 +315,8 @@
    "test": "chatbot.test_stream_v2_token_streaming.TokenStreamingTests.test_a_sub_agent_still_answers_whole",
    "mutation": {
     "file": "orchestration/agent_loop.py",
-    "old": "            response = await llm.create_message(\n                messages=sub_messages,\n                system=sub_system,\n                tools=tools_this_call if tools_this_call else None,\n                temperature=0.3,\n                max_tokens=4096,\n                user_id=context.get(\"user_id\"),\n                use_prompt_cache=True,\n            )\n",
-    "new": "            response = [e async for e in llm.stream_message(\n                messages=sub_messages,\n                system=sub_system,\n                tools=tools_this_call if tools_this_call else None,\n                temperature=0.3,\n                max_tokens=4096,\n                user_id=context.get(\"user_id\"),\n                use_prompt_cache=True,\n            )][-1]\n"
+    "old": "                response = step.response\n            else:\n                response = await llm.create_message(**call_args)\n        except (asyncio",
+    "new": "                response = {**step.response, \"content\": []}\n            else:\n                response = await llm.create_message(**call_args)\n        except (asyncio"
    }
   },
   {

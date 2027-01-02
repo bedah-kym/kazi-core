@@ -773,6 +773,9 @@ LLM_CACHE_MIN_TEMP = float(os.environ.get('LLM_CACHE_MIN_TEMP', 0.3))
 # never silently gets a smaller budget.
 AGENT_TURN_TOKEN_BUDGET = int(os.environ.get('AGENT_TURN_TOKEN_BUDGET', 100000))
 AGENT_TURN_TOKEN_BUDGET_MAX = int(os.environ.get('AGENT_TURN_TOKEN_BUDGET_MAX', 500000))
+# The longest single reply an agent asks a model for (#491). The model's own limit, what is left of the turn's budget
+# and what is left of the person's hour can make it shorter. A value under 4096 counts as 4096.
+AGENT_REPLY_TOKENS_MAX = int(os.environ.get('AGENT_REPLY_TOKENS_MAX', 32000))
 
 # Orchestration startup integrity checks (connector <-> action catalog).
 # Previously only checked via getattr(settings, ..., True) which could never be

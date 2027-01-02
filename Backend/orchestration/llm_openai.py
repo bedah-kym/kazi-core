@@ -360,7 +360,10 @@ def _normalise_usage(usage: Any) -> Dict[str, int]:
     details = usage.get("input_tokens_details") if isinstance(usage, dict) else None
     cached = count(details, "cached_tokens")
     written = count(details, "cache_write_tokens")
+    thinking = usage.get("output_tokens_details") if isinstance(usage, dict) else None
+    thinking = thinking.get("reasoning_tokens") if isinstance(thinking, dict) else None
     return {
+        **({"thinking_tokens": thinking} if type(thinking) is int and thinking >= 0 else {}),
         "input_tokens": max(0, total_input - cached - written),
         "output_tokens": count(usage, "output_tokens"),
         "cache_read_input_tokens": cached,

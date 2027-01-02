@@ -799,8 +799,11 @@ class TokenStreamingTests(StreamV2TestCase):
         ):
             seen = self._run(self._turn())
         self.assertEqual(self._saved(seen.turn), "All done.")
+        # Its stream is read, so that it can be stopped (#491). The main turn gets the whole, the person no piece.
+        self.assertIn("Found it.", str(self.llm.calls[2]["messages"]))
+        self.assertNotIn("Found it.", self._shown(seen.v2))
         self.assertEqual(len(self.llm.calls), 3)
-        self.assertEqual(len(streamed), 2)
+        self.assertEqual([call.get("unseen", False) for call in streamed], [False, True, False])
 
     def test_every_frame_of_a_streamed_turn_fits_the_contract(self):
         self._queue_tool_turn()

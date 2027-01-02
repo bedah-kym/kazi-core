@@ -309,6 +309,7 @@ a long conversation does not spend the budget just by being resent.
 |---|---|---|
 | `AGENT_TURN_TOKEN_BUDGET` | `100000` | Work-token bound for one agent turn. |
 | `AGENT_TURN_TOKEN_BUDGET_MAX` | `500000` | Largest bound an operator may choose; also the bound a legacy caps-off install maps to. |
+| `AGENT_REPLY_TOKENS_MAX` | `32000` | The longest single reply an agent asks a model for. Never more than the model allows, than what is left of the turn's budget, or than what is left of the person's hour. A model that Kazi does not know gets 4,096, and so does every model with `KAZI_TOKEN_STREAMING=false`. A value under 4096 counts as 4096. |
 
 The model sees the budget used and left from its very first call (the note rides
 on the new user message; the cached system + tools prefix is untouched) and on

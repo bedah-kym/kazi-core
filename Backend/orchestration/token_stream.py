@@ -83,6 +83,7 @@ class ModelStep:
         self._raw_chars = 0
         self._our_calls: Set[Any] = set()
         self._provider_calls: Set[Any] = set()
+        self._dropped = (0, 0)  # tokens and provider tool calls of a reply that another provider wrote again
 
     @property
     def estimated_tokens(self) -> int:
@@ -106,6 +107,23 @@ class ModelStep:
             # Only a call that Kazi runs is announced with ``tool_use_start``.
             if "id" in event and event["id"] not in self._our_calls:
                 self._provider_calls.add(event.get("id"))
+        elif kind == "restart":
+            self._dropped = (self.estimated_tokens, self.provider_tool_calls)
+
+    def _with_dropped(self, response: Dict[str, Any]) -> Dict[str, Any]:
+        """The last provider reports only its own work. What the ones before it wrote and searched counts too."""
+        tokens, searches = self._dropped
+        if not tokens and not searches:
+            return response
+        usage = dict(response.get("usage") or {})
+        usage["output_tokens"] = int(usage.get("output_tokens") or 0) + tokens
+        if "thinking_tokens" in usage:
+            usage["thinking_tokens"] += tokens  # like thinking, it is not read again by the next call
+        if searches:
+            ran = dict(usage.get("server_tool_use") or {})
+            ran["web_search_requests"] = int(ran.get("web_search_requests") or 0) + searches
+            usage["server_tool_use"] = ran
+        return {**response, "usage": usage}
 
     async def _pump(self, queue: "asyncio.Queue") -> None:
         # One task owns the provider's stream from open to close, so a stop can
@@ -147,7 +165,7 @@ class ModelStep:
                     raise ModelStreamEnded("The model stream ended without a result.")
                 kind = event.get("type")
                 if kind == "message_done":
-                    self.response = event
+                    self.response = self._with_dropped(event)
                     break
                 text = event.get("text") or "" if kind == "text" else ""
                 if text:

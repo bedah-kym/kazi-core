@@ -335,7 +335,7 @@ class LoopFactsTests(SimpleTestCase):
             "orchestration.agent_loop.save_loop_state", new=save,
         ), patch("orchestration.agent_loop.save_pending_confirmation", new=AsyncMock()), patch("orchestration.llm_client._get_http_client", return_value=MagicMock(post=http)), patch.object(
             client, "_record_token_usage",
-        ), patch.object(client, "_check_token_quota", new=AsyncMock()):
+        ), patch.object(client, "_check_token_quota", new=AsyncMock(return_value=None)):
             self._run(client, user_message="Send both", context={"room_id": 7})
             for number in range(2):
                 self.assertEqual(saved[-1].pending_tool["input"]["to"], f"{number}@example.com")

@@ -62,7 +62,12 @@ One bound ends a normal turn — a **work-token budget** the model can see:
 - The turn's budget counts what the model generates plus the input it newly
   reads (new messages and tool results). The system prompt, tool list and
   history resent on every call are not work, so the bound (default 100k,
-  `AGENT_TURN_TOKEN_BUDGET`) does not shrink as a conversation grows.
+  `AGENT_TURN_TOKEN_BUDGET`) does not shrink as a conversation grows. A reply
+  counts once, when it is written, and not again when the next call reads it.
+- One reply can be as long as the model allows, up to `AGENT_REPLY_TOKENS_MAX`
+  (32k) and never past what is left of the turn or of the person's hour. When
+  one of those two cuts it off, the text stays, a cut tool call is dropped, and
+  the turn pauses as it does at the bound.
 - The model is shown what is left on every call after the first, and can end a
   turn with "I need more budget to finish" (the `request_more_budget` tool). The
   user can then grant more in chat and the work resumes where it stopped.

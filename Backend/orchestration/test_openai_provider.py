@@ -130,6 +130,7 @@ def _expected_usage(body: dict) -> dict:
         "output_tokens": int(usage.get("output_tokens") or 0),
         "cache_read_input_tokens": cached,
         "cache_creation_input_tokens": written,
+        "thinking_tokens": usage["output_tokens_details"]["reasoning_tokens"],
     }
 
 

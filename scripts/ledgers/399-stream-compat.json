@@ -236,7 +236,7 @@
    "test": "orchestration.test_stream_compat.FallbackTests.test_auto_routed_deepseek_falls_back_to_hf_with_its_tools_note",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                if provider or emitted:\n                    raise",
+    "old": "                if provider or saw_done or (emitted and not unseen):\n                    raise",
     "new": "                if True:\n                    raise"
    }
   },
@@ -247,8 +247,8 @@
    "test": "orchestration.test_stream_compat.FallbackTests.test_auto_routed_deepseek_does_not_fall_back_after_an_event",
    "mutation": {
     "file": "orchestration/llm_client.py",
-    "old": "                if provider or emitted:\n                    raise",
-    "new": "                if provider:\n                    raise"
+    "old": "                if provider or saw_done or (emitted and not unseen):\n                    raise",
+    "new": "                if provider or saw_done:\n                    raise"
    }
   },
   {

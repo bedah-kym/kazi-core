@@ -354,8 +354,8 @@
    "test": "chatbot.test_pictures.CatalogTests.test_only_models_that_passed_a_real_request_are_marked",
    "mutation": {
     "file": "orchestration/model_catalog.py",
-    "old": "\"DeepSeek Pro\", \"high\")",
-    "new": "\"DeepSeek Pro\", \"high\", sees=True)"
+    "old": "\"DeepSeek Pro\", \"high\", max",
+    "new": "\"DeepSeek Pro\", \"high\", sees=True, max"
    }
   },
   {

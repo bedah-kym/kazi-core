@@ -1,0 +1,70 @@
+"""How long one reply may be, and what a reply that was cut off leaves behind (#491)."""
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List, Tuple
+
+from django.conf import settings
+
+from orchestration.model_catalog import DEFAULT_MAX_OUTPUT
+from orchestration.token_stream import token_streaming_enabled
+
+DEFAULT_REPLY_TOKENS_MAX = 32000
+
+CUT_REPLY_LINE = "\n\n*(My reply was cut off here.)*\n\n"
+CUT_STEP_LINE = "\n\n*(I was cut off while I was writing a step. That step did not run.)*\n\n"
+CUT_REPLY_NOTE = (
+    "[Harness: your last reply was cut off, because this turn's budget or the hourly token limit ran out while you "
+    "wrote it. The user can read the text that came before the cut. A tool call in it did not run: if it is still "
+    "needed, write it again in full.]"
+)
+
+
+def reply_ceiling(left: int) -> Tuple[int, bool]:
+    """The longest reply to ask for with ``left`` tokens of budget, and whether that budget is what limits it.
+
+    Never under ``DEFAULT_MAX_OUTPUT``, so a run near its end can still answer. Without streaming the whole reply
+    comes in one piece, and a long one would run into the provider's timeout.
+    """
+    if not token_streaming_enabled():
+        return DEFAULT_MAX_OUTPUT, False
+    try:
+        most = int(getattr(settings, "AGENT_REPLY_TOKENS_MAX", DEFAULT_REPLY_TOKENS_MAX))
+    except (TypeError, ValueError):
+        most = DEFAULT_REPLY_TOKENS_MAX
+    most = max(most, DEFAULT_MAX_OUTPUT)
+    ceiling = max(DEFAULT_MAX_OUTPUT, min(most, left))
+    return ceiling, ceiling < most
+
+
+def cut_by_us(response: Dict[str, Any], budget_limits: bool) -> int:
+    """The limit in tokens that cut this reply off, if it was our budget or the hour's. 0 when it was not."""
+    limit = response.get("reply_limit") or {}
+    ours = limit.get("by") == "hour" or (limit.get("by") == "caller" and budget_limits)
+    return int(limit["tokens"]) if ours and response.get("stop_reason") == "max_tokens" else 0
+
+
+def text_only(content: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """What can be sent back of a reply that was cut off: its text. A provider refuses a call without a result."""
+    text = "".join(str(block.get("text") or "") for block in content if block.get("type") == "text")
+    return [{"type": "text", "text": text}] if text.strip() else []
+
+
+def read_again(response: Dict[str, Any], kept: List[Dict[str, Any]]) -> int:
+    """How many tokens of this reply come back as input of the next call. They were counted when they were written.
+
+    Exact when the provider says how much was thinking, which is not sent back. Otherwise a low guess from what was
+    kept, so that a mistake counts too much work and never too little.
+    """
+    usage = response.get("usage") or {}
+    output = int(usage.get("output_tokens") or 0)
+    thinking = usage.get("thinking_tokens")
+    if type(thinking) is int and kept == response.get("content"):
+        return max(0, output - thinking)
+    parts: List[str] = []
+    for block in kept:
+        if block.get("type") == "text":
+            parts.append(str(block.get("text") or ""))
+        elif block.get("type") == "tool_use":
+            parts += [str(block.get("name") or ""), json.dumps(block.get("input") or {}, default=str, ensure_ascii=False)]
+    return min(output, len("".join("".join(parts).split())) // 5)
